@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base test audit 2026-12-14: dropped three cases tests/core/capabilities.test.mjs already asserts (re-enable, stored choice, old session)
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base only drops the removed get_search_content name from a fixture list
 import { settingsFor } from "../helpers/tool-settings.mjs";
@@ -136,17 +137,6 @@ test("the capability stays on across turns and is not withheld again", async () 
 	assert.ok(h.active().includes("computer"), "an explicit choice is not undone every turn");
 });
 
-test("a package cannot quietly re-enable a withheld tool", async () => {
-	// Pi's MCP activates server tools as they connect, after session start.
-	const h = harness();
-	h.start();
-	await h.tool("mcp off");
-	h.setActive([...h.active(), "computer", "mcp__excalidraw"]);
-	h.turn();
-	assert.ok(!h.active().includes("computer"), "withheld again before the turn runs");
-	assert.ok(!h.active().includes("mcp__excalidraw"));
-});
-
 test("an advanced child tool can be enabled on its own", async () => {
 	const h = harness();
 	h.start();
@@ -181,18 +171,6 @@ test("choices survive a reload of the same session", async () => {
 	assert.ok(!reloaded.active().includes("read"), "and so is the per-tool one");
 	reloaded.turn();
 	assert.ok(reloaded.active().includes("computer"), "and it is not withheld on the next turn");
-});
-
-test("only the choice is stored, so a later release can add tools to a capability", async () => {
-	const first = harness({ all: ALL.filter((name) => name !== "evaluate_browser") });
-	first.start();
-	await first.tool("computer off");
-
-	const upgraded = harness({ sessionManager: first.sessionManager, all: ALL });
-	upgraded.start();
-	// Saving the resolved set would have frozen the session against this release.
-	assert.ok(!upgraded.active().includes("evaluate_browser"), "a new internal follows the capability default");
-	assert.ok(upgraded.active().includes("web_search"), "unrelated tools are untouched");
 });
 
 test("real branch navigation does not rewind shared settings", async () => {
@@ -242,18 +220,6 @@ test("a second session loads choices made in the first", async () => {
 	const other = harness({ settings: first.settings });
 	other.start();
 	assert.ok(other.active().includes("computer"), "shared choices apply across sessions");
-});
-
-test("an old session cannot override fresh shared defaults", async () => {
-	// Legacy records do not automatically become cross-session preferences.
-	const sessionManager = SessionManager.inMemory();
-	sessionManager.appendCustomEntry("phi-capability-enabled", { family: "computer", on: true });
-
-	const h = harness({ sessionManager });
-	h.start();
-	assert.ok(!h.active().includes("computer"), "old per-session choices have no global authority");
-	h.turn();
-	assert.ok(!h.active().includes("computer"));
 });
 
 test("an older session that turned a capability off keeps it off", async () => {

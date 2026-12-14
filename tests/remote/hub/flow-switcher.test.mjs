@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base test audit 2026-12-14: a timed-out wait now fails instead of being swallowed (flake hygiene, same behaviour)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -39,7 +40,7 @@ test("⌘⇧O, type, ⏎ switches session from the message box and keeps typing"
   assert.deepEqual((await options(page)).slice(-1), ["New session…"], "the list ends with New session");
   await page.keyboard.type("writ");
   /* the filter redraws after the last key; under full-suite load a direct read saw the previous list (check 11-10) */
-  await page.waitForFunction(() => document.querySelector('[role="option"] b')?.textContent === "chaos essay", null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector('[role="option"] b')?.textContent === "chaos essay", null, { timeout: 5000 });
   assert.equal((await options(page))[0], "chaos essay", "matches the folder, not only the name");
   await page.keyboard.press("Enter");
   await page.getByText("in chaos essay").waitFor();
@@ -56,7 +57,7 @@ test("⌘⇧O, type, ⏎ switches session from the message box and keeps typing"
   await page.keyboard.press("Meta+p");
   await page.keyboard.type("gbn");
   /* the filter redraws after the last key; under full-suite load a direct read saw the previous list (check 11-10) */
-  await page.waitForFunction(() => document.querySelector('[role="option"] b')?.textContent === "general-bench", null, { timeout: 5000 }).catch(() => {});
+  await page.waitForFunction(() => document.querySelector('[role="option"] b')?.textContent === "general-bench", null, { timeout: 5000 });
   assert.equal((await options(page))[0], "general-bench", "fuzzy match g…b…n");
   await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace"); await page.keyboard.press("Backspace");
   /* the empty-query list must be back, with focus still in the switcher: a session switch finishing late used to pull focus to the message box (check 11-10) */

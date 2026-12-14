@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base test audit 2026-12-14: dropped the spawned smokes pr.yml already runs; added a check on that step (passes on base by design)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
@@ -25,14 +26,7 @@ test("smoke-session runs after merges, with a revert command but no auto-revert 
   assert.doesNotMatch(smoke, /spawn|execSync|reset --hard ORIG_HEAD"\)/, "prints the revert, does not run it");
 });
 
-// The smoke itself: real session, repo extensions, faux model, under 20 s.
-test("smoke-session passes on this tree", { timeout: 30_000 }, () => {
-  const env = { ...process.env }; delete env.PI_SUBAGENT_CHILD;
-  const r = spawnSync(process.execPath, [new URL("../../scripts/smoke-session.mjs", import.meta.url).pathname], { env, encoding: "utf8", timeout: 25_000 });
-  assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.match(r.stdout, /passed in/);
-});
-
+// The smoke itself (real session, repo extensions, faux model) runs as its own pr.yml step (tested below), so it is not run again here.
 // brook 2026-12-11: "every extra extension like subagents should move to phi-brook". The base alone has no subagent tool;
 // the smoke checks bash and a prompt there, and the helpers only when a package (PHI_PACKAGES) ships plugins/subagents.
 test("smoke-session on the base alone skips the helper checks and says so", { timeout: 30_000 }, () => {
@@ -46,4 +40,11 @@ test("smoke-session on the base alone skips the helper checks and says so", { ti
 test("the pr run (pr.yml) runs the session chain smoke", () => {
   const y = readFileSync(new URL("../../.github/workflows/pr.yml", import.meta.url), "utf8");
   assert.match(y, /run: node scripts\/smoke-session\.mjs/);
+});
+
+// test audit 2026-12-14: the pr.yml step is now the only full smoke run in the gate (the spawned copy here was dropped), so a
+// hung smoke must fail fast there instead of eating the 5 min budget.
+test("the pr.yml smoke step has its own short timeout", () => {
+  const y = readFileSync(new URL("../../.github/workflows/pr.yml", import.meta.url), "utf8");
+  assert.match(y, /run: node scripts\/smoke-session\.mjs\n\s+timeout-minutes: [1-3]\n/);
 });
