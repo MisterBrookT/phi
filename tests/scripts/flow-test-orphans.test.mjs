@@ -25,7 +25,9 @@ test("spin", async () => { writeFileSync(${JSON.stringify(pidFile)}, String(proc
 };
 const env = x => { const e = { ...process.env, PHI_TEST_WATCH_MS: "200", PHI_TEST_MAX_MS: "600000", ...x }; delete e.NODE_TEST_CONTEXT; return e; };
 
-test("a spinning test file dies when the caller of its `node --test` dies", async () => {
+// @passes-on-base flake fix. macOS only: on a Linux CI runner the orphan is reparented to a subreaper, so the watchdog never sees its caller die
+// (failed on GitHub 12-14 even with 12 s). The orphans it guards against live on brook's Mac.
+test("a spinning test file dies when the caller of its `node --test` dies", { skip: process.platform !== "darwin" && "macOS only" }, async () => {
 	const s = spinFile();
 	const caller = spawn("sh", ["-c", `"${process.execPath}" --test spin.test.mjs >/dev/null 2>&1 & wait`], { cwd: s.dir, env: env(), stdio: "ignore", detached: true });
 	assert.ok(await waitFor(s.pid, 4000), "the spin test started");
