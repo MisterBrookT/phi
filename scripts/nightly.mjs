@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 import { bisect, failureList, failureText, prOf } from "./culprit.mjs";
 import { cleanWorktrees, repoList } from "./worktree-cleanup.mjs";
 import { parseJunit, suiteEnv, ownHome } from "./ratchet.mjs";
-import { TEST_FLAGS, TIMINGS, budgetVerdict, logTiming } from "./test-run.mjs";
+import { FULL_RUN_REFUSED, TEST_FLAGS, TIMINGS, budgetVerdict, fullRunAllowed, logTiming } from "./test-run.mjs";
 import { addQuarantine, nightTally } from "./quarantine.mjs";
 
 // brook 12-05: launchd runs this from the live release (~/.phi/live, kept current by release.mjs), never the dev checkout;
@@ -57,6 +57,8 @@ export function tierCardText(st) {
  *  a failure list; the text is the health item's, self-contained for the session brook hands it to. No auto-revert. */
 export async function runNightly(d) {
 	const last = d.kvGet("nightly"), baseCode = await d.ratchet(), head = d.head();
+	// brook 12-14: a refused or crashed ratchet (red, zero tests) is "did not run": no kv write, no quarantine PR (bogus #18).
+	if (baseCode !== 0 && !d.results().length) { d.log(`did not run: ratchet exit ${baseCode} with zero tests; nothing recorded`); return baseCode; }
 	// brook 12-10 (repo split): each released package's own tests against tonight's base.
 	const pkgs = baseCode === 0 ? await d.packages?.() ?? [] : [], pkgRed = pkgs.filter(p => p.code !== 0);
 	const code = baseCode || (pkgRed.length ? 1 : 0);
@@ -264,6 +266,8 @@ const realDeps = async () => {
 // brook 12-05: launchd starts it through the ~/.phi/live symlink, so compare real paths (a plain === silently ran nothing).
 export const isMain = (argv1, url) => { try { return realpathSync(argv1) === realpathSync(fileURLToPath(url)); } catch { return false; } };
 if (isMain(process.argv[1], import.meta.url)) {
+	// brook 12-14: a hand start was refused by test-run, yet the night recorded red and opened a quarantine PR (#18).
+	if (!fullRunAllowed()) { console.error(FULL_RUN_REFUSED); process.exit(2); }
 	const plan = nightlyPlan(); if (!plan) process.exit(1); dir = plan.dir;
 	console.log(`[nightly ${new Date().toISOString()}] ${plan.header}`);
 	let code = 1;
