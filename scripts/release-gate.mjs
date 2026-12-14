@@ -4,14 +4,17 @@
 // urgent commit skips the wait; and nothing flips (or is judged by the watch) while the machine is overloaded.
 // release.mjs --follow asks gateWhy() before it builds; "" = go ahead, else the reason (logged once per change).
 import { execFileSync } from "node:child_process";
-import { readdirSync, statSync } from "node:fs";
+import { readFileSync, readdirSync, statSync } from "node:fs";
 import { availableParallelism, homedir, loadavg } from "node:os";
 import { join } from "node:path";
 
-/** The release knobs (config `release`), defaults filled in. */
+/** The release knobs (config `release`), defaults filled in. Only this key is read and checked (like release.mjs
+ *  releasePackages): the rest of the file names keys of installed packages, unknown to the base alone. */
 export async function releaseKnobs() {
-	const { readConfig } = await import("../plugins/core/config.ts");
-	return readConfig().release;
+	const { configPath, configDefaults } = await import("../plugins/core/config.ts"), { SCHEMA } = await import("../plugins/core/config-schema.ts"), { check, merge } = await import("../plugins/core/config-nodes.ts");
+	let raw; try { raw = JSON.parse(readFileSync(configPath(), "utf8")).release; } catch {}
+	if (raw !== undefined) check(SCHEMA.fields.release, raw, "release");
+	return merge(configDefaults().release, raw);
 }
 
 /** "HH:MM" -> minutes after midnight. */
