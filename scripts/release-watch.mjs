@@ -37,7 +37,7 @@ export async function sessionsSnapshot(hub = hubOf(), runDir) {
 	const res = await fetch(`${hub.base}/api/sessions`, { headers: { authorization: `Bearer ${hub.token}` }, signal: AbortSignal.timeout(5_000) });
 	if (!res.ok) throw Error(`hub /api/sessions HTTP ${res.status}`);
 	const pids = sessionPids(runDir);
-	return (await res.json()).filter(s => !s.unregistered).map(s => ({ id: s.id, ...(pids[s.id] ? { pid: pids[s.id] } : {}) }));
+	return (await res.json()).filter(s => !s.unregistered).map(s => ({ id: s.id, ...(s.name ? { name: s.name } : {}), ...(pids[s.id] ? { pid: pids[s.id] } : {}) }));
 }
 
 /** Failed checks in a row before a roll back. */
@@ -52,6 +52,13 @@ async function pageProblem(hub) {
 	} catch (e) { return `the phone page does not load (${e.message})`; }
 }
 
+/** brook 12-14 (false rollback of 491be5cd): a session with no session file (in memory) gets a new id on every reload, in
+ *  the same process; matched by id alone it never came back. A session of `before` reports when its id or its pid does. */
+function isReporting(sessions) {
+	const ids = new Set(sessions.map(s => s.id)), pids = new Set(sessions.map(s => s.pid).filter(Boolean));
+	return s => ids.has(s.id) || (!!s.pid && pids.has(s.pid));
+}
+
 /** What is wrong now, or "": the hub answers, the page loads, and no session of `before` has been missing for `missingMs`.
  *  `missing` (id -> first seen missing, ms) carries across checks; a session back is removed from it. */
 export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = alive, missing = new Map(), now = Date.now(), missingMs = MISSING_MS }) {
@@ -59,13 +66,15 @@ export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = 
 	try { sessions = await sessionsSnapshot(hub, runDir); } catch (e) { return `the phi hub does not answer (${e.message})`; }
 	const page = await pageProblem(hub);
 	if (page) return page;
-	const ids = new Set(sessions.map(s => s.id));
+	const reporting = isReporting(sessions);
 	for (const s of before) {
-		if (ids.has(s.id) || !isAlive(s.pid)) missing.delete(s.id); // back, or exited on its own: not counted
+		if (reporting(s) || !isAlive(s.pid)) missing.delete(s.id); // back, or exited on its own: not counted
 		else if (!missing.has(s.id)) missing.set(s.id, now);
 	}
 	const lost = [...missing].filter(([, at]) => now - at >= missingMs).map(([id]) => id);
-	if (lost.length) return `${lost.length} of ${before.length} sessions not back within ${Math.round(missingMs / 60_000)} min (${lost.map(id => id.slice(0, 8)).join(", ")})`;
+	// Full ids and names: 8 characters named the wrong session (ml and tool both start 01a273bd, started the same second).
+	const label = id => { const s = before.find(b => b.id === id); return s?.name ? `${s.name} ${id}` : id; };
+	if (lost.length) return `${lost.length} of ${before.length} sessions not back within ${Math.round(missingMs / 60_000)} min (${lost.map(label).join(", ")})`;
 	return "";
 }
 

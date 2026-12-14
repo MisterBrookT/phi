@@ -17,7 +17,7 @@ import { checkOnce, watch } from "../../scripts/release-watch.mjs";
 /** A test phi hub on a spare port: /api/sessions lists `ids()`, / is the page (unless `page` is false). */
 async function hub(t, ids, { page = true } = {}) {
 	const s = createServer((req, res) => {
-		if (req.url === "/api/sessions") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify(ids().map(id => ({ id })))); }
+		if (req.url === "/api/sessions") { res.writeHead(200, { "content-type": "application/json" }); return res.end(JSON.stringify(ids().map(id => (typeof id === "string" ? { id } : id)))); }
 		if (req.url === "/" && page) { res.writeHead(200, { "content-type": "text/html" }); return res.end("<!doctype html><html><body>phi</body></html>"); }
 		res.writeHead(404); res.end();
 	});
@@ -130,4 +130,32 @@ test("under high load the watch does not judge: a hub timeout is a hold, not a r
 	assert.ok(logs.some(l => /not judging: load 40/.test(l)), logs.join("\n"));
 	// The same hub down with the load fine is a rollback.
 	assert.equal(await watch({ phiHome: h, release: b, previous: a, before, hub: down, isAlive: () => true, addFourU: i => items.push(i), ...fast }), "rolled back");
+});
+
+// brook 2026-12-14 19:41: 491be5cd was rolled back for "1 of 11 sessions not back within 2 min (01a273bd)". No session was
+// lost: `tool` (01a273bd-d2de, pid 40806) has no session file, so each reload gives it a new session id in the same
+// process (19:38 -> 01a27458-aced), and the watch matched by id only. It named 01a273bd, also the prefix of `ml`
+// (01a273bd-d291), which made `ml` look lost. Rule: a session is back when its id or its pid reports again; a
+// failure names each session in full with its name.
+test("a session that reloads under a new id in the same process is back", async t => {
+	const { writeFileSync } = await import("node:fs");
+	const runDir = mkdtempSync(join(tmpdir(), "phi-watch-run-"));
+	t.after(() => rmSync(runDir, { recursive: true, force: true }));
+	const pidFile = (pid, sessionId) => writeFileSync(join(runDir, `${pid}.json`), JSON.stringify({ pid, sessionId }));
+	const ml = "01a273bd-d291-7552-8651-b7247d024758", tool = "01a273bd-d2de-7160-835d-09d7ea4d962b", toolNew = "01a27458-aced-75c1-8e06-6818d30c9f30";
+	let ids = [{ id: ml, name: "ml" }, { id: tool, name: "tool" }];
+	const { sessionsSnapshot } = await import("../../scripts/release-watch.mjs");
+	const hubAt = await hub(t, () => ids);
+	pidFile(40785, ml); pidFile(40806, tool);
+	const b4 = await sessionsSnapshot(hubAt, runDir);
+	assert.deepEqual(b4, [{ id: ml, name: "ml", pid: 40785 }, { id: tool, name: "tool", pid: 40806 }]);
+	const missing = new Map(), at = min => ({ hub: hubAt, before: b4, runDir, missing, isAlive: () => true, now: min * 60_000, missingMs: 2 * 60_000 });
+	// tool reloads: same pid, a new session id (its pid file is rewritten on connect).
+	ids = [{ id: ml, name: "ml" }, { id: toolNew, name: "tools" }]; pidFile(40806, toolNew);
+	assert.equal(await checkOnce(at(0)), "");
+	assert.equal(await checkOnce(at(3)), "", "same pid under a new id is back");
+	// A session really gone (pid alive, nothing reports for it) is named in full, with its name.
+	ids = [{ id: toolNew, name: "tools" }];
+	assert.equal(await checkOnce(at(4)), "");
+	assert.equal(await checkOnce(at(6)), `1 of 2 sessions not back within 2 min (ml ${ml})`);
 });
