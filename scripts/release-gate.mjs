@@ -1,0 +1,73 @@
+// brook 2026-12-14 ("sessions vanish on my iPad during dev"): 6 releases in ~3 h, two rolled back on a hub timeout while
+// the Mac's load was 30-36 on 10 cores. A release flip makes every session reload and the hub hand over, so the Mac is a
+// stable channel: while brook is active, live moves at most once per `release.everyMin`; at night it moves freely; an
+// urgent commit skips the wait; and nothing flips (or is judged by the watch) while the machine is overloaded.
+// release.mjs --follow asks gateWhy() before it builds; "" = go ahead, else the reason (logged once per change).
+import { execFileSync } from "node:child_process";
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { availableParallelism, homedir, loadavg } from "node:os";
+import { join } from "node:path";
+
+/** The release knobs (config `release`), defaults filled in. Only this key is read and checked (like release.mjs
+ *  releasePackages): the rest of the file names keys of installed packages, unknown to the base alone. */
+export async function releaseKnobs() {
+	const { configPath, configDefaults } = await import("../plugins/core/config.ts"), { SCHEMA } = await import("../plugins/core/config-schema.ts"), { check, merge } = await import("../plugins/core/config-nodes.ts");
+	let raw; try { raw = JSON.parse(readFileSync(configPath(), "utf8")).release; } catch {}
+	if (raw !== undefined) check(SCHEMA.fields.release, raw, "release");
+	return merge(configDefaults().release, raw);
+}
+
+/** "HH:MM" -> minutes after midnight. */
+const mins = s => { const [h, m] = String(s).split(":").map(Number); return h * 60 + m; };
+/** True when `now` (a Date) is in the window [from, until), which may cross midnight. */
+export function inWindow(now, { from, until }) {
+	const t = now.getHours() * 60 + now.getMinutes(), a = mins(from), b = mins(until);
+	return a <= b ? t >= a && t < b : t >= a || t < b;
+}
+
+/** The load guard: the 1-min load average over `perCpu` x CPUs. -> the reason, or "". */
+export function overloaded({ load = loadavg()[0], cpus = availableParallelism(), perCpu }) {
+	return load > perCpu * cpus ? `load ${load.toFixed(1)} over ${perCpu} x ${cpus} CPUs` : "";
+}
+
+/** An urgent change: a commit subject or body, or a merged PR's label or title, with the word `urgent`. */
+export const URGENT = /\burgent\b/i;
+
+/** Why --follow must not flip now, or "". `lastFlipAt` = when live last moved (ms), `activeAt` = brook's last activity (ms). */
+export function gateWhy({ now = Date.now(), lastFlipAt = 0, activeAt = 0, urgent = false, load, cpus, knobs }) {
+	const over = overloaded({ load, cpus, perCpu: knobs.loadPerCpu });
+	if (over) return `${over}; retrying next tick`;
+	if (urgent) return "";
+	const date = new Date(now);
+	if (inWindow(date, knobs.night)) return "";
+	if (now - activeAt > knobs.activeMin * 60_000) return "";
+	const next = lastFlipAt + knobs.everyMin * 60_000;
+	if (now >= next) return "";
+	return `brook is active; live moved at ${new Date(lastFlipAt).toTimeString().slice(0, 5)}, next flip after ${new Date(next).toTimeString().slice(0, 5)} (or at night, or an urgent commit)`;
+}
+
+/** Brook's last activity: the newest write to a Pi session file (a turn writes its messages). Subagent artifacts do not count. */
+export function lastActivity(dir = join(process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent"), "sessions")) {
+	let newest = 0;
+	try {
+		for (const d of readdirSync(dir, { withFileTypes: true })) {
+			if (!d.isDirectory()) continue;
+			const sub = join(dir, d.name);
+			for (const f of readdirSync(sub)) if (f.endsWith(".jsonl")) { try { newest = Math.max(newest, statSync(join(sub, f)).mtimeMs); } catch {} }
+		}
+	} catch {}
+	return newest;
+}
+
+/** Is any change from `liveSha` (exclusive) to `sha` urgent? Commit messages first (a squash merge carries the PR title
+ *  and body), then the labels of the merged PRs (gh; a failed gh call is "not urgent"). */
+export function isUrgent({ repo, liveSha, sha, gh = args => execFileSync("gh", args, { cwd: repo, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] }) }) {
+	let log = "";
+	try { log = execFileSync("git", ["-C", repo, "log", "--format=%H%n%B", liveSha ? `${liveSha}..${sha}` : `-1`, ...(liveSha ? [] : [sha])], { encoding: "utf8", timeout: 20_000 }); } catch { return false; }
+	if (URGENT.test(log)) return true;
+	const shas = log.split("\n").filter(l => /^[0-9a-f]{40}$/.test(l)).slice(0, 20);
+	for (const c of shas) {
+		try { const prs = JSON.parse(gh(["pr", "list", "--state", "merged", "--search", c, "--json", "labels,title"]) || "[]"); if (prs.some(p => URGENT.test(p.title ?? "") || (p.labels ?? []).some(l => URGENT.test(l.name ?? "")))) return true; } catch {}
+	}
+	return false;
+}

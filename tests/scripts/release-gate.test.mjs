@@ -1,0 +1,71 @@
+// @area relay/pins @speed commit
+// brook 2026-12-14 ("sessions vanish on my iPad during dev"): 6 releases in ~3 h, each one reloading every session and
+// handing the hub over, two rolled back on a hub timeout at load 30-36 on 10 cores. Rule: the Mac is a stable channel.
+// While brook is active (a Pi session written in the last release.activeMin = 30 min) live moves at most once per
+// release.everyMin (180); at night (release.night 02:00-08:00) and when brook is away it moves freely; a commit, PR title
+// or PR label with the word `urgent` skips the wait; and nothing flips while the 1-min load is over release.loadPerCpu (2)
+// x the CPUs (retried next tick).
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { gateWhy, inWindow, isUrgent, lastActivity, URGENT } from "../../scripts/release-gate.mjs";
+
+const knobs = { everyMin: 180, activeMin: 30, night: { from: "02:00", until: "08:00" }, loadPerCpu: 2 };
+const at = (h, m = 0) => new Date(2026, 11, 14, h, m).getTime();
+const calm = { load: 3, cpus: 10, knobs };
+
+test("active brook: one flip per 3 h; away, at night or urgent: no wait", () => {
+	const now = at(15), active = now - 5 * 60_000;
+	assert.match(gateWhy({ ...calm, now, lastFlipAt: at(14), activeAt: active }), /brook is active; live moved at 14:00, next flip after 17:00/);
+	assert.equal(gateWhy({ ...calm, now, lastFlipAt: at(11, 59), activeAt: active }), "", "3 h passed");
+	assert.equal(gateWhy({ ...calm, now, lastFlipAt: at(14), activeAt: now - 31 * 60_000 }), "", "away 31 min");
+	assert.equal(gateWhy({ ...calm, now, lastFlipAt: at(14), activeAt: active, urgent: true }), "", "urgent");
+	assert.equal(gateWhy({ ...calm, now: at(3), lastFlipAt: at(2, 50), activeAt: at(2, 59) }), "", "night");
+	assert.equal(gateWhy({ ...calm, now, lastFlipAt: at(14), activeAt: active, knobs: { ...knobs, everyMin: 0 } }), "", "everyMin 0 = no limit");
+});
+
+test("over 2x the CPUs in 1-min load nothing flips, urgent or not", () => {
+	for (const urgent of [false, true]) assert.match(gateWhy({ now: at(3), load: 21, cpus: 10, knobs, urgent }), /load 21.0 over 2 x 10 CPUs; retrying next tick/);
+	assert.equal(gateWhy({ now: at(3), load: 19.9, cpus: 10, knobs }), "");
+});
+
+test("the night window may cross midnight", () => {
+	const d = (h, m) => new Date(2026, 11, 14, h, m);
+	assert.equal(inWindow(d(2, 0), knobs.night), true); assert.equal(inWindow(d(8, 0), knobs.night), false);
+	const late = { from: "23:00", until: "07:00" };
+	assert.equal(inWindow(d(23, 30), late), true); assert.equal(inWindow(d(6, 59), late), true); assert.equal(inWindow(d(12, 0), late), false);
+});
+
+test("urgent: the word in a commit, a PR title or a PR label; not inside another word", () => {
+	assert.ok(URGENT.test("fix: hub down (urgent)")); assert.ok(!URGENT.test("insurgent"));
+	const repo = mkdtempSync(join(tmpdir(), "phi-gate-repo-"));
+	try {
+		const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+		git("init", "-q"); git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
+		const base = git("rev-parse", "HEAD").trim();
+		git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "plain change");
+		const plain = git("rev-parse", "HEAD").trim();
+		const none = () => "[]";
+		assert.equal(isUrgent({ repo, liveSha: base, sha: plain, gh: none }), false);
+		assert.equal(isUrgent({ repo, liveSha: base, sha: plain, gh: () => JSON.stringify([{ title: "x", labels: [{ name: "urgent" }] }]) }), true, "a PR label");
+		assert.equal(isUrgent({ repo, liveSha: base, sha: plain, gh: () => { throw Error("offline"); } }), false, "gh failing is not urgent");
+		git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "fix the hub\n\nurgent: phone down");
+		assert.equal(isUrgent({ repo, liveSha: base, sha: git("rev-parse", "HEAD").trim(), gh: none }), true, "a commit body");
+	} finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+test("brook's activity is the newest Pi session file write", () => {
+	const dir = mkdtempSync(join(tmpdir(), "phi-gate-sessions-"));
+	try {
+		mkdirSync(join(dir, "--a--")); mkdirSync(join(dir, "--b--"));
+		writeFileSync(join(dir, "--a--", "1.jsonl"), ""); writeFileSync(join(dir, "--b--", "2.jsonl"), ""); writeFileSync(join(dir, "--b--", "x.md"), "");
+		utimesSync(join(dir, "--a--", "1.jsonl"), new Date(at(10)), new Date(at(10)));
+		utimesSync(join(dir, "--b--", "2.jsonl"), new Date(at(12)), new Date(at(12)));
+		utimesSync(join(dir, "--b--", "x.md"), new Date(at(13)), new Date(at(13)));
+		assert.equal(lastActivity(dir), at(12));
+		assert.equal(lastActivity(join(dir, "missing")), 0);
+	} finally { rmSync(dir, { recursive: true, force: true }); }
+});
