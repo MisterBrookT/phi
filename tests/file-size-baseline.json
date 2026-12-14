@@ -1,5 +1,5 @@
 {
 	"plugins/remote/hub/remote-hub.ts": 633,
 	"plugins/remote/index.ts": 537,
-	"tests/remote/flow-remote.test.mjs": 945
+	"tests/remote/flow-remote.test.mjs": 913
 }
