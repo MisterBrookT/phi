@@ -1,7 +1,10 @@
 // @area ui-phone @speed commit
+// @passes-on-base hermetic fix: the base passes under the runner preload; it failed only under plain node --test on this Mac
 // brook 2026-12-13 (inspector PR 3): "Info: Working Directory with Copy Path, Reveal in Finder, Open in VS Code (Reveal/Open
 // via a hub endpoint that runs `open -R <path>` / `code <path>` on the Mac, only for the session's own cwd)." The tabs are
 // config.json `inspector.tabs`, read and saved by GET/POST /api/inspector.
+// 12-15: hermetic under plain `node --test` too: the preload keeps this Mac's packages (a personal "Feed" tab) and config out.
+import "../../helpers/hermetic.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync } from "node:fs";
