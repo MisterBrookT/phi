@@ -76,15 +76,17 @@ test("runNightly: red and green only record the result in kv nightly (text, head
 	assert.doesNotMatch(readFileSync(join(root, "scripts/nightly.mjs"), "utf8"), /addItem/, "the night never writes 4u items");
 });
 
-// brook 11-27 (test audit step 4): the nightly quarantines files flaky twice in 7 days and says so on 4u.
-test("runNightly: newly quarantined files are recorded for the health runner", async () => {
-	const kv = new Map(), quarantined = [];
+// brook 12-14 (testing.md rule 8): a file flaky tonight is quarantined at once (not after twice in 7 days); the night hands
+// the quarantine step tonight's flaky and failed files (for the green-night count) and records what moved.
+test("runNightly: a file flaky tonight is quarantined at once and recorded for the health runner", async () => {
+	const kv = new Map(), calls = [], logs = [];
 	const code = await runNightly({ ratchet: async () => 0, results: () => [], problems: () => [], head: () => "h", commits: () => [],
-		kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: () => {},
-		quarantine: () => { quarantined.push("tests/a.test.mjs"); return ["tests/a.test.mjs"]; } });
+		flaky: () => ["tests/a.test.mjs"], kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: m => logs.push(m),
+		quarantine: (flaky, failed) => { calls.push([flaky, failed]); return { added: ["tests/a.test.mjs"], released: ["tests/b.test.mjs"] }; } });
 	assert.equal(code, 0);
-	assert.deepEqual(quarantined, ["tests/a.test.mjs"]);
+	assert.deepEqual(calls, [[["tests/a.test.mjs"], []]]);
 	assert.deepEqual(kv.get("nightly").quarantined, ["tests/a.test.mjs"]);
+	assert.match(logs.join("\n"), /out of quarantine \(green nights\): tests\/b\.test\.mjs/);
 });
 
 test("the launchd agent source runs the nightly at 04:00, nice 10, logs under ~/.phi/logs", () => {

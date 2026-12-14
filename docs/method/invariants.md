@@ -21,7 +21,7 @@ stated bounds, or by TLC on a TLA+ spec. A counterexample becomes a failing test
 | Nightly ratchet | R1 floors only go up (raise never lowers; lowering needs a dated reset) | 300 runs | `tests/scripts/flow-ratchet-props.test.mjs` | holds |
 | | R2 known failures only shrink | same | same | holds |
 | | R3 a raised config passes its own check | same | same | holds |
-| | Q1 quarantine = live files flaky 2+ times in 7 days, not listed | 10 rows, 300 runs | same | holds |
+| | Q1 a quarantined file leaves after exactly 3 green nights in a row; a bad night resets the count | 8 nights, 100 runs | same | holds |
 | Background jobs + check clock | J1 the list = started and not ended; an end wakes once; a question once per text | 30 steps, 300 runs | `phi-personal:tests/core/flow-check-clock-model.test.mjs` | holds |
 | | J2 checks only while something is open, at 30 then 60 min, then only when the agent picks; none while held | same | same | holds |
 | Session reload | L1 a reload keeps the check schedule (no check repeated or skipped) | same | same | holds (needs sources added before `session()`, as background/index.ts does) |

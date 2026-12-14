@@ -4,12 +4,15 @@
 // brook 2026-12-09 (refactor phase 5): invariants of the nightly ratchet, checked over generated configs and runs:
 //  R1 a floor only goes up: raise never lowers a number, and any lowered floor without a new dated reset is refused;
 //  R2 known failures only shrink; R3 a raised config passes its own check against the same run (no self-red);
-//  Q1 quarantine: exactly the live files flaky 2+ times in the last 7 days, not already listed.
+//  Q1 quarantine (brook 12-14): a file leaves after exactly GREEN_NIGHTS green nights in a row; any bad night resets it.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { check, fc } from "../helpers/props.mjs";
 import { lowered, raised } from "../../scripts/ratchet.mjs";
-import { toQuarantine } from "../../scripts/test-run.mjs";
+import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { GREEN_NIGHTS, nightTally, readQuarantine } from "../../scripts/quarantine.mjs";
 
 const pct = fc.integer({ min: 0, max: 1000 }).map(n => n / 10);
 const names = ["a", "b", "c"];
@@ -40,12 +43,15 @@ test("R1: a lowered floor or an added known failure is refused unless a new date
 	}));
 });
 
-test("Q1: quarantine picks exactly the files flaky twice within 7 days", () => {
-	const now = Date.parse("2026-12-09T04:00:00Z"), day = 864e5;
-	const row = fc.record({ name: fc.constantFrom("tests/core/phidb.test.mjs", "tests/core/tool.test.mjs", "tests/core/single-timer.test.mjs"), flaky: fc.boolean(), ago: fc.integer({ min: 0, max: 10 * day }) });
-	check(fc.property(fc.array(row, { maxLength: 10 }), fc.subarray(["tests/core/phidb.test.mjs"]), (rows, listed) => {
-		const got = toQuarantine(rows.map(r => ({ name: r.name, flaky: r.flaky, at: new Date(now - r.ago).toISOString() })), now, listed);
-		const want = [...new Set(rows.map(r => r.name))].filter(f => !listed.includes(f) && rows.filter(r => r.name === f && r.flaky && r.ago <= 7 * day).length >= 2).sort();
-		assert.deepEqual(got, want);
-	}));
+test("Q1: a quarantined file leaves after GREEN_NIGHTS green nights in a row; a bad night resets the count", () => {
+	check(fc.property(fc.array(fc.boolean(), { maxLength: 8 }), nights => {
+		const root = mkdtempSync(join(tmpdir(), "q1-")), file = "tests/a.test.mjs";
+		mkdirSync(join(root, "tests")); writeFileSync(join(root, file), "");
+		writeFileSync(join(root, "tests/quarantine.json"), JSON.stringify({ files: [{ file, at: "2026-12-14", why: "w" }] }));
+		let out = -1;
+		nights.forEach((bad, n) => { if (out < 0 && nightTally(bad ? [file] : [], root).released.includes(file)) out = n; });
+		const want = (() => { let r = 0; for (let n = 0; n < nights.length; n++) { r = nights[n] ? 0 : r + 1; if (r >= GREEN_NIGHTS) return n; } return -1; })();
+		assert.equal(out, want);
+		assert.equal(readQuarantine(root).files.length, want < 0 ? 1 : 0);
+	}), 100);
 });

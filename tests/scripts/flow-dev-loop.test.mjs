@@ -56,7 +56,7 @@ test("no pre-push test step: GitHub's ruleset protects main, tests run at commit
 function repo() {
 	const d = mkdtempSync(join(tmpdir(), "phi-commit-"));
 	mkdirSync(join(d, "scripts/git-hooks"), { recursive: true }); mkdirSync(join(d, "tests"));
-	for (const f of ["scripts/test-run.mjs", "scripts/test-areas.json", "scripts/git-hooks/pre-commit", "scripts/file-size.mjs", "tests/file-size-baseline.json", "eslint.config.mjs"]) copyFileSync(join(root, f), join(d, f));
+	for (const f of ["scripts/test-run.mjs", "scripts/quarantine.mjs", "scripts/test-areas.json", "scripts/git-hooks/pre-commit", "scripts/file-size.mjs", "tests/file-size-baseline.json", "eslint.config.mjs"]) copyFileSync(join(root, f), join(d, f));
 	symlinkSync(join(root, "node_modules"), join(d, "node_modules"));
 	writeFileSync(join(d, ".gitignore"), "node_modules\n");
 	const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_"))), PHI_TIMINGS: join(d, "timings.jsonl") };

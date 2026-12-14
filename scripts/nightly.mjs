@@ -17,7 +17,8 @@ import { fileURLToPath } from "node:url";
 import { bisect, failureList, failureText, prOf } from "./culprit.mjs";
 import { cleanWorktrees, repoList } from "./worktree-cleanup.mjs";
 import { parseJunit, suiteEnv } from "./ratchet.mjs";
-import { TEST_FLAGS, TIMINGS, budgetVerdict, logTiming, toQuarantine } from "./test-run.mjs";
+import { TEST_FLAGS, TIMINGS, budgetVerdict, logTiming } from "./test-run.mjs";
+import { addQuarantine, nightTally } from "./quarantine.mjs";
 
 // brook 12-05: launchd runs this from the live release (~/.phi/live, kept current by release.mjs), never the dev checkout;
 // `--repo <checkout>` names the git repo it fetches and adds worktrees from (default: the dir this file is in).
@@ -95,8 +96,10 @@ export async function runNightly(d) {
 	}
 	const flaky = d.flaky?.() ?? [];
 	if (flaky.length) d.log(`flaky: ${flaky.join(", ")}`);
-	const quarantined = d.quarantine?.() ?? []; // brook 11-27: files flaky twice in 7 days -> tests/quarantine.json
-	if (quarantined.length) d.log(`${quarantined.length} test file(s) quarantined (flaky twice in 7 days, nightly only now): ${quarantined.join(", ")}`);
+	// brook 12-14 (testing.md rule 8): a file flaky tonight is quarantined at once; 3 green nights in a row release one.
+	const { added: quarantined = [], released = [] } = d.quarantine?.(flaky, fails.map(k => k.split("\0")[0])) ?? {};
+	if (quarantined.length) d.log(`${quarantined.length} test file(s) quarantined (flaky tonight; non-blocking in the gate now): ${quarantined.join(", ")}`);
+	if (released.length) d.log(`${released.length} test file(s) out of quarantine (green nights): ${released.join(", ")}`);
 	// brook 11-27 (test audit step 8): mutation score of the pure modules (scripts/stryker.config.json), logged, no gate.
 	const mutation = d.mutation?.();
 	if (mutation != null) d.log(`mutation score ${mutation}% (stryker, pure modules; no gate)`);
@@ -197,16 +200,12 @@ const realDeps = async () => {
 		flaky: () => { try { return JSON.parse(readFileSync(join(dir, ".ratchet/last.json"), "utf8")).flaky ?? []; } catch { return []; } },
 		cleanWorktrees: () => cleanWorktrees(repoList(root)),
 		card: () => tierCardText(tierStats(timings())),
-		quarantine: () => {
-			const rows = timings();
-			const moved = toQuarantine(rows);
-			if (moved.length) {
-				const q = JSON.parse(readFileSync(join(dir, "tests/quarantine.json"), "utf8")), at = new Date().toISOString().slice(0, 10);
-				q.files.push(...moved.map(file => ({ file, at, why: "flaky twice in 7 days" })));
-				writeFileSync(join(dir, "tests/quarantine.json"), JSON.stringify(q, null, 2) + "\n");
-				try { autoMergePr({ branch: `nightly/quarantine-${at}`, title: `tests: quarantine ${moved.join(", ")} (flaky twice in 7 days)`, files: ["tests/quarantine.json"] }); } catch {}
-			}
-			return moved;
+		quarantine: (flaky, failed) => {
+			const at = new Date().toISOString().slice(0, 10);
+			const added = addQuarantine(flaky.map(file => ({ file, at, why: "flaky in the nightly (failed, then passed alone)" })), dir);
+			const { released, changed } = nightTally([...flaky, ...failed].filter(f => !added.includes(f)), dir);
+			if (added.length || changed) try { autoMergePr({ branch: `nightly/quarantine-${at}`, title: `tests: quarantine${added.length ? ` +${added.join(", ")}` : ""}${released.length ? ` -${released.join(", ")} (green nights)` : ""}${!added.length && !released.length ? " green-night counts" : ""}`, files: ["tests/quarantine.json"] }); } catch {}
+			return { added, released };
 		},
 		mutation: () => {
 			try { execFileSync("nice", ["-n", "15", join(dir, "node_modules/.bin/stryker"), "run", "scripts/stryker.config.json"], { cwd: dir, stdio: "inherit", timeout: 3_600_000 }); } catch { return null; }
