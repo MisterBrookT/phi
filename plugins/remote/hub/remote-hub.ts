@@ -44,7 +44,8 @@ export interface RemoteSnapshot {
   /** True when the name is a Pi session name, not the fallback folder name. */
   /** parent: the session that started this one (core/session-parent.ts); the page nests it there (brook 12-11). */
   /** role: the agent role (PHI_AGENT); run: the workflow run it works for (PHI_RUN's run id first); the board shows both. */
-  named?: boolean; parent?: string; role?: string; run?: string;
+  /** pid: the Pi process; a session with no session file keeps it across /reload while its id changes (groups.ts relinkParents). */
+  named?: boolean; parent?: string; role?: string; run?: string; pid?: number;
   cwd: string;
   busy: boolean;
   /** A question tool call waiting for Brook; answerable from the phone. */
@@ -310,7 +311,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const ctx: HubContext = {
     publish: (event, data) => publish(event, data),
     notify: message => { if (push) notifyPhones(message); },
-    liveSessions: () => [...sessions.values()].map(({ id, name, cwd, busy, parent, waiting, question, todos, role, run }) => ({ id, name, cwd, busy, parent, waiting, todos, asks: question?.question, role, run })),
+    liveSessions: () => [...sessions.values()].map(({ id, name, cwd, busy, pid, parent, waiting, question, todos, role, run }) => ({ id, name, cwd, busy, ...(Number.isInteger(pid) && pid! > 0 ? { pid } : {}), parent, waiting, todos, asks: question?.question, role, run })),
     queue: (sid, text) => {
       const live = sessions.get(sid);
       if (!live) return false;

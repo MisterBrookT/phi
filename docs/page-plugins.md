@@ -30,28 +30,31 @@ on reload); chat tabs are a list in the page layout (`/api/term/ui`, key `chats`
 
 Both pages draw their sidebar from one model, `sideModel(items, config, {collapsed, board})` in `core/js/07-side-model.ts`
 (brook 12-13): it returns header rows and session rows; each page only draws them. The board (`GET /api/groups`, event
-`groups`, `plugins/remote/hub/groups.ts`) is its data: parents (brook's drag included), roles, runs, todos.
+`groups`, `plugins/remote/hub/groups.ts`) is its data: parents (brook's drag included), roles, runs, needs-you. No todos on rows or the board: the todo bar and the
+inspector's Todo section show them (brook 12-14). A session that comes back under a new id (no session file, a `/reload`)
+keeps its links: same pid, or the one new session with its name and cwd (`relinkParents`; phi.db kv `session-parents`,
+`session-seen`).
 
 | Field | Meaning |
 |---|---|
 | `id`, `label` | the config's name; `label` shows in the new page's group menu under Sidebar |
 | `pages` | `['v1']`, `['v2']` or both (absent = both) |
 | `default` | used when nothing is picked (new page: `ui.side`; today's page: `localStorage.phiSide`) |
-| `levels` | `[{key(item, x), header?(key, items, x)}]`: one header per key in first-seen order, nested level by level; a null key = no header; `header` gives a label or `{label, parts}` |
+| `levels` | `[{key(item, x), header?(key, items, x), head?}]`: one header per key in first-seen order, nested level by level; a null key = no header; `header` gives a label or `{label, parts}`. `head: true`: the key is a session id and that session's row is the header (drawn once, `row.head`, a drop target; its group's rows at depth 1); rows with a null key come after every group |
 | `nest` | `true` or `(item, x) => bool`: a row sits under the row of the session it names as parent, collapsible |
-| `parts` | row parts in order: the page's own (`icon`, `name`, `count`, `busy`) and data parts the model fills from the board (`role`, `run` = `build: review 2/3`, `todo` = `todo 3/9`, `asks`), or a function `(item, x) => text` |
+| `parts` | row parts in order: the page's own (`icon`, `name`, `count`, `busy`) and data parts the model fills from the board (`role`, `run` = `build: review 2/3`, `asks`), or a function `(item, x) => text` |
 | `sort(a, b, x)`, `filter(item, x)` | order and keep (e.g. hide finished subagents) |
 
 `x` is `{board, info(item), parentId(item), runs(item)}`. phi's own configs are today's look: the new page's By Project / By
 Date headers with workers nested (`SIDE_PHI`, `term/script/02-model.ts`), today's page one flat list with project headers in the
-Mac app (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). Dragging a session row (`data-session`) onto a group header (`data-group`) sets
+Mac app (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). Dragging a session row (`data-session`) onto a group header or a head row (`data-group`) sets
 its parent: `POST /api/groups/parent {session, parent}` (`sideGroupDrop`).
 
 ## Board tab
 
 The inspector's Board tab (today's page: section `board`, in the default tabs Info, Board, Files; the new page: the details
 view `board`) shows the selected session's group as a tree: its meta session, the sessions under it, each session's runs
-and their running subagents, with roles, run states, todos, and what waits on brook first. One renderer for both pages,
+and their running subagents, with roles, run states, and what waits on brook first. One renderer for both pages,
 `boardTree` / `boardTreeHtml` in `core/js/07b-board-tree.ts`, styled by `core/css/07-board-tree.ts`. A plain terminal tab shows
 every group.
 

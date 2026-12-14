@@ -83,7 +83,7 @@ body.hide-side.hide-details #app{grid-template-columns:0 0 1fr 0 0}body.hide-sid
 /* brook 12-13 (shared sidebar model): data parts (role, run state, todo n/m) small and quiet; a group header under a dragged session shows where it lands. */
 .row .part,.ghead .part{flex:0 1 auto;min-width:0;max-width:45%;font-size:var(--ui-header);font-weight:400;color:var(--faint);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row .title{min-width:3.5em}.row:has(.part) .title{flex:0 1 auto}.row .part~.badge{margin-left:auto}.ghead .part{margin-left:auto}
 #dbody .board-tree{font-size:var(--ui-font-sm)}/* the Board tab (core/css/07-board-tree.ts) in the details panel type */
-.ghead.drop-in{color:var(--text);box-shadow:inset 0 0 0 1px var(--accent);border-radius:var(--tab-radius)}
+.ghead.drop-in,.row.head.drop-in{color:var(--text);box-shadow:inset 0 0 0 1px var(--accent);border-radius:var(--tab-radius)}
 .rename{flex:1;min-width:0;font:inherit;color:var(--text);background:var(--field-background);border:var(--tab-active-border);border-radius:5px;padding:2px 5px;outline:none}
 /* Details panel, measured on otty-beautiful.png: its tab strip is the window's top strip; text 17 px in, values 20 px from the right. */
 #details{grid-area:details;grid-row:1 / 4;display:flex;flex-direction:column;min-width:0;overflow:hidden;padding:var(--details-pad);color:var(--muted);background:var(--details-background);border-left:var(--details-border)}

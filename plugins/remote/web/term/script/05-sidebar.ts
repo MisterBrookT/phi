@@ -10,7 +10,7 @@ function sideRender(){
     if(r.kind==='header'){d.className='ghead'+(r.collapsed?' collapsed':'');d.dataset.group=r.id;d.innerHTML='<span class="chev">'+svg('chevron-right',10)+'</span><span>'+esc(r.label)+'</span>'+(r.parts||[]).map(sidePartHtml).join('');d.onclick=()=>sideToggle(r.key);return d}
     const t=r.item,attention=!t.running&&t.id!==act&&t.doneAt>(ui.seen[t.id]||0);
     d.className='row'+(t.id===act?' on':'')+(r.depth?' child':'')+(t.outside?' outside':'');d.draggable=!t.outside||!!t.session;d.dataset.id=t.id;d.style.setProperty('--depth',r.depth);
-    if(t.session)d.dataset.session=t.session.id;
+    if(t.session)d.dataset.session=t.session.id;if(r.head){d.dataset.group=r.group;d.classList.add('head')}
     d.title=t.outside?'Running outside this page: open it here':'';
     const part={icon:()=>KIND_ICONS[t.kind]?'<span class="kind-ic">'+svg(KIND_ICONS[t.kind],14)+'</span>':'',name:()=>'<span class="title">'+esc(tabTitle(t,ui))+'</span>',
       busy:()=>t.running?'<span class="badge spin" title="Running"></span>':attention?'<span class="badge dot" title="Finished"></span>':''};

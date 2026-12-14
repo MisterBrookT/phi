@@ -8,5 +8,5 @@ export default String.raw`.list{display:flex;flex-direction:column;width:min(340
 /* brook 12-13 (shared sidebar model, core/js/07-side-model.ts): a row's data parts (role, run state, todo n/m) are small and quiet; a nested row steps in; a group header under a dragged session shows where it lands. */
 #sessions .part{flex:0 1 auto;min-width:0;font-size:var(--size-sm);font-weight:400;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#sessions .row-group .part{margin-left:6px}
 #sessions .row-group{font-size:var(--size-sm);font-weight:600;color:var(--muted);padding:8px 10px 2px}
-#sessions .row-wrap.child{margin-left:calc(var(--depth,0) * 14px)}#sessions .row-group.drop-in{color:var(--text);box-shadow:inset 0 0 0 1px var(--accent);border-radius:var(--tab-radius)}
+#sessions .row-wrap.child{margin-left:calc(var(--depth,0) * 14px)}#sessions .row-group.drop-in,#sessions .row-wrap.head.drop-in{color:var(--text);box-shadow:inset 0 0 0 1px var(--accent);border-radius:var(--tab-radius)}
 `;
