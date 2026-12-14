@@ -8,12 +8,13 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 const HERMETIC = new URL("../helpers/hermetic.mjs", import.meta.url).pathname;
 const RUNNER = new URL("../../scripts/test-run.mjs", import.meta.url).pathname;
 const SPIN_S = 8;
-const alive = pid => { try { process.kill(pid, 0); return true; } catch { return false; } };
+// A zombie (killed, not yet reaped: on a Linux CI runner the orphan's new parent may never reap it) counts as dead.
+const alive = pid => { try { process.kill(pid, 0); } catch { return false; } const st = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim(); return !!st && !st.startsWith("Z"); };
 const waitFor = async (ok, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (ok()) return true; await new Promise(r => setTimeout(r, 50)); } return ok(); };
 // A test file that writes its pid and then starves its own event loop (a microtask loop, like the groups read loop).
 const spinFile = () => {
