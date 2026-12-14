@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-14
 
+- Nightly pi bump (brook 12-14): tried on a red night too, judged only on tests green on main before the bump (tests already red never count against pi). Test: `tests/scripts/nightly.test.mjs`.
 - Phi is open source (brook 12-14): github.com/MisterBrookT/phi is public, one squashed commit of b5b06377 with the noreply author; the old private repo with its full history is MisterBrookT/phi-history (archived, Actions off, local branches parked under `parked/*`). Before it: Kaji left `apps/` (it lives in github.com/MisterBrookT/kaji, which got phi's newer files in kaji#86), a synthetic name in the files fixture, and `tests/flow-no-private-names.test.mjs` guards brook's Chinese name, Kaji, the 4u prompt, WeChat groups and seed lines. `scripts/publish-public.mjs` is removed (its job is done). phi-personal pins the base over https.
 
 ## 2026-12-13
