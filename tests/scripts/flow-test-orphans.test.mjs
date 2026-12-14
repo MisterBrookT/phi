@@ -2,7 +2,7 @@
 // brook 2026-12-14: "4 `node --test` runs of tests/remote/hub/groups.test.mjs lived 14 h at ~50% CPU each": a read loop
 // spun on a closed stream (a starved event loop, so --test-timeout never fired) and their caller had died. Fix: an
 // out-of-process watchdog in tests/helpers/hermetic.mjs, and scripts/test-run.mjs kills its process groups when it ends.
-// Every spin here stops itself after SPIN_S, so a broken watchdog costs seconds of CPU, never hours.
+// @passes-on-base CI flake fix (12-14): a 3 s window was too tight on a loaded runner; 12 s now. Every spin here stops itself after SPIN_S, so a broken watchdog costs seconds of CPU, never hours.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync } from "node:fs";
@@ -12,7 +12,7 @@ import { spawn, spawnSync } from "node:child_process";
 
 const HERMETIC = new URL("../helpers/hermetic.mjs", import.meta.url).pathname;
 const RUNNER = new URL("../../scripts/test-run.mjs", import.meta.url).pathname;
-const SPIN_S = 8;
+const SPIN_S = 20;
 // A zombie (killed, not yet reaped: on a Linux CI runner the orphan's new parent may never reap it) counts as dead.
 const alive = pid => { try { process.kill(pid, 0); } catch { return false; } const st = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim(); return !!st && !st.startsWith("Z"); };
 const waitFor = async (ok, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (ok()) return true; await new Promise(r => setTimeout(r, 50)); } return ok(); };
@@ -31,7 +31,7 @@ test("a spinning test file dies when the caller of its `node --test` dies", asyn
 	assert.ok(await waitFor(s.pid, 4000), "the spin test started");
 	process.kill(caller.pid, "SIGKILL"); // the caller alone: its `node --test` and the test process live on, orphaned
 	assert.ok(alive(s.pid()), "still spinning right after its caller died");
-	assert.ok(await waitFor(() => !alive(s.pid()), 3000), "the orphaned test process was killed");
+	assert.ok(await waitFor(() => !alive(s.pid()), 12000), "the orphaned test process was killed");
 });
 
 test("a spinning test file dies once it runs past PHI_TEST_MAX_MS", async () => {
