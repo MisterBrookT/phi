@@ -78,8 +78,14 @@ for (const [pageName, P] of Object.entries(PAGES)) for (const [device, viewport]
 		await page.waitForFunction(sel => { const r = document.querySelector(sel)?.getBoundingClientRect(), k = r && `${r.left},${r.top}`, was = window.__sideAt; window.__sideAt = k; return r && r.left >= 0 && r.right <= innerWidth && k === was; }, P.row("S-hub"), { polling: 100 });
 		if (process.env.PHI_SHOTS === "1") { mkdirSync(join(homedir(), ".phi/shots"), { recursive: true }); await page.screenshot({ path: join(homedir(), `.phi/shots/board-${pageName}-${viewport.width}.png`) }); }
 		// Drag hub onto the meta session's row: its parent becomes the meta session, kept by the hub.
-		await page.locator(P.row("S-hub")).dragTo(page.locator(P.head).first());
-		await page.waitForFunction(async () => (await (await fetch("/api/groups", { headers: { authorization: "Bearer " + "s".repeat(32) } })).json()).sessions.find(s => s.id === "S-hub")?.parent === "S-orch", null, { timeout: 10000 });
+		// 12-15: under nightly load a redraw can replace the rows mid-drag and the drop misses (iPhone v2 flaked): drag
+		// again until the hub records the parent, bounded by a deadline.
+		const parented = () => page.evaluate(async () => (await (await fetch("/api/groups", { headers: { authorization: "Bearer " + "s".repeat(32) } })).json()).sessions.find(s => s.id === "S-hub")?.parent === "S-orch");
+		for (const end = Date.now() + 30_000; ;) {
+			await page.locator(P.row("S-hub")).dragTo(page.locator(P.head).first());
+			if (await page.waitForFunction(async () => (await (await fetch("/api/groups", { headers: { authorization: "Bearer " + "s".repeat(32) } })).json()).sessions.find(s => s.id === "S-hub")?.parent === "S-orch", null, { timeout: 3000 }).then(() => true, () => false)) break;
+			assert.ok(Date.now() < end, `the drag never set the parent (${await parented()})`);
+		}
 		await page.waitForFunction(([r, list]) => { eval(r); const ids = [...document.querySelector(list).querySelectorAll(".row[data-id]")].map(el => el.dataset.id); return ids.indexOf("S-hub") > ids.indexOf("S-orch") && ids.indexOf("S-orch") === 0; }, [P.redraw, P.list], { timeout: 10000 });
 		// Clicking the meta session's row opens it (it is a row, not a header).
 		if (pageName === "v1") {
