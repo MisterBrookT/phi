@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base test audit 2026-12-14: waits for the queued /model pick and the status line (CI flake fix, same behaviour)
 // Phone "/commands" (brook 11-27, test audit step 5: flow-code-slash, flow-model-slash and flow-phone-commands merged; one
 // browser per file, one case per layout).
 // brook 11-09 (iPad): typed "/talk" and it went to the 4u chat as a normal message ("that's bad").
@@ -99,14 +100,15 @@ for (const width of [402,1180,1920]) test(`/model keyboard command at ${width}`,
  let picked; for (let i=0;i<30;i++){picked=await(await fetch(base+'/agent/s1/next?wait=0',{headers})).json(); if(JSON.stringify(picked).includes('"action"')) break; await new Promise(r=>setTimeout(r,100));}
  assert.match(JSON.stringify(picked), /"action":"model","value":"phi-codex\/gpt-6.1-sol"/);
  await page.fill('#input','/login'); await page.locator('#input').press('Enter');
- assert.match(await page.locator('#composerStatus').textContent(), /requires the Mac terminal/);
+ // test audit 2026-12-14: wait for the status line and the queued pick (read at once they raced the page, as #8 found for the click).
+ await page.waitForFunction(()=>/requires the Mac terminal/.test(document.getElementById('composerStatus').textContent));
  assert.equal(await page.inputValue('#input'),'/login');
  await page.fill('#input','/model phi-codex/gpt-6.1-sol'); await page.locator('#input').press('Enter');
  await page.waitForFunction(()=>document.getElementById('input').value==='');
- const explicit=await(await fetch(base+'/agent/s1/next?wait=0',{headers})).json();
+ let explicit; for (let i=0;i<30;i++){explicit=await(await fetch(base+'/agent/s1/next?wait=0',{headers})).json(); if(JSON.stringify(explicit).includes('"action"')) break; await new Promise(r=>setTimeout(r,100));}
  assert.match(JSON.stringify(explicit), /"action":"model","value":"phi-codex\/gpt-6.1-sol"/);
  await page.fill('#input','/model nonexistent'); await page.locator('#input').press('Enter');
- assert.match(await page.locator('#composerStatus').textContent(), /Unknown model/);
+ await page.waitForFunction(()=>/Unknown model/.test(document.getElementById('composerStatus').textContent));
  assert.equal(await page.inputValue('#input'),'/model nonexistent');
  const got=await(await fetch(base+'/agent/s1/next?wait=0',{headers})).json();
  assert.ok(!JSON.stringify(got).includes('/model'),'picker is local, no TUI command sent');
