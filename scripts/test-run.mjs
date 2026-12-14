@@ -30,6 +30,7 @@ import { readFileSync, readdirSync, existsSync, appendFileSync, mkdirSync, mkdte
 import { join, dirname } from "node:path";
 import { homedir, availableParallelism, freemem, tmpdir, setPriority } from "node:os";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
+import { quarantinedFiles } from "./quarantine.mjs";
 
 const root = join(import.meta.dirname, "..");
 const cfg = JSON.parse(readFileSync(join(root, "scripts/test-areas.json"), "utf8"));
@@ -50,17 +51,9 @@ export function tagsOf(file) {
   return m ? { area: m[1], speed: m[2], mac: /@mac\b/.test(head), nightly: m[2] === "nightly", realWorld: /@real\b/.test(head), deploy: /@deploy\b/.test(head) } : undefined;
 }
 
-// brook 11-27 (test audit step 4): a file flaky twice in 7 days goes to tests/quarantine.json ({files: [{file, at, why}]}):
-// out of every tier and area run (like @nightly), still in the nightly full run. Remove the entry once it is fixed.
-export const QUARANTINE = join(root, "tests/quarantine.json");
-export const quarantined = () => { try { return JSON.parse(readFileSync(QUARANTINE, "utf8")).files.map(f => f.file); } catch { return []; } };
-/** Files with 2+ flaky rows in the 7 days before `now`, not already in `listed`. */
-export function toQuarantine(rows, now = Date.now(), listed = quarantined()) {
-  const n = new Map();
-  for (const r of rows) if (r.flaky && now - Date.parse(r.at) <= 7 * 864e5) n.set(r.name, (n.get(r.name) ?? 0) + 1);
-  const live = f => { try { return !tagsOf(f)?.nightly; } catch { return false; } }; // gone or already nightly-only: skip
-  return [...n].filter(([f, c]) => c >= 2 && !listed.includes(f) && live(f)).map(([f]) => f).sort();
-}
+// brook 12-14 (testing.md rule 8): a file flaky once (in the gate or the nightly) is in tests/quarantine.json
+// (scripts/quarantine.mjs): out of local tier and area runs, still in the PR gate (non-blocking) and the nightly.
+export const quarantined = () => quarantinedFiles(root);
 
 export const TIERS = ["commit", "pr", "nightly"];
 // brook 2026-12-03 (test tiers): the only four numbers. Wait-time budget per run (whole-tier wall time) and a
@@ -72,8 +65,8 @@ export const BUDGET = { commitMs: 10_000, prMs: 300_000, nightlyMs: 3_600_000, h
 export const TEST_FLAGS = ["--test-force-exit", `--test-timeout=${BUDGET.hangMs}`];
 /** `tier` = the files that run in that tier (commit; pr = commit + pr; nightly = all); `deploy` = the deploy set.
  * Nightly files only in the nightly tier. */
-export function filesFor({ tier, deploy, areas, ci } = {}) {
-  const q = quarantined(), upto = tier ? TIERS.slice(0, TIERS.indexOf(tier) + 1) : TIERS;
+export function filesFor({ tier, deploy, areas, ci, withQuarantined } = {}) {
+  const q = withQuarantined ? [] : quarantined(), upto = tier ? TIERS.slice(0, TIERS.indexOf(tier) + 1) : TIERS;
   return allTests().filter(f => { const t = tagsOf(f); return t && (tier === "nightly" || !t.nightly) && !q.includes(f) && upto.includes(t.speed) && (!deploy || t.deploy) && (!areas || areas.includes(t.area)) && !(ci && t.mac); });
 }
 // brook 2026-12-03 (dev loop): the full suite runs only in the nightly job, which launchd starts with XPC_SERVICE_NAME =
@@ -81,9 +74,10 @@ export function filesFor({ tier, deploy, areas, ci } = {}) {
 export const NIGHTLY_JOB = "dev.brook.phi-nightly";
 export const FULL_RUN_REFUSED = "full run is nightly only; npm run check runs the tests your change touches";
 export const fullRunAllowed = (env = process.env) => env.XPC_SERVICE_NAME === NIGHTLY_JOB;
-/** Is this run refused here? --tier nightly: outside the nightly; --tier pr: on the Mac outside the nightly (CI is Linux). */
+/** Is this run refused here? --tier nightly: outside the nightly; --tier pr: on the Mac outside the nightly (CI is Linux).
+ *  --list only prints, so it is never refused. */
 export const refused = (o, { env = process.env, platform = process.platform } = {}) =>
-  !fullRunAllowed(env) && (o.tier === "nightly" || (o.tier === "pr" && platform === "darwin"));
+  !fullRunAllowed(env) && !o.list && (o.tier === "nightly" || (o.tier === "pr" && platform === "darwin"));
 /** Lower this process (and what it starts later): nice 15, so the hub stays responsive. brook 2026-12-06: no
  * `taskpolicy -b`; it pins work to efficiency cores even on an idle Mac. */
 export function yieldToHub(pid = process.pid) {
@@ -152,18 +146,19 @@ export const PAGE_AREAS = ["ui-phone", "relay/pins"];
 const WEBKIT = /\bwebkit\b/;
 export function pageSelection(changed, isPageInput, { ci = true } = {}) {
   if (!changed.some(p => isPageInput(p))) return [];
-  return filesFor({ tier: "pr", ci }).filter(f => (PAGE_TESTS.test(f) || PAGE_AREAS.includes(tagsOf(f).area)) && usesBrowser(f) && !WEBKIT.test(readFileSync(join(root, f), "utf8")));
+  return filesFor({ tier: "pr", ci, withQuarantined: ci }).filter(f => (PAGE_TESTS.test(f) || PAGE_AREAS.includes(tagsOf(f).area)) && usesBrowser(f) && !WEBKIT.test(readFileSync(join(root, f), "utf8")));
 }
 
 // brook 2026-12-10: "Any PR that adds or changes a test file must run the repo-wide meta tests (test-tags, file-size,
 // tiers) in CI." #210's unknown `@area core` passed CI: flow-test-tags looks like a browser file to --no-browser.
-export const META = ["tests/scripts/flow-test-tags.test.mjs", "tests/scripts/file-size.test.mjs", "tests/scripts/tiers.test.mjs", "tests/scripts/flow-tier-names.test.mjs"];
+export const META = ["tests/scripts/flow-test-tags.test.mjs", "tests/scripts/ratchet.test.mjs", "tests/scripts/file-size.test.mjs", "tests/scripts/tiers.test.mjs", "tests/scripts/flow-tier-names.test.mjs"];
 export const metaSelection = changed => changed.some(p => TEST.test(p) && p.startsWith("tests/")) ? META : [];
 
 const git = args => execFileSync("git", args, { cwd: root, encoding: "utf8", env: gitEnv() });
 const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_")));
 /** The merge base with origin/main ($PHI_BASE on CI); a missing origin/main fails, naming it. */
-export const mergeBase = () => process.env.PHI_BASE || git(["merge-base", "origin/main", "HEAD"]).trim();
+let baseArg; // --base <sha> (CI: the PR's base; a flag, not env, so the tests' own git runs never see it)
+export const mergeBase = () => baseArg || process.env.PHI_BASE || git(["merge-base", "origin/main", "HEAD"]).trim();
 /** Paths changed since the merge base: commits, uncommitted edits and new untracked files. */
 /** brook 2026-12-09: the commit moment's change = staged + unstaged edits vs HEAD + new untracked files (not the branch). */
 const changedNow = () => [...new Set([...git(["diff", "--name-only", "HEAD"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))];
@@ -171,7 +166,8 @@ const changedPaths = () => [...new Set([...git(["diff", "--name-only", mergeBase
 
 // ---- brook 11-10: hard to misuse, timed, budgeted ----
 const HINT = "did you mean --tier commit?";
-const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--check": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--meta": 0, "--shard": 1 };
+const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--check": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--meta": 0, "--shard": 1, "--affected": 0, "--flaky-out": 1, "--base": 1 };
+const WHAT = ["tier", "deploy", "area", "check", "base-check", "slowest", "page", "meta"];
 /** Strict CLI parsing: a positional or unknown argument throws (`test-run.mjs fast` once ran all ~317 files and hung). */
 export function parseArgs(argv) {
   const o = {};
@@ -183,7 +179,7 @@ export function parseArgs(argv) {
   }
   if (o.tier && !TIERS.includes(o.tier)) throw Error(`unknown tier "${o.tier}": ${HINT}`);
   if (o.area) for (const a of o.area.split(",")) if (!AREAS.includes(a)) throw Error(`unknown area "${a}" (areas: ${AREAS.join(", ")})`);
-  if (!o.tier && !o.deploy && !o.area && !o.check && !o["base-check"] && !o.slowest && !o.page && !o.meta) throw Error(`say what to run: ${HINT}`);
+  if (!WHAT.some(k => o[k])) throw Error(`say what to run: ${HINT}`);
   return o;
 }
 
@@ -197,6 +193,16 @@ export function shardOf(files, spec, seconds = {}) {
     const k = load.indexOf(Math.min(...load)); load[k] += seconds[f] ?? 1; part[k].push(f);
   }
   return part[i - 1];
+}
+
+/** brook 12-14 (testing.md rule 8, "one flaky test must not block everyone"): the gate's policy for a failing file.
+ *  A file the change touched (its own test file) must pass: no rerun. Any other file was green on the base (main takes
+ *  only green gates), so it gets one rerun alone; a pass = flaky (quarantined at once, the gate passes), two fails = red.
+ *  Quarantined files run too, reported, never blocking, killed at QUARANTINED_HANG_MS instead of the hang timeout. */
+export const QUARANTINED_HANG_MS = 60_000;
+export function gatePolicy(changed, listed = quarantined()) {
+  const own = new Set(changed.filter(p => TEST.test(p)));
+  return { rerun: f => !own.has(f), nonBlocking: listed.filter(f => !own.has(f)) };
 }
 
 /** brook 12-09: hosted 2-core shards swing ~2x on the same sha, so drift there only warns. */
@@ -259,8 +265,9 @@ const usageArgs = () => existsSync(USAGE) ? ["--import", USAGE] : [];
 /** Run each file in its own `node --test` process, `jobs` at a time (browser files `browserJobs` at a time); a file over
  * `timeoutMs` (the hang timeout) is killed and fails by name. A failed file is rerun once alone: a pass then makes it
  * flaky, not failed. Rows carry wall ms, CPU ms and peak RSS MB. */
-export async function runFiles(files, { cwd = root, timeoutMs = BUDGET.hangMs, jobs = Math.max(2, availableParallelism() - 1), browserJobs = BROWSER_JOBS, rerun = true, log = TIMINGS, print = s => process.stdout.write(s + "\n"), freeMb } = {}) {
-  const rows = [], first = [];
+export async function runFiles(files, { cwd = root, timeoutMs = BUDGET.hangMs, jobs = Math.max(2, availableParallelism() - 1), browserJobs = BROWSER_JOBS, rerun = true, nonBlocking = [], log = TIMINGS, print = s => process.stdout.write(s + "\n"), freeMb } = {}) {
+  const rows = [], first = [], again = typeof rerun === "function" ? rerun : () => rerun;
+  const hangMs = file => nonBlocking.includes(file) ? Math.min(timeoutMs, QUARANTINED_HANG_MS) : timeoutMs;
   const { reserve, release } = memoryGate(freeMb);
   const tmp = mkdtempSync(join(tmpdir(), "phi-usage-"));
   let seq = 0;
@@ -270,23 +277,31 @@ export async function runFiles(files, { cwd = root, timeoutMs = BUDGET.hangMs, j
     if (p.pid) liveGroups.add(p.pid); guard();
     let out = "", timedOut = false;
     p.stdout.on("data", d => out += d); p.stderr.on("data", d => out += d);
-    const t = setTimeout(() => { timedOut = true; try { process.kill(-p.pid, "SIGKILL"); } catch {} }, timeoutMs);
+    const t = setTimeout(() => { timedOut = true; try { process.kill(-p.pid, "SIGKILL"); } catch {} }, hangMs(file));
     p.on("close", code => { clearTimeout(t); liveGroups.delete(p.pid); done({ file, ms: Date.now() - t0, ok: code === 0 && !timedOut, timedOut, out, ...readUsage(usage) }); });
   });
   const pool = (list, n, needMb) => { const q = [...list]; return Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => { while (q.length) { const f = q.shift(); await reserve(needMb); const r = await one(f).finally(() => release(needMb)); if (r.ok) rows.push(row(r)); else first.push(r); } })); };
   const browser = files.filter(f => isBrowserTest(f)), rest = files.filter(f => !browser.includes(f));
   await Promise.all([pool(rest, jobs, MEM_FILE_MB), pool(browser, browserJobs, MEM_BROWSER_MB)]);
-  const failed = [], flaky = [], timedOut = [];
-  for (const f of first) { // alone, one at a time; the PR gate (rerun: false) takes the first result
-    const r = rerun ? await one(f.file) : f;
-    if (r.ok) { flaky.push(f.file); rows.push(row(r, { flaky: true })); print(`FLAKY ${f.file}: failed in the batch (${f.timedOut ? "timed out" : `${f.ms} ms`}), passed alone`); continue; }
+  const failed = [], flaky = [], timedOut = [], reported = [], why = {};
+  for (const f of first) { // alone, one at a time; `rerun` false (or false for this file) takes the first result
+    // brook 12-14: a quarantined file still runs in the gate; its failure is reported, never blocking.
+    if (nonBlocking.includes(f.file)) { reported.push(f.file); rows.push(row(f, { ok: false })); print(`QUARANTINED ${f.file} failed (not blocking; tests/quarantine.json)`); continue; }
+    const r = again(f.file) ? await one(f.file) : f;
+    if (r.ok) { flaky.push(f.file); why[f.file] = failureLine(f.out, f.timedOut, f.ms); rows.push(row(r, { flaky: true })); print(`FLAKY ${f.file}: failed in the batch (${f.timedOut ? "timed out" : `${f.ms} ms`}), passed alone`); continue; }
     if (r.timedOut) timedOut.push(f.file);
     failed.push(f.file); rows.push(row(f, { ok: false }));
     print(r.timedOut ? `FAIL ${f.file}: timed out after ${timeoutMs / 1000} s (a hang)` : `FAIL ${f.file} (${r.ms} ms)\n${r.out.split("\n").filter(Boolean).slice(-40).join("\n")}`);
   }
   logTiming(rows, log);
   rmSync(tmp, { recursive: true, force: true });
-  return { ok: !failed.length, failed, flaky, timedOut, rows };
+  return { ok: !failed.length, failed, flaky, timedOut, reported, why, rows };
+}
+/** The line that says why a file failed: the first assertion or error message in its output. */
+export function failureLine(out = "", timedOut = false, ms = 0) {
+  if (timedOut) return `timed out after ${Math.round(ms / 1000)} s`;
+  const lines = out.split("\n").map(l => l.trim()).filter(Boolean);
+  return (lines.find(l => /^(AssertionError|Error|TypeError|ReferenceError)\b|^error:|\bERR_[A-Z_]+\b/.test(l)) ?? lines.find(l => /^not ok\b|✖/.test(l)) ?? "failed").slice(0, 200);
 }
 
 // ---- brook 2026-12-03 (test tiers): one rule for every tier's wall time ----
@@ -386,6 +401,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     process.exit(0);
   }
   if (refused(o)) { console.error(FULL_RUN_REFUSED); process.exit(2); }
+  baseArg = o.base;
   // brook 2026-12-03 (dev loop): one base check for the commit moment and CI: each new or changed test file runs
   // against the merge base's code (a temp git worktree) and must fail there.
   if (o["base-check"]) process.exit(await baseCheck() ? 0 : 1);
@@ -409,7 +425,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const { RELAY_INPUTS } = await import("../plugins/remote/transports/cloudflare/index.ts");
     files = pageSelection(changedPaths(), p => RELAY_INPUTS.test(p), { ci });
     if (!files.length) { console.error("no page input changed: no page browser tests"); process.exit(0); }
-  } else files = filesFor({ tier: o.tier, deploy: o.deploy, areas: o.area?.split(","), ci });
+  } else files = filesFor({ tier: o.tier, deploy: o.deploy, areas: o.area?.split(","), ci, withQuarantined: o.affected });
+  // brook 12-14 (testing.md, the pr row): the gate runs the files the diff can affect (scripts/test-select.mjs); the whole
+  // tier only when a shared foundation changed. The quarantined files among them run non-blocking.
+  const changed = o.affected ? changedPaths() : [];
+  if (o.affected) { const { affected } = await import("./test-select.mjs"); const a = affected(changed, files); console.log(`affected: ${a.files.length} of ${files.length} files${a.all ? ` (whole tier: ${a.why.values().next().value})` : ""}`); files = a.files; }
   if (o.area && !o.tier) files = files.filter(f => tagsOf(f).speed !== "nightly");
   // brook 2026-12-02 (test cost): the PR gate runs the pr files that need no browser; browser files stay on dispatch
   // (`slow` input) and the nightly.
@@ -424,7 +444,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // Every file in its own process, killed at the hang timeout; failures rerun alone (not in CI).
   // Deploy: node --test 4 at a time (inside the deploy gate's own limit).
   const r = o.deploy ? (() => { const s = spawnSync(process.execPath, [...(existsSync(HERMETIC) ? ["--import", HERMETIC] : []), ...TEST_FLAGS, "--test", "--test-concurrency=4", ...files], { cwd: root, env: childEnv(), stdio: "inherit" }); return { ok: s.status === 0, failed: [], flaky: [] }; })()
-    : await runFiles(files, { rerun: !ci, jobs });
+    : await runFiles(files, ci ? { ...gatePolicy(o.affected ? changed : o.base ? changedPaths() : []), jobs } : { rerun: true, jobs });
+  // brook 12-14: the gate no longer runs every file on every PR, so main can carry a red file no PR touched. A non-touched
+  // file red twice here is run on the base too: red there as well = main's break, not this PR's (named, not blocking;
+  // the nightly reports it with its culprit). Green there = this PR broke it: red.
+  if (ci && o.base && r.failed?.length) {
+    const own = new Set(changed.filter(p => TEST.test(p))), other = r.failed.filter(f => !own.has(f));
+    const greenOnBase = other.length ? await failsOnBase(other, mergeBase()) : [];
+    const mains = other.filter(f => !greenOnBase.includes(f));
+    if (mains.length) { console.log(`red on the base too (main's break, not this PR's; not blocking): ${mains.join(", ")}`); r.failed = r.failed.filter(f => !mains.includes(f)); r.ok = !r.failed.length; }
+  }
+  // The gate's flaky files, for the quarantine job ({file, why} per line).
+  if (o["flaky-out"] && r.flaky?.length) appendFileSync(o["flaky-out"], r.flaky.map(file => JSON.stringify({ file, why: r.why[file] }) + "\n").join(""));
   if (!o.deploy) recordPeak("phi-test", r.rows, jobs);
   if (!pre) r.ok = false;
   const ms = Date.now() - t0, tier = o.check ? undefined : !o.area && !o.deploy ? o.tier : undefined;
@@ -433,7 +464,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (v.level === "fail") r.ok = false;
   logTiming([{ name, ms, ok: r.ok, ...(v.level !== "ok" ? { over: v.level } : {}) }]);
   if (o.check) for (const x of r.rows) parts.push([x.name, x.ms]);
-  console.log(`${r.ok ? "ok" : "FAIL"}: ${files.length} files in ${(ms / 1000).toFixed(1)} s${r.failed.length ? `; failed: ${r.failed.join(", ")}` : ""}${r.flaky?.length ? `; flaky (passed alone): ${r.flaky.join(", ")}` : ""}`);
+  console.log(`${r.ok ? "ok" : "FAIL"}: ${files.length} files in ${(ms / 1000).toFixed(1)} s${r.failed.length ? `; failed: ${r.failed.join(", ")}` : ""}${r.flaky?.length ? `; flaky (passed alone, quarantined): ${r.flaky.join(", ")}` : ""}${r.reported?.length ? `; quarantined, failed (not blocking): ${r.reported.join(", ")}` : ""}`);
   if (v.message) console.error(v.message);
   if (o.check) console.log(checkLine(Date.now() - tCheck, parts));
   // brook 2026-12-08: every tier run prints its total and 10 slowest; the pr run also checks each file against tests/tiers.json.

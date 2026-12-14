@@ -158,36 +158,33 @@ test('flip', () => { if (!existsSync(${JSON.stringify(mark)})) { writeFileSync($
 	assert.ok(rows.some(x => x.name === join(dir, "flip.test.mjs") && x.flaky === true && x.ok === true));
 });
 
-// brook 11-27 ("do all", test audit step 4): the PR gate (--ci) does not rerun a failing file: red = red.
-test("with rerun off (the --ci gate) a file that fails once is failed, not flaky", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "tr-")), log = join(dir, "t.jsonl"), mark = join(dir, "seen");
-	writeFileSync(join(dir, "flip.test.mjs"), `import test from 'node:test'; import { existsSync, writeFileSync } from 'node:fs';
-test('flip', () => { if (!existsSync(${JSON.stringify(mark)})) { writeFileSync(${JSON.stringify(mark)}, '1'); throw Error('first run fails'); } });`);
-	const r = await runFiles([join(dir, "flip.test.mjs")], { cwd: dir, log, rerun: false, print: () => {} });
-	assert.equal(r.ok, false);
-	assert.deepEqual(r.flaky, []);
-	assert.match(readFileSync(script, "utf8"), /rerun: !ci/, "--ci turns the rerun off");
+// brook 12-14 (testing.md rule 8, "one flaky test must not block everyone"): in the gate a file the change touched must
+// pass (no rerun); any other failing file gets one rerun alone and a pass makes it flaky, not failed; a quarantined file
+// runs, reported, never blocking. Two fails = red.
+test("the gate: a touched test file is red on its first failure; others rerun once; quarantined ones never block", async () => {
+	const { gatePolicy } = await import("../../scripts/test-run.mjs");
+	const dir = mkdtempSync(join(tmpdir(), "tr-")), log = join(dir, "t.jsonl");
+	const flip = n => { const mark = join(dir, `${n}.seen`); writeFileSync(join(dir, `${n}.test.mjs`), `import test from 'node:test'; import { existsSync, writeFileSync } from 'node:fs';
+test('flip', () => { if (!existsSync(${JSON.stringify(mark)})) { writeFileSync(${JSON.stringify(mark)}, '1'); throw Error('first run fails'); } });`); return `${n}.test.mjs`; };
+	const own = flip("own"), other = flip("other"), q = "q.test.mjs", bad = "bad.test.mjs";
+	writeFileSync(join(dir, q), "import test from 'node:test'; test('q', () => { throw Error('always'); });");
+	writeFileSync(join(dir, bad), "import test from 'node:test'; test('bad', () => { throw Error('always'); });");
+	const policy = gatePolicy([own, "plugins/x.ts"], [q, own]);
+	assert.deepEqual(policy.nonBlocking, [q], "the PR's own test file is never quarantined by its own PR");
+	const r = await runFiles([own, other, q, bad], { cwd: dir, log, ...policy, print: () => {} });
+	assert.deepEqual(r.failed.sort(), [bad, own].sort(), "the touched file fails at once; a file failing twice is red");
+	assert.deepEqual(r.flaky, [other]);
+	assert.match(r.why[other], /first run fails/, "the failure line goes with the quarantine entry");
+	assert.deepEqual(r.reported, [q]);
 });
 
-// brook 11-27 (test audit step 4): a file flaky twice in 7 days (per ~/.phi/timings.jsonl) is quarantined: listed in
-// tests/quarantine.json, out of every tier and area run, still in the nightly full run.
-test("flaky twice in 7 days -> quarantine; quarantined files leave tier runs", async () => {
-	const { toQuarantine, filesFor, QUARANTINE } = await import("../../scripts/test-run.mjs");
-	const now = Date.parse("2026-11-27T00:00:00Z"), at = d => new Date(now - d * 864e5).toISOString();
-	const rows = [
-		{ at: at(1), name: "tests/remote/push/remote-push.test.mjs", ok: true, flaky: true }, { at: at(6), name: "tests/remote/push/remote-push.test.mjs", ok: true, flaky: true },
-		{ at: at(1), name: "tests/remote/web/build.test.mjs", ok: true, flaky: true }, { at: at(9), name: "tests/remote/web/build.test.mjs", ok: true, flaky: true },
-		{ at: at(1), name: "tests/remote/hub/flow-editor.test.mjs", ok: true, flaky: true }, { at: at(2), name: "tests/remote/hub/flow-editor.test.mjs", ok: true },
-	];
-	assert.deepEqual(toQuarantine(rows, now, []), ["tests/remote/push/remote-push.test.mjs"]);
-	assert.deepEqual(toQuarantine(rows, now, ["tests/remote/push/remote-push.test.mjs"]), [], "already listed");
-	const gone = [{ at: at(1), name: "tests/gone.test.mjs", ok: true, flaky: true }, { at: at(2), name: "tests/gone.test.mjs", ok: true, flaky: true }];
-	assert.deepEqual(toQuarantine(gone, now, []), [], "a deleted file is not quarantined");
-	assert.ok(Array.isArray(JSON.parse(readFileSync(QUARANTINE, "utf8")).files));
-	const listed = JSON.parse(readFileSync(QUARANTINE, "utf8")).files.map(f => f.file);
-	for (const f of listed) assert.ok(!filesFor({}).includes(f), f);
+// brook 12-14: a file flaky once is quarantined (scripts/quarantine.mjs); quarantined files leave local tier and area runs
+// (the gate's --affected run and the nightly keep them).
+test("quarantined files leave local tier runs; the gate's affected run keeps them", async () => {
+	const { quarantined, filesFor } = await import("../../scripts/test-run.mjs");
+	for (const f of quarantined()) { assert.ok(!filesFor({}).includes(f), f); if (!tagsOf(f).nightly && !tagsOf(f).mac) assert.ok(filesFor({ tier: "pr", ci: true, withQuarantined: true }).includes(f), f); }
+	assert.equal(parseArgs(["--tier", "pr", "--affected", "--flaky-out", "f.jsonl", "--base", "abc"]).affected, true);
 });
-
 
 // brook 2026-11-22: browser (playwright) files run 2 at a time, the rest at full width; the LibreOffice document
 // journey is `@nightly`: out of every tier and area run, only the nightly full run has it. (repo split 12-10: the LibreOffice
