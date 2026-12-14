@@ -5,7 +5,7 @@
       "file": "tests/remote/web/flow-composer-steady.test.mjs",
       "at": "2026-12-13",
       "why": "flaky twice in 7 days",
-      "green": 1
+      "green": 2
     }
   ]
 }
