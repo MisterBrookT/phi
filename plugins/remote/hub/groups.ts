@@ -3,7 +3,7 @@
 // whenever it changes, POST /api/groups/parent {session, parent} sets a session's parent (phi.db kv "session-parents",
 // so it survives hub restarts; it wins over the parent a session's snapshot names).
 //   sessions: every live session: role (PHI_AGENT), busy/waiting, its question, todo n/m, the run it works for (PHI_RUN).
-//   groups:   an orchestrator, or any session other sessions name as parent, with those sessions (subagents excluded).
+//   groups:   a meta session, or any session other sessions name as parent, with those sessions (subagents excluded).
 //   runs:     workflow runs from ~/.phi/runs/<id>.jsonl (phi-personal plugins/agents/engine.ts RunEvent lines), folded here.
 //   needs:    what waits on brook: a session's question, a run's `ask` state, a failed run.
 // (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
@@ -127,7 +127,7 @@ export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Re
 		return { ...r, agents: [...agents], ...(session ? { session } : {}) };
 	});
 	const heads = new Map<string, string[]>();
-	for (const s of sessions) if (s.role === "orchestrator" && !heads.has(s.id)) heads.set(s.id, []);
+	for (const s of sessions) if (s.role === "meta" && !heads.has(s.id)) heads.set(s.id, []);
 	for (const s of sessions) if (s.kind === "session" && s.parent && byId.has(s.parent)) (heads.get(s.parent) ?? heads.set(s.parent, []).get(s.parent)!).push(s.id);
 	const needs = [
 		...sessions.filter(s => s.asks).map(s => ({ session: s.id, text: s.asks! })),

@@ -1,4 +1,5 @@
 // @area ui-phone @speed commit
+// @passes-on-base brook 12-14 rename orchestrator -> meta: only the role string in the fixture changed; the page shows any role as given
 // brook 2026-12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): "The sidebar is configurable in phi
 // (levels, row parts, sort and filter), shared by both pages, one code path; phi's default is today's list."
 // Rule: core/js/07-side-model.ts turns items + a config into header and row entries: levels nest headers, `nest` puts a
@@ -27,7 +28,7 @@ test("phi's own configs: flat list (old page), project headers with nested worke
 
 test("a group level from the board, board parents, run state and todo parts, sort and filter", () => {
 	const board = {
-		sessions: [{ id: "orch", role: "orchestrator", todo: { done: 3, total: 9 } }, { id: "phi", parent: "orch", role: "pi" }, { id: "w1", parent: "phi", kind: "subagent", run: "r1" }, { id: "w2", parent: "phi", kind: "subagent", run: "r0" }, { id: "lone" }],
+		sessions: [{ id: "orch", role: "meta", todo: { done: 3, total: 9 } }, { id: "phi", parent: "orch", role: "pi" }, { id: "w1", parent: "phi", kind: "subagent", run: "r1" }, { id: "w2", parent: "phi", kind: "subagent", run: "r0" }, { id: "lone" }],
 		runs: [{ id: "r1", session: "phi", status: "running", label: "build: review 2/3" }, { id: "r0", session: "phi", status: "done", label: "build: done" }],
 	};
 	const items = [item("lone"), item("w2", { parent: "phi" }), item("w1"), item("phi"), item("orch")];
@@ -37,7 +38,7 @@ test("a group level from the board, board parents, run state and todo parts, sor
 		sort: (a, b) => a.id.localeCompare(b.id),
 		filter: (t, x) => { const s = x.info(t); return !(s?.kind === "subagent" && !x.board.runs.some(r => r.id === s.run && r.status === "running")); },
 	};
-	assert.deepEqual(flat(m.sideModel(items, cfg, { board })), ["lone", "# orch group", "orch [orchestrator] [todo 3/9]", "  phi [build: review 2/3]", "    w1"],
+	assert.deepEqual(flat(m.sideModel(items, cfg, { board })), ["lone", "# orch group", "orch [meta] [todo 3/9]", "  phi [build: review 2/3]", "    w1"],
 		"the board names w1's parent; the finished w2 is filtered out; role pi is not shown");
 	assert.equal(m.sideModel(items, cfg, { board })[1].parts[0].text, "1", "the header sees its top rows");
 });
