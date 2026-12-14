@@ -107,8 +107,10 @@ const unxml = s => s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;
 export function parseJunit(xml, cwd = root) {
 	const out = [], suites = [];
 	const attr = (tag, k) => { const m = new RegExp(`\\s${k}="([^"]*)"`).exec(tag); return m ? unxml(m[1]) : undefined; };
-	const real = cwd.replace(/^\/tmp\//, "/private/tmp/");
-	const rel = f => { if (!f) return ""; for (const c of [real, cwd]) if (f.startsWith(c + "/")) return f.slice(c.length + 1); return f; };
+	// brook 12-14 (audit): node writes the real path (macOS /var -> /private/var); a path left absolute never matched the
+	// flaky list, so the nightly bisected flaky files as "main broke".
+	const real = cwd.replace(/^\/tmp\//, "/private/tmp/"), resolved = realpathSafe(cwd);
+	const rel = f => { if (!f) return ""; for (const c of [resolved, real, cwd]) if (f.startsWith(c + "/")) return f.slice(c.length + 1); return f; };
 	// Node writes ">" as is inside attribute values, so a tag ends at the first ">" outside quotes.
 	const re = /<testsuite\b(?:[^>"]|"[^"]*")*>|<\/testsuite>|<testcase\b(?:[^>"]|"[^"]*")*?(\/>|>)/g;
 	let m;
@@ -141,7 +143,7 @@ export const applyFlaky = (tests, flakyFiles) => tests.map(t => t.status === "fa
 function rerunAlone(files) {
 	const flaky = [];
 	for (const f of files) {
-		const r = spawnSync(process.execPath, [...TEST_FLAGS, "--test", "--test-reporter=dot", f], { cwd: root, env: suiteEnv(process.env, ""), stdio: "ignore", timeout: BUDGET.hangMs });
+		const r = spawnSync(process.execPath, [...ownHome(root), ...TEST_FLAGS, "--test", "--test-reporter=dot", f], { cwd: root, env: suiteEnv(process.env, ""), stdio: "ignore", timeout: BUDGET.hangMs });
 		if (r.status === 0) flaky.push(f);
 	}
 	return flaky;
@@ -232,6 +234,11 @@ export function lastRunLine(file = RESULT_FILE) {
 /** The suite's env: the caller's, minus NODE_TEST_CONTEXT and every PI_SUBAGENT* (a parent session id made account
  * routing treat each test as that parent's seat), plus the coverage dir. Hermetic like test-run's preload (brook 12-11):
  * no package from this Mac's Pi settings (PHI_PACKAGES="") and a fresh empty PHI_HOME, never the live ~/.phi. */
+/** brook 12-14 (audit): the suite's preload. Each test process imports tests/helpers/own-home.mjs, an empty PHI_HOME per
+ * file: one shared home let files leak kv and config into each other (the term/settings reds blamed on #260). Only when
+ * the checkout has it (the bisect checks out older commits). */
+export const ownHome = dir => existsSync(join(dir, "tests/helpers/own-home.mjs")) ? ["--import", join(dir, "tests/helpers/own-home.mjs")] : [];
+
 export function suiteEnv(base, v8) {
 	const env = { ...base }; delete env.NODE_TEST_CONTEXT;
 	for (const k of Object.keys(env)) if (k.startsWith("PI_SUBAGENT") || k.startsWith("GIT_")) delete env[k]; // GIT_*: see childEnv in test-run.mjs
@@ -258,7 +265,7 @@ export function runSuite(dir, { cmd, stallMs = STALL_MS, deadlineMs = DEADLINE_M
 	mkdirSync(dir, { recursive: true });
 	const env = suiteEnv(base, join(dir, "v8"));
 	rmSync(join(dir, "v8"), { recursive: true, force: true }); mkdirSync(join(dir, "v8"), { recursive: true });
-	const args = cmd ?? [...TEST_FLAGS, "--test", "--test-reporter=junit", `--test-reporter-destination=${join(dir, "junit.xml")}`,
+	const args = cmd ?? [...ownHome(root), ...TEST_FLAGS, "--test", "--test-reporter=junit", `--test-reporter-destination=${join(dir, "junit.xml")}`,
 		"--test-reporter=spec", "--test-reporter-destination=stdout", ...TEST_GLOBS];
 	return new Promise(done => {
 		const p = spawn(process.execPath, args, { cwd: root, env, stdio: ["ignore", "pipe", "pipe"], detached: true });
