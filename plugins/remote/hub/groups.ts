@@ -2,10 +2,12 @@
 // of truth the sidebar and the inspector's Board tab show. GET /api/groups answers it, the `groups` event sends it again
 // whenever it changes, POST /api/groups/parent {session, parent} sets a session's parent (phi.db kv "session-parents",
 // so it survives hub restarts; it wins over the parent a session's snapshot names).
-//   sessions: every live session: role (PHI_AGENT), busy/waiting, its question, todo n/m, the run it works for (PHI_RUN).
+//   sessions: every live session: role (PHI_AGENT), busy/waiting, its question, the run it works for (PHI_RUN). No todo
+//             (brook 12-14: todo counts on sidebar rows were "so ugly"; the todo bar and the inspector show it).
 //   groups:   a meta session, or any session other sessions name as parent, with those sessions (subagents excluded).
 //   runs:     workflow runs from ~/.phi/runs/<id>.jsonl (phi-personal plugins/agents/engine.ts RunEvent lines), folded here.
 //   needs:    what waits on brook: a session's question, a run's `ask` state, a failed run.
+// A session with no session file gets a new id on every /reload (same process); its links move to the new id (relinkParents).
 // (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -16,7 +18,7 @@ import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
 
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
-	asks?: string; todo?: { done: number; total: number; active?: string }; run?: string;
+	asks?: string; run?: string;
 }
 export interface BoardRun {
 	id: string; name: string; goal: string; status: string; at: string; label: string; round?: number; max?: number;
@@ -101,24 +103,16 @@ export function runReader(dir: string) {
 	};
 }
 
-const isDone = (s: string) => s === "done" || s === "completed";
-function todoCount(list: unknown): { todo?: BoardSession["todo"] } {
-	const todos = Array.isArray(list) ? list as { text: string; status: string }[] : [];
-	if (!todos.length) return {};
-	const active = todos.find(t => t.status === "active" || t.status === "in_progress")?.text;
-	return { todo: { done: todos.filter(t => isDone(t.status)).length, total: todos.length, ...(active ? { active: String(active).slice(0, 160) } : {}) } };
-}
-function boardSession(s: HubLiveSession, parents: Record<string, string>): BoardSession {
-	const set = Object.hasOwn(parents, s.id) ? parents[s.id] : undefined;
-	const parent = set === undefined ? str(s.parent, 100) : set || undefined, run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160);
-	const todo = todoCount(s.todos);
+function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string): BoardSession {
+	const set = Object.hasOwn(parents, s.id) ? parents[s.id] : undefined, named = str(s.parent, 100);
+	const parent = set === undefined ? named && idOf(named) : set || undefined, run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160);
 	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(role ? { role } : {}), ...(parent && parent !== s.id ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
-		...(asks ? { asks } : {}), ...todo, ...(run ? { run } : {}) };
+		...(asks ? { asks } : {}), ...(run ? { run } : {}) };
 }
 
 /** Live sessions + runs + the parents brook set -> the board. Pure. */
-export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Record<string, string>): Board {
-	const sessions = live.map(s => boardSession(s, parents));
+export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Record<string, string>, idOf: (id: string) => string = id => id): Board {
+	const sessions = live.map(s => boardSession(s, parents, idOf));
 	const byId = new Map(sessions.map(s => [s.id, s]));
 	const views = runs.map(r => {
 		const agents = new Set(r.agents);
@@ -137,6 +131,46 @@ export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Re
 	return { sessions, groups: [...heads].map(([id, members]) => ({ id, members })), runs: views, needs };
 }
 
+/** A session the hub saw: its process and where it runs, when it first and last was live, and the id it became. */
+export interface Seen { pid?: number; name: string; cwd: string; first: number; last: number; movedTo?: string }
+const RELINK_MS = 3_600_000;
+const recent = (k: Seen, now: number) => !k.movedTo && now - k.last < RELINK_MS;
+/** The live session an old id became, or undefined: a new id in its pid, else (it is gone) the one new-enough live session
+ * with its name and cwd. */
+function successor(old: string, o: Seen, known: Record<string, Seen>, live: HubLiveSession[], seen: Record<string, Seen>): HubLiveSession | undefined {
+	const byPid = o.pid ? live.find(s => s.id !== old && !known[s.id] && s.pid === o.pid) : undefined;
+	if (byPid || live.some(s => s.id === old)) return byPid;
+	const byName = live.filter(s => s.id !== old && !known[s.id]?.movedTo && s.name === o.name && s.cwd === o.cwd && seen[s.id].first >= o.first);
+	return byName.length === 1 ? byName[0] : undefined;
+}
+/** Every id seen in the last day, the live ones stamped now. */
+function seenNow(known: Record<string, Seen>, live: HubLiveSession[], now: number): Record<string, Seen> {
+	const seen = Object.fromEntries(Object.entries(known).filter(([, k]) => now - k.last < RELINK_MS * 24));
+	for (const s of live) if (!known[s.id]?.movedTo) seen[s.id] = { ...(s.pid ? { pid: s.pid } : {}), name: s.name, cwd: s.cwd, first: known[s.id]?.first ?? now, last: now };
+	return seen;
+}
+/** brook 12-14: a session started without a session file (`otty tab new ... pi --name tools`) gets a new id on every
+ * /reload, which orphaned its children (phi, hub, phi-ext named a dead id). A new id is the old session when it runs in the
+ * same pid, or (the old id gone) when it is the one live session with the old one's name and cwd that appeared after it.
+ * Then the old id's links move: its own parent (brook's) and every parent brook set to it; the old id keeps `movedTo`, so a
+ * child whose snapshot still names the old id (its PI_SESSION_ID) sits under the new one (currentId).
+ * Only an id live in the last hour can move, so a pid reused after a reboot never matches. Pure. */
+export function relinkParents(known: Record<string, Seen>, live: HubLiveSession[], parents: Record<string, string>, now = Date.now()): { known: Record<string, Seen>; parents: Record<string, string>; moved: [string, string][] } {
+	const seen = seenNow(known, live, now), out = { ...parents }, moved: [string, string][] = [];
+	for (const [old, o] of Object.entries(known)) {
+		const to = recent(o, now) ? successor(old, o, known, live, seen) : undefined;
+		if (!to) continue;
+		if (Object.hasOwn(out, old)) { out[to.id] ??= out[old]; delete out[old]; }
+		for (const [k, v] of Object.entries(out)) if (v === old) out[k] = to.id;
+		seen[old] = { ...o, movedTo: to.id };
+		moved.push([old, to.id]);
+	}
+	const keep = Object.entries(seen).sort((a, b) => b[1].last - a[1].last).slice(0, 300);
+	return { known: Object.fromEntries(keep), parents: out, moved };
+}
+/** Where an id went after its reloads (old -> ... -> live id), from the seen sessions. */
+export const currentId = (known: Record<string, Seen>, id: string) => { for (let n = 0; known[id]?.movedTo && n < 50; n++) id = known[id].movedTo!; return id; };
+
 /** Would `session` under `parent` make a loop? */
 function loops(session: string, parent: string, parentOf: (id: string) => string | undefined) {
 	for (let p: string | undefined = parent, n = 0; p && n < 100; p = parentOf(p), n++) if (p === session) return true;
@@ -148,9 +182,19 @@ export const groupsRelayAllowed = (path: string, method: string) => (path === "/
 export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: number } = {}): HubPlugin => ctx => {
 	const runs = runReader(o.runsDir ?? join(o.phiHome ?? process.env.PHI_HOME ?? join(homedir(), ".phi"), "runs"));
 	const parents = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-parents", {}, o.phiHome) ?? {}; } catch { return {}; } };
-	const board = () => buildBoard(ctx.liveSessions(), runs(), parents());
+	// The sessions seen live (kv "session-seen", so a hub restart still knows the old ids), for relinkParents.
+	let known: Record<string, Seen> = (() => { try { return kvGet<Record<string, Seen>>("session-seen", {}, o.phiHome) ?? {}; } catch { return {}; } })(), saved = "", savedAt = 0;
+	const board = () => buildBoard(ctx.liveSessions(), runs(), parents(), id => currentId(known, id));
+	const relink = () => {
+		const r = relinkParents(known, ctx.liveSessions(), parents());
+		known = r.known;
+		if (r.moved.length) kvSet("session-parents", r.parents, o.phiHome);
+		// Written when the set of ids or a move changes, else once a minute (the last-live times).
+		const key = Object.entries(known).map(([id, k]) => id + (k.movedTo ?? "")).sort().join(",");
+		if (key !== saved || Date.now() - savedAt > 60_000) { saved = key; savedAt = Date.now(); kvSet("session-seen", known, o.phiHome); }
+	};
 	let last = "";
-	const check = () => { const b = board(), j = JSON.stringify(b); if (j !== last) { last = j; ctx.publish("groups", b); } return b; };
+	const check = () => { relink(); const b = board(), j = JSON.stringify(b); if (j !== last) { last = j; ctx.publish("groups", b); } return b; };
 	const timer = setInterval(quietly(check), o.tickMs ?? 1000);
 	timer.unref?.();
 	return {

@@ -2,7 +2,7 @@
 // @passes-on-base 2026-12-14: the read loop stops on stream end instead of spinning (no behaviour change when the stream works)
 // brook 2026-12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): "the board is the one source of truth
 // (hub data): groups (a meta session and the sessions whose parent it is), sessions, running subagents, each run's state,
-// todos, what waits on brook. The sidebar and the inspector only show it." Drag a session onto a group sets its parent.
+// what waits on brook. The sidebar and the inspector only show it." Drag a session onto a group sets its parent.
 // Rule: GET /api/groups is that board; a run is folded from its ~/.phi/runs/<id>.jsonl (engine RunEvents) into a label like
 // `build: review 2/3`; POST /api/groups/parent sets a parent that wins over the snapshot's, survives a hub restart, never loops.
 import "../../helpers/hermetic.mjs";
@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { buildBoard, foldRun, groupsHub, groupsRelayAllowed } from "../../../plugins/remote/hub/groups.ts";
+import { buildBoard, currentId, foldRun, groupsHub, groupsRelayAllowed, relinkParents } from "../../../plugins/remote/hub/groups.ts";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { sessionRole } from "../../../plugins/core/session-parent.ts";
 
@@ -65,7 +65,7 @@ test("groups: a meta session and its sessions; subagents stay out; needs-you lis
 	const b = buildBoard(live, runs, {});
 	assert.deepEqual(b.groups.map(g => [g.id, g.members]), [["orch", ["phi"]]], "w1 is a subagent: in its run, not a group member");
 	const by = Object.fromEntries(b.sessions.map(s => [s.id, s]));
-	assert.deepEqual(by.phi.todo, { done: 1, total: 3, active: "b" });
+	assert.equal(by.phi.todo, undefined, "no todo on the board (brook 12-14: todo counts on rows were \"so ugly\")");
 	assert.equal(by.w1.kind, "subagent"); assert.equal(by.w1.run, "r1"); assert.equal(by.orch.role, "meta");
 	assert.equal(b.runs.find(r => r.id === "r1").session, "phi", "a run with no session belongs to its agents' parent");
 	assert.deepEqual(b.needs.map(n => n.session ?? n.run), ["phi", "orch", "lone"]);
@@ -120,4 +120,60 @@ test("GET /api/groups, the `groups` event, POST /api/groups/parent (kept across 
 	await put("orch", { role: "meta" }); await put("phi");
 	b = await get();
 	assert.deepEqual(b.groups[0].members, ["phi"], "the parent brook set survives a hub restart");
+});
+
+// brook 2026-12-14: "a session started without a session file (e.g. `otty tab new ... pi --name tools`) gets a new id on
+// each /reload, which orphaned its children today (phi/hub/phi-ext pointed at a dead id) ... when a session re-registers
+// under a new id with the same pid (or the same name and cwd, the old id gone), move the links from the old id to the new one."
+// Rule (fake registry, relinkParents): a new id in the old one's pid takes its links: the parent brook set on it, every
+// parent brook set to it, and children whose snapshot still names the old id sit under the new one (currentId). With no
+// pid, the one new live session with the same name and cwd does, once the old id is gone. An id last live over an hour
+// ago, a second candidate, or a live old id moves nothing.
+test("a session back under a new id (same pid, or same name and cwd) keeps its links", () => {
+	const s = (id, x = {}) => ({ id, name: x.name ?? id, cwd: x.cwd ?? "/w", busy: false, ...x });
+	const t = 1_000_000;
+	let r = relinkParents({}, [s("tools-1", { name: "tools", pid: 40806 }), s("phi", { parent: "tools-1" }), s("hub"), s("life", { role: "meta" })], { hub: "tools-1", "tools-1": "life" }, t);
+	assert.deepEqual(r.moved, [], "first sight: nothing to move");
+	// /reload: tools comes back as tools-2 in the same process; phi's snapshot still names tools-1 (its PI_SESSION_ID).
+	const after = [s("tools-2", { name: "tools", pid: 40806 }), s("phi", { parent: "tools-1" }), s("hub"), s("life", { role: "meta" })];
+	r = relinkParents(r.known, after, r.parents, t + 5000);
+	assert.deepEqual(r.moved, [["tools-1", "tools-2"]]);
+	assert.deepEqual(r.parents, { hub: "tools-2", "tools-2": "life" }, "brook's links move to the new id");
+	assert.equal(currentId(r.known, "tools-1"), "tools-2");
+	const b = buildBoard(after, [], r.parents, id => currentId(r.known, id));
+	assert.deepEqual(b.groups.find(g => g.id === "tools-2")?.members.sort(), ["hub", "phi"], "phi (snapshot) and hub (brook) are under tools again");
+	assert.deepEqual(relinkParents(r.known, after, r.parents, t + 9000).moved, [], "moved once");
+	// A second reload chains: tools-1 -> tools-2 -> tools-3.
+	r = relinkParents(r.known, after.map(x => x.id === "tools-2" ? s("tools-3", { name: "tools", pid: 40806 }) : x), r.parents, t + 20000);
+	assert.equal(currentId(r.known, "tools-1"), "tools-3"); assert.equal(r.parents.hub, "tools-3");
+	// No pid: the same name and cwd, the old id gone.
+	let n = relinkParents({}, [s("ml-1", { name: "ml" }), s("x")], { x: "ml-1" }, t);
+	n = relinkParents(n.known, [s("ml-2", { name: "ml" }), s("x")], n.parents, t + 1000);
+	assert.equal(n.parents.x, "ml-2");
+	// Not moved: the old id still live, two candidates, or last live over an hour ago.
+	let k = relinkParents({}, [s("a-1", { name: "a" }), s("y")], { y: "a-1" }, t);
+	assert.deepEqual(relinkParents(k.known, [s("a-1", { name: "a" }), s("a-2", { name: "a" }), s("y")], k.parents, t + 1000).moved, [], "old id live: two sessions named a");
+	assert.deepEqual(relinkParents(k.known, [s("a-2", { name: "a" }), s("a-3", { name: "a" }), s("y")], k.parents, t + 1000).moved, [], "two candidates: no guess");
+	assert.deepEqual(relinkParents(k.known, [s("a-2", { name: "a" }), s("y")], k.parents, t + 3_700_000).moved, [], "gone over an hour: not the same session");
+	k = relinkParents({}, [s("p-1", { pid: 7 })], {}, t);
+	assert.deepEqual(relinkParents(k.known, [s("p-2", { pid: 7, name: "other" })], { z: "p-1" }, t + 4_000_000).moved, [], "a reused pid an hour later is another process");
+});
+
+test("the hub moves the links when a session re-registers under a new id in the same pid (kept in phi.db)", async t => {
+	const home = mkdtempSync(join(tmpdir(), "phi-relink-")), tk = "r".repeat(32);
+	const hub = await startRemoteHub({ token: tk, port: 0, transports: [], phiHome: home, plugins: [groupsHub({ runsDir: join(home, "runs"), phiHome: home, tickMs: 30 })] });
+	t.after(() => hub.close());
+	const headers = { authorization: `Bearer ${tk}`, "content-type": "application/json" }, base = `http://127.0.0.1:${hub.port}`;
+	const put = (id, extra) => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name: id, cwd: "/w", busy: false, messages: [], ...extra }) });
+	const get = async () => (await fetch(`${base}/api/groups`, { headers })).json();
+	const until = async (ok, what) => { for (let i = 0; i < 100; i++) { const b = await get(); if (ok(b)) return b; await new Promise(r => setTimeout(r, 30)); } assert.fail(what); };
+	await put("tools-1", { name: "tools", pid: 40806, role: "meta" }); await put("phi", { parent: "tools-1" }); await put("hub");
+	await fetch(`${base}/api/groups/parent`, { method: "POST", headers, body: JSON.stringify({ session: "hub", parent: "tools-1" }) });
+	await until(b => b.groups.find(g => g.id === "tools-1")?.members.length === 2, "tools-1 leads phi and hub");
+	await fetch(`${base}/agent/tools-1`, { method: "DELETE", headers });
+	await put("tools-2", { name: "tools", pid: 40806, role: "meta" });
+	const b = await until(b => b.groups.find(g => g.id === "tools-2")?.members.length === 2, "tools-2 leads phi and hub after the reload");
+	assert.equal(b.sessions.find(s => s.id === "phi").parent, "tools-2");
+	const { kvGet } = await import("../../../plugins/core/phidb.ts");
+	assert.equal(kvGet("session-parents", {}, home).hub, "tools-2", "brook's link is rewritten in phi.db");
 });

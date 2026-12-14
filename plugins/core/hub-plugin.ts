@@ -2,7 +2,7 @@
 // extra fields on sessions, and which routes the relay may forward. The hub itself names no feature.
 
 /** A live session as plugins see it; the optional fields are what its snapshot says (parent, role = PHI_AGENT, run = PHI_RUN). */
-export interface HubLiveSession { id: string; name: string; cwd: string; busy: boolean; parent?: string; waiting?: number; asks?: string; role?: string; run?: string; todos?: { text: string; status: string }[] }
+export interface HubLiveSession { id: string; name: string; cwd: string; busy: boolean; pid?: number; parent?: string; waiting?: number; asks?: string; role?: string; run?: string; todos?: { text: string; status: string }[] }
 export interface HubPush { title: string; body: string; session: string; tag: string; view?: string }
 
 /** What the hub lends a plugin. */

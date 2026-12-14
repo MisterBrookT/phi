@@ -2,7 +2,8 @@
 // @passes-on-base brook 12-14 rename orchestrator -> meta: only the role string in the fixture changed; the page shows any role as given
 // brook 2026-12-13 (phi-personal docs/agents.md step 6): "The inspector gets a Board tab: the selected group or session as a tree with roles, run states,
 // todos, needs-you." Rule: boardTree (core/js/07b-board-tree.ts) puts the selected session's top meta session at the root, its
-// sessions under it, each session's runs under the session with the run's agents under the run; needs-you only for this tree.
+// sessions under it, each session's runs under the session with the run's agents under the run; needs-you only for this tree;
+// no todo count or "now:" line (brook 12-14).
 import "../../../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -23,6 +24,7 @@ test("the Board tab's tree: group root, sessions, runs with their agents, needs-
 	assert.deepEqual(tree.needs.map(n => n.text), ["merge?"], "only this group's needs");
 	assert.deepEqual(t.boardTree(board, null).roots.map(r => r.name), ["tools", "life"], "no session: every group");
 	const html = t.boardTreeHtml(tree);
-	for (const s of ["Needs you", "todo 1/3", "build: work 1/3", "worker", "needs you"]) assert.ok(html.includes(s), s);
+	for (const s of ["Needs you", "build: work 1/3", "worker", "needs you"]) assert.ok(html.includes(s), s);
+	assert.ok(!/todo|now:/.test(html), "no todos on the board, even from an older hub that sends them (brook 12-14)");
 	assert.match(t.boardTreeHtml({ roots: [], needs: [] }), /No groups yet/);
 });
