@@ -4,17 +4,20 @@
     {
       "file": "tests/remote/hub/flow-images-many.test.mjs",
       "at": "2026-12-12",
-      "why": "hangs 180 s in the Linux page CI on main (probe #288, after #285); passes on the Mac, also under 2 yes hogs"
+      "why": "hangs 180 s in the Linux page CI on main (probe #288, after #285); passes on the Mac, also under 2 yes hogs",
+      "green": 1
     },
     {
       "file": "tests/remote/hub/flow-perf.test.mjs",
       "at": "2026-12-13",
-      "why": "flaky twice in 7 days"
+      "why": "flaky twice in 7 days",
+      "green": 1
     },
     {
       "file": "tests/remote/web/flow-composer-steady.test.mjs",
       "at": "2026-12-13",
-      "why": "flaky twice in 7 days"
+      "why": "flaky twice in 7 days",
+      "green": 1
     }
   ]
 }
