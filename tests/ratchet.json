@@ -1,7 +1,7 @@
 {
 	"set": "2026-11-13 first measure, taken on main after the routing refactor (9e75bed) (brook: Phi measured like mlkit). Floors are what was measured, minus nothing; raise with `npm run ratchet -- --raise`, never lower (tests/scripts/ratchet.test.mjs). Coverage = c8 line coverage (json-summary --all) of our source, tests/ and vendored packages/ left out.",
 	"coverage": 74.1,
-	"tests": 1500,
+	"tests": 1266,
 	"areas": {},
 	"skips": [
 		{
@@ -66,6 +66,11 @@
 			"date": "2026-12-11",
 			"who": "brook",
 			"why": "area routing (core/route-outcome.ts) moved to phi-personal with the feature plugins (brook 12-11: every extra extension moves to phi-brook); phi-personal measures it"
+		},
+		{
+			"date": "2026-12-14",
+			"who": "brook",
+			"why": "test floor 1500 -> 1266 (the 12-13 nightly's count): #268 (move plugins out, brook 12-11) moved 86 test files of the feature plugins to phi-personal on purpose, the floor stayed at the pre-move 1500 (nightly 12-11 counted 1619 before, 1155 after); not a counting change. #11 (test audit) also dropped 4 duplicate cases on purpose."
 		}
 	]
 }

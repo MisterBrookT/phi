@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { check, coverageFromV8, coverageOf, isSource, isTestPath, lastRunLine, lowered, measure, parseJunit, pathMatches, raised, sourceLines, TEST_GLOBS } from "../../scripts/ratchet.mjs";
@@ -225,6 +225,29 @@ test("the suite env: no personal package, no live ~/.phi", async () => {
 	assert.equal(e.PHI_PACKAGES, "");
 	assert.notEqual(e.PHI_HOME, "/Users/x/.phi");
 	assert.match(e.PHI_HOME, /phi-test-home-/);
+});
+
+// brook 2026-12-14 (audit): the nightly's worktree is in $TMPDIR (/var/folders/...), node's junit names files by their real
+// path (/private/var/...), so they stayed absolute, never matched the flaky list, and flaky files were bisected as broken.
+test("parseJunit: a file under a symlinked dir (macOS /var -> /private/var) is relative to it", () => {
+	const d = mkdtempSync(join(tmpdir(), "phi-junit-")), real = realpathSync(d);
+	const xml = `<testsuites><testcase name="t" file="${real}/tests/a.test.mjs"><failure message="m"/></testcase></testsuites>`;
+	assert.equal(parseJunit(xml, d)[0].file, "tests/a.test.mjs");
+});
+
+// brook 2026-12-14 (audit): the nightly's term/settings reds (blamed on #260) were state leaking between test files through
+// the one PHI_HOME of the full run (kv term-ui written by flow-term-otty). Rule: in the suite every test file gets its own
+// empty PHI_HOME (ownHome preloads tests/helpers/own-home.mjs).
+test("the suite gives every test file its own PHI_HOME", async () => {
+	const { suiteEnv, ownHome } = await import("../../scripts/ratchet.mjs");
+	const d = mkdtempSync(join(tmpdir(), "phi-own-home-"));
+	for (const n of ["a", "b"]) writeFileSync(join(d, `${n}.test.mjs`), `import test from "node:test"; test("t", () => { console.log("HOME=" + process.env.PHI_HOME); });`);
+	const root = new URL("../../", import.meta.url).pathname;
+	const out = execFileSync(process.execPath, [...ownHome(root), "--test", "--test-reporter=spec", join(d, "a.test.mjs"), join(d, "b.test.mjs")], { cwd: d, env: suiteEnv(process.env, ""), encoding: "utf8" });
+	const homes = [...out.matchAll(/HOME=(\S+)/g)].map(m => m[1]);
+	assert.equal(homes.length, 2, out);
+	assert.notEqual(homes[0], homes[1], "each file its own home");
+	assert.ok(homes.every(h => h.includes("phi-test-home-")), homes.join(" "));
 });
 
 // brook 2026-11-22: "do all, you decide". The full run reruns each file with a failure once alone; a file that then

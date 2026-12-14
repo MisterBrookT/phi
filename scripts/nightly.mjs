@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bisect, failureList, failureText, prOf } from "./culprit.mjs";
 import { cleanWorktrees, repoList } from "./worktree-cleanup.mjs";
-import { parseJunit, suiteEnv } from "./ratchet.mjs";
+import { parseJunit, suiteEnv, ownHome } from "./ratchet.mjs";
 import { TEST_FLAGS, TIMINGS, budgetVerdict, logTiming } from "./test-run.mjs";
 import { addQuarantine, nightTally } from "./quarantine.mjs";
 
@@ -195,7 +195,9 @@ const realDeps = async () => {
 			const end = c => { const ms = Date.now() - t0, v = budgetVerdict("nightly", ms); logTiming([{ name: "tier nightly", ms, ok: c === 0, ...(v.level !== "ok" ? { over: v.level } : {}) }]); if (v.message) console.log(v.message); done(v.level === "fail" ? c || 1 : c); };
 			p.on("close", c => end(c ?? 1)); p.on("error", () => end(1));
 		}),
-		results: () => { try { return parseJunit(readFileSync(join(dir, ".ratchet/junit.xml"), "utf8")); } catch { return []; } },
+		// brook 12-14 (audit): files relative to the night's worktree, not this release; absolute paths never matched the
+		// flaky list, so every flaky file was reported as "main broke" and bisected (the bogus "red since #260").
+		results: () => { try { return parseJunit(readFileSync(join(dir, ".ratchet/junit.xml"), "utf8"), dir); } catch { return []; } },
 		problems: () => { try { return JSON.parse(readFileSync(join(dir, ".ratchet/last.json"), "utf8")).problems ?? []; } catch { return []; } },
 		flaky: () => { try { return JSON.parse(readFileSync(join(dir, ".ratchet/last.json"), "utf8")).flaky ?? []; } catch { return []; } },
 		cleanWorktrees: () => cleanWorktrees(repoList(root)),
@@ -223,7 +225,7 @@ const realDeps = async () => {
 		culprit: async (files, from, to) => {
 			let commits; try { commits = git("rev-list", "--reverse", "--first-parent", `${from}..${to}`).split("\n").filter(Boolean); } catch { return { unknown: "last green commit not found" }; }
 			try {
-				const r = await bisect({ commits, failsAt: sha => { git("checkout", "-q", "--detach", sha); return spawnSync(process.execPath, [...TEST_FLAGS, "--test", ...files], { cwd: dir, env: suiteEnv(process.env, ""), stdio: "ignore", timeout: 300_000 }).status !== 0; } });
+				const r = await bisect({ commits, failsAt: sha => { git("checkout", "-q", "--detach", sha); return spawnSync(process.execPath, [...ownHome(dir), ...TEST_FLAGS, "--test", ...files], { cwd: dir, env: suiteEnv(process.env, ""), stdio: "ignore", timeout: 300_000 }).status !== 0; } });
 				return r.sha ? { sha: r.sha, ...prOf(git("log", "-1", "--format=%s", r.sha)) } : r;
 			} catch (e) { return { unknown: String(e.message ?? e).split("\n")[0] }; } finally { try { git("checkout", "-q", "--detach", to); } catch {} }
 		},
