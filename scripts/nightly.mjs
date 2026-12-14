@@ -2,8 +2,8 @@
 // The nightly full run (brook 11-20, option A): launchd (scripts/dev.brook.phi-nightly.plist, 04:00) runs
 // `nice -n 10 npm run ratchet` (launchd's XPC_SERVICE_NAME lets it run; nothing else may). Its result ("N tests broke since
 // yesterday; likely commits <shas>", the pi bump, flaky and quarantined files) goes to kv `nightly`; the health runner puts it on 4u.
-// It runs main as pinned first (brook 12-06); only on a green main it auto-updates pi (the latest-pi run, not a PR check),
-// runs again and keeps the new pi (commit + global install) unless a test green on main fails; that reverts (pi-bump check).
+// It runs main as pinned first (brook 12-06), then auto-updates pi (the latest-pi run, not a PR check), green or red night
+// (brook 12-14), runs again and keeps the new pi (commit + global install) unless a test green on main fails; that reverts.
 // brook 2026-11-22: flaky files (failed in the run, passed alone; .ratchet/last.json `flaky`) are named in the log.
 // brook 12-05: the night never runs in the dev checkout (its local main went stale and agents work there): nightlyPlan
 // fetches origin, adds a detached worktree at origin/main, `npm ci` there; ratchet, pi bump and quarantine run there; the
@@ -50,10 +50,9 @@ export function tierCardText(st) {
 /** One night. deps make it testable; the real ones are below. -> the exit code of main's run.
  *  brook 12-05 (B v2): the night writes no 4u items. Its result goes to phi.db kv `nightly` ({head, fails, ok, at, text,
  *  flaky, quarantined, bump}); the health runner (plugins/health/runner.ts, checks nightly and pi-bump) reads it.
- *  brook 12-06 (baseline first): the suite runs on origin/main as pinned first. Red main = "main broke: <tests>" and the
- *  pi bump is not tried that night (the simpler option: nothing to blame on pi). Green main = then bump pi and run the
- *  suite again in the same worktree (at most two full runs); the bump fails only on tests that passed on main and fail
- *  on the new pi. brook 12-06 (loop): real failures (red when rerun alone) get a culprit (scripts/culprit.mjs) and the record
+ *  brook 12-06 (baseline first): the suite runs on origin/main as pinned first; red main = "main broke: <tests>".
+ *  brook 12-14: then pi is bumped and the suite runs again in the same worktree (at most two full runs), on a red night
+ *  too; the bump fails only on tests that passed on main and fail on the new pi (tests red before never count against pi). brook 12-06 (loop): real failures (red when rerun alone) get a culprit (scripts/culprit.mjs) and the record
  *  a failure list; the text is the health item's, self-contained for the session brook hands it to. No auto-revert. */
 export async function runNightly(d) {
 	const last = d.kvGet("nightly"), baseCode = await d.ratchet(), head = d.head();
@@ -68,32 +67,30 @@ export async function runNightly(d) {
 	const lastGreen = code === 0 ? head : last?.lastGreen;
 	if (pkgRed.length) {
 		text = pkgRed.map(p => `package ${p.name}${p.sha ? ` (${p.sha})` : ""} broke on base ${head}; rerun: cd <its checkout> && node scripts/test.mjs --tier nightly --browser`).join("; ");
-		d.log(`red: ${text}; pi bump not tried tonight`);
+		d.log(`red: ${text}`);
 	} else if (code !== 0 && (failures = failureList(tonight, d.flaky?.() ?? [])).length) {
 		// brook 12-06: real failures (red when rerun alone) -> bisect only their files since the last green night.
 		const files = [...new Set(failures.map(f => f.file))];
 		culprit = lastGreen && d.culprit ? await d.culprit(files, lastGreen, head) : { unknown: "no green night recorded" };
 		failures = failures.map(f => ({ ...f, ...(culprit.sha ? { culprit: culprit.sha } : {}) }));
 		text = failureText(failures, culprit);
-		d.log(`red: ${text}; pi bump not tried tonight`);
+		d.log(`red: ${text}`);
 	} else if (code !== 0) {
 		const names = fails.map(k => k.replace("\0", " > "));
 		const shown = names.length ? `${names.slice(0, 10).join(", ")}${names.length > 10 ? ` (+${names.length - 10} more)` : ""}` : (d.problems().join("; ") || "see ~/.phi/logs/nightly.log");
 		text = `main broke: ${shown}; likely commits ${d.commits(last?.head, head).join(" ") || "none (no new commits)"}`;
-		d.log(`red: ${text}${fresh.length ? ` (${fresh.length} new since yesterday)` : ""}; pi bump not tried tonight`);
-	} else {
-		d.log(`green at ${head.slice(0, 7)}`);
-		bump = d.bump ? await d.bump() : null; // {from, to} when a newer pi was installed
-		if (bump) {
-			const bumpCode = await d.ratchet(), green = new Set(tonight.filter(t => t.status === "pass").map(key));
-			const broke = d.results().filter(t => t.status === "fail" && green.has(key(t))).map(key);
-			if (!broke.length) { await d.keepBump(bump); bump = { ...bump, kept: true }; d.log(`pi ${bump.from} -> ${bump.to}: no test broke (exit ${bumpCode}), kept`); }
-			else {
-				let revertError;
-				try { await d.revertBump(bump); } catch (e) { revertError = String(e.message ?? e).split("\n").slice(0, 2).join(" "); d.log(`could not revert pi ${bump.to}: ${revertError}`); }
-				d.log(`pi ${bump.to} broke ${broke.length} test(s) green on main: ${broke.slice(0, 10).map(k => k.replace("\0", " > ")).join(", ")}; staying on ${bump.from}`);
-				bump = { ...bump, kept: false, broke: broke.slice(0, 20), ...(revertError ? { revertError } : {}) };
-			}
+		d.log(`red: ${text}${fresh.length ? ` (${fresh.length} new since yesterday)` : ""}`);
+	} else d.log(`green at ${head.slice(0, 7)}`);
+	bump = d.bump ? await d.bump() : null; // {from, to} when a newer pi was installed
+	if (bump) {
+		const bumpCode = await d.ratchet(), green = new Set(tonight.filter(t => t.status === "pass").map(key));
+		const broke = d.results().filter(t => t.status === "fail" && green.has(key(t))).map(key);
+		if (!broke.length) { await d.keepBump(bump); bump = { ...bump, kept: true }; d.log(`pi ${bump.from} -> ${bump.to}: no test broke (exit ${bumpCode}), kept`); }
+		else {
+			let revertError;
+			try { await d.revertBump(bump); } catch (e) { revertError = String(e.message ?? e).split("\n").slice(0, 2).join(" "); d.log(`could not revert pi ${bump.to}: ${revertError}`); }
+			d.log(`pi ${bump.to} broke ${broke.length} test(s) green on main: ${broke.slice(0, 10).map(k => k.replace("\0", " > ")).join(", ")}; staying on ${bump.from}`);
+			bump = { ...bump, kept: false, broke: broke.slice(0, 20), ...(revertError ? { revertError } : {}) };
 		}
 	}
 	const flaky = d.flaky?.() ?? [];

@@ -98,9 +98,10 @@ test("the launchd agent source runs the nightly at 04:00, nice 10, logs under ~/
 
 // brook 2026-11-22: "my goal is 1) simple 2) auto-update". The nightly installs the newest pi; green keeps it
 // (commit + global install), red reverts to the old pin and records 'pi X broke tests; staying on Y'.
-// brook 2026-12-06: "run the suite on origin/main as pinned FIRST. If main is red, report 'main broke: <tests>' and do NOT
-// try or blame the pi bump that night ... The pi-bump check only fails on tests that pass on main and fail with the new
-// pi. ... don't run the full suite more than twice." (12-03..12-05 pi 1.8.0 was blamed for page bugs from our own PRs.)
+// brook 2026-12-06: "run the suite on origin/main as pinned FIRST. ... The pi-bump check only fails on tests that pass on
+// main and fail with the new pi. ... don't run the full suite more than twice." (12-03..12-05 pi 1.8.0 was blamed for page
+// bugs from our own PRs.) brook 2026-12-14: "keep the new pi only if no test that passes on the current pi fails on the new
+// one (tests already red before don't count against pi)": the bump is tried on a red night too, judged on main's green tests.
 const T = (name, status) => ({ file: "tests/a.test.mjs", name, status });
 const night = async ({ main, bumped = main, bump = { from: "1.5.2", to: "1.6.0" }, mainCode = main.some(t => t.status === "fail") ? 1 : 0, revert }) => {
 	const kv = new Map(), calls = [], logs = []; let runs = 0;
@@ -113,13 +114,16 @@ const night = async ({ main, bumped = main, bump = { from: "1.5.2", to: "1.6.0" 
 	});
 	return { code, n: kv.get("nightly"), calls, runs, logs: logs.join("\n") };
 };
-test("baseline first: a red main says 'main broke: <tests>' and the pi bump is not tried", async () => {
+test("baseline first: a red main says 'main broke: <tests>'; the pi bump is still tried and judged only on main's green tests", async () => {
 	const r = await night({ main: [T("x", "fail"), T("y", "pass")] });
 	assert.equal(r.code, 1);
-	assert.equal(r.runs, 1, "one full run");
-	assert.deepEqual(r.calls, [], "no bump tried");
+	assert.equal(r.runs, 2, "main's run, then the bump's");
 	assert.match(r.n.text, /^main broke: a x1 .*rerun: node --test tests\/a\.test\.mjs$/);
-	assert.equal(r.n.bump, undefined, "nothing blamed on pi");
+	assert.deepEqual(r.calls, [["bump", 1], ["keep", "1.6.0"]], "x was red before the bump: not pi's fault");
+	assert.equal(r.n.ok, false, "the night stays red");
+	const broke = await night({ main: [T("x", "fail"), T("y", "pass")], bumped: [T("x", "fail"), T("y", "fail")] });
+	assert.deepEqual(broke.calls, [["bump", 1], ["revert", "1.6.0"]]);
+	assert.deepEqual(broke.n.bump.broke, ["tests/a.test.mjs\0y"]);
 });
 test("pi bump on a green main: tried after main's run, at most two full runs, kept when nothing green broke", async () => {
 	const g = await night({ main: [T("x", "pass")] });
