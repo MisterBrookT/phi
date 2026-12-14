@@ -67,6 +67,10 @@ export const SCHEMA = obj({
 			name: str(/^[a-z][a-z0-9-]{0,39}$/, "folder name", "the folder in the release (~/.phi/live/<name>)"),
 			repo: str(/^\S+$/, "git url", "the package's git repo; its main is released with the base"),
 		}), "Pi packages released with the base at their main's sha, each checked in the same chain check (scripts/release.mjs)"),
+		everyMin: num(0, 1440, "while brook is active, live moves at most once per this many minutes (0 = no limit; scripts/release-gate.mjs)", true),
+		activeMin: num(0, 1440, "brook counts as active when a Pi session file was written within this many minutes", true),
+		night: obj({ from: hhmm("the night starts (live moves freely)"), until: hhmm("the night ends (may be before from: crosses midnight)") }, "the hours a release flips without waiting"),
+		loadPerCpu: num(0.5, 20, "no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count"),
 	}),
 	...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.fields ?? {}))),
 });

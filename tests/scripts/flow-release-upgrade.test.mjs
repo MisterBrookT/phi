@@ -64,3 +64,20 @@ test("the check passes under a proxy env from a release-runner copy; a check tha
 	assert.equal(r.ok, false);
 	assert.match(r.broken ?? "", /fake model never got the background-tool request/);
 });
+
+// brook 2026-12-14: 11 pi processes but 9 sessions registered. One was the scratch pi of an upgrade check killed at its
+// timeout (SIGTERM skipped its cleanup), alive for 2 days in its own tmux server. Rule: each upgrade check kills the tmux
+// server of every earlier check whose process is gone, and its own on a signal.
+test("upgrade check sweeps the tmux servers of earlier checks whose process is gone", async () => {
+	const { sweepUpgradeServers } = await import("../../scripts/upgrade-check.mjs");
+	const dir = mkdtempSync(join(tmpdir(), "phi-tmux-"));
+	try {
+		for (const n of ["phi-upgrade-111-1", "phi-upgrade-222-2", "default", "phi-agents"]) writeFileSync(join(dir, n), "");
+		const killed = [];
+		const swept = sweepUpgradeServers({ dir, alive: pid => pid === 222, kill: n => killed.push(n) });
+		assert.deepEqual(swept, ["phi-upgrade-111-1"]);
+		assert.deepEqual(killed, ["phi-upgrade-111-1"]);
+	} finally { rmSync(dir, { recursive: true, force: true }); }
+	const src = (await import("node:fs")).readFileSync(new URL("../../scripts/upgrade-check.mjs", import.meta.url), "utf8");
+	assert.match(src, /process\.once\("SIGTERM", onSignal\)/, "its own server dies on SIGTERM");
+});
