@@ -27,7 +27,7 @@ test("guard: a full run is allowed only inside the nightly launchd job", () => {
 
 const outside = () => { const env = { ...process.env, PHI_FULL_RUN: "1" }; delete env.NODE_TEST_CONTEXT; delete env.XPC_SERVICE_NAME; return env; };
 test("guard: ratchet and the nightly tier refuse in one line outside the nightly, even with PHI_FULL_RUN=1", () => {
-	for (const args of [["scripts/ratchet.mjs"], ["scripts/test-run.mjs", "--tier", "nightly"]]) {
+	for (const args of [["scripts/ratchet.mjs"], ["scripts/test-run.mjs", "--tier", "nightly"], ["scripts/nightly.mjs"]]) {
 		const r = spawnSync(process.execPath, args.map((a, i) => i ? a : join(root, a)), { cwd: root, env: outside(), stdio: ["pipe", "pipe", "pipe"], encoding: "utf8", timeout: 20_000 });
 		assert.equal(r.status, 2, args.join(" "));
 		assert.equal(r.stderr.trim(), FULL_RUN_REFUSED, args.join(" "));
@@ -60,7 +60,7 @@ test("runNightly: red and green only record the result in kv nightly (text, head
 	const kv = new Map();
 	const deps = (code, fails, head) => ({
 		ratchet: async () => code,
-		results: () => fails.map(([file, name]) => ({ file, name, status: "fail" })),
+		results: () => [{ file: "tests/ok.test.mjs", name: "ok", status: "pass" }, ...fails.map(([file, name]) => ({ file, name, status: "fail" }))],
 		problems: () => code ? ["failed: x"] : [],
 		head: () => head, commits: (from, to) => from ? [`${to.slice(0, 7)}`] : [],
 		kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: () => {},
@@ -74,6 +74,17 @@ test("runNightly: red and green only record the result in kv nightly (text, head
 	const n = kv.get("nightly");
 	assert.deepEqual({ ...n, at: 0 }, { head: "ccccccc333", fails: [], ok: false, at: 0, lastGreen: "aaaaaaa111", text: n.text });
 	assert.doesNotMatch(readFileSync(join(root, "scripts/nightly.mjs"), "utf8"), /addItem/, "the night never writes 4u items");
+});
+
+// brook 12-14: a hand-started night was refused by test-run, yet recorded red ("main broke", fails: []) and opened
+// quarantine PR #18 that bumped every green count. A red ratchet with zero tests did not run: nothing recorded, no PR.
+test("runNightly: a red run with zero tests did not run: no kv write, no quarantine", async () => {
+	const kv = new Map(), q = [];
+	const code = await runNightly({ ratchet: async () => 2, results: () => [], problems: () => [], head: () => "h", commits: () => [],
+		quarantine: (...a) => q.push(a), kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: () => {} });
+	assert.equal(code, 2);
+	assert.equal(kv.size, 0);
+	assert.equal(q.length, 0);
 });
 
 // brook 12-14 (testing.md rule 8): a file flaky tonight is quarantined at once (not after twice in 7 days); the night hands
@@ -162,7 +173,7 @@ test("a git error while reverting the pi bump is recorded (revertError), not a c
 // kv nightly; no 4u item of their own).
 test("flaky files: the log names them and kv nightly keeps them", async () => {
 	const kv = new Map(), logs = [];
-	const d = code => ({ ratchet: async () => code, results: () => [], problems: () => ["failed: x"], flaky: () => ["tests/a.test.mjs", "tests/b.test.mjs"],
+	const d = code => ({ ratchet: async () => code, results: () => [{ file: "tests/ok.test.mjs", name: "ok", status: "pass" }], problems: () => ["failed: x"], flaky: () => ["tests/a.test.mjs", "tests/b.test.mjs"],
 		head: () => "aaaaaaa", commits: () => [], kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: m => logs.push(m) });
 	await runNightly(d(0));
 	assert.deepEqual(kv.get("nightly").flaky, ["tests/a.test.mjs", "tests/b.test.mjs"]);
