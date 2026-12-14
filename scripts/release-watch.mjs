@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // brook 2026-12-12 ("a release must never break my running sessions again"): the watch after a release goes live.
-// For 10 minutes, every 30 s: the phi hub answers (/api/sessions), the phone page loads (/), and the sessions reporting
-// do not drop by more than 1 against just before the flip (a session whose pid is gone exited on its own and does not
-// count). A failed check flips ~/.phi/live back to the release before, holds the bad one (release.mjs --follow leaves a
+// For 10 minutes, every 30 s: the phi hub answers (/api/sessions), the phone page loads (/), and every session registered
+// just before the flip is back within MISSING_MS of dropping out (a reload drops it for seconds; a session whose pid is
+// gone exited on its own and does not count). brook 12-14: while the Mac is overloaded (release-gate.mjs overloaded) a
+// check is not judged (a hub timeout at load 36 is the machine, not the release); the window grows by the skipped time. A failed check flips ~/.phi/live back to the release before, holds the bad one (release.mjs --follow leaves a
 // held sha alone until a newer commit), logs it, and puts one 4u item up saying which release, what failed, and that it
 // was rolled back. A newer release flipping in during the watch ends it quietly.
 //   node scripts/release-watch.mjs --release <dir> --previous <dir> --before '<snapshot json>'
@@ -13,7 +14,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const WATCH_MS = 10 * 60_000, EVERY_MS = 30_000, MAX_DROP = 1;
+export const WATCH_MS = 10 * 60_000, EVERY_MS = 30_000, MISSING_MS = 2 * 60_000, MAX_WATCH_MS = 30 * 60_000;
 const log = m => console.log(`[release-watch] ${m}`);
 const target = l => { try { return readlinkSync(l); } catch { return undefined; } };
 const alive = pid => { if (!pid) return true; try { process.kill(pid, 0); return true; } catch (e) { return e?.code === "EPERM"; } };
@@ -39,22 +40,32 @@ export async function sessionsSnapshot(hub = hubOf(), runDir) {
 	return (await res.json()).filter(s => !s.unregistered).map(s => ({ id: s.id, ...(pids[s.id] ? { pid: pids[s.id] } : {}) }));
 }
 
-/** What is wrong now, or "" when the hub answers, the page loads and no more than MAX_DROP of `before` stopped reporting. */
 /** Failed checks in a row before a roll back. */
 export const STRIKES = 2;
 
-export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = alive }) {
-	let now;
-	try { now = await sessionsSnapshot(hub, runDir); } catch (e) { return `the phi hub does not answer (${e.message})`; }
+/** "" when the phone page loads, else why not. */
+async function pageProblem(hub) {
 	try {
 		const page = await fetch(`${hub.base}/`, { signal: AbortSignal.timeout(5_000) });
 		const html = await page.text();
-		if (!page.ok || !/<html/i.test(html)) return `the phone page does not load (HTTP ${page.status})`;
+		return !page.ok || !/<html/i.test(html) ? `the phone page does not load (HTTP ${page.status})` : "";
 	} catch (e) { return `the phone page does not load (${e.message})`; }
-	const ids = new Set(now.map(s => s.id));
-	const expected = before.filter(s => isAlive(s.pid)); // exited on their own: not counted
-	const gone = expected.filter(s => !ids.has(s.id));
-	if (gone.length > MAX_DROP) return `${gone.length} of ${expected.length} sessions stopped reporting (${gone.map(s => s.id.slice(0, 8)).join(", ")})`;
+}
+
+/** What is wrong now, or "": the hub answers, the page loads, and no session of `before` has been missing for `missingMs`.
+ *  `missing` (id -> first seen missing, ms) carries across checks; a session back is removed from it. */
+export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = alive, missing = new Map(), now = Date.now(), missingMs = MISSING_MS }) {
+	let sessions;
+	try { sessions = await sessionsSnapshot(hub, runDir); } catch (e) { return `the phi hub does not answer (${e.message})`; }
+	const page = await pageProblem(hub);
+	if (page) return page;
+	const ids = new Set(sessions.map(s => s.id));
+	for (const s of before) {
+		if (ids.has(s.id) || !isAlive(s.pid)) missing.delete(s.id); // back, or exited on its own: not counted
+		else if (!missing.has(s.id)) missing.set(s.id, now);
+	}
+	const lost = [...missing].filter(([, at]) => now - at >= missingMs).map(([id]) => id);
+	if (lost.length) return `${lost.length} of ${before.length} sessions not back within ${Math.round(missingMs / 60_000)} min (${lost.map(id => id.slice(0, 8)).join(", ")})`;
 	return "";
 }
 
@@ -66,6 +77,7 @@ export async function rollBack({ phiHome, release, previous, why, addFourU: add4
 	flip(live, previous); flip(prevLink, release);
 	const { kvSet } = await import("../plugins/core/phidb.ts");
 	kvSet("release-held", id, phiHome);
+	kvSet("release-flipped-at", Date.now(), phiHome); // a rollback reloads every session too: it counts toward release.everyMin
 	restart();
 	log(`ROLLED BACK: ${id} failed after going live (${why}); live -> ${basename(previous)}; ${id} is held until a newer commit`);
 	try { add4u({ phiHome, key: `release-rollback-${id}`, text: `Phi release ${id} was rolled back to ${basename(previous)}: ${why}` }); }
@@ -80,24 +92,38 @@ export function addFourU({ phiHome, key, text }) {
 	if (r.status !== 0) throw Error((r.stderr || `exit ${r.status}`).trim());
 }
 
-/** Watch `release` for `watchMs`; -> "ok" | "rolled back" | "replaced" (a newer release went live). */
-export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, isAlive, addFourU, restart, sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
-	const live = join(phiHome, "live"), end = Date.now() + watchMs;
+/** A slow hub under load is the machine, not the release (12-14: two rollbacks at load 30-36): not judged ("" = hold). */
+function judged(why, busy) {
+	if (!why || !/does not answer|does not load/.test(why)) return why;
+	const over = busy();
+	if (over) { log(`not judging: ${why} while ${over}`); return ""; }
+	return why;
+}
+
+/** Watch `release` for `watchMs`; -> "ok" | "rolled back" | "replaced" (a newer release went live). `busy()` -> a reason
+ *  the machine is overloaded (or ""): that check is skipped and the window grows by it, up to `maxMs`. */
+export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, addFourU, restart, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
+	const live = join(phiHome, "live"), start = Date.now();
+	let end = start + watchMs;
 	log(`watching ${basename(release)} for ${Math.round(watchMs / 60_000)} min (${before.length} sessions before the flip)`);
 	// brook 12-12: one slow answer rolled back a healthy release (the hub was busy with the relay deploy and the deploy
 	// gate's browser run). A failure must hold for STRIKES checks in a row (~1 min) before it counts.
-	let strikes = 0;
+	let strikes = 0, last = Date.now();
+	const missing = new Map();
 	while (Date.now() < end) {
 		await sleep(everyMs);
 		if (target(live) !== release) { log(`${basename(release)} is no longer live; watch ends`); return "replaced"; }
-		const why = await checkOnce({ hub, before, runDir, isAlive });
+		const over = busy();
+		if (over) { end = Math.min(start + maxMs, end + (Date.now() - last)); last = Date.now(); log(`not judging: ${over}`); continue; }
+		last = Date.now();
+		const why = await judged(await checkOnce({ hub, before, runDir, isAlive, missing, missingMs }), busy);
 		if (!why) { strikes = 0; continue; }
 		if (++strikes < STRIKES) { log(`check ${strikes} of ${STRIKES} failed: ${why}; checking again`); continue; }
 		if (!previous || !existsSync(previous)) { log(`FAIL ${basename(release)}: ${why}; no previous release to roll back to`); return "failed"; }
 		await rollBack({ phiHome, release, previous, why, addFourU, restart });
 		return "rolled back";
 	}
-	log(`${basename(release)} held up for ${Math.round(watchMs / 60_000)} min`);
+	log(`${basename(release)} held up for ${Math.round((Date.now() - start) / 60_000)} min`);
 	return "ok";
 }
 
@@ -105,7 +131,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
 	const arg = n => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 	const phiHome = process.env.PHI_RELEASE_HOME ?? join(homedir(), ".phi");
 	const { restartLive } = await import("./release.mjs");
+	const { overloaded, releaseKnobs } = await import("./release-gate.mjs");
+	const { loadPerCpu } = await releaseKnobs().catch(() => ({ loadPerCpu: 2 }));
 	const out = await watch({ phiHome, release: arg("--release"), previous: arg("--previous"), before: JSON.parse(arg("--before") ?? "[]"),
-		restart: process.env.PHI_RELEASE_HOME ? undefined : restartLive });
+		busy: () => overloaded({ perCpu: loadPerCpu }), restart: process.env.PHI_RELEASE_HOME ? undefined : restartLive });
 	process.exit(out === "ok" || out === "replaced" ? 0 : 1);
 }

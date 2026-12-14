@@ -283,6 +283,24 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (follow && sha === basename(cur ?? "")) await followDeploys(sha, cur, "", { kvGet, kvSet });
     process.exit(0);
   }
+  // brook 12-14: the Mac is a stable channel. While brook is active live moves at most once per release.everyMin, at night
+  // freely, an urgent change at once; never while the machine is overloaded (scripts/release-gate.mjs). The reason is
+  // logged once per change, not every 15 s tick.
+  if (follow && cur && !process.env.PHI_RELEASE_NO_GATE) {
+    const { gateWhy, isUrgent, lastActivity, releaseKnobs } = await import("./release-gate.mjs");
+    const knobs = await releaseKnobs();
+    const liveBase = basename(cur).split("+")[0];
+    // Asked once per sha (gh is a network call; the tick is every 15 s).
+    const known = kvGet("release-urgent", {}, phiHome);
+    const urgent = known?.sha === sha ? !!known.urgent : isUrgent({ repo, liveSha: liveBase, sha: baseSha });
+    if (known?.sha !== sha) kvSet("release-urgent", { sha, urgent }, phiHome);
+    let lastFlipAt = Number(kvGet("release-flipped-at", 0, phiHome)) || 0;
+    if (!lastFlipAt) try { lastFlipAt = lstatSync(live).mtimeMs; } catch {}
+    const why = gateWhy({ lastFlipAt, activeAt: lastActivity(), urgent, knobs });
+    const kind = why.replace(/[\d.:]+/g, "#");
+    if (kind !== kvGet("release-gate-why", "", phiHome)) { kvSet("release-gate-why", kind, phiHome); log(why ? `waiting with ${sha}: ${why}` : `${sha}: gate open${urgent ? " (urgent)" : ""}`); }
+    if (why) process.exit(0);
+  }
   const t0 = Date.now();
   log(`building ${sha}`);
   const dir = build(baseSha, { dir: join(releases, sha) });
@@ -315,6 +333,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const before = process.env.PHI_RELEASE_HOME ? null : await sessionsSnapshot().catch(e => { log(`watch: no session snapshot (${e.message}); not watching`); return null; });
   if (cur) flip(prevLink, cur);
   flip(live, dir);
+  kvSet("release-flipped-at", Date.now(), phiHome);
   if (!process.env.PHI_RELEASE_HOME) for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
   prune([dir, cur].filter(Boolean));
   if (!process.env.PHI_RELEASE_HOME) restartLive();

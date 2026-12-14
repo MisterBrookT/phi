@@ -35,12 +35,25 @@ sequenceDiagram
   end
 ```
 
+## When live may move (a stable channel)
+
+Each flip reloads every session and hands the hub over, so `--follow` asks `scripts/release-gate.mjs` first (config `release` in `~/.phi/config.json`):
+
+| Case | Flip |
+|---|---|
+| 1-min load average over `loadPerCpu` (2) x CPUs | no; retried on the next tick, urgent or not |
+| A commit, PR title or PR label with the word `urgent` | now |
+| Night (`night`, 02:00-08:00) or brook away (no Pi session file written for `activeMin`, 30 min) | now |
+| Brook active | at most once per `everyMin` (180 min) since the last flip or rollback |
+
+A waiting sha is logged once (`waiting with <sha>: ...`), not every tick.
+
 ## Two safeguards for running sessions
 
 | When | What | Fail means |
 |---|---|---|
-| Before the flip | `scripts/upgrade-check.mjs`: a real pi in tmux on the live release (scratch HOME and PHI_HOME, a test hub on a spare port, never 8787) starts a background job, the scratch live link flips to the candidate and `/rc reload` reloads it in place. Every tool it had must still be there and it must PUT to the test hub after the reload. | The candidate is not released (held like a failed check); the log says why. |
-| 10 min after the flip | `scripts/release-watch.mjs` (detached, logs to the release log): every 30 s the hub answers, the page loads, and no more than 1 of the sessions reporting before the flip stopped (a session whose pid is gone exited on its own and does not count). | `live` flips back to the release before, the bad one is held until a newer commit, the log says why, and one 4u item names the release and what failed. |
+| Before the flip | `scripts/upgrade-check.mjs` (it first kills the tmux server of any earlier check whose process is gone, and its own on SIGTERM): a real pi in tmux on the live release (scratch HOME and PHI_HOME, a test hub on a spare port, never 8787) starts a background job, the scratch live link flips to the candidate and `/rc reload` reloads it in place. Every tool it had must still be there and it must PUT to the test hub after the reload. | The candidate is not released (held like a failed check); the log says why. |
+| 10 min after the flip | `scripts/release-watch.mjs` (detached, logs to the release log): every 30 s the hub answers, the page loads, and every session registered before the flip is back within 2 min (a reload drops it for seconds; a session whose pid is gone exited on its own and does not count). A failure must hold 2 checks in a row. While the load is over the gate's limit a check is not judged (a hub timeout then is a hold, not a bad release) and the window grows by the skipped time, up to 30 min. | `live` flips back to the release before, the bad one is held until a newer commit, the log says why, and one 4u item names the release and what failed. |
 
 ## When running sessions pick it up
 

@@ -68,6 +68,11 @@ const FLIPS = {
 	"remote.theme.dark": ["glass-light", async () => (await import("../../plugins/remote/web/themes/theme-hub.ts")).autoThemes().dark],
 	"inspector.tabs": [[{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }], async () => C.readConfig().inspector.tabs],
 	"release.packages": [[{ name: "personal", repo: "git@example.com:p.git" }], async () => (await import("../../scripts/release.mjs")).releasePackages()],
+	"release.everyMin": [30, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.everyMin)],
+	"release.activeMin": [5, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.activeMin)],
+	"release.night.from": ["23:00", async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.night.from)],
+	"release.night.until": ["06:00", async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.night.until)],
+	"release.loadPerCpu": [4, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.loadPerCpu)],
 };
 const nest = (path, v, into = {}) => { const ks = path.split("."); let o = into; for (const k of ks.slice(0, -1)) o = o[k] ??= {}; o[ks.at(-1)] = v; return into; };
 
