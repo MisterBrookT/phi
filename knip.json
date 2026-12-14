@@ -1,0 +1,44 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": [
+    "plugins/core/*.ts",
+    "state/*.ts",
+    "plugins/*/index.ts",
+    "plugins/*/{hub,config,web}.ts",
+    "plugins/core/{capabilities,tool}.ts",
+    "plugins/remote/hub/hub-service.ts",
+    "plugins/remote/transports/cloudflare/worker/{src,router}/index.ts",
+    "scripts/**/*.{mjs,ts}",
+    "tests/**/*.{mjs,ts}"
+  ],
+  "project": [
+    "plugins/**/*.{ts,mjs,js}",
+    "scripts/**/*.{mjs,ts}",
+    "plugins/remote/transports/cloudflare/worker/**/*.ts",
+    "state/**/*.ts"
+  ],
+  "ignoreBinaries": [
+    "pdftoppm",
+    "rsvg-convert",
+    "vm_stat",
+    "taskpolicy",
+    "rg",
+    "textutil",
+    "ffmpeg",
+    "sips",
+    "ioreg",
+    "pbpaste",
+    "codex",
+    "caffeinate",
+    "swiftc",
+    "gitleaks"
+  ],
+  "ignoreDependencies": [
+    "acorn",
+    "undici",
+    "c8",
+    "typebox",
+    "@stryker-mutator/core",
+    "@narumitw/pi-lsp"
+  ]
+}

@@ -1,0 +1,55 @@
+// The installed plugins' parts, found, not listed (brook 12-10, repo split step 3): every package Pi loads (the base
+// itself plus the local packages in Pi's settings.json `packages`, e.g. ~/.phi/live/personal) may ship, per plugin folder,
+// `config.ts` (a ConfigPart), `web.ts` (phone-page WebPieces) and `hub.ts` (a HubPlugin). The base names none of them.
+// PHI_PACKAGES (colon-separated package roots) replaces the settings list: tests set it ("" = the base alone).
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const baseRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
+const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
+const agentDir = () => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent");
+
+/** Local package sources in Pi's settings (npm/git sources hold no phi plugin parts), resolved from the settings dir. */
+export function settingsPackages(dir = agentDir()): string[] {
+	let list: unknown[] = [];
+	try { list = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")).packages ?? []; } catch {}
+	return list.flatMap(p => {
+		const src = typeof p === "string" ? p : (p as { source?: unknown })?.source;
+		if (typeof src !== "string" || /^(npm|git|https?|ssh):/.test(src)) return [];
+		return [resolve(dir, src.replace(/^~(?=\/)/, homedir()))];
+	});
+}
+
+const pkgName = (r: string) => { try { return JSON.parse(readFileSync(join(r, "package.json"), "utf8")).name as string; } catch { return undefined; } };
+/** The base root first, then every other installed package root. Another copy of the base (the dev checkout loading
+ *  while settings name ~/.phi/live) is the same package, so it is left out, like Pi identifies packages by name. */
+export function packageRoots(env = process.env.PHI_PACKAGES): string[] {
+	const extra = env !== undefined ? env.split(":").filter(Boolean) : settingsPackages();
+	const out: string[] = [baseRoot], names = [pkgName(baseRoot)];
+	for (const r of extra) {
+		const n = pkgName(r);
+		if (n && !names.includes(n) && !out.some(o => real(o) === real(r))) { out.push(r); names.push(n); }
+	}
+	return out;
+}
+
+/** Every `plugins/<name>/<file>` in the installed packages. A symlinked folder (a package linking the base's core) is
+ *  the base's, so it is skipped; core's own config.ts is the base config, not a part. */
+export function pluginFiles(file: "config.ts" | "web.ts" | "hub.ts", roots = packageRoots()): string[] {
+	return roots.flatMap(root => {
+		const dir = join(root, "plugins");
+		let names: string[] = [];
+		try { names = readdirSync(dir).sort(); } catch {}
+		return names.filter(n => n !== "core" && !lstatSync(join(dir, n)).isSymbolicLink()).map(n => join(dir, n, file)).filter(f => existsSync(f));
+	});
+}
+
+const load = createRequire(import.meta.url);
+/** The named export of each found file, loaded synchronously (config defaults are needed at module load). require gets
+ *  the real path: its realpath cache lives for the whole process, so after an in-place reload onto a new release it
+ *  still mapped ~/.phi/live to the old one and every plugin loading a part moved since then failed (12-11 18:40Z). */
+export const installed = <T>(file: "config.ts" | "web.ts", key: string, roots?: string[]): T[] =>
+	pluginFiles(file, roots).map(f => (load(real(f)) as Record<string, T>)[key]).filter(Boolean);

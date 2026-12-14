@@ -1,0 +1,79 @@
+// The hub's door to the terminal host (term-host.ts): /api/term/* requests and /api/term/ws/<tab> sockets, both only after
+// the hub's own login check, forwarded over the host's unix socket. The host is started on first use (detached, so it
+// outlives hub handoffs) and found again by its socket.
+import { quietly } from "../../core/stale.ts";
+import { spawn } from "node:child_process";
+import { request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import { termAsset } from "../web/term/assets.ts";
+import { connect } from "node:net";
+import type { Duplex } from "node:stream";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+export const termSocketPath = (home = process.env.PHI_HOME ?? join(homedir(), ".phi")) => join(home, "term.sock");
+const hostFile = fileURLToPath(new URL("./term-host.ts", import.meta.url));
+/** Relay rule: what the phone may ask through the encrypted relay. */
+export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\/(tabs|meta|home|ui|open|open-session)$/.test(path) && (method === "GET" || method === "POST")
+	|| /^\/api\/term\/tabs\/\d+(\/(info|git|files|close))?$/.test(path) && (method === "GET" || method === "POST");
+
+const alive = (socket: string) => new Promise<boolean>(ok => { const s = connect(socket); s.once("connect", quietly(() => { s.destroy(); ok(true); })); s.once("error", quietly(() => ok(false))); });
+
+export function termProxy(o: { socket?: string; start?: boolean } = {}) {
+	const socket = o.socket ?? termSocketPath();
+	let starting: Promise<void> | undefined;
+	const ensure = () => starting ??= (async () => {
+		if (await alive(socket)) return;
+		if (o.start !== false) spawn(process.execPath, [hostFile, "--socket", socket, "--parent", String(process.pid)], { detached: true, stdio: "ignore", env: process.env }).unref();
+		for (let i = 0; i < 100; i++) { if (await alive(socket)) return; await new Promise(r => setTimeout(r, 50)); }
+		throw Error("terminal host did not start");
+	})().finally(() => { starting = undefined; });
+
+	// A hub that finds a host already running (after a handoff) tells it it is alive, so its tabs stay.
+	void alive(socket).then(up => { if (up) request({ socketPath: socket, path: "/hello", method: "POST", headers: { "x-phi-hub": String(process.pid) } }).on("error", quietly(() => {})).end(); }).catch(() => {});
+	/** Forward one /api/term request (already authorised). */
+	async function http(req: IncomingMessage, res: ServerResponse, raw?: string) {
+		await ensure();
+		const body = raw ?? await new Promise<string>(ok => { let b = ""; req.on("data", quietly((c: Buffer) => { b += c; })); req.on("end", quietly(() => ok(b))); });
+		await new Promise<void>(done => {
+			const r = request({ socketPath: socket, path: req.url, method: req.method, headers: { "content-type": "application/json", "x-phi-hub": String(process.pid) } }, quietly((up: IncomingMessage) => {
+				res.writeHead(up.statusCode ?? 502, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+				up.pipe(res); up.on("end", quietly(done));
+			}));
+			r.on("error", quietly(() => { if (!res.headersSent) res.writeHead(502, { "content-type": "application/json" }); res.end(JSON.stringify({ error: "terminal host unavailable" })); done(); }));
+			r.end(body);
+		});
+	}
+	/** Splice an authorised WebSocket upgrade onto the host. */
+	async function upgrade(req: IncomingMessage, client: Duplex, head: Buffer) {
+		try { await ensure(); } catch { client.destroy(); return; }
+		const up = connect(socket);
+		up.on("error", quietly(() => client.destroy()));
+		client.on("error", quietly(() => up.destroy()));
+		up.on("connect", quietly(() => {
+			const lines = [`${req.method} ${req.url} HTTP/1.1`, `x-phi-hub: ${process.pid}`];
+			for (let i = 0; i < req.rawHeaders.length; i += 2) if (!/^authorization$/i.test(req.rawHeaders[i])) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
+			up.write(lines.join("\r\n") + "\r\n\r\n");
+			if (head?.length) up.write(head);
+			up.pipe(client); client.pipe(up);
+		}));
+	}
+	/** /term/<name>: the engines and font, cached a day (no login: public library files). */
+	function asset(res: ServerResponse, path: string) {
+		const a = termAsset(path);
+		res.writeHead(a ? 200 : 404, { "content-type": a?.type ?? "text/plain", "cache-control": a ? "public, max-age=86400" : "no-store" });
+		res.end(a?.body ?? "not found");
+	}
+	/** Tab sockets (/api/term/ws/<tab>) on the hub's server, only when `allowed` (token in the query, or a trusting transport). */
+	function sockets(server: Server, allowed: (req: IncomingMessage, token: string | null) => Promise<boolean>) {
+		server.on("upgrade", quietly(async (req: IncomingMessage, sock: Duplex, head: Buffer) => {
+			const url = new URL(req.url ?? "/", "http://localhost");
+			if (!/^\/api\/term\/ws\/\d+$/.test(url.pathname) || !(await allowed(req, url.searchParams.get("token")))) return sock.destroy();
+			url.searchParams.delete("token"); req.url = url.pathname + url.search;
+			await upgrade(req, sock, head);
+		}));
+	}
+	/** The hub's one call for /api/term/* and /term/<asset>. */
+	const route = (req: IncomingMessage, res: ServerResponse, path: string) => path.startsWith("/term/") ? asset(res, path) : http(req, res);
+	return { http, upgrade, ensure, route, sockets };
+}

@@ -1,0 +1,12 @@
+{
+  // The router keeps the old name and custom domain; it forwards to the live slot (blue/green). Deploy only when relay/router/ changes.
+  "name": "pix-remote-relay",
+  "main": "index.ts",
+  "compatibility_date": "2025-09-01",
+  "workers_dev": false,
+  "kv_namespaces": [{ "binding": "LIVE", "id": "71df97bbc477451b9275c5fe1bc3ed7f" }],
+  "durable_objects": { "bindings": [{ "name": "PASSKEYS", "class_name": "Passkeys" }] },
+  "services": [{ "binding": "BLUE", "service": "pix-relay-blue" }, { "binding": "GREEN", "service": "pix-relay-green" }],
+  // Room once lived on this script; the slot Workers own theirs now. Deleting it drops the class from this script.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "deleted_classes": ["Room"] }, { "tag": "v3", "new_sqlite_classes": ["Passkeys"] }]
+}

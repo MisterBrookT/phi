@@ -1,0 +1,23 @@
+# Agent work: delegation, long tasks, sessions together
+
+How a session keeps working without brook babysitting it.
+
+| Plugin | Tool / command | Method |
+|---|---|---|
+| subagents | `subagent` (start, status, steer, stop, close) | Wraps pi-subagents. Two roles, `worker` and `scout` (Codex style): a child keeps the parent's prompt, tools, model, effort; the role adds a few lines (`agents/*.md`). Fresh context unless `fork`; `worktree:true` isolates. Completion notifies the parent. Also loads LSP |
+| background | `background` | Up to 4 shell jobs; completion wakes the agent; health checks at 30, then 60 min, then the agent picks. Stops on exit/reload |
+| todo | `update_plan`, `/todo` | Whole plan per call; drawn by every screen from screen-state |
+| chat | `chat`, `talk_queue`, `/talk` | One conversation per pair of sessions. Last message mine = I'm waiting; waits checked on a shared clock. `/talk` queues reports while brook talks |
+| question | `question` | 1-3 choices for brook, on the Mac and the phone card |
+| btw | `/btw` | Side chat forked from the running session |
+| resume | — | Resume a turn cut by reload/restart |
+
+Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendly; the todo plan after compaction), talk mode (queue reports while brook talks), the shared check clock, background-state events.
+
+## Rules that matter
+
+- Reminders append, never rewrite history, so the request prefix stays cacheable.
+- No hidden scheduler: every wake is a job end, a message, or a check brook's agent asked for.
+- Children never get more permissions than the parent.
+
+Check: `node scripts/test-run.mjs --area background/subagents`, `--area chat`.

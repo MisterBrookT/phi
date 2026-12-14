@@ -1,0 +1,50 @@
+// @area tools @speed commit
+// @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
+// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
+// brook 2026-12-06: "when a PR touches plugins/remote/web/ (or other page inputs: reuse RELAY_INPUTS ...), also run the
+// browser tests of the affected areas (the phone-page tests: screen-state, flow-ui-net-pixels, the remote/web, todo and
+// subagents flow-* browser tests). Install Playwright chromium in CI with caching. Keep the required check name
+// 'test (locked)'." Pixel goldens stay Mac-only (nightly tier, Mac fonts); webkit files stay off the Linux runner.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { pageSelection, parseArgs } from "../../scripts/test-run.mjs";
+import { RELAY_INPUTS } from "../../plugins/remote/transports/cloudflare/index.ts";
+
+const root = new URL("../..", import.meta.url).pathname, page = p => RELAY_INPUTS.test(p);
+
+test("a page change selects the phone-page browser tests; any other change selects none", () => {
+	const files = pageSelection(["plugins/remote/web/remote-web.ts"], page);
+	for (const f of ["tests/remote/web/flow-workspace.test.mjs"])
+		assert.ok(files.includes(f), f);
+	assert.ok(!files.includes("tests/remote/web/flow-ui-net-pixels.test.mjs"), "pixel goldens are Mac fonts: nightly tier on the Mac only");
+	assert.ok(!files.includes("tests/remote/web/flow-keyboard.test.mjs"), "webkit files stay off the Linux runner");
+	assert.deepEqual(pageSelection(["plugins/some-plugin/index.ts"], page), []);
+	assert.ok(pageSelection(["plugins/some-plugin/web.ts"], page).length, "a plugin web.ts is a page input");
+	assert.equal(parseArgs(["--page", "--ci"]).page, true);
+});
+
+test("the required check 'test (locked)' runs the page tests with a cached chromium", () => {
+	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8") + readFileSync(join(root, ".github/actions/setup/action.yml"), "utf8");
+	assert.match(y, /name: test \(locked\)/);
+	assert.match(y, /actions\/cache\/restore@v4[\s\S]*ms-playwright/);
+	assert.match(y, /playwright install( --with-deps)? chromium/);
+	assert.match(y, /test-run\.mjs --page --ci/);
+});
+
+// brook 2026-12-09: "these broke unseen because they run only in the nightly. Propose and implement the simple fix: e.g. a
+// PR that touches a file runs the nightly tests mapped to it too (by @area)." Rule: a PR touching a page input runs every
+// chromium pr-tier test of the page areas (@area ui-phone, relay/pins), wherever the file lives (remote/hub, remote/session,
+// transports too, not only remote/web); and a file that only names a browser helper in a string is no browser file, so the
+// hook and the CI pr run still run it (flow-no-fixed-waits was skipped everywhere but the nightly).
+test("a page change runs the browser tests of the page areas, by @area not by path", () => {
+	const files = pageSelection(["plugins/remote/web/core/js/31-submit.ts"], page);
+	for (const f of ["tests/remote/hub/flow-sidebar-v2.test.mjs", "tests/remote/hub/flow-no-sideways.test.mjs", "tests/remote/hub/flow-editor.test.mjs", "tests/remote/transports/cloudflare/flow-blue-green-switch.test.mjs"])
+		assert.ok(files.includes(f), f);
+});
+
+test("naming a browser helper in a string does not make a browser file", async () => {
+	const { usesBrowser } = await import("../../scripts/test-run.mjs");
+	assert.equal(usesBrowser("tests/core/flow-no-fixed-waits.test.mjs"), false);
+});

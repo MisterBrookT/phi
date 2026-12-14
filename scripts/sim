@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Phone UI live in the iOS Simulator.
+#   scripts/sim        boot the iPhone, start the dev server (live reload on plugins/remote edits), open Phi in Safari, bring Simulator up
+#   scripts/sim shot [file]   save a screenshot of the booted Simulator (default .shots/sim.png), print the path
+#   scripts/sim app    same, but as the native PhiTimeline app (ios-ui-tests, WKWebView on the dev server: live data, live reload)
+#   scripts/sim stop   stop the dev server
+set -euo pipefail
+cd "$(dirname "$0")/.."
+SIM_ID="${PHI_SIM_ID:-22FCA4D5-31CF-4E17-80B3-CD717D9C0D1D}"   # iPhone 17 Pro
+PORT="${PHI_SIM_PORT:-8790}"
+PID=.phi/sim-dev.pid; LOG=.phi/sim-dev.log
+case "${1:-open}" in
+shot)
+	out="${2:-.shots/sim.png}"; mkdir -p "$(dirname "$out")"
+	xcrun simctl io "$SIM_ID" screenshot "$out" >/dev/null 2>&1; case "$out" in /*) echo "$out" ;; *) echo "$PWD/$out" ;; esac; exit ;;
+stop)
+	[ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"; echo stopped; exit ;;
+esac
+mkdir -p .phi
+if ! { [ -f "$PID" ] && kill -0 "$(cat "$PID")" 2>/dev/null; }; then
+	nohup node scripts/sim-dev.mjs > "$LOG" 2>&1 & echo $! > "$PID"
+	for _ in $(seq 30); do curl -fsS -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null && break; sleep 0.2; done
+fi
+xcrun simctl list devices booted | grep -q "$SIM_ID" || xcrun simctl boot "$SIM_ID"
+open -a Simulator
+xcrun simctl bootstatus "$SIM_ID" -b >/dev/null
+if [ "${1:-}" = app ]; then
+	(cd ios-ui-tests && xcodegen -q && xcodebuild -project PhiRemoteUI.xcodeproj -scheme PhiTimeline -destination "id=$SIM_ID" -derivedDataPath ../.phi/xcode build -quiet 2>&1 | grep -v IDERunDestination || true)
+	xcrun simctl install "$SIM_ID" .phi/xcode/Build/Products/Debug-iphonesimulator/PhiTimeline.app
+	xcrun simctl terminate "$SIM_ID" dev.phi.timeline >/dev/null 2>&1 || true
+	xcrun simctl launch "$SIM_ID" dev.phi.timeline >/dev/null
+	osascript -e 'tell application "Simulator" to activate' >/dev/null
+	echo "For you timeline app in the Simulator · edits under plugins/remote reload it · scripts/sim shot"; exit
+fi
+# Token in the URL hash: never sent over the network, and the page stores it then clears the hash.
+token=$(cat ~/.pi/agent/phi-remote/token)
+xcrun simctl openurl "$SIM_ID" "http://127.0.0.1:$PORT/#token=$token"
+osascript -e 'tell application "Simulator" to activate' >/dev/null
+echo "Phi phone UI in the Simulator · edits under plugins/remote reload it · scripts/sim shot for a screenshot · log $LOG"

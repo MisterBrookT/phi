@@ -1,0 +1,221 @@
+// The phone hub as its own always-on service (brook 11-10: "can we use a wifi here? so that every session just connects to it?").
+// svkit runs `node plugins/remote/hub/hub-service.ts` (mackit/svkit/services.toml [service.phi-hub]). Sessions only connect over
+// loopback HTTP (PUT /agent/:id, GET /agent/:id/next); a hub restart is a 404 they answer with a fresh PUT.
+// Everything the session-hosted hub did lives here: hub plugins, New session, otty sync, push, the transports, cover, reopen.
+// The token, relay key and push keys are read from their files, never argv or env (they would show in `ps`).
+import { quietAsync, quietly } from "../../core/stale.ts";
+import { KEEP_DAYS, prune } from "../../../state/agents.ts";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, delimiter, dirname, join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type { HubJob, HubPlugin, HubPluginInstance, RelayRule } from "../../core/hub-plugin.ts";
+import { pluginFiles } from "../../core/installed.ts";
+import { recordRegistered } from "../../core/launch-guard.ts";
+import { launchPi, type Spawner } from "../../core/launch.ts";
+import { defaultDeps as ottyDefaultDeps } from "../mac/otty-sync.ts";
+import { defaultReopenDeps, reopenAfterBoot } from "../mac/reopen.ts";
+import { hubCodeVersion, superviseHub } from "./hub-handoff.ts";
+import { codeVersion } from "../session/remote-autoreload.ts";
+import { execFileSync, fork, spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { bypassProxyForLoopback } from "../session/remote-loopback.ts";
+import { createPushSender } from "../push/remote-push.ts";
+import { readRemoteToken, startRemoteHub, type RemoteHub } from "./remote-hub.ts";
+import { remoteDefaultPort, remoteHost, remoteTokenPath } from "../../core/hub-paths.ts";
+import { enabledTransports, startTransports, type Transport } from "../transports/index.ts";
+import { startPrivacyCover } from "../mac/privacy-cover.ts";
+
+/** Newest supervisor wins: stop the recorded older one (SIGTERM, then SIGKILL after 5 s) and record this pid. */
+export async function takeOverSupervisor(file: string, log: (l: string) => void, pid = process.pid, alive = (p: number) => { try { process.kill(p, 0); return true; } catch { return false; } }, kill = (p: number, sig: NodeJS.Signals) => { try { process.kill(p, sig); } catch {} }, isHub = (p: number) => { try { return /hub-service\.ts/.test(execFileSync("ps", ["-o", "command=", "-p", String(p)], { encoding: "utf8" })); } catch { return false; } }): Promise<number | undefined> {
+	let old: number | undefined;
+	try { old = Number(readFileSync(file, "utf8").trim()) || undefined; } catch {}
+	if (old && old !== pid && alive(old) && isHub(old)) {
+		log(`stopping older hub supervisor ${old}`);
+		kill(old, "SIGTERM");
+		for (let i = 0; i < 50 && alive(old); i++) await new Promise(r => setTimeout(r, 100));
+		if (alive(old)) kill(old, "SIGKILL");
+	} else old = undefined;
+	try { writeFileSync(file, String(pid)); } catch {}
+	return old;
+}
+
+const phiRoot = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
+
+/** launchd/svkit start the service with a thin PATH and no terminal env. A phone "New session" needs otty, pi and node. */
+export function serviceEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv & { PATH: string } {
+	const home = env.HOME || homedir();
+	const want = [join(home, ".pi/agent/bin"), join(home, ".phi/bin"), join(home, ".local/bin"), "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+	const have = (env.PATH ?? "").split(delimiter).filter(Boolean);
+	const out: NodeJS.ProcessEnv = { ...env, PATH: [...have, ...want.filter(p => !have.includes(p))].join(delimiter), LANG: env.LANG || "en_US.UTF-8" };
+	bypassProxyForLoopback(out);
+	return out as NodeJS.ProcessEnv & { PATH: string };
+}
+
+export interface HubPluginSpec { name: string; load: () => Promise<{ hub: HubPlugin; job?: HubJob } | undefined> }
+/** The public hub API (core/hub-plugin.ts): a plugin that adds phone routes ships `plugins/<name>/hub.ts` exporting
+ * `hub` (a HubPlugin, named by its folder) and `relay` (its RelayRule), in the base or any installed package
+ * (core/installed.ts). The service finds those files; it names no feature itself. */
+export const hubEntries = (): string[] => pluginFiles("hub.ts");
+type HubEntry = { hub?: HubPlugin; relay?: RelayRule; job?: HubJob };
+const fromEntry = (file: string): HubPluginSpec & { relay: () => Promise<RelayRule | undefined> } => {
+	const mod = () => import(pathToFileURL(file).href) as Promise<HubEntry>;
+	return { name: basename(dirname(file)), load: async () => { const m = await mod(); return m.hub ? { hub: m.hub, job: m.job } : undefined; }, relay: async () => (await mod()).relay };
+};
+const remoteOwn = [
+	{ name: "mac-controls", load: async () => ({ hub: (await import("../mac/mac-controls.ts")).macControlsHub() }), relay: async () => (await import("../mac/mac-controls.ts")).macControlsRelayAllowed },
+	{ name: "inspector", load: async () => ({ hub: (await import("./inspector-routes.ts")).inspectorHub() }), relay: async () => (await import("./inspector-routes.ts")).inspectorRelayAllowed },
+	{ name: "groups", load: async () => ({ hub: (await import("./groups.ts")).groupsHub() }), relay: async () => (await import("./groups.ts")).groupsRelayAllowed },
+	{ name: "code", load: async () => ({ hub: (await import("./code-server.ts")).codeServerHub() }), relay: async () => (await import("./code-server.ts")).codeRelayAllowed },
+];
+const allSpecs = () => [...hubEntries().map(fromEntry), ...remoteOwn];
+/** Every hub plugin the service loads: the found hub.ts files, then remote's own. */
+export const defaultHubPlugins: HubPluginSpec[] = allSpecs();
+// The relay forwards a plugin's routes only once registered (core/hub-plugin.ts); the service registers the same rules.
+const relayRules = async () => {
+	const { registerHubPlugin } = await import("../../core/hub-plugin.ts");
+	for (const spec of allSpecs()) try { const r = await spec.relay(); if (r) registerHubPlugin(`relay:${spec.name}`, () => ({}), r); } catch {}
+};
+
+/** One plugin's crash (start or any hook) is logged and skipped; the hub keeps serving. */
+function guarded(name: string, plugin: HubPlugin, log: (s: string) => void): HubPlugin {
+	return ctx => {
+		let inst: HubPluginInstance;
+		try { inst = plugin(ctx); } catch (e) { log(`hub plugin ${name} failed to start: ${(e as Error)?.message ?? e}`); return {}; }
+		const wrap = <K extends keyof HubPluginInstance>(k: K, fallback: unknown) => {
+			const fn = inst[k] as any;
+			if (typeof fn !== "function") return undefined;
+			return ((...a: any[]) => { try { const r = fn.apply(inst, a); return r && typeof r.then === "function" ? r.catch((e: any) => { log(`hub plugin ${name} ${k}: ${e?.message ?? e}`); return fallback; }) : r; } catch (e) { log(`hub plugin ${name} ${k}: ${(e as Error)?.message ?? e}`); return fallback; } }) as any;
+		};
+		return { route: wrap("route", undefined), initial: wrap("initial", []), summary: wrap("summary", undefined), session: wrap("session", undefined), sessionJoined: wrap("sessionJoined", undefined), close: wrap("close", undefined) };
+	};
+}
+
+/** Once a day (first 10 min after start): session event files older than KEEP_DAYS go (state/agents.ts prune). */
+export function startEventCap(log: (s: string) => void, o: { firstMs?: number } = {}): () => void {
+	const run = () => { try { const gone = prune(); if (gone.length) log(`session events: ${gone.length} file${gone.length === 1 ? "" : "s"} older than ${KEEP_DAYS} days removed`); } catch { /* next day */ } };
+	const first = setTimeout(quietly(run), o.firstMs ?? 10 * 60_000), timer = setInterval(quietly(run), 24 * 3_600_000);
+	first.unref?.(); timer.unref?.();
+	return () => { clearTimeout(first); clearInterval(timer); };
+}
+
+export interface HubServiceOptions {
+	port?: number; tokenPath?: string;
+	/** The transports to run (default: config `remote.transports`); [] = none. */
+	transports?: Transport[];
+	plugins?: HubPluginSpec[];
+	/** Test seams; all on by default. */
+	ottySync?: boolean; reopen?: boolean; cover?: boolean; watchCode?: boolean; jobs?: boolean; eventCap?: boolean;
+	spawn?: Spawner; hasOtty?: boolean;
+	/** Hub handoff: runs after every module and plugin loaded, right before the port is taken (the old worker frees it). */
+	beforeListen?: () => Promise<void>;
+	log?: (line: string) => void;
+}
+
+export async function startHubService(o: HubServiceOptions = {}) {
+	Object.assign(process.env, serviceEnv());
+	const tokenPath = o.tokenPath ?? remoteTokenPath, dir = dirname(tokenPath);
+	const logFile = join(dir, "relay.log");
+	const log = o.log ?? ((line: string) => { try { if (existsSync(logFile) && statSync(logFile).size > 200_000) renameSync(logFile, logFile + ".1"); appendFileSync(logFile, `${new Date().toISOString()} pid=${process.pid} hub-service ${line}\n`); } catch {} });
+	const port = o.port ?? remoteDefaultPort;
+	const token = await readRemoteToken(tokenPath);
+	const transports = o.transports ?? enabledTransports();
+	const loaded: string[] = [], plugins: HubPlugin[] = [], jobs: HubJob[] = [];
+	for (const spec of o.plugins ?? defaultHubPlugins) {
+		try { const m = await spec.load(); if (!m?.hub) throw new Error("no hub export"); plugins.push(guarded(spec.name, m.hub, log)); if (m.job) jobs.push(m.job); loaded.push(spec.name); }
+		catch (e) { log(`hub plugin ${spec.name} failed to load: ${(e as Error)?.message ?? e}`); }
+	}
+	if (!o.plugins) await relayRules();
+	const launch = async (cwd: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string }) => {
+		await launchPi(cwd, "1", { spawn: o.spawn, hasOtty: o.hasOtty, session, ...first });
+	};
+	// A handoff: the old worker is still closing its port; retry for up to 3 s.
+	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: process.env.PHI_HOME ?? join(homedir(), ".phi"), launch, plugins, transports, onRegistered: ids => recordRegistered(ids), push: createPushSender(join(dir, "push.json")),
+		...(o.ottySync === false ? {} : { ottySync: (p: number) => ottyDefaultDeps(p) }) }); } catch (e) { if ((e as any)?.code !== "EADDRINUSE" || i >= 60) throw e; await new Promise(r => setTimeout(r, 50)); } } };
+	await o.beforeListen?.();
+	const hub: RemoteHub = await listen();
+	log(`hub up on ${remoteHost}:${hub.port} plugins=${loaded.join(",")}`);
+	const stops: (() => void)[] = [];
+	const links = await startTransports(transports, { port: hub.port, token, log });
+	log(`transports: ${transports.map(t => t.name).join(", ") || "none"}`);
+	if (o.jobs !== false) for (const job of jobs) try { stops.push(job(log)); } catch (e) { log(`hub job failed to start: ${(e as Error)?.message ?? e}`); }
+	if (o.eventCap !== false) stops.push(startEventCap(log));
+	if (o.cover !== false) stops.push(startPrivacyCover(log));
+	if (o.reopen !== false) { const t = setTimeout(quietly(() => void reopenAfterBoot(defaultReopenDeps()).catch(() => {})), 20_000); t.unref?.(); stops.push(() => clearTimeout(t)); }
+	// Run without the supervisor (hub-handoff.ts): new hub code on disk exits, and svkit (keep_alive) starts the new code.
+	if (o.watchCode !== false) {
+		const hash = () => hubCodeVersion(phiRoot);
+		const start = hash();
+		// brook 11-17 ("my iphone now says reconnecting"): every restart drops the phone link for 5-60 s, and with several
+		// workers committing the hub restarted 68 times in a day. Restart only once the code has been quiet for 90 s.
+		let seen = start, changedAt = 0;
+		const t = setInterval(quietly(() => { const h = hash(); if (h === start) return; if (h !== seen) { seen = h; changedAt = Date.now(); return; } if (Date.now() - changedAt < 90_000) return; log("phi code changed, restarting"); void quietAsync(() => close()).then(() => process.exit(0)); }), 10_000);
+		t.unref?.(); stops.push(() => clearInterval(t));
+	}
+	let closing: Promise<void> | undefined;
+	let releasing: Promise<void> | undefined;
+	// Handoff: give up the port and every job, but keep the transport sockets answering (now through the new hub on the same port).
+	const release = () => releasing ??= (async () => { links.retire(); for (const s of stops) try { s(); } catch {} await hub.close(); })();
+	const close = () => closing ??= (async () => { await release(); links.stop(); })();
+	/** Resolves once every transport link is up (or after maxMs). */
+	const linked = (maxMs = 15_000) => links.linked(maxMs);
+	return { hub, loaded, port: hub.port, close, release, linked };
+}
+
+/** brook 11-25 ("the hub goes first"): while test runs and demos filled swap the hub missed checks and a phone message was
+ * lost. Without root a process cannot lower its nice value (setpriority(-n) is EPERM), so the hub asks macOS for the most it
+ * may: out of background QoS and throughput/latency tier 0 (`taskpolicy -B -t 0 -l 0`). Test runs go the other way
+ * (scripts/test-run.mjs yieldToHub: nice 15 + `taskpolicy -b`). */
+export function hubPriorityArgs(pid: number) { return ["-B", "-t", "0", "-l", "0", "-p", String(pid)]; }
+function raiseHubPriority(log: (l: string) => void) {
+	if (process.platform !== "darwin") return;
+	const r = spawnSync("taskpolicy", hubPriorityArgs(process.pid), { stdio: "ignore" });
+	if (r.status !== 0) log(`taskpolicy: could not raise priority (${r.error?.message ?? `exit ${r.status}`})`);
+}
+
+/** svkit health check: exit 0 when the hub answers /api/sessions with this Mac's token. */
+async function check(port: number) {
+	try { const token = await readRemoteToken(remoteTokenPath); const r = await fetch(`http://${remoteHost}:${port}/api/sessions`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }); return r.ok; } catch { return false; }
+}
+
+// Started through the ~/.phi/live symlink, argv[1] is the link path and import.meta.url the real one: compare real paths.
+if (process.argv[1] && fileURLToPath(import.meta.url) === (() => { try { return realpathSync(process.argv[1]); } catch { return process.argv[1]; } })()) {
+	const port = Number(process.env.PHI_REMOTE_PORT || remoteDefaultPort);
+	if (process.argv.includes("--check")) process.exit((await check(port)) ? 0 : 1);
+	bypassProxyForLoopback();
+	const logFile = join(dirname(remoteTokenPath), "relay.log");
+	const log = (line: string) => { try { appendFileSync(logFile, `${new Date().toISOString()} pid=${process.pid} hub-service ${line}\n`); } catch {} };
+	raiseHubPriority(log);
+	if (process.argv.includes("--worker") && process.send) {
+		// A hub worker (hub-handoff.ts protocol). It watches no code itself: the supervisor decides when to hand over.
+		let svc: Awaited<ReturnType<typeof startHubService>> | undefined;
+		const stop = () => void quietAsync(async () => { await svc?.close(); }).finally(() => process.exit(0));
+		process.on("SIGTERM", stop); process.on("SIGINT", stop); process.on("disconnect", quietly(stop));
+		const run = async (options: HubServiceOptions, beforeListen?: () => Promise<void>) => { svc = await startHubService({ port, ...options, watchCode: false, beforeListen }); await svc.linked(); process.send!({ type: "up" }); };
+		process.on("message", quietly(async (m: any) => {
+			try {
+				if (m?.type === "start" && !m.handoff) await run(m.options);
+				// Load everything first; the old worker gives up the port only then, so the gap is just the listen.
+				else if (m?.type === "start") await run(m.options, () => new Promise<void>(go => { process.on("message", quietly((n: any) => { if (n?.type === "listen") go(); })); process.send!({ type: "loaded" }); }));
+				else if (m?.type === "release") { await svc?.release(); process.send!({ type: "released" }); }
+				else if (m?.type === "stop") stop();
+			} catch (e) { log(`worker: ${(e as Error)?.message ?? e}`); process.exit(1); }
+		}));
+	} else {
+		// svkit's process is a small supervisor: new hub code is a handoff between workers, not a dropped link (brook 11-17).
+		// It reruns itself only when hub-handoff.ts (the code it runs) changes.
+		// brook 11-23 ("connection flaky"): an older supervisor outlived its svkit job (reparented to launchd) and kept the
+		// port, so svkit's new one crash-looped on EADDRINUSE every 7 s for over an hour. One supervisor, newest wins:
+		// it records its pid and stops the one recorded before it (and that one's worker) before starting its own.
+		await takeOverSupervisor(join(dirname(remoteTokenPath), "hub-supervisor.pid"), log);
+		// brook 11-24 (two slots): run from a release, the supervisor follows ~/.phi/live. A flip to a checked release is a
+		// handoff to a worker started from the new release; edits in the working checkout never reach the hub.
+		const root = () => { const r = codeVersion(phiRoot); return r.startsWith("/") && existsSync(join(r, "plugins")) ? r : phiRoot; };
+		const self = () => { try { return createHash("sha256").update(readFileSync(join(root(), "plugins/remote/hub/hub-handoff.ts"))).digest("hex"); } catch { return ""; } };
+		const sup = superviseHub({ spawn: () => fork(join(root(), "plugins/remote/hub/hub-service.ts"), ["--worker"], { stdio: "inherit" }), version: () => root() === phiRoot ? hubCodeVersion(phiRoot) : root(), self, exit: () => setTimeout(quietly(() => process.exit(0)), 3_000), log });
+		const stop = () => { sup.stop(); setTimeout(quietly(() => process.exit(0)), 3_000).unref?.(); };
+		process.on("SIGTERM", stop); process.on("SIGINT", stop);
+	}
+	process.on("uncaughtException", e => { try { appendFileSync(join(dirname(remoteTokenPath), "relay.log"), `${new Date().toISOString()} pid=${process.pid} hub-service uncaught: ${e?.stack ?? e}\n`); } catch {} });
+}

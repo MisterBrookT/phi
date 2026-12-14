@@ -1,0 +1,173 @@
+// brook 12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar", step 5): the board's data, the one source
+// of truth the sidebar and the inspector's Board tab show. GET /api/groups answers it, the `groups` event sends it again
+// whenever it changes, POST /api/groups/parent {session, parent} sets a session's parent (phi.db kv "session-parents",
+// so it survives hub restarts; it wins over the parent a session's snapshot names).
+//   sessions: every live session: role (PHI_AGENT), busy/waiting, its question, todo n/m, the run it works for (PHI_RUN).
+//   groups:   an orchestrator, or any session other sessions name as parent, with those sessions (subagents excluded).
+//   runs:     workflow runs from ~/.phi/runs/<id>.jsonl (phi-personal plugins/agents/engine.ts RunEvent lines), folded here.
+//   needs:    what waits on brook: a session's question, a run's `ask` state, a failed run.
+// (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { kvGet, kvSet } from "../../core/phidb.ts";
+import { quietly } from "../../core/stale.ts";
+import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
+
+export interface BoardSession {
+	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
+	asks?: string; todo?: { done: number; total: number; active?: string }; run?: string;
+}
+export interface BoardRun {
+	id: string; name: string; goal: string; status: string; at: string; label: string; round?: number; max?: number;
+	slots: { queued: number; running: number; ok: number; failed: number }; asks: boolean; session?: string; agents: string[]; time: number;
+}
+export interface Board { sessions: BoardSession[]; groups: { id: string; members: string[] }[]; runs: BoardRun[]; needs: { session?: string; run?: string; text: string }[] }
+
+const ID = /^[\w-]{1,100}$/;
+const str = (v: unknown, n: number) => typeof v === "string" && v ? v.slice(0, n) : undefined;
+
+/** A run log line as read here: engine.ts RunEvent, loosely (a line from a newer writer may carry more). */
+interface Ev { type?: string; hub?: string; parent?: string; id?: string; name?: string; goal?: string; session?: string; time?: number; state?: string; edge?: string; items?: unknown[]; keep?: number[]; slot?: number; token?: string; retry?: boolean; status?: string; workflow?: { start?: string; states?: Record<string, Edges> } }
+type Target = { maxRounds?: number } | string | undefined;
+interface Edges { next?: Target; catch?: Target; choose?: Target[]; options?: Record<string, Target> }
+/** The highest `maxRounds` on any edge of a workflow (0 = no loop, so no round counter). */
+function maxRoundsOf(workflow: Ev["workflow"]): number {
+	const targets = Object.values(workflow?.states ?? {}).flatMap(s => [s?.next, s?.catch, ...(s?.choose ?? []), ...Object.values(s?.options ?? {})]);
+	return Math.max(0, ...targets.map(t => typeof t === "object" ? Number(t.maxRounds) || 0 : 0));
+}
+type Fold = { r: BoardRun; slots: string[]; tokens: Map<string, number>; agents: Set<string> };
+const steps: Record<string, (f: Fold, e: Ev) => void> = {
+	entered(f, e) {
+		f.r.at = String(e.state); f.r.asks = false; f.slots.length = 0; f.tokens.clear();
+		if (e.edge) f.r.round = (f.r.round ?? 1) + 1;
+		const items = Array.isArray(e.items) ? e.items : [undefined], keep = new Set(e.keep ?? []);
+		items.forEach((_: unknown, i: number) => f.slots.push(keep.has(i) ? "ok" : "queued"));
+	},
+	slot_started(f, e) { f.slots[Number(e.slot)] = "running"; f.tokens.set(String(e.token), Number(e.slot)); if (typeof e.session === "string") f.agents.add(e.session); },
+	slot_ok(f, e) { const i = f.tokens.get(String(e.token)); if (i !== undefined) f.slots[i] = "ok"; },
+	slot_error(f, e) { const i = f.tokens.get(String(e.token)); if (i !== undefined) f.slots[i] = e.retry ? "queued" : "failed"; },
+	asked(f) { f.r.asks = true; },
+	ended(f, e) { f.r.status = String(e.status); f.r.asks = false; },
+};
+function startRun(e: Ev): BoardRun {
+	return { id: String(e.id), name: String(e.name ?? "run"), goal: String(e.goal ?? "").slice(0, 300), status: "running", at: String(e.workflow?.start ?? ""), label: "",
+		slots: { queued: 0, running: 0, ok: 0, failed: 0 }, asks: false, ...(str(e.session, 100) ? { session: str(e.session, 100) } : {}), agents: [], time: Number(e.time) || 0 };
+}
+
+/** The run store's own lines (phi-personal plugins/agents/store.ts, field `hub`): `run` names the starting session
+ * (parent), `session` the pi session running a token. Engine events never carry these; they never move the state. */
+function storeLines(events: Ev[], f: Fold): void {
+	const owner = str(events.find(e => e?.hub === "run")?.parent, 100);
+	if (!f.r.session && owner) f.r.session = owner;
+	for (const e of events) if (e?.hub === "session" && typeof e.session === "string") f.agents.add(e.session);
+}
+
+/** One run log (engine RunEvents in order) -> what the board shows. A run whose log has no `started` is no run. */
+export function foldRun(events: Ev[]): BoardRun | undefined {
+	const start = events.find(e => e?.type === "started");
+	if (!start) return undefined;
+	const f: Fold = { r: startRun(start), slots: [], tokens: new Map(), agents: new Set() }, r = f.r, max = maxRoundsOf(start.workflow);
+	storeLines(events, f);
+	for (const e of events.slice(events.indexOf(start) + 1)) if (!e?.hub) { r.time = Number(e?.time) || r.time; steps[String(e?.type)]?.(f, e); }
+	for (const s of f.slots) if (s in r.slots) r.slots[s as keyof BoardRun["slots"]]++;
+	if (max) { r.round ??= 1; r.max = max; }
+	r.agents = [...f.agents];
+	r.label = r.status !== "running" ? `${r.name}: ${r.status}` : `${r.name}: ${r.at}${max ? ` ${r.round}/${max}` : ""}`;
+	return r;
+}
+
+/** A run log's text -> events; a torn or bad line is skipped (the writer may be mid-append). */
+const parseLines = (text: string): Ev[] => text.split("\n").flatMap(l => { try { return l.trim() ? [JSON.parse(l)] : []; } catch { return []; } });
+
+/** Every run in `dir`, re-read only when a file changed. Ended runs stay an hour, so the Board tab still shows a result. */
+export function runReader(dir: string) {
+	const cache = new Map<string, { key: string; run?: BoardRun }>();
+	return (now = Date.now()): BoardRun[] => {
+		let files: string[] = [];
+		try { files = readdirSync(dir).filter(f => f.endsWith(".jsonl")); } catch { return []; }
+		const out: BoardRun[] = [];
+		for (const f of files) {
+			const p = join(dir, f);
+			try {
+				const st = statSync(p), key = `${st.mtimeMs}:${st.size}`;
+				let c = cache.get(f);
+				if (c?.key !== key) cache.set(f, c = { key, run: foldRun(parseLines(readFileSync(p, "utf8"))) });
+				if (c.run && (c.run.status === "running" || now - c.run.time < 3_600_000)) out.push(c.run);
+			} catch { /* removed meanwhile */ }
+		}
+		for (const f of cache.keys()) if (!files.includes(f)) cache.delete(f);
+		return out.sort((a, b) => b.time - a.time).slice(0, 50);
+	};
+}
+
+const isDone = (s: string) => s === "done" || s === "completed";
+function todoCount(list: unknown): { todo?: BoardSession["todo"] } {
+	const todos = Array.isArray(list) ? list as { text: string; status: string }[] : [];
+	if (!todos.length) return {};
+	const active = todos.find(t => t.status === "active" || t.status === "in_progress")?.text;
+	return { todo: { done: todos.filter(t => isDone(t.status)).length, total: todos.length, ...(active ? { active: String(active).slice(0, 160) } : {}) } };
+}
+function boardSession(s: HubLiveSession, parents: Record<string, string>): BoardSession {
+	const set = Object.hasOwn(parents, s.id) ? parents[s.id] : undefined;
+	const parent = set === undefined ? str(s.parent, 100) : set || undefined, run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160);
+	const todo = todoCount(s.todos);
+	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(role ? { role } : {}), ...(parent && parent !== s.id ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
+		...(asks ? { asks } : {}), ...todo, ...(run ? { run } : {}) };
+}
+
+/** Live sessions + runs + the parents brook set -> the board. Pure. */
+export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Record<string, string>): Board {
+	const sessions = live.map(s => boardSession(s, parents));
+	const byId = new Map(sessions.map(s => [s.id, s]));
+	const views = runs.map(r => {
+		const agents = new Set(r.agents);
+		for (const s of sessions) if (s.run === r.id) agents.add(s.id);
+		const session = r.session ?? [...agents].map(a => byId.get(a)?.parent).find(Boolean);
+		return { ...r, agents: [...agents], ...(session ? { session } : {}) };
+	});
+	const heads = new Map<string, string[]>();
+	for (const s of sessions) if (s.role === "orchestrator" && !heads.has(s.id)) heads.set(s.id, []);
+	for (const s of sessions) if (s.kind === "session" && s.parent && byId.has(s.parent)) (heads.get(s.parent) ?? heads.set(s.parent, []).get(s.parent)!).push(s.id);
+	const needs = [
+		...sessions.filter(s => s.asks).map(s => ({ session: s.id, text: s.asks! })),
+		...views.filter(r => r.asks).map(r => ({ run: r.id, ...(r.session ? { session: r.session } : {}), text: `${r.label} asks` })),
+		...views.filter(r => r.status === "failed").map(r => ({ run: r.id, ...(r.session ? { session: r.session } : {}), text: `${r.name} failed` })),
+	];
+	return { sessions, groups: [...heads].map(([id, members]) => ({ id, members })), runs: views, needs };
+}
+
+/** Would `session` under `parent` make a loop? */
+function loops(session: string, parent: string, parentOf: (id: string) => string | undefined) {
+	for (let p: string | undefined = parent, n = 0; p && n < 100; p = parentOf(p), n++) if (p === session) return true;
+	return false;
+}
+
+export const groupsRelayAllowed = (path: string, method: string) => (path === "/api/groups" && method === "GET") || (path === "/api/groups/parent" && method === "POST");
+
+export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: number } = {}): HubPlugin => ctx => {
+	const runs = runReader(o.runsDir ?? join(o.phiHome ?? process.env.PHI_HOME ?? join(homedir(), ".phi"), "runs"));
+	const parents = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-parents", {}, o.phiHome) ?? {}; } catch { return {}; } };
+	const board = () => buildBoard(ctx.liveSessions(), runs(), parents());
+	let last = "";
+	const check = () => { const b = board(), j = JSON.stringify(b); if (j !== last) { last = j; ctx.publish("groups", b); } return b; };
+	const timer = setInterval(quietly(check), o.tickMs ?? 1000);
+	timer.unref?.();
+	return {
+		initial: () => [["groups", board()]],
+		close: () => clearInterval(timer),
+		route(method, path, body) {
+			if (path === "/api/groups" && method === "GET") return { status: 200, body: board() };
+			if (path !== "/api/groups/parent" || method !== "POST") return undefined;
+			return (async () => {
+				const b = await body(), session = b?.session, parent = b?.parent ?? "";
+				if (typeof session !== "string" || !ID.test(session) || typeof parent !== "string" || (parent && !ID.test(parent))) return { status: 400, body: { error: "session and parent: session ids" } };
+				const all = parents(), now = board(), parentOf = (id: string) => id === session ? parent : now.sessions.find(s => s.id === id)?.parent ?? all[id];
+				if (parent === session || (parent && loops(session, parent, parentOf))) return { status: 400, body: { error: "a session cannot be its own parent" } };
+				all[session] = parent;
+				kvSet("session-parents", all, o.phiHome);
+				return { status: 200, body: check() };
+			})();
+		},
+	};
+};

@@ -1,0 +1,158 @@
+// @area relay/pins @speed commit
+// @passes-on-base config PR 2a: fixture moved from the old accounts.json/knobs form to config.json (strict schema), behavior unchanged
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { createAutoReload, phiCodeVersion } from "../../../plugins/remote/session/remote-autoreload.ts";
+import { setKnobs, tempKnobsHome } from "../../helpers/knobs-file.mjs";
+tempKnobsHome();
+import { BACKGROUND_STATE_QUERY, backgroundState } from "../../../plugins/core/background-state.ts";
+
+test("phiCodeVersion changes when plugins/ files change, not other files", async t => {
+  const root = await mkdtemp(join(tmpdir(), "phi-version-"));
+  t.after(() => rm(root, { recursive: true, force: true, maxRetries: 5 }));
+  await mkdir(join(root, "plugins"), { recursive: true });
+  await mkdir(join(root, "plugins", "nested"), { recursive: true });
+  await writeFile(join(root, "plugins", "a.ts"), "a");
+  await writeFile(join(root, "plugins", "nested", "b.ts"), "b");
+  const first = phiCodeVersion(root);
+  await writeFile(join(root, "README.md"), "docs");
+  assert.equal(phiCodeVersion(root), first, "files outside plugins/ are ignored");
+  await writeFile(join(root, "plugins", "nested", "b.ts"), "bigger");
+  assert.notEqual(phiCodeVersion(root), first);
+  const second = phiCodeVersion(root);
+  await writeFile(join(root, "plugins", "c.ts"), "c");
+  assert.notEqual(phiCodeVersion(root), second, "a new file changes the version");
+});
+
+const harness = (overrides = {}) => {
+  const state = { version: "v1", ready: true, reloads: 0, logs: [], reads: 0 };
+  const auto = createAutoReload({
+    version: () => { state.reads++; return state.version; }, ready: () => state.ready,
+    reload: () => state.reloads++, log: line => state.logs.push(line), checkMs: 30_000, stableMs: 10_000, ...overrides,
+  });
+  return { state, auto };
+};
+
+// Rule (brook, AGENTS.md before 11-09): don't ask brook before reloading; commit and let remote-autoreload pick it up:
+// each session reloads by itself once plugin files are stable (default 2 min) and it is idle with no jobs or questions.
+test("auto-reload waits until a code change is stable, then reloads once and logs it", () => {
+  const { state, auto } = harness();
+  auto.tick(0);
+  assert.equal(state.reloads, 0, "unchanged code never reloads");
+  state.version = "v2";
+  auto.tick(10_000);
+  assert.equal(state.reads, 2, "checks at most every 30s");
+  auto.tick(30_000); // sees v2
+  state.version = "v3"; auto.tick(38_000); // still changing: restart debounce
+  auto.tick(46_000);
+  assert.equal(state.reloads, 0, "not stable for 10s yet");
+  auto.tick(48_000);
+  assert.equal(state.reloads, 1);
+  assert.match(state.logs[0], /autoreload/);
+  auto.tick(200_000);
+  assert.equal(state.reloads, 1, "reloads only once");
+});
+
+test("auto-reload never fires while busy and retries when ready", () => {
+  const { state, auto } = harness();
+  state.version = "v2"; state.ready = false;
+  auto.tick(30_000); auto.tick(50_000); auto.tick(60_000);
+  assert.equal(state.reloads, 0);
+  state.ready = true; auto.tick(61_000); // e.g. agent_settled
+  assert.equal(state.reloads, 1);
+});
+
+test("auto-reload is not fired when a change reverts", () => {
+  const { state, auto } = harness();
+  state.version = "v2"; auto.tick(30_000);
+  state.version = "v1"; auto.tick(40_000); auto.tick(80_000);
+  assert.equal(state.reloads, 0);
+});
+
+test("brook 11-09: config.json knobs.reload.afterDeploy, words not numbers: idle waits for the turn to end, now reloads mid-turn, off never", () => {
+  for (const [mode, ready, want] of [["idle", false, 0], ["idle", true, 1], ["now", false, 1], ["off", true, 0]]) {
+    setKnobs({ reload: { afterDeploy: mode } });
+    const { state, auto } = harness(); state.ready = ready;
+    auto.tick(0); state.version = "v2"; auto.tick(40_000); auto.tick(60_000); auto.tick(90_000);
+    assert.equal(state.reloads, want, `${mode}, ${ready ? "idle" : "mid-turn"}`);
+  }
+  setKnobs(undefined);
+});
+
+test("background jobs are visible to the idle gate through Pi's event bus", () => {
+  const handlers = new Map();
+  const events = { on: (name, fn) => handlers.set(name, fn), emit: (name, data) => handlers.get(name)?.(data) };
+  events.on(BACKGROUND_STATE_QUERY, state => { state.running = 2; });
+  assert.equal(backgroundState({ events }).running, 2);
+});
+
+test("auto-reload waits while this session has async subagent runs (a reload kills their workflow tracker)", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../../plugins/remote/index.ts", import.meta.url), "utf8");
+  assert.match(src.match(/ready: \(\) =>[^\n]*/)[0], /runningHelpers\(/);
+});
+
+test("auto-reload waits while brook has an unsent draft in the Mac input box (a reload wiped it)", async () => {
+  const { hasDraft } = await import("../../../plugins/remote/index.ts");
+  const ui = text => ({ hasUI: true, ui: { getEditorText: () => text } });
+  assert.equal(hasDraft(ui("half a message")), true);
+  assert.equal(hasDraft(ui("  \n")), false, "whitespace is not a draft");
+  assert.equal(hasDraft(ui("")), false);
+  assert.equal(hasDraft({ hasUI: false, ui: { getEditorText: () => "x" } }), false, "no TUI (print/RPC): nothing to lose");
+  assert.equal(hasDraft({ hasUI: true, ui: { getEditorText: () => { throw new Error("gone"); } } }), false);
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("../../../plugins/remote/index.ts", import.meta.url), "utf8");
+  assert.match(src.match(/ready: \(\) =>[^\n]*/)[0], /!hasDraft\(ctx\)/);
+});
+
+// brook 11-09 (4u 8e483362): with reload.afterDeploy "now", the busy 4u session kept old code. Autoreload sent "/rc reload",
+// and the /rc handler refused while Pi was working. "now" must reach a busy session: stop the turn, wait for idle, reload.
+test("a 'now' reload reaches a busy session: it stops the turn, waits for idle, then reloads", async () => {
+	const { runReload } = await import("../../../plugins/remote/session/remote-autoreload.ts");
+	const log = []; let idle = false;
+	const ctx = { isIdle: () => idle, abort: () => log.push("abort"), waitForIdle: async () => { idle = true; log.push("idle"); }, reload: async () => log.push("reload"), ui: { notify: (m) => log.push("notify " + m) } };
+	await runReload(ctx, true);
+	assert.deepEqual(log, ["abort", "idle", "reload"]);
+	idle = false; log.length = 0;
+	await runReload(ctx, false);
+	assert.match(log.join(), /notify .*working/, "a hand /rc reload still asks to wait");
+	assert.ok(!log.includes("reload"));
+});
+
+// brook 12-06 "diagnose and fix the pi out-of-memory crashes": the 4u pi held 46 copies of every module (one per
+// ~/.phi/releases/<sha> it had reloaded into; Node never frees an ESM module) = 2.5 GB heap, GC thrash, OOM.
+// A reload onto a new release must start a fresh process (execve, same pid and terminal), not import a new copy.
+test("a reload onto a new release restarts the process; the same code reloads in place", async () => {
+	const { runReload, restartArgs } = await import("../../../plugins/remote/session/remote-autoreload.ts");
+	const log = [];
+	const ctx = { sessionManager: { getSessionId: () => "s1", getSessionFile: () => "/x/s1.jsonl" }, isIdle: () => true, abort() {}, waitForIdle: async () => {}, reload: async () => log.push("reload"), shutdown: () => log.push("shutdown"), ui: { notify() {} } };
+	await runReload(ctx, false, { restart: (args) => log.push(["restart", args]) });
+	assert.equal(log[0][0], "restart");
+	assert.deepEqual(log[0][1].slice(-2), ["--session", "/x/s1.jsonl"]);
+	assert.ok(!log.includes("reload"), "no in-process reload: it would load one more module copy");
+	log.length = 0;
+	await runReload(ctx, false);
+	assert.deepEqual(log, ["reload"]);
+	// Only the session carries over (model, name live in it); a launch prompt must not be sent twice.
+	assert.deepEqual(restartArgs(["/bin/node", "/bin/pi", "--session", "/old.jsonl", "first prompt"], "/new.jsonl", "go on"), ["/bin/pi", "--session", "/new.jsonl", "go on"]);
+});
+
+// brook 12-09 ("after updating, there is auto-reload, but the text on the input box is lost"): with reload.afterDeploy
+// "now" a reload runs even with a draft in the Mac input box. The draft must come back after the reload.
+test("a reload keeps the unsent draft in the Mac input box", async () => {
+	const { runReload, restoreDraft } = await import("../../../plugins/remote/session/remote-autoreload.ts");
+	let box = "half a message";
+	const ui = { notify() {}, getEditorText: () => box, setEditorText: t => { box = t; } };
+	const ctx = { isIdle: () => true, abort() {}, waitForIdle: async () => {}, reload: async () => { box = ""; }, ui };
+	await runReload(ctx, true);
+	assert.equal(box, "", "the reload cleared the box");
+	restoreDraft(ui);
+	assert.equal(box, "half a message");
+	box = ""; restoreDraft(ui);
+	assert.equal(box, "", "restored once, not on every later start");
+	const src = (await import("node:fs")).readFileSync(new URL("../../../plugins/remote/index.ts", import.meta.url), "utf8");
+	assert.match(src, /session_start", async \(event, next\) => \{ if \(next\.hasUI\) setTimeout\(quietly\(\(\) => restoreDraft\(next\.ui\)/);
+});

@@ -1,0 +1,13 @@
+# remote/hub
+
+The hub on :8787: HTTP server + API (remote-hub), the svkit service entry phi-hub (hub-service), access log, pin proxy, iframe check (remote-frame), tailnet links, share links.
+
+## How it is built
+
+Files: `access-log.ts`, `code-server.ts`, `groups.ts` (the board's data: groups, sessions, runs, needs-you; GET /api/groups, event `groups`, POST /api/groups/parent), `hub-handoff.ts`, `hub-service.ts`, `learn-session.ts`, `pin-proxy.ts`, `remote-frame.ts`, `path-probe.ts`, `remote-hub.ts`, `workspace-routes.ts`.
+
+## Ownership
+
+- **Writes:** ~/.phi/remote/access.log, shares.json, hub log, phi.db kv `session-parents` (groups.ts).
+- **Reads:** ~/.phi/runs/<id>.jsonl (workflow run logs, written by phi-personal's run store; engine.ts RunEvent lines, plus the store's `hub` lines: `run` (parent = the session that started the run) and `session` (the pi session running a token); see phi-personal plugins/agents/store.ts).
+- **Check:** `npm run doctor` (hub line); `svkit status phi-hub`; tests/remote-hub*.test.mjs, tests/remote/hub/hub-service.test.mjs.

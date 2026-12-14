@@ -1,0 +1,3 @@
+// Phone page CSS, verbatim, in page order (split, brook 11-10).
+export default String.raw` .doodle{display:grid;place-items:center;min-height:min(52vh,420px);color:var(--muted)} .doodle .coffee{width:150px;height:150px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.55} .doodle .steam path{opacity:0} .doodle.busy .steam path{animation:steam 2.6s ease-in-out infinite} .doodle.busy .steam path:nth-child(2){animation-delay:.45s} .doodle.busy .steam path:nth-child(3){animation-delay:.9s} @keyframes steam{0%{opacity:0;transform:translateY(5px)}40%{opacity:.9}100%{opacity:0;transform:translateY(-7px)}} @media (prefers-reduced-motion:reduce){.doodle.busy .steam path{animation:none;opacity:.6}}
+`;

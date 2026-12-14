@@ -1,0 +1,22 @@
+node_modules/
+.phi/
+.DS_Store
+npm-debug.log*
+.brookdev/
+.private/
+plugins/remote/transports/cloudflare/worker/.wrangler/
+pi-session-*.html
+__pycache__/
+.pytest_cache/
+# brook 11-10 arch step 2: local scratch never belongs in the repo
+.manus/
+/*.mjs
+!/eslint.config.mjs
+/*.cpuprofile
+/*.html
+/services.toml
+plugins/remote/*-mock.html
+.shots/
+# npm run ratchet: the last result (doctor reads it) and its log
+.ratchet/
+.stryker-tmp/

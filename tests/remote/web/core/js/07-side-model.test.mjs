@@ -1,0 +1,55 @@
+// @area ui-phone @speed commit
+// brook 2026-12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): "The sidebar is configurable in phi
+// (levels, row parts, sort and filter), shared by both pages, one code path; phi's default is today's list."
+// Rule: core/js/07-side-model.ts turns items + a config into header and row entries: levels nest headers, `nest` puts a
+// session under the one it names as parent (the board's parent wins, brook's drag), collapsed keys hide what is under them,
+// parts carry role, run state and todo n/m from the board, sort and filter apply first; a plugin config is picked by id or default.
+import "../../../../helpers/hermetic.mjs";
+import assert from "node:assert/strict";
+import test from "node:test";
+
+const src = (await import("../../../../../plugins/remote/web/core/js/07-side-model.ts")).default;
+const m = new Function("esc", "api", `${src}\nreturn { sideModel, sideConfigAdd, sidePick, set: b => { sideBoard = b; }, sidePartHtml };`)(s => String(s), async () => ({}));
+const item = (id, extra = {}) => ({ id, session: { id, parent: extra.parent }, cwd: extra.cwd ?? "/w/phi", ...extra });
+const flat = rows => rows.map(r => r.kind === "header" ? `# ${"  ".repeat(r.level)}${r.label}` : `${"  ".repeat(r.depth)}${r.item.id}${r.parts.filter(p => p.text).map(p => ` [${p.text}]`).join("")}`);
+
+test("phi's own configs: flat list (old page), project headers with nested workers (new page)", () => {
+	const items = [item("a", { cwd: "/w/phi" }), item("b", { cwd: "/w/hub" }), item("c", { parent: "a" })];
+	assert.deepEqual(flat(m.sideModel(items, { levels: [{ key: () => null }], parts: ["name"] })), ["a", "b", "c"], "no headers, no nesting");
+	const project = { levels: [{ key: t => t.cwd.split("/").pop() }], nest: true, parts: ["name", "busy"] };
+	assert.deepEqual(flat(m.sideModel(items, project)), ["# phi", "a", "  c", "# hub", "b"]);
+	assert.deepEqual(flat(m.sideModel(items, project, { collapsed: { "tab:a": true } })), ["# phi", "a", "# hub", "b"], "a collapsed row hides its workers");
+	assert.deepEqual(flat(m.sideModel(items, project, { collapsed: { "group:phi": true } })), ["# phi", "# hub", "b"]);
+	const rows = m.sideModel(items, project);
+	assert.equal(rows[1].children, 1);
+	assert.deepEqual(rows[1].parts.map(p => p.k), ["name", "busy"], "page parts pass through for the page to draw");
+});
+
+test("a group level from the board, board parents, run state and todo parts, sort and filter", () => {
+	const board = {
+		sessions: [{ id: "orch", role: "orchestrator", todo: { done: 3, total: 9 } }, { id: "phi", parent: "orch", role: "pi" }, { id: "w1", parent: "phi", kind: "subagent", run: "r1" }, { id: "w2", parent: "phi", kind: "subagent", run: "r0" }, { id: "lone" }],
+		runs: [{ id: "r1", session: "phi", status: "running", label: "build: review 2/3" }, { id: "r0", session: "phi", status: "done", label: "build: done" }],
+	};
+	const items = [item("lone"), item("w2", { parent: "phi" }), item("w1"), item("phi"), item("orch")];
+	const cfg = {
+		levels: [{ key: (t, x) => { let id = t.session.id; for (let n = 0; x.parentId({ session: { id } }) && n < 9; n++) id = x.parentId({ session: { id } }); return x.board.sessions.some(s => s.parent === id) ? id : null; }, header: (k, list, x) => ({ label: k + " group", parts: [{ k: "n", text: String(list.length) }] }) }],
+		nest: true, parts: ["name", "role", "run", "todo"],
+		sort: (a, b) => a.id.localeCompare(b.id),
+		filter: (t, x) => { const s = x.info(t); return !(s?.kind === "subagent" && !x.board.runs.some(r => r.id === s.run && r.status === "running")); },
+	};
+	assert.deepEqual(flat(m.sideModel(items, cfg, { board })), ["lone", "# orch group", "orch [orchestrator] [todo 3/9]", "  phi [build: review 2/3]", "    w1"],
+		"the board names w1's parent; the finished w2 is filtered out; role pi is not shown");
+	assert.equal(m.sideModel(items, cfg, { board })[1].parts[0].text, "1", "the header sees its top rows");
+});
+
+test("a plugin config is picked by id, else the one marked default, for its pages only", () => {
+	assert.equal(m.sidePick("v2", undefined), null, "none registered: the page's own");
+	m.sideConfigAdd({ id: "agents", label: "Agents", default: true, pages: ["v2"], levels: [] });
+	m.sideConfigAdd({ id: "other", levels: [] });
+	assert.equal(m.sidePick("v2", undefined).id, "agents");
+	assert.equal(m.sidePick("v1", undefined), null, "not for the old page");
+	assert.equal(m.sidePick("v2", "other").id, "other");
+	assert.equal(m.sidePick("v2", "phi"), null, "picking phi's own wins over the default");
+	assert.equal(m.sidePartHtml({ k: "run", text: "<b>" }), '<span class="part part-run"><b></span>', "the page's esc escapes");
+});
+

@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Source copy of ~/Library/LaunchAgents/dev.brook.phi-release.plist (brook 11-25: "whenever code changes, phi updates").
+     Every 15 s: release.mjs --follow asks for origin main (ls-remote), fetches it when it moved and, if it is not live, runs the whole-chain check and flips
+     ~/.phi/live; a red commit is checked once. Install: npm run release:install. -->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>dev.brook.phi-release</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>HOME</key>
+		<string>__HOME__</string>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+	<key>WorkingDirectory</key>
+	<string>__REPO__</string>
+	<key>ProgramArguments</key>
+	<!-- brook 12-02: proxy env comes from mk net (~/.mlschedule/net-init.sh, else ~/.mlkit until migrated), never hard-coded here. -->
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>for f in "$HOME/.mlschedule/net-init.sh" "$HOME/.mlkit/net-init.sh"; do [ -f "$f" ] &amp;&amp; . "$f" &amp;&amp; break; done; exec /opt/homebrew/bin/node __REPO__/scripts/release.mjs --follow</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>15</integer>
+	<key>StandardOutPath</key>
+	<string>__HOME__/.phi/logs/release.log</string>
+	<key>StandardErrorPath</key>
+	<string>__HOME__/.phi/logs/release.log</string>
+</dict>
+</plist>

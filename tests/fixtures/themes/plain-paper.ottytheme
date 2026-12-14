@@ -1,0 +1,22 @@
+# Test fixture (not shipped): an opaque Otty theme with its own sidebar and details-panel colours (shape of Otty's paper).
+[meta]
+name = "Plain Paper"
+mode = "light"
+
+[token]
+foreground = "#1A1A1A"
+secondary  = "#8C8A80"
+accent     = "#2B5A38"
+font-ui    = ["Inter", "-apple-system", "sans-serif"]
+
+[panel]
+background = "#F5F4F0"
+surface    = "#FCFBF9"
+border     = "#E0DFD5"
+
+[sidebar]
+background   = "#EDEBE4"
+border-right = "1px solid #E0DFD5"
+
+[details-panel]
+background = "#E6E3DA"

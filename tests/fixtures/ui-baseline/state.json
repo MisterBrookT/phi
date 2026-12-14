@@ -1,0 +1,464 @@
+{
+ "now": "2026-11-10T09:30:00.000Z",
+ "sessions": [
+  {
+   "id": "work",
+   "name": "phi split",
+   "named": true,
+   "cwd": "/tmp/demo",
+   "busy": false,
+   "waiting": 0,
+   "updatedAt": 1794303000000,
+   "preview": "Looks good, go on"
+  },
+  {
+   "id": "ask",
+   "name": "release notes",
+   "named": true,
+   "cwd": "/tmp/demo",
+   "busy": true,
+   "waiting": 0,
+   "updatedAt": 1794302999000,
+   "preview": "Drafted. One choice first.",
+   "asks": true,
+   "live": "Working"
+  },
+  {
+   "id": "phi-foryou",
+   "name": "4u",
+   "named": true,
+   "cwd": "/tmp/4u",
+   "busy": false,
+   "waiting": 0,
+   "updatedAt": 1794302998000,
+   "preview": "Three things need you today. **Sam** asked about the lease."
+  },
+  {
+   "id": "empty",
+   "name": "fresh",
+   "named": true,
+   "cwd": "/tmp/demo",
+   "busy": true,
+   "waiting": 0,
+   "updatedAt": 1794302997000,
+   "preview": "",
+   "live": "Working"
+  }
+ ],
+ "details": {
+  "work": {
+   "id": "work",
+   "name": "phi split",
+   "named": true,
+   "cwd": "/tmp/demo",
+   "busy": false,
+   "waiting": 0,
+   "updatedAt": 1794303000000,
+   "messages": [
+    {
+     "id": "u1",
+     "role": "user",
+     "text": "Split the phone page please",
+     "timestamp": 1794302401000
+    },
+    {
+     "id": "a2",
+     "role": "assistant",
+     "text": "Here is the plan.\n\n## Steps\n\n1. **Record** the baseline\n2. Move files with `git mv`\n\n| Part | Status |\n|---|:-:|\n| CSS | ✅ |\n| JS | ⏳ |\n\n```js\nconst x = 1;\n```\n\n> Keep the order.",
+     "html": "<p>Here is the plan.</p>\n<h2>Steps</h2>\n<ol>\n<li><strong>Record</strong> the baseline</li>\n<li>Move files with <code>git mv</code></li>\n</ol>\n<div class=\"table-scroll\" tabindex=\"0\"><table><thead><tr><th>Part</th><th style=\"text-align:center\">Status</th></tr></thead><tbody><tr><td>CSS</td><td style=\"text-align:center\">✅</td></tr><tr><td>JS</td><td style=\"text-align:center\">⏳</td></tr></tbody></table></div><pre><code class=\"language-js\">const x = 1;</code></pre><blockquote>\n<p>Keep the order.</p>\n</blockquote>\n",
+     "timestamp": 1794302402000,
+     "tools": [
+      {
+       "id": "t1",
+       "name": "bash",
+       "input": "{\"command\":\"git status --short\"}",
+       "output": " M web/build.ts\n?? web/core/",
+       "durationMs": 1200
+      },
+      {
+       "id": "t2",
+       "name": "read",
+       "input": "{\"path\":\"web/build.ts\"}",
+       "output": "export const x = 1;"
+      }
+     ]
+    },
+    {
+     "id": "u3",
+     "role": "user",
+     "text": "Looks good, go on",
+     "timestamp": 1794302403000
+    }
+   ],
+   "screen": [
+    {
+     "kind": "todo",
+     "todo": {
+      "done": 1,
+      "total": 3,
+      "now": "Cut the CSS",
+      "items": [
+       {
+        "id": "1",
+        "text": "Read the plan",
+        "status": "done"
+       },
+       {
+        "id": "2",
+        "text": "Cut the CSS",
+        "status": "active"
+       },
+       {
+        "id": "3",
+        "text": "Run the net",
+        "status": "pending"
+       }
+      ]
+     }
+    },
+    {
+     "kind": "subagents",
+     "subagents": [
+      {
+       "agent": "worker",
+       "task": "split css into features",
+       "running": true,
+       "startedAt": 1794302905000,
+       "model": "opus",
+       "line": "worker  split css into features  1m35s  opus",
+       "glyph": "⠋",
+       "stale": false
+      }
+     ]
+    },
+    {
+     "kind": "working",
+     "working": {
+      "text": "",
+      "place": {
+       "talk": "footer",
+       "waits": "aboveInput",
+       "health": "footer",
+       "jobs": "aboveInput"
+      }
+     }
+    }
+   ],
+   "footer": {
+    "right": "Opus 4.7",
+    "path": "/tmp/demo"
+   },
+   "models": [
+    {
+     "id": "anthropic/opus",
+     "name": "Opus 4.7"
+    },
+    {
+     "id": "openai/gpt",
+     "name": "GPT 6"
+    }
+   ],
+   "model": {
+    "id": "anthropic/opus",
+    "name": "Opus 4.7"
+   },
+   "thinking": "high",
+   "thinkingLevels": [
+    "off",
+    "low",
+    "high"
+   ],
+   "commands": [
+    {
+     "name": "compact",
+     "description": "Compact the context"
+    }
+   ]
+  },
+  "ask": {
+   "id": "ask",
+   "name": "release notes",
+   "named": true,
+   "cwd": "/tmp/demo",
+   "busy": true,
+   "waiting": 0,
+   "updatedAt": 1794302999000,
+   "messages": [
+    {
+     "id": "u1",
+     "role": "user",
+     "text": "Write the release notes",
+     "timestamp": 1794302401000
+    },
+    {
+     "id": "a2",
+     "role": "assistant",
+     "text": "Drafted. One choice first.",
+     "html": "<p>Drafted. One choice first.</p>\n",
+     "timestamp": 1794302402000
+    }
+   ],
+   "question": {
+    "id": "q1",
+    "question": "Which version number?",
+    "context": "The last tag is **0.7.2**.",
+    "options": [
+     {
+      "label": "0.7.3",
+      "description": "patch"
+     },
+     {
+      "label": "0.8.0",
+      "description": "minor"
+     }
+    ]
+   },
+   "screen": [
+    {
+     "kind": "working",
+     "working": {
+      "text": "",
+      "place": {
+       "talk": "footer",
+       "waits": "aboveInput",
+       "health": "footer",
+       "jobs": "aboveInput"
+      }
+     }
+    }
+   ],
+   "footer": {
+    "right": "Opus 4.7"
+   }
+  },
+  "phi-foryou": {
+   "id": "phi-foryou",
+   "name": "4u",
+   "named": true,
+   "cwd": "/tmp/4u",
+   "busy": false,
+   "waiting": 0,
+   "updatedAt": 1794302998000,
+   "messages": [
+    {
+     "id": "a1",
+     "role": "assistant",
+     "text": "Three things need you today. **Sam** asked about the lease.",
+     "html": "<p>Three things need you today. <strong>Sam</strong> asked about the lease.</p>\n",
+     "timestamp": 1794302401000
+    }
+   ],
+   "screen": [
+    {
+     "kind": "working",
+     "working": {
+      "text": "",
+      "place": {
+       "talk": "footer",
+       "waits": "aboveInput",
+       "health": "footer",
+       "jobs": "aboveInput"
+      }
+     }
+    },
+    {
+     "kind": "foryou",
+     "foryou": {
+      "count": 3,
+      "folded": false,
+      "rows": [
+       {
+        "id": "i1",
+        "kind": "ask",
+        "text": "Reply to Sam about the lease",
+        "who": "Sam",
+        "urgent": true
+       },
+       {
+        "id": "i2",
+        "kind": "card",
+        "text": "Dana Kim: timesheet",
+        "who": "Dana Kim"
+       },
+       {
+        "id": "i3",
+        "kind": "card",
+        "text": "WISE talk slides",
+        "who": ""
+       }
+      ]
+     }
+    }
+   ],
+   "footer": {
+    "right": "GPT 6"
+   }
+  },
+  "empty": {
+   "id": "empty",
+   "name": "fresh",
+   "named": true,
+   "cwd": "/tmp/demo",
+   "busy": true,
+   "waiting": 0,
+   "updatedAt": 1794302997000,
+   "messages": [],
+   "screen": [
+    {
+     "kind": "working",
+     "working": {
+      "text": "",
+      "place": {
+       "talk": "footer",
+       "waits": "aboveInput",
+       "health": "footer",
+       "jobs": "aboveInput"
+      }
+     }
+    }
+   ]
+  }
+ },
+ "foryou": {
+  "pending": [
+   {
+    "autonomy": "",
+    "prepared": "",
+    "line": "",
+    "session": "",
+    "quiet": false,
+    "id": "i2",
+    "title": "Dana Kim: timesheet",
+    "why": "needs a reply today",
+    "action": "",
+    "source": "Gmail: Dana Kim",
+    "kind": "card",
+    "project": "",
+    "at": "2026-11-10T08:00:00.000Z",
+    "status": "pending",
+    "handledAt": "",
+    "button": "",
+    "due": "2026-11-11",
+    "note": "",
+    "thread": []
+   },
+   {
+    "autonomy": "",
+    "prepared": "",
+    "line": "l1",
+    "session": "",
+    "quiet": false,
+    "id": "i3",
+    "title": "WISE talk slides",
+    "why": "needs a reply today",
+    "action": "",
+    "source": "Feishu: WISE",
+    "kind": "card",
+    "project": "",
+    "at": "2026-11-10T08:00:00.000Z",
+    "status": "pending",
+    "handledAt": "",
+    "button": "",
+    "due": "",
+    "note": "",
+    "thread": []
+   }
+  ],
+  "onit": [
+   {
+    "autonomy": "",
+    "prepared": "",
+    "line": "l1",
+    "session": "",
+    "quiet": false,
+    "id": "i4",
+    "title": "Book the ICLR hotel",
+    "why": "needs a reply today",
+    "action": "",
+    "source": "Pi",
+    "kind": "card",
+    "project": "",
+    "at": "2026-11-10T08:00:00.000Z",
+    "status": "onit",
+    "handledAt": "",
+    "button": "",
+    "due": "",
+    "note": "",
+    "thread": []
+   }
+  ],
+  "handled": [
+   {
+    "autonomy": "",
+    "prepared": "",
+    "line": "",
+    "session": "",
+    "quiet": false,
+    "id": "i5",
+    "title": "Paid the visa fee",
+    "why": "needs a reply today",
+    "action": "",
+    "source": "Gmail: Visa",
+    "kind": "card",
+    "project": "",
+    "at": "2026-11-10T08:00:00.000Z",
+    "status": "done",
+    "handledAt": "2026-11-10T07:00:00.000Z",
+    "button": "",
+    "due": "",
+    "note": "",
+    "thread": []
+   }
+  ],
+  "openLoops": [],
+  "watching": 1,
+  "problems": [],
+  "lines": [
+   {
+    "id": "l1",
+    "name": "ICLR paper",
+    "kind": "phd",
+    "open": 2,
+    "mode": "working"
+   }
+  ],
+  "live": [
+   {
+    "id": "i1",
+    "at": "2026-11-10T09:20:00.000Z",
+    "source": "Feishu: Sam",
+    "sourceKey": "feishu:sam",
+    "why": "asks about the lease",
+    "who": "Sam",
+    "gist": "asks if the lease can start on Dec 1",
+    "urgent": true
+   }
+  ],
+  "macStrip": {
+   "count": 3,
+   "folded": false,
+   "rows": [
+    {
+     "id": "i1",
+     "kind": "ask",
+     "text": "Reply to Sam about the lease",
+     "who": "Sam",
+     "urgent": true
+    },
+    {
+     "id": "i2",
+     "kind": "card",
+     "text": "Dana Kim: timesheet",
+     "who": "Dana Kim"
+    },
+    {
+     "id": "i3",
+     "kind": "card",
+     "text": "WISE talk slides",
+     "who": ""
+    }
+   ]
+  },
+  "memoryProposals": 0
+ }
+}

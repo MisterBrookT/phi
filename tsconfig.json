@@ -1,0 +1,17 @@
+{
+  // Type check only (tests/flow-types.test.mjs): `tsc -p .` must not add errors; the count and the `any` count only shrink
+  // (tests/types-baseline.json). Pi loads the .ts files itself, so nothing is emitted.
+  "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "es2024",
+    "module": "nodenext",
+    "moduleResolution": "nodenext",
+    "allowImportingTsExtensions": true,
+    "resolveJsonModule": true,
+    "skipLibCheck": true,
+    "types": ["node"]
+  },
+  "include": ["plugins/**/*.ts", "state/**/*.ts", "scripts/**/*.ts"],
+  "exclude": ["node_modules", "plugins/subagents/backend/**", "**/*.d.ts"]
+}

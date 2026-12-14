@@ -1,0 +1,11 @@
+{
+ "_why": "brook 2026-12-08: per-file seconds (min(wall, CPU)) of the pr run, files >= 5 s; the pr run fails when a file is > 1.5x off its entry (scripts/tiers.mjs). Refresh from the CI timings artifact: node scripts/tiers.mjs --refresh timings.jsonl (brook 12-09: hosted runners vary; a file seen at a and b takes about the middle.)",
+ "seconds": {
+  "tests/flow-types.test.mjs": 28.9,
+  "tests/scripts/file-size.test.mjs": 12.1,
+  "tests/subagents/flow-lines-screen.test.mjs": 11.3,
+  "tests/flow-plugins-standalone.test.mjs": 10.5,
+  "tests/footer/flow-typing-perf.test.mjs": 10.5,
+  "tests/account/chain.test.mjs": 6.1
+ }
+}

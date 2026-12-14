@@ -1,0 +1,49 @@
+name: setup
+description: node 24 + node_modules (cached on the lockfile; saved only on a miss) + optional chromium
+inputs:
+  chromium:
+    description: "also install Playwright chromium (cached on the lockfile)"
+    default: "false"
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-node@v4
+      with:
+        node-version: 24
+    # brook 2026-12-09 (Goal 2): restore always, save only on a miss (the combined actions/cache spent 2.5 min saving on every run).
+    - id: nm
+      uses: actions/cache/restore@v4
+      with:
+        path: node_modules
+        key: nm-${{ runner.os }}-${{ runner.arch }}-node24-${{ hashFiles('package-lock.json') }}
+    # brook 2026-12-03: retry once on exit 137 (OOM kill) or a network error; any other failure is real.
+    - name: npm ci
+      if: steps.nm.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        log="$RUNNER_TEMP/npm-ci.log"
+        npm ci --no-audit --no-fund 2>&1 | tee "$log"; code=${PIPESTATUS[0]}
+        if [ "$code" -ne 0 ] && { [ "$code" -eq 137 ] || grep -Eq 'ECONNRESET|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|ECONNREFUSED|socket hang up|network' "$log"; }; then
+          echo "npm ci failed ($code), retrying once"
+          npm ci --no-audit --no-fund; code=$?
+        fi
+        exit $code
+    - if: steps.nm.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: node_modules
+        key: ${{ steps.nm.outputs.cache-primary-key }}
+    - id: pw
+      if: inputs.chromium == 'true'
+      uses: actions/cache/restore@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+    - if: inputs.chromium == 'true' && steps.pw.outputs.cache-hit != 'true'
+      shell: bash
+      run: npx playwright install chromium
+    - if: inputs.chromium == 'true' && steps.pw.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ steps.pw.outputs.cache-primary-key }}

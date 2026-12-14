@@ -1,0 +1,77 @@
+# Phi's light theme (written for phi, MIT like the rest of the repo). Keys follow the .ottytheme TOML shape; only the
+# keys the page reads are set (docs/themes.md), the rest come from the defaults table in core/css/00-theme.ts.
+[meta]
+name   = "Glass Light"
+author = "phi"
+mode   = "light"
+
+[terminal]
+palette = [
+    "#303030", "#A31700", "#0A7F3D", "#AF551D",
+    "#006CD8", "#583CAC", "#00798A", "#494949",
+    "#8c8c8c", "#A31700", "#0A7F3D", "#AF551D",
+    "#006CD8", "#583CAC", "#00798A", "#1C1C1C",
+]
+background = "none"
+
+[token]
+primary   = "#25313B"
+secondary = "#5D6872"
+tertiary  = "#93A0A9"
+accent    = "#4B8FB7"
+radius    = 12
+shadow    = "0 24px 64px rgba(44,68,86,0.18)"
+font-ui   = ["-apple-system", "BlinkMacSystemFont", "SF Pro", "sans-serif"]
+font-size = 13
+
+[panel]
+background = "#ffffff"
+surface    = "#F7FBFD"
+border     = "rgba(46,62,74,0.16)"
+
+[window]
+material   = "glass"
+background = "none"
+
+[sidebar]
+background   = "#eaeaea00"
+border-right = "none"
+material     = "glass"
+
+[details-panel]
+background   = "none"
+border-right = "none"
+
+[tab]
+radius      = 4.0
+foreground  = "#5D6872"
+font-weight = 400
+
+[tab.active]
+background  = "#aaaaaa3a"
+border      = "1px solid rgba(46,62,74,0.14)"
+shadow      = "none"
+font-weight = 500
+
+[tab.hover]
+background = "rgba(255,255,255,0.38)"
+
+[container]
+radius  = 0
+shadow  = "none"
+margin  = 0
+padding = 8
+
+# phi's own section: the Mac app's glass look (docs/mac-app.md). Faint tint over the blurred desktop, chat as a card.
+[mac-app]
+side-tint   = "rgba(255,255,255,0.22)"
+card-radius = 12
+card-shadow = "0 1px 3px rgba(30,45,60,0.10), 0 10px 30px rgba(30,45,60,0.14)"
+card-margin = 8
+# Otty's measured sidebar and inspector (docs/mac-app.md "Mac look").
+sidebar-width = 187
+details-width = 188
+font-size     = 13
+header-size   = 12
+row-height    = 36
+action-height = 28

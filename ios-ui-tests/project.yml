@@ -1,0 +1,36 @@
+name: PhiRemoteUI
+options:
+  bundleIdPrefix: dev.phi.remoteuitest
+  deploymentTarget:
+    iOS: '17.0'
+targets:
+  PhiTimeline:
+    type: application
+    platform: iOS
+    sources: [Timeline]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.phi.timeline
+        INFOPLIST_FILE: Timeline/Info.plist
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
+  PhiRemoteTestHost:
+    type: application
+    platform: iOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.phi.remoteuitest.host
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'
+  PhiRemoteUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: PhiRemoteTestHost
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.phi.remoteuitest.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: '5.0'

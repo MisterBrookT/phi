@@ -1,0 +1,71 @@
+{
+	"set": "2026-11-13 first measure, taken on main after the routing refactor (9e75bed) (brook: Phi measured like mlkit). Floors are what was measured, minus nothing; raise with `npm run ratchet -- --raise`, never lower (tests/scripts/ratchet.test.mjs). Coverage = c8 line coverage (json-summary --all) of our source, tests/ and vendored packages/ left out.",
+	"coverage": 74.1,
+	"tests": 1500,
+	"areas": {},
+	"skips": [
+		{
+			"test": "(superseded: fixed Do it, Later, Done, Discuss on every post) phone 4u is the timeline: person, via app, latest word, the loop's own choices as actions, Ask Pi",
+			"file": "tests/remote/web/flow-appearance.test.mjs",
+			"reason": "superseded 4u design, kept as a record of the old behaviour: every post has the same fixed actions now (brook 11-09: 'no later... do it or delete it', b0538cd)"
+		},
+		{
+			"test": "(superseded: no grouped cards) a grouped job card shows the newest item's person (face + name), not the job icon",
+			"file": "tests/remote/web/flow-appearance.test.mjs",
+			"reason": "superseded 4u design, kept as a record of the old behaviour: one item = one post, never grouped (brook)"
+		},
+		{
+			"test": "real PPTX conversion through LibreOffice when requested",
+			"file": "tests/remote/preview/kinds/doc.test.mjs",
+			"reason": "needs LibreOffice installed; runs only with PHI_TEST_LIBREOFFICE=1"
+		},
+		{
+			"test": "live claude search",
+			"file": "tests/web/flow-live.test.mjs",
+			"reason": "opt-in live test (brook 11-28): real paid searches/fetches, runs only with PHI_LIVE_WEB=1 by hand; never in a gate or the nightly"
+		},
+		{
+			"test": "live codex search",
+			"file": "tests/web/flow-live.test.mjs",
+			"reason": "opt-in live test (brook 11-28): real paid searches/fetches, runs only with PHI_LIVE_WEB=1 by hand; never in a gate or the nightly"
+		},
+		{
+			"test": "live exa search",
+			"file": "tests/web/flow-live.test.mjs",
+			"reason": "opt-in live test (brook 11-28): real paid searches/fetches, runs only with PHI_LIVE_WEB=1 by hand; never in a gate or the nightly"
+		},
+		{
+			"test": "live duckduckgo search",
+			"file": "tests/web/flow-live.test.mjs",
+			"reason": "opt-in live test (brook 11-28): real paid searches/fetches, runs only with PHI_LIVE_WEB=1 by hand; never in a gate or the nightly"
+		},
+		{
+			"test": "live fetch",
+			"file": "tests/web/flow-live.test.mjs",
+			"reason": "opt-in live test (brook 11-28): real paid searches/fetches, runs only with PHI_LIVE_WEB=1 by hand; never in a gate or the nightly"
+		}
+	],
+	"known_failures": [],
+	"resets": [
+		{
+			"date": "2026-11-13",
+			"who": "4u",
+			"why": "the live pin check left the suite (it opens brook's real pins; npm run pins:live), so scripts/pin-layout-gate.mjs is no longer run by a test: 81.5 -> 81.4"
+		},
+		{
+			"date": "2026-12-01",
+			"who": "brook",
+			"why": "coverage measured by c8 instead of our own V8 parsing (brook 12-01: use the mature tool); one full run measured coverage 74.1 (was 81.5) and account-routing 83.5 (was 94.0): a new measure, not lost tests"
+		},
+		{
+			"date": "2026-12-10",
+			"who": "brook",
+			"why": "repo split (final step): the personal plugins and their tests moved to MisterBrookT/phi-personal; the base measures only itself. The account-routing area moved with them (phi-personal measures it); route-outcome.ts stays as area routing. The test floor counts base tests only."
+		},
+		{
+			"date": "2026-12-11",
+			"who": "brook",
+			"why": "area routing (core/route-outcome.ts) moved to phi-personal with the feature plugins (brook 12-11: every extra extension moves to phi-brook); phi-personal measures it"
+		}
+	]
+}

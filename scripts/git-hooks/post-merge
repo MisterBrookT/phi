@@ -1,0 +1,7 @@
+#!/bin/sh
+# brook 11-10: after a merge/pull, a real Pi session must still start (scripts/smoke-session.mjs, ~1-2 s, faux model).
+# Prints what broke and the revert command; never reverts.
+cd "$(git rev-parse --show-toplevel)" || exit 0
+[ -d node_modules ] || exit 0
+env -u PI_SUBAGENT_CHILD timeout 30 node scripts/smoke-session.mjs --revert "git reset --hard ORIG_HEAD" || echo "[post-merge] smoke failed (merge kept)."
+exit 0

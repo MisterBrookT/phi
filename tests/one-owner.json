@@ -1,0 +1,12 @@
+{
+ "//": "Data file -> the one plugins/ source that writes it (tests/flow-one-owner.test.mjs). A dir/ prefix tells same-named files apart. allow: second writers with a reason.",
+ "owners": {
+  "auto-launches.json": "plugins/core/launch-guard.ts",
+  "registered-at-shutdown.json": "plugins/core/launch-guard.ts",
+  "registered.json": "plugins/core/launch-guard.ts",
+  "reopened.json": "plugins/remote/mac/reopen.ts",
+  "shares.json": "plugins/remote/transports/cloudflare/share-links.ts",
+  "config.json": "plugins/core/config.ts"
+ },
+ "allow": {}
+}

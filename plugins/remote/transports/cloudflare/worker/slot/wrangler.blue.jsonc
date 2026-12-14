@@ -1,0 +1,11 @@
+{
+  // Slot blue of the blue/green relay (relay/router/). Same code as every slot: relay/src/index.ts.
+  "name": "pix-relay-blue",
+  "main": "../src/index.ts",
+  "rules": [{ "type": "Text", "globs": ["**/*.ottytheme", "**/ghostty-web.umd.cjs", "**/@xterm/**/*.js", "**/@xterm/**/*.css", "**/vendor/ninja-keys.js"], "fallthrough": true }, { "type": "Data", "globs": ["**/*.woff2"], "fallthrough": true }],
+  "compatibility_date": "2025-09-01",
+  "workers_dev": false,
+  "vars": { "PHI_SLOT": "blue" },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }]
+}

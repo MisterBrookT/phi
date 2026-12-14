@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "web-tabs",
+  "description": "The hub page (http://127.0.0.1:<port>) may place, hide and close the web tabs' browser views; nothing else.",
+  "windows": ["main"],
+  "remote": { "urls": ["http://127.0.0.1:*", "http://localhost:*"] },
+  "permissions": ["allow-web-show", "allow-web-hide", "allow-web-close"]
+}

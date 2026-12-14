@@ -1,0 +1,51 @@
+// @area tools @speed commit
+// brook 2026-12-10 (repo split, final step): "installed-config.ts and installed-web.ts: the base discovers installed plugins
+// from pi's loaded packages or settings, not a hard-coded import list, so the base repo has no reference to personal plugins."
+// Rule: config parts, web pieces and hub parts come from the plugin folders of the base and every local package in Pi's
+// settings.json `packages`; a symlinked folder and another copy of the base are skipped; the relay gets the same list
+// as static imports.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { baseRoot, installed, packageRoots, pluginFiles, settingsPackages } from "../../plugins/core/installed.ts";
+import { installedWebModule } from "../../scripts/deploy-relay.mjs";
+
+const tmp = mkdtempSync(join(tmpdir(), "phi-installed-"));
+const pkg = (dir, name, plugins) => {
+	mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "package.json"), JSON.stringify({ name }));
+	for (const [p, files] of Object.entries(plugins)) { mkdirSync(join(dir, "plugins", p), { recursive: true }); for (const [f, src] of Object.entries(files)) writeFileSync(join(dir, "plugins", p, f), src); }
+	return dir;
+};
+
+test("the base install lists are gone; no base file names a plugin's config, web or hub part", () => {
+	assert.equal(existsSync(join(baseRoot, "plugins/installed-config.ts")), false);
+	assert.equal(existsSync(join(baseRoot, "plugins/installed-web.ts")), false);
+});
+
+test("Pi settings' local packages are found; npm and git sources are not", () => {
+	const agent = join(tmp, "agent"); mkdirSync(agent, { recursive: true });
+	writeFileSync(join(agent, "settings.json"), JSON.stringify({ packages: ["../live/personal", { source: "./other" }, "npm:@x/y", "git:github.com/x/y"] }));
+	assert.deepEqual(settingsPackages(agent), [join(tmp, "live/personal"), join(agent, "other")]);
+});
+
+test("a package's plugin parts are found and loaded; its symlinked base folders and a second copy of the base are not", () => {
+	const personal = pkg(join(tmp, "personal"), "phi-personal", {
+		mine: { "config.ts": "export const config = { defaults: { mine: { on: true } } };\n", "web.ts": "export const web = { css: [], js: [] };\n" },
+	});
+	symlinkSync(join(baseRoot, "plugins/remote"), join(personal, "plugins/remote"));
+	const copy = pkg(join(tmp, "copy"), "@brooktang/pi-x", { dup: { "config.ts": "export const config = {};\n" } });
+	const roots = packageRoots([personal, copy].join(":"));
+	assert.deepEqual(roots, [baseRoot, personal]);
+	assert.ok(pluginFiles("config.ts", roots).includes(join(personal, "plugins/mine/config.ts")));
+	assert.ok(!pluginFiles("hub.ts", roots).some(f => f.startsWith(personal)), "the linked remote folder is the base's");
+	assert.ok(installed("config.ts", "config", roots).some(c => c.defaults?.mine?.on === true));
+	assert.deepEqual(packageRoots(""), [baseRoot], "PHI_PACKAGES='' = the base alone");
+});
+
+test("the relay bundles the found web pieces as static imports", () => {
+	const src = installedWebModule(["/a/plugins/x/web.ts", "/b/plugins/y/web.ts"]);
+	assert.match(src, /import \{ web as w0 \} from "\/a\/plugins\/x\/web.ts";/);
+	assert.match(src, /export const installedWeb = \[w0, w1\];/);
+});

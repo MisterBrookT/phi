@@ -1,0 +1,22 @@
+{
+  "ask-cards": true,
+  "exp-doodle": true,
+  "files": true,
+  "footer": true,
+  "gestures": true,
+  "image-viewer": true,
+  "settings": true,
+  "snip": true,
+  "status-row": true,
+  "switcher": true,
+  "todo-bar": true,
+  "web-pane": true,
+  "code": true,
+  "workspace": true,
+  "path-probe": true,
+  "passkey": true,
+  "page-switch": true,
+  "chat-tab": true,
+  "file-tab": true,
+  "web-tab": true
+}

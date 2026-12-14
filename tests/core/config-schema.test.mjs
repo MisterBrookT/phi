@@ -1,0 +1,93 @@
+// @area health @speed commit
+// brook 2026-12-06 (handoff "routing + config" PR 2, approved): "One schema for ~/.phi/config.json: strict loading, one
+// defaults file in the repo checked against the schema, the docs table generated from the schema, a test per key that
+// flips it". Items: 1 knobs are nested typed keys with fixed value sets (no dotted string keys); 2 models are
+// {provider, family, version: "newest" | <id>}; 9 an unreadable config.json refuses to start naming the problem (no silent
+// "no accounts"); 10 the defaults spread through the code come from the one defaults file.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readFileSync, writeFileSync, utimesSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { execSync } from "node:child_process";
+
+const H = process.env.PHI_HOME = mkdtempSync(join(tmpdir(), "phi-schema-"));
+const root = new URL("../../", import.meta.url).pathname;
+const C = await import("../../plugins/core/config.ts");
+const S = await import("../../plugins/core/config-schema.ts");
+let bump = 1;
+const put = obj => { const p = join(H, "config.json"); writeFileSync(p, typeof obj === "string" ? obj : JSON.stringify(obj)); utimesSync(p, new Date(), new Date(Date.now() + 1000 * bump++)); };
+
+// brook 2026-12-10 (repo split, PR 2): "account/routing-spec.ts, foryou/filter-review.ts and foryou/source-rules.ts are
+// personal: they register their own config defaults. The base config only merges what plugins register."
+test("the defaults (base file + installed plugins' config parts) pass the schema and fill every key", async () => {
+	const d = C.configDefaults();
+	(await import("../../plugins/core/config-nodes.ts")).check(S.SCHEMA, d, "");
+	const base = JSON.parse(readFileSync(root + "plugins/core/config-defaults.json", "utf8"));
+	assert.ok(!("foryou" in base) && !("routing" in base) && !("4u" in base.knobs), "personal defaults come from their plugin");
+	for (const { path, node } of S.leaves()) {
+		const optional = /^remote\.(cloudflare|tailscale)\./.test(path);
+		const v = path.split(".").reduce((o, k) => o?.[k], d);
+		if (!optional) assert.notEqual(v, undefined, `${path} has a default`);
+		if (node.t === "enum") assert.ok(node.values.length >= 2, `${path} is a fixed value set`);
+	}
+});
+
+test("item 1: knobs are nested; a dotted key is refused, naming it", () => {
+	assert.throws(() => C.parseConfig({ knobs: { "reload.afterDeploy": "now" } }), /config\.json knobs\.reload\.afterDeploy: unknown key/);
+	assert.equal(C.parseConfig({ knobs: { reload: { afterDeploy: "now" } } }).knobs.reload.afterDeploy, "now");
+});
+
+test("strict: unknown keys and wrong values are refused with the path named; a missing key takes the default", () => {
+	const bad = (raw, re) => assert.throws(() => C.parseConfig(raw), re);
+	bad({ extra: 1 }, /config\.json extra: unknown key/);
+	bad({ knobs: { reload: { afterDeploy: "soon" } } }, /knobs\.reload\.afterDeploy: must be one of idle, now, off/);
+	bad({ knobs: { health: { days: ["Mon", "Mon"] } } }, /knobs\.health\.days: has a repeat/);
+	bad({ knobs: { health: { days: ["1-5"] } } }, /knobs\.health\.days\[0\]: must be one of Sun/);
+	bad({ accounts: [{ label: "a" }] }, /accounts\[0\]\.id: missing/);
+	bad({ remote: { transports: ["pigeon"] } }, /remote\.transports\[0\]: must be one of cloudflare, tailscale/);
+	assert.deepEqual(C.parseConfig({}), C.configDefaults());
+});
+
+// One flip per key: a valid non-default value reaches the reader that uses it.
+const FLIPS = {
+	"knobs.health.evening.from": ["20:00", async () => C.readConfig().knobs.health.evening.from],
+	"knobs.health.evening.until": ["06:00", async () => C.readConfig().knobs.health.evening.until],
+	"knobs.health.days": [["Sat"], async () => C.readConfig().knobs.health.days],
+	"knobs.ui.aboveInput": [["waits", "jobs", "health"], async () => (await import("../../plugins/core/screen-state.ts")).PLACE().health, "aboveInput", { "knobs.ui.footer": ["talk"] }],
+	"knobs.ui.footer": [["talk", "health", "jobs"], async () => (await import("../../plugins/core/screen-state.ts")).PLACE().jobs, "footer", { "knobs.ui.aboveInput": ["waits"] }],
+	"knobs.page.v2": [true, async () => C.readConfig().knobs.page.v2],
+	"knobs.reload.afterDeploy": ["off", async () => C.readConfig().knobs.reload.afterDeploy],
+	...Object.fromEntries(S.ROLES.map(r => [`models.${r}`, [{ provider: "x-prov", family: "zeta", version: "zeta-9" }, async () => C.readConfig().models[r]]])),
+	"accounts": [[{ id: "z", label: "Z" }], async () => C.readConfig().accounts.map(a => a.id), ["z"]],
+	"remote.transports": [["tailscale"], async () => (await import("../../plugins/remote/transports/index.ts")).remoteConfig().transports],
+	"remote.cloudflare.origin": ["https://rc.example", async () => (await import("../../plugins/remote/transports/cloudflare/index.ts")).cloudflareOrigin()],
+	"remote.tailscale.socket": ["/tmp/ts.sock", async () => (await import("../../plugins/remote/transports/tailscale/cli.ts")).tailscaleSocket(C.readConfig().remote.tailscale)],
+	"remote.tailscale.owner": ["me@example.com", async () => C.readConfig().remote.tailscale.owner],
+	"remote.theme.light": ["glass-dark", async () => (await import("../../plugins/remote/web/themes/theme-hub.ts")).autoThemes().light],
+	"remote.theme.dark": ["glass-light", async () => (await import("../../plugins/remote/web/themes/theme-hub.ts")).autoThemes().dark],
+	"inspector.tabs": [[{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }], async () => C.readConfig().inspector.tabs],
+	"release.packages": [[{ name: "personal", repo: "git@example.com:p.git" }], async () => (await import("../../scripts/release.mjs")).releasePackages()],
+};
+const nest = (path, v, into = {}) => { const ks = path.split("."); let o = into; for (const k of ks.slice(0, -1)) o = o[k] ??= {}; o[ks.at(-1)] = v; return into; };
+
+test("a test per key: every schema key has a flip, and the flip changes what its reader sees", async () => {
+	assert.deepEqual(S.leaves().map(l => l.path).filter(p => !(p in FLIPS)), [], "every key has a flip");
+	for (const [path, [v, read, want = v, more = {}]] of Object.entries(FLIPS)) {
+		const raw = path.startsWith("routing.") ? { routing: C.configDefaults().routing } : {}; nest(path, v, raw); for (const [p, x] of Object.entries(more)) nest(p, x, raw);
+		put(raw); delete process.env.PHI_REMOTE_RELAY_URL; assert.equal(C.configProblem(), undefined, path);
+		assert.deepEqual(await read(), want, path);
+		put({}); assert.notDeepEqual(await read(), want, `${path}: the default differs`);
+	}
+});
+
+test("item 9: a typo while Phi runs keeps the last good config in this process; the problem stays named", () => {
+	put({ knobs: { reload: { afterDeploy: "now" } } }); assert.equal(C.readConfig().knobs.reload.afterDeploy, "now");
+	put("{ oops"); assert.equal(C.readConfig().knobs.reload.afterDeploy, "now"); assert.match(C.configProblem(), /not valid JSON/);
+	put({});
+});
+
+test("the docs table in docs/data-model.md is the one printed from the schema", () => {
+	const doc = readFileSync(root + "docs/data-model.md", "utf8");
+	assert.ok(doc.includes(S.docsTable(C.configDefaults())), "run node scripts/config-docs.mjs");
+});

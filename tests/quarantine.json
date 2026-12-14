@@ -1,0 +1,20 @@
+{
+  "why": "Files flaky twice in 7 days (scripts/nightly.mjs adds them): nightly full run only, out of the PR gate. Fix, then remove the entry.",
+  "files": [
+    {
+      "file": "tests/remote/hub/flow-images-many.test.mjs",
+      "at": "2026-12-12",
+      "why": "hangs 180 s in the Linux page CI on main (probe #288, after #285); passes on the Mac, also under 2 yes hogs"
+    },
+    {
+      "file": "tests/remote/hub/flow-perf.test.mjs",
+      "at": "2026-12-13",
+      "why": "flaky twice in 7 days"
+    },
+    {
+      "file": "tests/remote/web/flow-composer-steady.test.mjs",
+      "at": "2026-12-13",
+      "why": "flaky twice in 7 days"
+    }
+  ]
+}

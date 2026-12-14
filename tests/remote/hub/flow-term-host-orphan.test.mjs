@@ -1,0 +1,28 @@
+// @area relay/pins @speed commit
+// lead 2026-12-11: "20 term-host.ts processes from your tests are still running ... Make term-host exit when its parent
+// hub goes away, and add a test that checks no term-host is left after a hub test."
+// Rule: the terminal host the hub starts exits (with its tabs) once no hub that talked to it is alive.
+import "../../helpers/hermetic.mjs";
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+
+const hosts = sock => { try { return execFileSync("pgrep", ["-f", `term-host.ts --socket ${sock}`], { encoding: "utf8" }).trim().split("\n").filter(Boolean); } catch { return []; } };
+
+test("a hub that dies without quitting leaves no terminal host behind", async () => {
+	const sock = join(mkdtempSync(join(tmpdir(), "orphan-")), "term.sock");
+	const hubFile = new URL("../../../plugins/remote/hub/remote-hub.ts", import.meta.url).pathname;
+	const code = `const { startRemoteHub } = await import(${JSON.stringify(hubFile)});
+const tk = "o".repeat(32), hub = await startRemoteHub({ token: tk, port: 0, transports: [], termSocket: ${JSON.stringify(sock)} });
+const r = await fetch("http://127.0.0.1:" + hub.port + "/api/term/tabs", { method: "POST", headers: { authorization: "Bearer " + tk }, body: "{}" });
+console.log(r.status); process.exit(0);`;
+	const child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"], env: process.env });
+	let out = ""; child.stdout.on("data", d => { out += d; });
+	await new Promise(ok => child.on("exit", ok));
+	assert.equal(out.trim(), "200", "the hub opened a tab, so a host ran");
+	for (let i = 0; i < 50 && hosts(sock).length; i++) await new Promise(r => setTimeout(r, 100));
+	assert.deepEqual(hosts(sock), [], "the host exits once its hub is gone");
+});

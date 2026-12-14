@@ -1,0 +1,66 @@
+// @area relay/pins @speed pr
+// brook 2026-12-12: "a release must never break my running sessions again. Last night a release reloaded running
+// sessions in place and they lost their extensions." Rule: before a candidate goes live, a real pi in tmux on the live
+// release, with a background job running, reloads in place onto the candidate (scripts/upgrade-check.mjs). Every tool
+// it had must still be there and it must PUT to the (scratch) hub after the reload; else the candidate is refused.
+import assert from "node:assert/strict";
+import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { upgradeCheck } from "../../scripts/upgrade-check.mjs";
+
+const repo = new URL("../..", import.meta.url).pathname;
+const tool = name => `export default function (pi) {
+	pi.registerTool({ name: ${JSON.stringify(name)}, label: ${JSON.stringify(name)}, description: "fixture", parameters: { type: "object", properties: { action: { type: "string" }, command: { type: "string" } } },
+		async execute() { return { content: [{ type: "text", text: "started job 1" }], details: {} }; } });
+}
+`;
+/** A fixture release: the base's real remote plugin (the PUTs), a `background` tool, and `extra` unless dropped. */
+function release(home, id, { extra = true, removed = false } = {}) {
+	const dir = join(home, "releases", id); mkdirSync(dir, { recursive: true });
+	writeFileSync(join(dir, "background.ts"), tool("background"));
+	if (!removed) writeFileSync(join(dir, "extra.ts"), tool("extra_tool"));
+	const extensions = [join(repo, "plugins/remote/index.ts"), "./background.ts", ...(extra ? ["./extra.ts"] : [])];
+	writeFileSync(join(dir, "package.json"), JSON.stringify({ name: `fixture-${id}`, type: "module", pi: { extensions } }));
+	return dir;
+}
+
+test("an upgrade that keeps every extension passes; one that loses a plugin is refused", { timeout: 200_000 }, async t => {
+	const home = mkdtempSync(join(tmpdir(), "phi-upgrade-test-"));
+	t.after(() => rmSync(home, { recursive: true, force: true }));
+	const from = release(home, "v1"), good = release(home, "v2"), broken = release(home, "v2-broken", { extra: false });
+	const removed = release(home, "v2-removed", { extra: false, removed: true });
+	const quiet = () => {};
+	const ok = await upgradeCheck({ from, to: good, log: quiet });
+	assert.deepEqual(ok, { ok: true, broke: [] });
+	const bad = await upgradeCheck({ from, to: broken, log: quiet });
+	assert.equal(bad.ok, false);
+	assert.match(bad.broke.join("\n"), /tools gone after the upgrade: extra_tool/);
+	// brook 12-12: #284 removed pi_docs (its file deleted) and every later release was refused. A tool whose file is gone
+	// from the candidate was removed on purpose; only a tool whose file is still there and did not load is lost.
+	assert.deepEqual(await upgradeCheck({ from, to: removed, log: quiet }), { ok: true, broke: [] });
+});
+
+// brook 2026-12-13: "the new upgrade check is refusing every release ... fails only inside the release run." Rule: the
+// check passes when run the way launchd runs it (proxy env set, scripts copied to ~/.phi/release-runner/<sha> with a
+// symlinked node_modules). When the check itself breaks (pi never sends the fake model its tool request), it reports
+// `broken`, not a refused candidate, so release.mjs alerts once instead of blocking every release.
+test("the check passes under a proxy env from a release-runner copy; a check that cannot run reports broken", { timeout: 200_000 }, async t => {
+	const home = mkdtempSync(join(tmpdir(), "phi-upgrade-runner-"));
+	const saved = Object.fromEntries(["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "no_proxy"].map(k => [k, process.env[k]]));
+	t.after(() => { rmSync(home, { recursive: true, force: true }); for (const [k, v] of Object.entries(saved)) v === undefined ? delete process.env[k] : process.env[k] = v; });
+	for (const k of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]) process.env[k] = "http://127.0.0.1:9"; // a dead proxy
+	delete process.env.NO_PROXY; delete process.env.no_proxy;
+	const runner = join(home, "release-runner/abc"); mkdirSync(join(runner, "scripts"), { recursive: true });
+	cpSync(join(repo, "scripts/upgrade-check.mjs"), join(runner, "scripts/upgrade-check.mjs"));
+	symlinkSync(join(repo, "node_modules"), join(runner, "node_modules"));
+	const { upgradeCheck: runnerCheck } = await import(join(runner, "scripts/upgrade-check.mjs"));
+	const from = release(home, "v1"), to = release(home, "v2");
+	assert.deepEqual(await runnerCheck({ from, to, log: () => {} }), { ok: true, broke: [] });
+	const noTool = join(home, "releases/no-bg"); mkdirSync(noTool, { recursive: true });
+	writeFileSync(join(noTool, "package.json"), JSON.stringify({ name: "fixture-no-bg", type: "module", pi: { extensions: [join(repo, "plugins/remote/index.ts")] } }));
+	const r = await runnerCheck({ from: noTool, to: noTool, budgetMs: 15_000, log: () => {} });
+	assert.equal(r.ok, false);
+	assert.match(r.broken ?? "", /fake model never got the background-tool request/);
+});

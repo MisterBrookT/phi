@@ -1,0 +1,91 @@
+// brook 12-06 (handoff "routing + config", PR 2): one schema for ~/.phi/config.json. Every key, its type, its fixed value
+// set and a plain description live here; plugins add theirs through config parts (plugins/core/installed-config.ts). The
+// base defaults live in config-defaults.json (checked against this schema by
+// tests/core/config-schema.test.mjs); the docs table in docs/data-model.md is printed from it (scripts/config-docs.mjs).
+// Rule: an unknown key or a wrong value is refused with its path named; a missing key takes the default.
+
+import { DAYS, hhmm, list, obj, oneOf, num, bool, str, want, type Node } from "./config-nodes.ts";
+import { installedConfig } from "./installed-config.ts";
+
+export const PLACES = ["talk", "waits", "health", "jobs"] as const;
+/** Model roles: each installed part names its own (with its default). */
+export const ROLES: string[] = installedConfig.flatMap(p => Object.keys(p.roles ?? {}));
+const model = (role: string) => obj({
+	provider: str(/^[a-z][a-z0-9-]*$/, "provider name", "the Pi provider that serves it"),
+	family: str(/^[a-z]+$/, "family", "the model family (opus, sonnet, haiku, sol, luna, ...)"),
+	version: str(/^(newest|[a-z0-9][a-z0-9.-]*)$/, "\"newest\" or a model id", "\"newest\" = the highest version of the family in Pi's catalog, or one model id"),
+}, `the model for ${role}`, true);
+const unit = (n: Node): Node => ({ ...n, unit: true } as Node);
+
+export const SCHEMA = obj({
+	knobs: obj({
+		health: obj({
+			evening: obj({ from: hhmm("the evening starts (an hourly wrap-up note from here)"), until: hhmm("the evening ends (may be after midnight)") }, "evening hours with an hourly wrap-up note"),
+			days: list(oneOf(DAYS, "a weekday"), "which evenings count (a night belongs to the evening it starts)", { unique: true }),
+		}),
+		ui: obj({
+			aboveInput: list(oneOf(PLACES, "a status item"), "shown in the row above the input, where Thinking shows", { unique: true }),
+			footer: list(oneOf(PLACES, "a status item"), "shown on the footer line", { unique: true }),
+		}),
+		page: obj({ v2: bool("the new page (terminal tabs, docs/page-plugins.md) at / for a device that has not chosen; each device can switch in Settings > This device") }),
+		reload: obj({ afterDeploy: oneOf(["idle", "now", "off"], "after new Phi code: idle = each session reloads when its turn ends, now = right away even mid-turn, off = only by hand") }),
+		...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.knobs ?? {}))),
+	}),
+	models: obj(Object.fromEntries(ROLES.map(r => [r, unit(model(r))]))),
+	accounts: list(obj({
+		id: str(/^[a-z0-9][a-z0-9_-]{0,39}$/i, "id", "the account id"),
+		label: str(/^.{1,80}$/, "text", "the name shown (absent = the id)"),
+		email: str(/^[^@\s]+@[^@\s]+$/, "email", "the login it must be signed in as"),
+		provider: oneOf(["claude", "codex"], "which login family (absent = claude)"),
+		configDir: str(/^\S/, "path", "Claude Code config dir (CLAUDE_CONFIG_DIR)"),
+		dir: str(/^\S/, "path", "Codex home (CODEX_HOME)"),
+		disabled: bool("true = not routed"),
+	}), "the logins Phi routes across; one left out is not routed (accounts-cli is the only code that edits it)"),
+	remote: obj({
+		transports: list(oneOf(["cloudflare", "tailscale"], "a phone transport"), "the enabled phone transports in order, the first is the primary (docs/method/remote.md)", { unique: true }),
+		cloudflare: obj({ origin: str(/^https:\/\/[^/?#\s]+\/?$/, "https://host", "the relay Worker origin; absent = cloudflare cannot start or pair") }),
+		tailscale: obj({
+			socket: str(/^\//, "absolute path", "the tailscale CLI socket (absent = $TAILSCALE_SOCKET, else ~/.local/share/tailscaled/sock)"),
+			owner: str(/^[^@\s]+@[^@\s]+$/, "login", "the Tailscale login trusted without the token (absent = the Self user)"),
+		}),
+		theme: obj({
+			light: str(/^[a-z0-9-]+$/, "theme name", "the theme Auto uses on a light device (plugins/remote/web/themes/*.ottytheme)"),
+			dark: str(/^[a-z0-9-]+$/, "theme name", "the theme Auto uses on a dark device"),
+		}),
+	}),
+	// brook 12-13 (inspector PR 3): the inspector's tabs, each an ordered list of section keys (sections are code; a key no
+	// installed plugin draws is skipped on the page).
+	inspector: obj({
+		tabs: list(obj({
+			name: str(/^.{1,40}$/, "text", "the tab name shown in the picker"),
+			icon: str(/^[a-z][a-z0-9-]{0,30}$/, "icon name", "the tab icon (info, folder, list, bolt, star, bell, doc, check)"),
+			sections: list(str(/^[a-z][a-z0-9-]{0,40}$/, "section key", "a section key (info, helpers, cron, todo, files, or a plugin's)"), "the sections shown, in order"),
+		}), "the inspector tabs in order; the first is the default", { min: 1 }),
+	}),
+	release: obj({
+		packages: list(obj({
+			name: str(/^[a-z][a-z0-9-]{0,39}$/, "folder name", "the folder in the release (~/.phi/live/<name>)"),
+			repo: str(/^\S+$/, "git url", "the package's git repo; its main is released with the base"),
+		}), "Pi packages released with the base at their main's sha, each checked in the same chain check (scripts/release.mjs)"),
+	}),
+	...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.fields ?? {}))),
+});
+
+/** Every leaf path with its node, in schema order (list items count as their list). */
+export function leaves(n: Node = SCHEMA, path = ""): { path: string; node: Node }[] {
+	if (n.t !== "obj" || n.unit) return [{ path, node: n }];
+	return Object.entries(n.fields).flatMap(([k, f]) => leaves(f, path ? `${path}.${k}` : k));
+}
+
+/** The markdown table of every key: path, value set, default, what it does. */
+export function docsTable(defaults: unknown): string {
+	const get = (p: string) => p.split(".").reduce<any>((o, k) => o?.[k], defaults);
+	const rows = leaves().flatMap(({ path, node }) => {
+		if (node.t === "list" && node.of.t === "obj") return leaves(node.of).map(l => ({ path: `${path}[].${l.path}`, node: l.node, def: undefined, what: l.node.t === "obj" ? "" : (l.node as any).what }));
+		const def = get(path);
+		return [{ path, node, def, what: node.t === "obj" && node.unit ? `${node.what}: ${Object.entries(node.fields).map(([k, f]) => `${k} = ${(f as any).what}`).join("; ")}` : (node as any).what }];
+	});
+	const cell = (s: string) => s.replace(/\|/g, "\\|");
+	return ["| key | value | default | what |", "|---|---|---|---|",
+		...rows.map(r => `| \`${r.path}\` | ${cell(want(r.node))} | ${r.def === undefined ? "absent" : `\`${cell(JSON.stringify(r.def))}\``} | ${cell(r.what ?? "")} |`)].join("\n");
+}

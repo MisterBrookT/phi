@@ -1,0 +1,164 @@
+name: pr
+# brook 2026-12-08 (hub testing.md rule 14): the one required CI check = the pr run. Other version/OS matrices are gone
+# from PRs; the nightly on the Mac runs every tier with latest pi.
+# brook 2026-12-09 (Goal 2, "commit -> deployed in under 3 min on a clean run"): GitHub-hosted ubuntu-latest (no queue
+# behind the one DGX runner), parallel jobs, one aggregate check `test (locked)` so the ruleset still names one check.
+# The DGX runner stays as a dispatch fallback (runner=dgx). Private repo: every job's minutes count (3000/month free).
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      slow:
+        description: "also run the browser files of the pr tier (real runtime)"
+        type: boolean
+        default: false
+      runner:
+        description: "hosted (ubuntu-latest) or dgx (self-hosted fallback)"
+        type: choice
+        options: [hosted, dgx]
+        default: hosted
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # brook 2026-12-03 (test tiers): the pr run = commit + pr files without a browser; test-run.mjs runs each file in its
+  # own process, kills a hang by name and skips @mac files. Split in 2 by tests/tiers.json seconds.
+  # brook 2026-12-09 (Goal 2 minutes): "pr tests go from 4 shards to 2 [12-09: 3, see below]; merge the separate `checks` job into one of the
+  # shards so billed jobs per run are ~3-4". Each job bills at least a minute (private repo), so: checks + pr 1/3 here,
+  # pr 2/3 and 3/3 below, page shards only on page changes, and the aggregate (4 jobs on a plain PR).
+  checks:
+    name: pr 1/3 + checks
+    runs-on: ${{ inputs.runner == 'dgx' && fromJSON('["self-hosted","dgx"]') || 'ubuntu-latest' }}
+    timeout-minutes: 8
+    outputs:
+      page: ${{ steps.page.outputs.files }}
+      mac: ${{ steps.mac.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the base check and the page selection diff against PHI_BASE
+      - uses: ./.github/actions/setup
+      # How many page browser tests this PR needs (page shards start only when > 0).
+      - id: page
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          n=$(node scripts/test-run.mjs --page --ci --list 2>/dev/null | grep -c . || true)
+          echo "files=$n" >> "$GITHUB_OUTPUT"; echo "page browser tests: $n"
+        env:
+          PHI_BASE: ${{ github.event.pull_request.base.sha }}
+      # Whether the Mac app (apps/phi-mac) changed: its Rust check starts only then.
+      - id: mac
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: echo "changed=$(git diff --name-only ${{ github.event.pull_request.base.sha }} HEAD -- apps/phi-mac | grep -c . || true)" >> "$GITHUB_OUTPUT"
+      # brook 11-30: the chain smoke, a real Pi session answers a prompt and runs two helpers (faux model, ~3 s).
+      - run: node scripts/smoke-session.mjs
+        timeout-minutes: 1
+      # Backstop for the commit hook: new tests must fail on the merge base.
+      - if: github.event_name == 'pull_request'
+        run: node scripts/test-run.mjs --base-check
+        env:
+          PHI_BASE: ${{ github.event.pull_request.base.sha }}
+      # brook 2026-12-10: a PR that adds or changes a test file runs the meta tests (tags, file size, tiers), browser-looking
+      # or not (#210's unknown @area reached main because --no-browser dropped flow-test-tags).
+      - if: github.event_name == 'pull_request'
+        run: node scripts/test-run.mjs --meta --ci
+        env:
+          PHI_BASE: ${{ github.event.pull_request.base.sha }}
+      # PHI_BASE is set only on the steps above: tests that run git in a scratch repo must not inherit it.
+      - run: node scripts/test-run.mjs --tier pr --no-browser --ci --shard 1/3
+        env:
+          PHI_TIMINGS: ${{ runner.temp }}/timings.jsonl
+      # Refresh tests/tiers.json from these: node scripts/tiers.mjs --refresh timings.jsonl
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: timings-checks
+          path: ${{ runner.temp }}/timings.jsonl
+          if-no-files-found: ignore
+      - if: inputs.slow
+        run: node scripts/test-run.mjs --tier pr --ci --shard 1/3
+
+  pr:
+    name: pr ${{ matrix.shard }}
+    runs-on: ${{ inputs.runner == 'dgx' && fromJSON('["self-hosted","dgx"]') || 'ubuntu-latest' }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [2/3, 3/3]  # 12-09: 2 shards took 2:45 each (CPU-bound on 2 cores); 3 bill the same minutes (each rounds up)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: node scripts/test-run.mjs --tier pr --no-browser --ci --shard ${{ matrix.shard }}
+        env:
+          PHI_TIMINGS: ${{ runner.temp }}/timings.jsonl
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: timings-${{ strategy.job-index }}
+          path: ${{ runner.temp }}/timings.jsonl
+          if-no-files-found: ignore
+      - if: inputs.slow
+        run: node scripts/test-run.mjs --tier pr --ci --shard ${{ matrix.shard }}
+
+  # brook 2026-12-06: a PR touching a page input (RELAY_INPUTS) also runs the phone-page browser tests (chromium only;
+  # pixel goldens and webkit stay on the Mac nightly). No page input: these shards do not start (no minutes).
+  page:
+    name: page ${{ matrix.shard }}
+    needs: checks
+    if: needs.checks.outputs.page != '0' && needs.checks.outputs.page != ''
+    runs-on: ${{ inputs.runner == 'dgx' && fromJSON('["self-hosted","dgx"]') || 'ubuntu-latest' }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1/2, 2/2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the changed paths vs PHI_BASE pick the page tests
+      - uses: ./.github/actions/setup
+        with:
+          chromium: "true"
+      - run: node scripts/test-run.mjs --page --ci --shard ${{ matrix.shard }}
+        env:
+          PHI_BASE: ${{ github.event.pull_request.base.sha }}
+
+  # brook 2026-12-09: the Mac app (Tauri, docs/mac-app.md) keeps fmt, clippy and its tests green. Only when it changed.
+  mac-app:
+    name: mac app
+    needs: checks
+    if: needs.checks.outputs.mac != '0' && needs.checks.outputs.mac != ''
+    runs-on: ubuntu-latest  # macOS runners bill 10x and queued 13+ min on 12-09; the code is the same Rust
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: apps/phi-mac
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/phi-mac
+      - run: sudo apt-get update -q && sudo apt-get install -yq libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
+        working-directory: .
+      - run: rustup component add clippy rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --locked -- -D warnings
+      - run: cargo test --locked
+
+  # brook 2026-12-03 (dev loop): the one required check (ruleset `main`). Green only when every job above passed or was
+  # skipped on purpose (page when no page input changed).
+  test:
+    name: test (locked)
+    if: always()
+    needs: [pr, checks, page, mac-app]
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo '${{ toJSON(needs) }}'
+          [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = "false" ]

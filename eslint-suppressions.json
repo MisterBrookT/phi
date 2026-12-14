@@ -1,0 +1,168 @@
+{
+  "plugins/core/launch-guard.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/core/launch.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/core/mermaid.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "plugins/core/subagent-line.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "plugins/core/tool-inventory.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/core/tool-panel-view.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "plugins/core/tool-summary.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/core/tool.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "plugins/remote/files/remote-files.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "plugins/remote/hub/hub-service.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/hub/pin-proxy.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/hub/remote-frame.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/hub/remote-hub.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "plugins/remote/hub/workspace-routes.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/index.ts": {
+    "complexity": {
+      "count": 3
+    },
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "plugins/remote/mac/remote-mac.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/mac/reopen.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/preview/kinds/doc.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/session/remote-helpers.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/session/remote-markdown.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/session/remote-state.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/transports/cloudflare/relay-agent.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "plugins/remote/transports/cloudflare/worker/src/index.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "plugins/remote/transports/tailscale/web.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/deploy-gate.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/nightly.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "scripts/ratchet.mjs": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "scripts/test-run.mjs": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "state/agents.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "state/index.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "state/parity.ts": {
+    "complexity": {
+      "count": 2
+    }
+  },
+  "tests/remote/flow-remote.test.mjs": {
+    "max-lines": {
+      "count": 1
+    }
+  }
+}

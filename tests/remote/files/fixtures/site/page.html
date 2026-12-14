@@ -1,0 +1,5 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Fixture page</title>
+<style>h1{background:url(./figs/dot.png) no-repeat}</style>
+<script type="importmap">{"imports":{"x":"./lib/x.module.js","x/addons/":"./lib/"}}</script></head>
+<body><h1 id="h">waiting</h1><img id="pic" src="./figs/dot.png" alt="dot">
+<script type="module">import { mark } from 'x'; import { part } from 'x/addons/part.js'; document.body.dataset.marker = mark; document.getElementById('h').textContent = 'module ran: ' + mark + ' ' + part;</script></body></html>

@@ -1,0 +1,84 @@
+{
+  "knobs": {
+    "health": {
+      "evening": {
+        "from": "18:00",
+        "until": "07:00"
+      },
+      "days": [
+        "Mon",
+        "Tue",
+        "Wed",
+        "Thu",
+        "Fri"
+      ]
+    },
+    "ui": {
+      "aboveInput": [
+        "waits",
+        "jobs"
+      ],
+      "footer": [
+        "talk",
+        "health"
+      ]
+    },
+    "page": {
+      "v2": false
+    },
+    "reload": {
+      "afterDeploy": "idle"
+    }
+  },
+  "models": {},
+  "accounts": [
+    {
+      "id": "own",
+      "label": "brook"
+    }
+  ],
+  "remote": {
+    "transports": [
+      "cloudflare",
+      "tailscale"
+    ],
+    "cloudflare": {},
+    "tailscale": {},
+    "theme": {
+      "light": "glass-light",
+      "dark": "glass-dark"
+    }
+  },
+  "release": {
+    "packages": []
+  },
+  "inspector": {
+    "tabs": [
+      {
+        "name": "Info",
+        "icon": "info",
+        "sections": [
+          "info",
+          "helpers",
+          "cron",
+          "todo",
+          "foryou"
+        ]
+      },
+      {
+        "name": "Board",
+        "icon": "users",
+        "sections": [
+          "board"
+        ]
+      },
+      {
+        "name": "Files",
+        "icon": "folder",
+        "sections": [
+          "files"
+        ]
+      }
+    ]
+  }
+}

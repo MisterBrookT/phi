@@ -1,0 +1,16 @@
+// Invariant #3 (brook 12-10): the phone's chat state is a pure function of what it had and the hub's answer to
+// GET /api/sessions/<id>?after=<cursor> ({cursor, n, reset?, meta?, changed:[[index, message]…]}). The page
+// (core/js/08-sessions.ts applySync) embeds this function's source, so the page runs the very same code.
+// Plain JS in the body (no inner named bindings): the page embeds String(syncState).
+
+export interface SyncAnswer { cursor: number; n: number; reset?: boolean; meta?: Record<string, unknown>; changed: [number, unknown][] }
+export interface SyncedSession { id: string; messages: unknown[]; older: number; cursor: number; [k: string]: unknown }
+
+/** The next state: `have` (null on a reset or first open) patched with the answer. Messages before `older` were left out. */
+export function syncState(id: string, have: SyncedSession | null | undefined, r: SyncAnswer): SyncedSession {
+	const base = have ? have.older || 0 : r.changed[0]?.[0] ?? r.n, messages = have ? have.messages.slice() : [];
+	for (const [i, m] of r.changed) if (i >= base) messages[i - base] = m;
+	messages.length = Math.max(0, r.n - base);
+	const { messages: _m, older: _o, cursor: _c, ...was } = have || ({} as Partial<SyncedSession>);
+	return { ...(r.meta || was), id, messages, older: base, cursor: r.cursor };
+}

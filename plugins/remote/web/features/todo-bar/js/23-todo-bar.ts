@@ -1,0 +1,3 @@
+// Phone page script, verbatim, in page order (split, brook 11-10).
+export default String.raw`function renderTodos(){/* The todo part (core/screen-state.ts) carries done/total/now; nothing recounted here. */const t=hasScreen()?scr('todo'):undefined,bar=$('todoBar');bar.hidden=!t||t.done>=t.total;if(bar.hidden)return;$('todoCount').textContent=t.done+'/'+t.total;$('todoNow').textContent=t.now;/* brook 11-10: unfinished prerequisites inline, " (after 1, 2)", the Mac-built text (screen-state.ts todoAfter). */const after=x=>x.after?'<span class="td-after">'+esc(x.after)+'</span>':'';$('todoList').innerHTML=t.items.map(t=>'<li class="'+esc(t.status)+'"><span class="td-n">'+esc(t.id)+'</span><span>'+esc(t.text)+after(t)+'</span></li>').join('')}
+`;

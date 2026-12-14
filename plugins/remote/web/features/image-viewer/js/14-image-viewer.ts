@@ -1,0 +1,18 @@
+// Phone page script, verbatim, in page order (split, brook 11-10).
+export default String.raw`function albumHtml(paths,cls=''){const n=paths.length,show=paths.slice(0,4);return '<div class="album '+cls+'" data-album="'+esc(JSON.stringify(paths))+'">'+show.map((p,i)=>'<button type="button" data-album-i="'+i+'" aria-label="Image '+(i+1)+' of '+n+'"><img data-thumb="'+esc(p)+'" alt="">'+(i===3&&n>4?'<span class="more">+'+(n-4)+'</span>':'')+'</button>').join('')+'</div>'}
+function loadThumbs(root){for(const img of root.querySelectorAll('img[data-thumb]')){const p=img.dataset.thumb;img.removeAttribute('data-thumb');thumbUrl(p).then(u=>{img.src=u}).catch(()=>{})}}
+function showAlbumAt(i){if(!album)return;const n=album.length;album.i=(i+n)%n;const p=album[album.i];$('fullImage').removeAttribute('src');$('ivCount').textContent=(album.i+1)+' / '+n;thumbUrl(p).then(u=>{if(album&&album[album.i]===p&&!$('fullImage').src)$('fullImage').src=u}).catch(()=>{});fullUrl(p).then(u=>{if(album&&album[album.i]===p)$('fullImage').src=u}).catch(()=>{});if(n>1)fullUrl(album[(album.i+1)%n]).catch(()=>{})}
+function openAlbum(paths,i){album=paths.slice();for(const id of ['ivPrev','ivNext','ivCount'])$(id).hidden=paths.length<2;$('imageViewer').hidden=false;showAlbumAt(i)}
+$('ivPrev').onclick=e=>{e.stopPropagation();showAlbumAt(album.i-1)};$('ivNext').onclick=e=>{e.stopPropagation();showAlbumAt(album.i+1)};
+{let sx=0,sy=0;$('imageViewer').addEventListener('touchstart',e=>{if(e.touches.length===1){sx=e.touches[0].clientX;sy=e.touches[0].clientY}},{passive:true});$('imageViewer').addEventListener('touchend',e=>{if(!album||album.length<2)return;const t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;if(Math.abs(dx)>50&&Math.abs(dx)>Math.abs(dy)*1.5)showAlbumAt(album.i+(dx<0?1:-1))})}
+document.addEventListener('keydown',e=>{if($('imageViewer').hidden||!album||album.length<2||e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();e.stopImmediatePropagation();showAlbumAt(album.i+(e.key==='ArrowRight'?1:-1))}},true);
+document.addEventListener('click',e=>{const r=e.target.closest('#fileList .file-row[data-kind="image"]'),al=$('fileList').querySelector('.album');if(!r||!al)return;const paths=JSON.parse(al.dataset.album),i=paths.indexOf(r.dataset.open);if(i<0)return;e.preventDefault();e.stopPropagation();openAlbum(paths,i)},true);
+document.addEventListener('click',e=>{const b=e.target.closest('.album [data-album-i]');if(!b)return;e.preventDefault();e.stopPropagation();openAlbum(JSON.parse(b.closest('.album').dataset.album),+b.dataset.albumI)},true);
+$('closeImage').onclick=()=>{$('imageViewer').hidden=true;album=null;for(const id of ['ivPrev','ivNext','ivCount'])$(id).hidden=true;$('fullImage').removeAttribute('src')};$('imageViewer').onclick=e=>{if(e.target===$('imageViewer'))$('closeImage').click()};
+$("save").onclick=()=>{const value=paired?pairingKey($("token").value):$("token").value.trim();if(!value){$("loginHelp").textContent="That is not a phi pairing link.";return}token=value;$("token").value="";localStorage[storageKey]=token;connect()};
+// Notifications: iOS allows web push only in a Home Screen app (iOS 16.4+).
+const b64u=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
+async function setupNotify(){const btn=$("notify");if(!("serviceWorker" in navigator))return;
+  const reg=await navigator.serviceWorker.register("/sw.js").catch(()=>null);if(!reg)return;btn.hidden=false;
+  const standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
+`;

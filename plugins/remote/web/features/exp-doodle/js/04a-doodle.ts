@@ -1,0 +1,3 @@
+// Phone page script, verbatim, in page order (split, brook 11-10).
+export default String.raw`const COFFEE='<svg class="coffee" viewBox="0 0 96 96" aria-hidden="true"><g class="steam"><path d="M38 30c-4-5 4-8 0-14"/><path d="M50 30c-4-5 4-8 0-14"/><path d="M62 30c-4-5 4-8 0-14"/></g><path d="M24 40.5c8-1 40-1.6 48 .3-.6 12-1.6 24-8 30.6-6.2 4.6-21.6 4.4-28 .2-7.6-6-11.4-18.8-12-31.1z"/><path d="M71.6 46c7-2.2 11.4 1.2 10.6 6.4-.8 5.4-6.6 8.4-13.4 8.1"/><path d="M20 80.6c14 2 42 2.2 56-.4"/></svg>';
+const waitDoodle=(busy,label)=>'<div class="doodle'+(busy?' busy':'')+'" role="status" aria-label="'+(busy?'Loading':label)+'">'+COFFEE+'</div>';`;

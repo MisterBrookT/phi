@@ -1,0 +1,66 @@
+# Releases
+
+The Mac never runs the code you edit. It runs a checked copy.
+
+| Place | What it is |
+|---|---|
+| `~/workspace/tools/phi` | The workshop. Any branch, any mess. Nothing runs from here (tests only). |
+| `~/.phi/releases/<sha>` | One release: a clean copy of a main commit (`git archive` + a clone of `node_modules`). The last 3 are kept. |
+| `~/.phi/live` | A link to the release that runs. Pi loads Phi from here (`~/.pi/agent/settings.json` packages). |
+| `~/.phi/live.previous` | A link to the one before, for rollback: `node scripts/release.mjs --rollback` (the sha it leaves is held; `--follow` waits for a new commit). |
+
+## One release
+
+Every 15 s, launchd (`dev.brook.phi-release`) runs `scripts/release.mjs --follow` from the checkout, which only fetches and then re-execs origin/main's own `release.mjs` from `~/.phi/release-runner/<sha>` (a `git archive`, one kept), so a stale or dirty checkout never decides what a release does (12-12: a checkout 2 commits behind skipped the upgrade check and watchdog). The plist needs no change. The nightly already runs from `~/.phi/live`, a release of main. It asks GitHub for main's sha
+(`git ls-remote`, cheap) and fetches and builds only when it moved:
+
+```mermaid
+sequenceDiagram
+  participant GH as GitHub main
+  participant R as release.mjs
+  participant D as ~/.phi/releases/sha
+  participant L as ~/.phi/live
+  participant S as running sessions
+  GH->>R: a new commit on origin/main
+  R->>D: build: git archive + node_modules
+  R->>D: check: hub -> session -> prompt answered -> phone page
+  R->>D: upgrade check: a pi on the live release, job running, reloads in place onto it
+  alt a check fails
+    R-->>L: no change (that sha is not tried again)
+  else check passes
+    R->>L: live.previous = old, live = new
+    R->>R: deploy the relay if the phone page changed
+    L-->>S: each session sees the flip, reloads when idle
+    R->>R: watch 10 min; a break rolls live back
+  end
+```
+
+## Two safeguards for running sessions
+
+| When | What | Fail means |
+|---|---|---|
+| Before the flip | `scripts/upgrade-check.mjs`: a real pi in tmux on the live release (scratch HOME and PHI_HOME, a test hub on a spare port, never 8787) starts a background job, the scratch live link flips to the candidate and `/rc reload` reloads it in place. Every tool it had must still be there and it must PUT to the test hub after the reload. | The candidate is not released (held like a failed check); the log says why. |
+| 10 min after the flip | `scripts/release-watch.mjs` (detached, logs to the release log): every 30 s the hub answers, the page loads, and no more than 1 of the sessions reporting before the flip stopped (a session whose pid is gone exited on its own and does not count). | `live` flips back to the release before, the bad one is held until a newer commit, the log says why, and one 4u item names the release and what failed. |
+
+## When running sessions pick it up
+
+- A session keeps the code it loaded until it reloads. A flip does not touch it mid-turn.
+- `/reload` (or `/rc reload`) picks it up now.
+- Auto-reload (`plugins/remote/session/remote-autoreload.ts`) checks every 8 s. It reloads once the flip is 2 min
+  old **and** the session is idle: no turn running, no open question, no draft in the input box, no background
+  job or helper running. `reload.afterDeploy` in `~/.phi/config.json`: `idle` (default), `now` (stop the turn and
+  reload), `off` (by hand only).
+
+Log: `~/.phi/logs/release.log`. Status: `node scripts/release.mjs --status`.
+
+## Moved from AGENTS.md (gate, deploy, nightly)
+
+- The full suite, coverage ratchet and latest pi run only in the nightly (main as pinned first; red main = "main broke" and no pi bump that night; the bump is judged only on tests green on main; tests red when rerun alone are bisected since the last green night, flake-aware, max 10 steps / 20 min; the health item names tests, first error, culprit PR and the rerun command; no auto-revert, no fix agent) (launchd `dev.brook.phi-nightly`, 04:00, log `~/.phi/logs/nightly.log`; red = 4u item). launchd runs it from the live release (`~/.phi/live/scripts/nightly.mjs --repo <checkout>`; install `npm run nightly:install`). It never tests the dev checkout: it runs in a fresh worktree at origin/main (`npm ci` there, removed after; the log names the sha; `.ratchet/` results are copied back to the checkout). Anywhere else a full run is refused; no bypass. It also removes finished worktrees of phi and phi-personal (`scripts/worktree-cleanup.mjs`: branch merged or PR merged/closed or detached >24 h, untouched 2 h; dirty ones saved to `~/.phi/old-worktree-patches/`).
+
+- PRs (brook 12-01, GitHub native auto-merge): open every PR with `pr` (hub/bin/pr: push + gh pr create + `gh pr merge --auto --squash`; `pr --draft` = not ready, no auto-merge until `gh pr ready` and `pr` again). Ruleset `main`: PR required, squash only, required check `test (locked)`, no bypass (admins too); GitHub merges when they are green and rejects any direct push to main. The nightly's own changes (pi bump, quarantine) also go through an auto-merge PR (`scripts/nightly.mjs` `autoMergePr`).
+- Phone transports (docs/method/remote.md): config `remote.transports` (default cloudflare then tailscale). The phone page is served by the relay Worker (`plugins/remote/transports/cloudflare/worker/`), not the Mac. While cloudflare is enabled, a post-commit hook (`scripts/git-hooks/post-commit` -> `scripts/deploy-commit.mjs`, enabled by `npm install` via `core.hooksPath`) deploys the relay through the gate (`mk gate --checks phi`) whenever a commit touches its inputs (`RELAY_INPUTS` in `plugins/remote/transports/cloudflare/index.ts`: the Worker, `plugins/remote/web/`, a plugin's `web.ts` and `web/`, `plugins/core/installed.ts`, `plugins/core/{subagent-line,live-line,strip-line,hub-plugin}.ts`). After a merge on GitHub (no local commit), `scripts/release.mjs --follow` deploys the relay from the live release (the gate's phi checks run there too: `PHI_DIR`, with that release's node_modules) when the served `/version` build differs from that sha's build (`plugins/remote/transports/cloudflare/worker/src/build-id.ts`); a failed deploy is tried once per sha. Deploy by hand with `npm run deploy:relay`; skip once with `PHI_SKIP_RELAY_DEPLOY=1`.
+- Hooks: `pre-commit` runs `npm run check` (skip once `PHI_SKIP_PRECOMMIT=1`); no push hook (the ruleset protects main).
+- The Mac runs a checked release (`~/.phi/live`), never the checkout. launchd `dev.brook.phi-release` (source `scripts/dev.brook.phi-release.plist`, install `npm run release:install`, log `~/.phi/logs/release.log`) runs `scripts/release.mjs --follow` every 15 s (a `git ls-remote`; fetch and build only when main moved): a new origin/main goes live only after the whole-chain check.
+- Personal plugins (4u, accounts, phi-anthropic, phi-codex, chat, computer, image-gen, btw, history, health, time) live in the private repo `MisterBrookT/phi-personal`, a Pi package on this base (its package.json pins the base sha; its own CI runs its tests against that pin). Config `release.packages` names it: `release.mjs` puts its main at `~/.phi/live/personal` (release id `<base sha>+personal-<sha>`, so a new main of either releases), links it to that release's base, runs the chain check with both, and lists it in Pi's settings `packages`. The nightly runs its whole suite against tonight's base; red = the night is red. A test of 4u behaviour belongs there, not here.
+- Mac plugin changes are picked up by `remote-autoreload`; confirm the pickup.
+

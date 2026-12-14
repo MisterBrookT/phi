@@ -1,0 +1,331 @@
+#!/usr/bin/env node
+// brook 11-24 ("two slots, one stable one, one new one, ensure the new one is fine, then replace"): the Mac side runs a
+// release, never the working checkout. ~/.phi/live -> ~/.phi/releases/<sha>; the hub service (svkit) and every Pi
+// session load Phi from ~/.phi/live. Editing or half-moving files in ~/workspace/tools/phi changes nothing live.
+//   node scripts/release.mjs            build a release of HEAD, check the whole chain in it, then flip live to it
+//   node scripts/release.mjs --rollback flip live back to the previous release
+//   node scripts/release.mjs --status   which release is live
+//   node scripts/release.mjs --follow   fetch origin/main; release it when it is not live yet (launchd dev.brook.phi-release, scripts/dev.brook.phi-release.plist, runs this every 15 s;
+//                                       one ls-remote, a fetch only when main moved,
+//                                       brook 11-25: "whenever code changes, phi updates"). A commit that failed its check
+//                                       is remembered and not retried, so a red commit costs one check, not one every 2 min.
+// Flip = one atomic symlink rename; the hub supervisor and the sessions' autoreload follow it. A failed check flips
+// nothing. The last 3 releases stay on disk for rollback.
+import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
+
+// PHI_RELEASE_REPO: set by the re-exec below, so a runner copy still fetches and builds from the checkout's git.
+const repo = process.env.PHI_RELEASE_REPO ?? dirname(dirname(fileURLToPath(import.meta.url)));
+const phiHome = process.env.PHI_RELEASE_HOME ?? join(homedir(), ".phi");
+const releases = join(phiHome, "releases"), live = join(phiHome, "live"), prevLink = join(phiHome, "live.previous");
+const log = m => console.log(`[release] ${m}`);
+const target = l => { try { return readlinkSync(l); } catch { return undefined; } };
+
+/** Point `link` at `dir` atomically (a temp symlink renamed over it). */
+/** Why a release run does nothing, or "" to go ahead. --follow (launchd, every 15 s) checks a red commit once, not forever. */
+export function shouldSkip({ sha, live, failed, follow, held }) {
+  if (sha === live) return "is already live";
+  if (follow && sha === failed) return "failed its check; waiting for a new commit";
+  if (follow && sha === held) return "was rolled back; waiting for a new commit";
+  return "";
+}
+
+/** brook 12-02: a dead proxy made `git fetch` fail 860 times in silence and nothing went live for days. Count failures in a row
+ *  (kv release-fetch-fails); from FETCH_ALERT_AT on the health runner (plugins/health/runner.ts, check release) puts it on 4u,
+ *  and a good fetch resets the count. Returns the new count and whether it reached the alert line now. */
+export const FETCH_ALERT_AT = 5;
+/** brook 12-09 (Goal 2): launchd starts --follow every 15 s. One `git ls-remote` (a few hundred bytes) asks for origin's
+ *  main; only a sha that differs from the local origin/main costs a fetch. -> {fetched, err}. */
+export function syncMain({ lsRemote, localSha, fetch }) {
+  try {
+    const remote = lsRemote().trim().split(/\s/)[0];
+    if (remote && remote === localSha().trim()) return { fetched: false, err: "" };
+    fetch();
+    return { fetched: true, err: "" };
+  } catch (e) { return { fetched: false, err: String(e.stderr || e.message || e).trim().split("\n").pop().slice(0, 200) }; }
+}
+export function fetchFailStep(prev, ok) {
+  const count = ok ? 0 : prev + 1;
+  return { count, alert: count === FETCH_ALERT_AT };
+}
+
+/** Each enabled transport with a deploy step (config remote.transports; plugins/remote/transports/index.ts) is deployed after
+ *  a release when its inputs changed since the sha it last deployed. brook 11-26 ("why didn't it auto deploy?"): merges
+ *  happen on GitHub, where the post-commit hook never runs, so the live release deploys itself. A transport that is off
+ *  deploys nothing. brook 12-04: a blocked deploy (gate check timed out twice) left the phone page two merges behind in
+ *  silence. Now a failed deploy is retried on later --follow ticks with backoff (DEPLOY_RETRY_MIN x 2^(tries-1)), at most
+ *  DEPLOY_TRIES times per sha; after the last one the health runner (check release) puts it on 4u. kv <kv>-deployed = sha, <kv>-deploy-failed = {sha, tries, next}. */
+export const DEPLOY_TRIES = 3, DEPLOY_RETRY_MIN = 4;
+export function deploySkip({ sha, deployed, failed, changed, now = Date.now() }) {
+  if (sha === deployed) return "already deployed";
+  if (!changed) return "no change since the deployed sha";
+  const f = typeof failed === "object" && failed ? failed : failed ? { sha: failed, tries: DEPLOY_TRIES, next: 0 } : null;
+  if (f?.sha === sha && f.tries >= DEPLOY_TRIES) return "deploy failed for this sha; waiting for a new commit";
+  if (f?.sha === sha && now < f.next) return "deploy failed; waiting to retry";
+  return "";
+}
+/** The kv row after a failed deploy, and whether this was the last try (then the health runner reports it). */
+export function deployFailStep(prev, sha, now = Date.now()) {
+  const tries = prev?.sha === sha ? prev.tries + 1 : 1;
+  return { row: { sha, tries, next: now + DEPLOY_RETRY_MIN * 60_000 * 2 ** (tries - 1) }, alert: tries === DEPLOY_TRIES };
+}
+
+/** The deploy steps of the transports enabled in config, from the release's own code (empty = nothing deploys). */
+export async function transportDeploys(dir = repo, config) {
+  const { enabledDeploys } = await import(join(dir, "plugins/remote/transports/index.ts"));
+  return enabledDeploys(config);
+}
+
+async function followDeploys(sha, dir, prevSha, kv) {
+  for (const d of await transportDeploys(dir)) await followDeploy(d, sha, dir, prevSha, kv);
+}
+async function followDeploy({ name, inputs, script, kv }, sha, dir, prevSha, { kvGet, kvSet }) {
+  // brook 11-26: the served /version hash is of the bundled page (types stripped), never equal to a hash of the source,
+  // so it redeployed every 2 min. Compare shas instead: kv <kv>-deployed = the sha whose build is live.
+  const deployed = kvGet(`${kv}-deployed`, "", phiHome);
+  let changed = "";
+  // A release id is `<base sha>[+<package>-<sha>...]` (repo split 12-10): the base part is diffed; a changed package part
+  // (its web pieces are on the page too) counts as a change.
+  const baseOf = id => String(id).split("+")[0], pkgPart = id => String(id).split("+").slice(1).join("+");
+  try { changed = execFileSync("git", ["-C", repo, "diff", "--name-only", deployed ? `${baseOf(deployed)}..${baseOf(sha)}` : `${prevSha || baseOf(sha) + "~1"}..${baseOf(sha)}`], { encoding: "utf8" }); } catch { changed = deployed ? "" : "unknown"; }
+  if (deployed && pkgPart(deployed) !== pkgPart(sha)) changed += "\nplugins/remote/web/(a released package changed)";
+  const failed = kvGet(`${kv}-deploy-failed`, "", phiHome);
+  const skip = deploySkip({ sha, deployed, failed, changed: !deployed || changed.split("\n").some(f => inputs.test(f)) });
+  if (skip) { if (skip.startsWith("no change")) kvSet(`${kv}-deployed`, sha, phiHome); return; }
+  log(`${name}: deployed ${deployed || "unknown"}, ${sha} changes it; deploying from ${dir}`);
+  const r = spawnSync(process.execPath, [join(dir, script)], { cwd: dir, stdio: "inherit", timeout: 600_000, env: { ...process.env, PHI_RELAY_CHANGED: changed } });
+  if (r.status === 0) { kvSet(`${kv}-deployed`, sha, phiHome); kvSet(`${kv}-deploy-failed`, "", phiHome); log(`${name} deployed for ${sha}`); return; }
+  const step = deployFailStep(typeof failed === "object" ? failed : null, sha);
+  kvSet(`${kv}-deploy-failed`, step.row, phiHome);
+  log(`${name} NOT deployed for ${sha} (try ${step.row.tries} of ${DEPLOY_TRIES})${step.alert ? "; giving up until main moves" : `; retry after ${new Date(step.row.next).toLocaleTimeString()}`}`);
+}
+
+export function flip(link, dir) {
+  const tmp = `${link}.tmp-${process.pid}`;
+  try { rmSync(tmp, { force: true }); } catch {}
+  symlinkSync(dir, tmp);
+  renameSync(tmp, link);
+}
+
+/** A release folder of `sha`: the committed tree (git archive) plus its own dependencies. The checkout's node_modules is
+ * cloned (APFS, no extra disk) only when it was installed from the same lockfile; otherwise `npm ci` installs the
+ * release's lockfile (brook 12-03: #97 added katex, the checkout lacked it, the release check failed). */
+/** brook 12-09 (Goal 2): the live release's tree is tried first (its lockfile rarely changes; the checkout's node_modules
+ * is often on another branch's lockfile, which cost an npm ci of ~15 s per release). */
+export function build(sha, { repoDir = repo, dir = join(releases, sha), install = npmCi, liveDir = target(live) } = {}) {
+  if (existsSync(join(dir, ".release-ok"))) return dir;
+  rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
+  execFileSync("sh", ["-c", `git -C '${repoDir}' archive ${sha} | tar -x -C '${dir}'`]);
+  const nm = [liveDir, repoDir].filter(Boolean).map(d => join(d, "node_modules")).find(n => sameLock(join(n, ".package-lock.json"), join(dir, "package-lock.json")));
+  if (nm) { log(`node_modules: clone of ${nm}`); execFileSync("cp", [process.platform === "darwin" ? "-cR" : "-R", nm, join(dir, "node_modules")]); }
+  else install(dir);
+  writeFileSync(join(dir, "RELEASE"), `${sha}\n`);
+  return dir;
+}
+
+/** True when the installed tree (npm's node_modules/.package-lock.json) matches the release's lockfile packages. */
+export function sameLock(installed, lock) {
+  try {
+    const a = JSON.parse(readFileSync(installed, "utf8")).packages ?? {};
+    const b = JSON.parse(readFileSync(lock, "utf8")).packages ?? {};
+    // Optional entries npm skipped on this platform (other OS/CPU bindings) are not in the installed tree.
+    const ver = (p) => Object.entries(p).filter(([k, v]) => k.startsWith("node_modules/") && (k in a || !v.optional)).map(([k, v]) => `${k}@${v.version}`).sort().join("\n");
+    return ver(a) === ver(b);
+  } catch { return false; }
+}
+
+/** brook 2026-12-10 (repo split): Pi packages released with the base (config release.packages, e.g. phi-personal). Each
+ *  goes into the release folder at <dir>/<name> at its main's sha, from a local mirror (~/.phi/packages/<name>.git), with
+ *  no install of its own: it resolves its imports through the base's node_modules (the folder above it) and its
+ *  scripts/link-base.mjs links the base's shared folders (plugins/core, ...) to this release's. The release id names
+ *  every sha (`<base>` or `<base>+<name>-<sha>`), so a new main of either releases. */
+/** config release.packages: [{name, repo}]. Read before the packages are installed, so only this key is checked (the
+ *  whole file names keys of the packages themselves, unknown to the base alone). */
+export const releasePackages = async () => {
+  const { configPath, configDefaults } = await import("../plugins/core/config.ts"), { SCHEMA } = await import("../plugins/core/config-schema.ts"), { check } = await import("../plugins/core/config-nodes.ts");
+  let raw; try { raw = JSON.parse(readFileSync(configPath(), "utf8")).release; } catch {}
+  if (raw === undefined) return configDefaults().release.packages;
+  check(SCHEMA.fields.release, raw, "release");
+  return raw.packages ?? [];
+};
+export const releaseId = (sha, pkgs = []) => [sha, ...pkgs.map(p => `${p.name}-${p.sha.slice(0, 8)}`)].join("+");
+export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `${name}.git`), git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] }) } = {}) {
+  return pkgs.map(({ name, repo: url }) => {
+    const m = mirror(name);
+    if (!existsSync(m)) { mkdirSync(dirname(m), { recursive: true }); git(["clone", "-q", "--bare", url, m]); }
+    git(["fetch", "-q", "origin", "+refs/heads/main:refs/heads/main"], m);
+    return { name, mirror: m, sha: git(["rev-parse", "--short=12", "main"], m).trim() };
+  });
+}
+export function addPackages(dir, pkgs) {
+  for (const p of pkgs) {
+    const to = join(dir, p.name);
+    rmSync(to, { recursive: true, force: true }); mkdirSync(to, { recursive: true });
+    execFileSync("sh", ["-c", `git -C '${p.mirror}' archive ${p.sha} | tar -x -C '${to}'`]);
+    writeFileSync(join(to, "RELEASE"), `${p.sha}\n`);
+    if (existsSync(join(to, "scripts/link-base.mjs"))) execFileSync(process.execPath, [join(to, "scripts/link-base.mjs"), dir], { stdio: "inherit" });
+    // Its own scripts keep their release paths (~/.phi/live/scripts/4u.mjs is a contract other repos call): linked into
+    // the release's scripts/ where the base has no file of that name.
+    const own = existsSync(join(to, "scripts")) ? readdirSync(join(to, "scripts"), { withFileTypes: true }).filter(e => !e.isSymbolicLink() && e.name !== "link-base.mjs").map(e => e.name) : [];
+    if (own.length) mkdirSync(join(dir, "scripts"), { recursive: true });
+    for (const f of own) if (!existsSync(join(dir, "scripts", f))) symlinkSync(join(to, "scripts", f), join(dir, "scripts", f));
+  }
+}
+/** Pi loads a package listed in its settings.json `packages`: each released package is listed as ~/.phi/live/<name>
+ *  (relative to the agent dir, like the base's entry). Adds only what is missing; -> the entries added. */
+export function listInPiSettings(names, agentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent"), liveDir = live) {
+  const f = join(agentDir, "settings.json");
+  let s = {}; try { s = JSON.parse(readFileSync(f, "utf8")); } catch {}
+  const list = s.packages ?? [], rel = n => relative(agentDir, join(liveDir, n));
+  const have = new Set(list.map(p => typeof p === "string" ? p : p?.source));
+  const add = names.map(rel).filter(e => !have.has(e));
+  if (add.length) writeFileSync(f, JSON.stringify({ ...s, packages: [...list, ...add] }, null, 2) + "\n");
+  return add;
+}
+
+function npmCi(dir) {
+  execFileSync("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund", "--ignore-scripts"], { cwd: dir, stdio: "inherit", timeout: 600_000 });
+}
+
+/** brook 12-03: launchd jobs that run from ~/.phi/live; a release going live restarts them (nightly and release run from the checkout). */
+export const LIVE_SERVICES = ["dev.brook.phi-proactive"];
+export function restartLive() {
+  const uid = process.getuid?.();
+  for (const id of LIVE_SERVICES) {
+    const r = spawnSync("launchctl", ["kickstart", "-k", `gui/${uid}/${id}`], { encoding: "utf8", timeout: 30_000 });
+    log(r.status === 0 ? `restarted ${id}` : `restart ${id} failed: ${(r.stderr || "").trim()}`);
+  }
+}
+
+/** The watch script for a flip to `dir`: the new release's own (checked by release-check), else the one before.
+ *  brook 12-12: it ran from the release before, so #280's 2-checks-in-a-row rule never ran (that release predated it) and
+ *  one 5 s timeout under release load rolled back b2ef0919. A watch fix must take effect with the release that ships it. */
+export const watcherFor = (dir, cur) => [dir, cur].filter(Boolean).map(d => join(d, "scripts/release-watch.mjs")).find(existsSync);
+/** Release folders a running process still loads code from. brook 12-12: a6458ab3 was pruned while a long-running pi
+ *  ran from it; its next subagent start failed (ERR_MODULE_NOT_FOUND). A pi session holds no file of its release open
+ *  (Node reads a module and closes it), so lsof alone misses it: each session's pid file (~/.phi/run/<pid>.json,
+ *  otty-sync.ts) names its code root, and lsof adds any process with a release file or cwd open (hub, cover). */
+export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === "EPERM"; } }, openPaths = lsofPaths } = {}) {
+  const prefix = dir.replace(/\/$/, "") + "/", used = new Set();
+  const add = p => { if (typeof p === "string" && p.startsWith(prefix)) used.add(prefix + p.slice(prefix.length).split("/")[0]); };
+  try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f)) { try { const j = JSON.parse(readFileSync(join(runDir, f), "utf8")); if (alive(Number(j.pid))) add(j.root); } catch {} } } catch {}
+  for (const p of openPaths()) add(p);
+  return used;
+}
+function lsofPaths() {
+  const r = spawnSync("lsof", ["-nP", "-Fn"], { encoding: "utf8", timeout: 30_000, maxBuffer: 256 << 20 });
+  return (r.stdout ?? "").split("\n").filter(l => l.startsWith("n/")).map(l => l.slice(1));
+}
+/** Keep `keep`, every release in use, and the newest few; delete the rest. Only real folders: a link placed by hand stays. */
+export function prune(keep, { dir = releases, inUse = () => releasesInUse(dir) } = {}) {
+  const used = inUse();
+  const dirs = readdirSync(dir).map(n => join(dir, n)).filter(d => !keep.includes(d) && lstatSync(d).isDirectory()).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
+  for (const d of dirs.slice(Math.max(0, 3 - keep.length))) if (!used.has(d)) rmSync(d, { recursive: true, force: true }); else log(`prune: kept ${basename(d)} (a running process uses it)`);
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  mkdirSync(releases, { recursive: true });
+  if (process.argv.includes("--status")) { log(`live: ${target(live) ?? "(none)"}; previous: ${target(prevLink) ?? "(none)"}`); process.exit(0); }
+  if (process.argv.includes("--rollback")) {
+    const prev = target(prevLink), cur = target(live);
+    if (!prev || !existsSync(prev)) { log("no previous release to roll back to"); process.exit(1); }
+    flip(live, prev); if (cur) flip(prevLink, cur);
+    // The sha left behind is held: --follow would otherwise flip it straight back on its next tick.
+    if (cur) { const { kvSet } = await import("../plugins/core/phidb.ts"); kvSet("release-held", basename(cur), phiHome); }
+    if (!process.env.PHI_RELEASE_HOME) restartLive();
+    log(`rolled back: live -> ${basename(prev)}`); process.exit(0);
+  }
+  const follow = process.argv.includes("--follow");
+  if (follow) {
+    const { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
+    const git = args => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+    const { err } = syncMain({
+      lsRemote: () => git(["ls-remote", "origin", "refs/heads/main"]),
+      localSha: () => { try { return git(["rev-parse", "origin/main"]); } catch { return ""; } },
+      fetch: () => git(["fetch", "-q", "origin", "main"]),
+    });
+    const step = fetchFailStep(Number(kvGet("release-fetch-fails", "0", phiHome)) || 0, !err);
+    kvSet("release-fetch-fails", String(step.count), phiHome);
+    if (err) {
+      log(`git fetch failed (${step.count} in a row): ${err}`);
+      process.exit(1);
+    }
+  }
+  // 12-12: the checkout is a dev copy (dirty, on a branch, 2 commits behind main on 12-12) and nothing updates it, so its
+  // release.mjs ran old code and #271's upgrade check never ran. After the fetch, run origin/main's own scripts: archive
+  // them to ~/.phi/release-runner/<sha> (node_modules linked from the checkout) and re-exec from there.
+  if (follow && !process.env.PHI_RELEASE_REPO) {
+    const main = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", "origin/main"], { encoding: "utf8" }).trim();
+    const runner = join(phiHome, "release-runner", main);
+    if (!existsSync(join(runner, "scripts/release.mjs"))) {
+      rmSync(runner, { recursive: true, force: true }); mkdirSync(runner, { recursive: true });
+      execFileSync("sh", ["-c", `git -C '${repo}' archive origin/main | tar -x -C '${runner}'`]);
+      if (!existsSync(join(runner, "node_modules")) && existsSync(join(repo, "node_modules"))) symlinkSync(join(repo, "node_modules"), join(runner, "node_modules"));
+      for (const d of readdirSync(join(phiHome, "release-runner"))) if (d !== main) rmSync(join(phiHome, "release-runner", d), { recursive: true, force: true });
+    }
+    const r = spawnSync(process.execPath, [join(runner, "scripts/release.mjs"), ...process.argv.slice(2)], { stdio: "inherit", env: { ...process.env, PHI_RELEASE_REPO: repo } });
+    process.exit(r.status ?? 1);
+  }
+  const ref = follow ? "origin/main" : process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : "HEAD";
+  const baseSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
+  let pkgs = [];
+  try { pkgs = packageShas(await releasePackages()); } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
+  const sha = releaseId(baseSha, pkgs);
+  const cur = target(live);
+  const { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
+  const failed = kvGet("release-failed", "", phiHome);
+  const skip = shouldSkip({ sha, live: cur ? basename(cur) : "", failed, follow, held: kvGet("release-held", "", phiHome) });
+  if (skip) {
+    if (!follow) log(`${sha} ${skip}`);
+    if (follow && sha === basename(cur ?? "")) await followDeploys(sha, cur, "", { kvGet, kvSet });
+    process.exit(0);
+  }
+  const t0 = Date.now();
+  log(`building ${sha}`);
+  const dir = build(baseSha, { dir: join(releases, sha) });
+  if (pkgs.length && !existsSync(join(dir, ".release-ok"))) addPackages(dir, pkgs);
+  log(`checking the whole chain in ${sha} (hub -> session -> prompt answered -> phone page)`);
+  // PHI_PACKAGES: the candidate's packages are the ones checked (their extensions load, their parts are found), not the Mac's settings.
+  const check = spawnSync(process.execPath, [join(dir, "scripts/release-check.mjs")], { cwd: dir, stdio: "inherit", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: pkgs.map(p => join(dir, p.name)).join(":") } });
+  if (check.status !== 0) { kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha} failed its check; live stays ${cur ? basename(cur) : "(none)"}`); rmSync(dir, { recursive: true, force: true }); process.exit(1); }
+  // brook 12-12: a release must never break running sessions. A pi on the live release with a background job reloads in
+  // place onto the candidate (scripts/upgrade-check.mjs); a lost extension or no PUT after it keeps the candidate out.
+  if (cur && existsSync(join(dir, "scripts/upgrade-check.mjs"))) {
+    log(`upgrade check: a session on ${basename(cur)} with a job running reloads in place onto ${sha}`);
+    const up = spawnSync(process.execPath, [join(dir, "scripts/upgrade-check.mjs"), "--from", cur, "--to", dir], { cwd: dir, encoding: "utf8", timeout: 150_000 });
+    process.stdout.write(up.stdout ?? ""); process.stderr.write(up.stderr ?? "");
+    // Exit 3 = the check itself broke (pi never got its tool call): say so, alert once, and do not hold the release on it.
+    if (up.status === 3) {
+      const why = /BROKEN: (.*)/.exec(up.stderr ?? "")?.[1] ?? "exit 3";
+      log(`upgrade check broken (${why}); not a verdict on ${sha}, releasing on the whole-chain check alone`);
+      const { addFourU } = await import("./release-watch.mjs");
+      try { addFourU({ phiHome, key: "upgrade-check-broken", text: `Phi upgrade check is broken (${why}); ${sha} released without it` }); } catch (e) { log(`4u item not added: ${e.message}`); }
+    } else if (up.status !== 0) {
+      const why = /FAIL: (.*)/.exec(up.stderr ?? "")?.[1] ?? (up.error ? String(up.error.message) : `exit ${up.status}`);
+      kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha} failed its upgrade check (${why}); live stays ${basename(cur)}`);
+      rmSync(dir, { recursive: true, force: true }); process.exit(1);
+    }
+  }
+  writeFileSync(join(dir, ".release-ok"), new Date().toISOString());
+  // The sessions reporting just before the flip: the watch after it (scripts/release-watch.mjs) compares against them.
+  const { sessionsSnapshot } = await import("./release-watch.mjs");
+  const before = process.env.PHI_RELEASE_HOME ? null : await sessionsSnapshot().catch(e => { log(`watch: no session snapshot (${e.message}); not watching`); return null; });
+  if (cur) flip(prevLink, cur);
+  flip(live, dir);
+  if (!process.env.PHI_RELEASE_HOME) for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
+  prune([dir, cur].filter(Boolean));
+  if (!process.env.PHI_RELEASE_HOME) restartLive();
+  log(`live -> ${sha} in ${((Date.now() - t0) / 1000).toFixed(0)} s (rollback: node scripts/release.mjs --rollback)`);
+  if (before && cur) {
+    // Detached (own process group) so launchd's next --follow tick does not end it; it writes to the release log.
+    mkdirSync(join(phiHome, "logs"), { recursive: true });
+    const out = openSync(join(phiHome, "logs/release.log"), "a");
+    const watcher = watcherFor(dir, cur);
+    if (watcher) spawn(process.execPath, [watcher, "--release", dir, "--previous", cur, "--before", JSON.stringify(before)], { detached: true, stdio: ["ignore", out, out] }).unref();
+    log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
+  }
+  if (follow) await followDeploys(sha, dir, cur ? basename(cur).split("+")[0] : "", { kvGet, kvSet });
+}

@@ -1,0 +1,35 @@
+# Phi data model
+
+**Principle:** hand-edited -> one config file, `~/.phi/config.json`. Everything code writes -> SQLite: `~/.phi/phi.db` (core, `plugins/core/phidb.ts`: `kv`, `log`, `usage`), `~/.phi/history.db`, and the personal repo's `foryou.db`. Exceptions: plain-text logs, about-me `.md`, the hand-edited 4u round prompt, and secret files (`~/.pi/agent/phi-remote/token`, `relay-key`). No new state files, no `.bak` copies. Checked by `phi-personal:tests/core/flow-data-principle.test.mjs` and `tests/flow-one-owner.test.mjs` (one writer per file).
+
+Loading is strict: an unknown key, a wrong value or unreadable JSON is refused, naming the key; a plugin adds its keys through `plugins/<name>/config.ts`. The table is printed from the schema by `node scripts/config-docs.mjs`; `tests/core/config-schema.test.mjs` fails when it is stale.
+
+<!-- config-table -->
+| key | value | default | what |
+|---|---|---|---|
+| `knobs.health.evening.from` | HH:MM | `"18:00"` | the evening starts (an hourly wrap-up note from here) |
+| `knobs.health.evening.until` | HH:MM | `"07:00"` | the evening ends (may be after midnight) |
+| `knobs.health.days` | a list of one of Sun, Mon, Tue, Wed, Thu, Fri, Sat without repeats | `["Mon","Tue","Wed","Thu","Fri"]` | which evenings count (a night belongs to the evening it starts) |
+| `knobs.ui.aboveInput` | a list of one of talk, waits, health, jobs without repeats | `["waits","jobs"]` | shown in the row above the input, where Thinking shows |
+| `knobs.ui.footer` | a list of one of talk, waits, health, jobs without repeats | `["talk","health"]` | shown on the footer line |
+| `knobs.page.v2` | true or false | `false` | the new page (terminal tabs, docs/page-plugins.md) at / for a device that has not chosen; each device can switch in Settings > This device |
+| `knobs.reload.afterDeploy` | one of idle, now, off | `"idle"` | after new Phi code: idle = each session reloads when its turn ends, now = right away even mid-turn, off = only by hand |
+| `accounts[].id` | id | absent | the account id |
+| `accounts[].label` | text | absent | the name shown (absent = the id) |
+| `accounts[].email` | email | absent | the login it must be signed in as |
+| `accounts[].provider` | one of claude, codex | absent | which login family (absent = claude) |
+| `accounts[].configDir` | path | absent | Claude Code config dir (CLAUDE_CONFIG_DIR) |
+| `accounts[].dir` | path | absent | Codex home (CODEX_HOME) |
+| `accounts[].disabled` | true or false | absent | true = not routed |
+| `remote.transports` | a list of one of cloudflare, tailscale without repeats | `["cloudflare","tailscale"]` | the enabled phone transports in order, the first is the primary (docs/method/remote.md) |
+| `remote.cloudflare.origin` | https://host | absent | the relay Worker origin; absent = cloudflare cannot start or pair |
+| `remote.tailscale.socket` | absolute path | absent | the tailscale CLI socket (absent = $TAILSCALE_SOCKET, else ~/.local/share/tailscaled/sock) |
+| `remote.tailscale.owner` | login | absent | the Tailscale login trusted without the token (absent = the Self user) |
+| `remote.theme.light` | theme name | `"glass-light"` | the theme Auto uses on a light device (plugins/remote/web/themes/*.ottytheme) |
+| `remote.theme.dark` | theme name | `"glass-dark"` | the theme Auto uses on a dark device |
+| `inspector.tabs[].name` | text | absent | the tab name shown in the picker |
+| `inspector.tabs[].icon` | icon name | absent | the tab icon (info, folder, list, bolt, star, bell, doc, check) |
+| `inspector.tabs[].sections` | a list of section key | absent | the sections shown, in order |
+| `release.packages[].name` | folder name | absent | the folder in the release (~/.phi/live/<name>) |
+| `release.packages[].repo` | git url | absent | the package's git repo; its main is released with the base |
+<!-- /config-table -->

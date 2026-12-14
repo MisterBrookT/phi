@@ -1,0 +1,56 @@
+// brook 12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): the sidebar is configurable, one code path
+// for both pages. This piece is in today's page (before core/js/08-sessions.ts) and in the new page (after
+// term/script/01-core.ts); each page turns its own list into items, picks a config, calls sideModel and draws the rows.
+// No DOM at load: tests run it with new Function (tests/remote/web/core/js/07-side-model.test.mjs).
+//   item:   { id, session?: { id, parent? }, busy?, running?, ... } (anything else the page draws)
+//   config: { id, label?, default?, board?, pages?, levels, nest, parts, sort?, filter? }
+//     levels: [{ key(item, x) -> header key | null, header?(key, items, x) -> label | { label, parts } }]: one header row
+//             per key, in first-seen order; a null key = no header. Levels nest (level 1 inside level 0, ...).
+//     nest:   true | (item, x) -> bool: the row sits under the row of the session it names as parent (collapsible).
+//     parts:  ['icon', 'name', 'role', 'run', 'todo', 'busy', ...] in row order; the data parts (role, run, todo, asks, or a
+//             function) get their text here; the page draws the rest (icon, name, busy, count) its own way.
+//     sort(a, b, x), filter(item, x): order and keep.
+//   x: what a config sees: { board, info(item) -> the board's session, parentId(item), runs(item) -> its running runs }.
+// The board (GET /api/groups, event `groups`, plugins/remote/hub/groups.ts) is the one source of truth: its parent
+// (brook's drag included) wins over the item's own.
+export default String.raw`
+let sideBoard=null;const sideConfigs=new Map();
+/* A plugin registers a config: sideConfigAdd({id, label, default?, pages?: ['v1','v2'], board?: true, levels, nest, parts, sort?, filter?}). */
+function sideConfigAdd(c){sideConfigs.set(c.id,c)}
+/* The plugin config for this page: the one picked by id, else (nothing picked) the one marked default. null = the page's own. */
+function sidePick(page,id){const here=[...sideConfigs.values()].filter(c=>!c.pages||c.pages.includes(page));return here.find(c=>c.id===id)||(id==null?here.find(c=>c.default):null)||null}
+const SIDE_PARTS={
+  role:(t,x)=>{const r=x.info(t)?.role;return r&&r!=='pi'?r:''},
+  run:(t,x)=>x.runs(t).map(r=>r.label).join(', '),
+  todo:(t,x)=>{const d=x.info(t)?.todo;return d&&d.total?'todo '+d.done+'/'+d.total:''},
+  asks:(t,x)=>x.info(t)?.asks?'needs you':''};
+function sideContext(board,extra){const bs=new Map((board?.sessions||[]).map(s=>[s.id,s])),runs=board?.runs||[];
+  const info=t=>t?.session?.id?bs.get(t.session.id):undefined;
+  return{board,info,parentId:t=>{const s=info(t);return s?s.parent:t?.session?.parent},runs:t=>t?.session?.id?runs.filter(r=>r.session===t.session.id&&r.status==='running'):[],...extra}}
+function sideParts(names,t,x){return(names||[]).map(k=>typeof k==='function'?{k:'custom',text:k(t,x)||''}:{k,text:SIDE_PARTS[k]?SIDE_PARTS[k](t,x)||'':''}).filter(p=>!(p.k in SIDE_PARTS||p.k==='custom')||p.text)}
+/* The rows: headers {kind:'header', level, id, key, label, parts?, collapsed} and rows {kind:'row', item, depth, key, children, collapsed, parts}. */
+function sideModel(items,cfg,ctx={}){
+  const col=ctx.collapsed||{},x=sideContext(ctx.board||null,ctx);
+  let list=items.filter(t=>!cfg.filter||cfg.filter(t,x));if(cfg.sort)list=[...list].sort((a,b)=>cfg.sort(a,b,x));
+  const bySession=new Map(list.filter(t=>t.session).map(t=>[t.session.id,t])),nests=t=>cfg.nest===true||typeof cfg.nest==='function'&&cfg.nest(t,x);
+  const parentOf=t=>{if(!nests(t))return null;const p=x.parentId(t),row=p&&bySession.get(p);return row&&row!==t?row:null},kids=new Map(),out=[];
+  for(const t of list){const p=parentOf(t);if(p)(kids.get(p.id)||kids.set(p.id,[]).get(p.id)).push(t)}
+  const row=(t,depth,seen)=>{if(seen.has(t.id))return;seen.add(t.id);const c=kids.get(t.id)||[],key='tab:'+t.id;
+    out.push({kind:'row',item:t,depth,children:c.length,collapsed:!!col[key],key,parts:sideParts(cfg.parts,t,x)});if(!col[key])for(const k of c)row(k,depth+1,seen)};
+  const level=(rows,i,path)=>{const L=cfg.levels?.[i];if(!L){const seen=new Set();for(const t of rows)row(t,0,seen);return}
+    const groups=new Map();for(const t of rows){const g=L.key(t,x);(groups.get(g)||groups.set(g,[]).get(g)).push(t)}
+    for(const [g,sub] of groups){if(g==null){level(sub,i+1,path);continue}
+      const key='group:'+(path?path+'/':'')+g,h=L.header?L.header(g,sub,x):g;
+      out.push({kind:'header',level:i,id:g,key,collapsed:!!col[key],...(typeof h==='object'&&h?h:{label:String(h)})});if(!col[key])level(sub,i+1,path?path+'/'+g:String(g))}};
+  level(list.filter(t=>!parentOf(t)),0,'');return out}
+/* A data part as both pages draw it: a small quiet span (role, run state, todo n/m, needs you). */
+const sidePartHtml=p=>p.text?'<span class="part part-'+esc(p.k)+'">'+esc(p.text)+'</span>':'';
+/* Drag a session row ([data-session]) onto a group header ([data-group]): POST /api/groups/parent, then draw with the answer. */
+function sideGroupDrop(box,redraw){let from='';
+  box.addEventListener('dragstart',e=>{from=e.target.closest?.('[data-session]')?.dataset.session||''});
+  box.addEventListener('dragend',()=>{from='';box.querySelectorAll('.drop-in').forEach(h=>h.classList.remove('drop-in'))});
+  box.addEventListener('dragover',e=>{const h=from&&e.target.closest?.('[data-group]');box.querySelectorAll('.drop-in').forEach(x=>x!==h&&x.classList.remove('drop-in'));if(!h||h.dataset.group===from)return;e.preventDefault();h.classList.add('drop-in')});
+  box.addEventListener('drop',e=>{const h=from&&e.target.closest?.('[data-group]');if(!h)return;e.preventDefault();e.stopPropagation();const session=from;from='';h.classList.remove('drop-in');
+    if(h.dataset.group!==session)void sideSetParent(session,h.dataset.group).then(redraw)})}
+async function sideSetParent(session,parent){try{sideBoard=await api('/api/groups/parent',{method:'POST',body:JSON.stringify({session,parent})})}catch(e){(typeof composerStatus==='function'?composerStatus:console.warn)(String(e?.message||e))}}
+`;

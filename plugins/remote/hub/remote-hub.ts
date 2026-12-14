@@ -1,0 +1,758 @@
+// Local remote-control hub: a loopback HTTP service shared by every Pi session that ran /rc.
+// Sessions push snapshots and long-poll for phone prompts; phones read Server-Sent Events.
+import { localHosts, readPreviews, type TailnetWeb } from "../transports/tailscale/web.ts";
+import { enabledTransports, probeCors, probePaths, trustedBy, type Transport } from "../transports/index.ts";
+import { recordProbes } from "./path-probe.ts"; import { countUse } from "../../core/usage.ts";
+import { pageRoutes } from "./page-routes.ts";
+import { pinProxy, sessionPorts } from "./pin-proxy.ts"; import { termProxy } from "./term-proxy.ts"; import { parentField } from "../../core/session-parent.ts";
+import { randomBytes, timingSafeEqual } from "node:crypto";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+import { execFileSync } from "node:child_process";
+import { homedir } from "node:os";
+import { logAccess } from "./access-log.ts";
+import { dirname, join } from "node:path";
+import { imageRef, maxImageBase64, type RemoteMedia, type RemoteMessage } from "../session/remote-state.ts";
+import { validSubscription, type PushSender } from "../push/remote-push.ts";
+import { remoteServiceWorker } from "../web/remote-sw.ts";
+import { launchableFolder, listFolders, pastSessions, resumableSession, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
+import { renderRemoteMarkdown } from "../session/remote-markdown.ts";
+import { checkRemotePath, listRemoteFiles, readEditable, createEditable, saveMarkdownImage, saveUpload, saveUploadChunk, saveEditable } from "../files/remote-files.ts";
+import { servePreview } from "../preview/core.ts";
+import { clampWidth } from "../preview/shared.ts";
+import { webFrameHtml, webFrameHeaders } from "../web/web-frame.ts";
+import { mediaThumbnail, remoteThumbnail } from "../files/remote-thumb.ts";
+import { remoteIconPng, remoteIconSvg, remoteManifest } from "../web/remote-web.ts";
+import { pageHtml } from "./page-pick.ts"; import { autoThemes } from "../web/themes/theme-hub.ts";
+import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly } from "../../core/stale.ts";
+import { withWorking, workingPart } from "../../core/screen-state.ts";
+import { ottySyncTick, type OttySyncDeps } from "../mac/otty-sync.ts";
+import type { OttyPiPane, PaneState } from "../mac/otty-reconcile.ts";
+import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
+
+import { LEARN_ID, learnSession } from "./learn-session.ts";
+import { kvGet, kvSet } from "../../core/phidb.ts"; import { loadSentIds, saveSentIds } from "./sent-ids.ts";
+import { remoteHost, remoteDefaultPort, remoteTokenPath, remoteUploadsDir, readRemoteLinks } from "../../core/hub-paths.ts";
+
+import { cleanHelpers, cleanJobs, helperTranscript, jobLog, publicHelpers, publicJobs, type HubHelper, type HubJob } from "./workspace-routes.ts";
+export interface RemoteSnapshot {
+  id: string;
+  /** What each phone-sent id became: the chat message's timestamp, or "" when it was a command (brook 11-09: one row per message). */
+  delivered?: Record<string, number | "">;
+  name: string;
+  /** True when the name is a Pi session name, not the fallback folder name. */
+  /** parent: the session that started this one (core/session-parent.ts); the page nests it there (brook 12-11). */
+  /** role: the agent role (PHI_AGENT); run: the workflow run it works for (PHI_RUN's run id first); the board shows both. */
+  named?: boolean; parent?: string; role?: string; run?: string;
+  cwd: string;
+  busy: boolean;
+  /** A question tool call waiting for Brook; answerable from the phone. */
+  question?: RemoteQuestion;
+  /** Background jobs still running while the agent is idle: Pi will resume on its own. */
+  waiting?: number;
+  /** Chat asks/handoffs to other sessions without a reply yet ("Waiting for phi"); not running work. */
+  peerWait?: string;
+  /** Next scheduled background health check (epoch ms), shown on the phone like the Mac footer. */
+  nextLook?: number;
+  /** A running job's last N/M, e.g. "rerun 40/100". */
+  progress?: string;
+  messages: RemoteMessage[];
+  streaming?: string;
+  streamingHtml?: string;
+  /** Context window use, and the latest Phi todo plan. */
+  context?: { tokens: number | null; window: number; percent: number | null };
+  todos?: { id: string; text: string; status: string; parentId?: string }[];
+  /** The slash commands this Pi offers (name, one-line description), for the phone's / menu. */
+  commands?: { name: string; description?: string; source?: string }[];
+  /** This session's helpers (subagent rows) and background jobs, for the phone inspector (brook 11-25 workspace). Mac paths and log text stay in the hub. */
+  helpers?: HubHelper[];
+  jobList?: HubJob[];
+  /** The one screen-state model (core/screen-state.ts): ordered rows every screen renders. */
+  screen?: import("../../core/screen-state.ts").ScreenRow[];
+  /** The Mac subagent widget's own rows (core/subagent-line.ts), drawn the same on the phone. */
+  subagents?: { agent: string; task: string; startedAt?: number; model?: string; running?: boolean; endedAt?: number }[];
+  footer?: { work?: string; core?: string; waits?: string; metrics?: string; right?: string };
+  /** Current model and thinking level, and the choices the phone may switch between. */
+  model?: { id: string; name: string };
+  thinking?: string;
+  models?: { id: string; name: string }[];
+  thinkingLevels?: string[];
+  /** The one model label (core/model-auto.ts modelLabel): "Auto: GPT-6.1 Sol, low". */
+  modelLabel?: string;
+  /** Earlier user messages on this branch that the phone may rewind to, like double Esc on the Mac. */
+  rewinds?: { id: string; text: string }[];
+}
+
+export interface RemotePrompt { text: string; images: { mimeType: string; data: string }[]; mode?: "steer" | "followUp" | "quiet"; cid?: string }
+/** A phone request to stop the current Pi turn, like pressing Escape in the terminal. */
+export interface RemoteAbort { abort: true }
+type RemoteActionName = "reload" | "new" | "compact" | "close" | "delete";
+export interface RemoteCommand { command: string }
+export interface RemoteAction { action: RemoteActionName | "model" | "cycleModel" | "thinking" | "answer" | "rewind"; value?: string }
+export interface RemoteQuestion { id: string; question: string; context?: string; options: { label: string; description?: string }[]; questions?: { header: string; question: string; context?: string; options: { label: string; description?: string }[] }[] }
+
+interface Registered extends RemoteSnapshot {
+  seenAt: number;
+  updatedAt: number;
+  prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[];
+  waiter?: (prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[]) => void;
+}
+
+/** A fresh open shows the last 5 whole turns; "Show earlier" asks for all. */
+const relayTurns = 5;
+const pollMs = 25_000;
+const bodyLimit = 2_000_000;
+// A relay frame base64-encodes the encrypted JSON again; leave room for that wrapper.
+/**
+ * Only the last `turns` turns (0 = all): from the `turns`-th last user message on. Tool calls and results
+ * are messages too, so counting messages would cut a single turn. `older` counts what was left out.
+ */
+export function tailSession<T extends { messages: unknown[] }>(session: T, turns: number): T & { older?: number } {
+  if (!(turns > 0)) return session;
+  let start = session.messages.length, seen = 0;
+  while (start > 0 && seen < turns) if ((session.messages[--start] as { role?: string })?.role === "user") seen++;
+  if (seen < turns) start = 0;
+  if (start === 0) return session;
+  return { ...session, messages: session.messages.slice(start), older: start };
+}
+/** For the phone's first view: a tool (or a block message) carries Pi's collapsed preview; long input and full output are
+ *  left out and load when Ctrl+O (or a tap on iPhone) expands every block. */
+const toolPreviewChars = 240;
+const big = (t: any, chars: number) => (t.input?.length ?? 0) > chars || (t.output?.length ?? 0) > chars;
+function lightSession<T extends { messages: any[] }>(session: T, chars = toolPreviewChars): T {
+  let changed = false;
+  const messages = session.messages.map(m => {
+    if (m?.block && m.block.full.length > chars) { changed = true; return { ...m, block: { preview: m.block.preview, full: "" }, cut: true }; }
+    if (!Array.isArray(m?.tools) || !m.tools.some((t: any) => big(t, chars))) return m;
+    changed = true;
+    return { ...m, tools: m.tools.map((t: any) => big(t, chars) ? { ...t, input: "", output: t.output == null ? t.output : "", cut: true } : t) };
+  });
+  return changed ? { ...session, messages } : session;
+}
+export function fitRemoteSnapshot(snapshot: RemoteSnapshot, maxBytes = 1_300_000): RemoteSnapshot {
+  if (Buffer.byteLength(JSON.stringify(snapshot)) <= maxBytes) return snapshot;
+  let low = 0, high = snapshot.messages.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const candidate = { ...snapshot, messages: snapshot.messages.slice(middle) };
+    if (Buffer.byteLength(JSON.stringify(candidate)) <= maxBytes) high = middle;
+    else low = middle + 1;
+  }
+  return { ...snapshot, messages: snapshot.messages.slice(low) };
+}
+
+export async function readRemoteToken(path = remoteTokenPath): Promise<string> {
+  try {
+    const token = (await readFile(path, "utf8")).trim();
+    if (token.length >= 32) return token;
+  } catch {}
+  const token = randomBytes(24).toString("base64url");
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  await writeFile(path, `${token}\n`, { mode: 0o600 });
+  await chmod(path, 0o600);
+  return token;
+}
+
+function sameToken(given: string | null | undefined, token: string): boolean {
+  if (!given) return false;
+  const a = Buffer.from(given), b = Buffer.from(token);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+async function body(req: IncomingMessage): Promise<any> {
+  let size = 0;
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > bodyLimit) throw new Error("body too large");
+    chunks.push(chunk);
+  }
+  return chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+}
+
+function send(res: ServerResponse, status: number, value: unknown, type = "application/json") {
+  const text = type === "application/json" ? JSON.stringify(value) : String(value);
+  res.writeHead(status, {
+    "content-type": `${type}; charset=utf-8`,
+    "cache-control": "no-store",
+    "x-content-type-options": "nosniff",
+    "referrer-policy": "no-referrer",
+  });
+  res.end(text);
+}
+
+export interface RemoteHub {
+  server: Server;
+  port: number;
+  close(): Promise<void>;
+}
+
+/** Start the hub on loopback. Rejects with EADDRINUSE when another session already hosts it. */
+export interface RemoteHubOptions {
+  token: string; port?: number; host?: string; push?: PushSender;
+  /** The enabled transports (transports/index.ts; default from config `remote.transports`). The hub only asks them who is
+   *  trusted, what the page probes and which Mac-local dev pages they can show; it names none of them. */
+  transports?: Transport[];
+  /** Mac-local dev-page routes (tests inject; default the first transport that has them). */
+  devPages?: () => Promise<TailnetWeb | undefined>;
+  webPreviews?: () => Record<string, string>;
+  /** Where files sent from the phone composer are saved (default ~/.pi/agent/phi-remote/uploads). */
+  uploadsDir?: string;
+  /** Start a new Pi process with remote on in this already validated folder. */
+  launch?: (dir: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string }) => Promise<void>;
+  /** Access log file (tests); default ~/.phi/remote/access.log. */
+  accessLog?: string;
+  /** Phi home for phi.db (tests pass a temp dir); default $PHI_HOME or ~/.phi. */
+  phiHome?: string;
+  home?: string; sessionsDir?: string; memoryRoot?: string; linksPath?: string; readClipboard?: () => Promise<string>;
+  /** Milliseconds since the Mac keyboard or mouse was last used; injectable for tests. */
+  macIdleMs?: () => number;
+  /** How long one "visible" presence report counts as Phi on screen; injectable for tests. */
+  presenceMs?: number;
+  /** Event-stream ping period (default 5 s); injectable for tests. */
+  eventPingMs?: number;
+  timing?: { staleMs?: number; sweepMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s
+  /** Features that add their own routes, phone events and session fields (4u, …). */
+  plugins?: HubPlugin[];
+  /** Reconcile against Otty every 30 s (live panes are the truth for alive; sure orphan pi processes are killed). Off unless given. */
+  ottySync?: (port: number) => OttySyncDeps;
+  /** Told the registered session ids whenever the list changes (kept for the post-boot launch guard). */
+  onRegistered?: (ids: string[]) => void; termSocket?: string; // termSocket: the terminal host's unix socket (term-host.ts)
+}
+
+/** Pushes are sent only once Brook has left the Mac this long. */
+const macAwayMs = 5 * 60_000;
+
+/** macOS HID idle time. Unknown counts as away, so a failure never swallows a notification. */
+function readMacIdleMs(): number {
+  try {
+    const out = execFileSync("ioreg", ["-c", "IOHIDSystem", "-d", "4"], { encoding: "utf8", timeout: 1000 });
+    const ns = /"HIDIdleTime" = (\d+)/.exec(out)?.[1];
+    return ns ? Number(ns) / 1e6 : Infinity;
+  } catch { return Infinity; }
+}
+
+function validQuestion(q: any): RemoteQuestion | undefined {
+  if (!q || typeof q.id !== "string" || typeof q.question !== "string" || !Array.isArray(q.options)) return undefined;
+  return { id: q.id.slice(0, 200), question: q.question.slice(0, 4000), ...(typeof q.context === "string" && q.context.trim() ? { context: q.context.slice(0, 2000) } : {}),
+    options: q.options.slice(0, 12).map((o: any) => ({ label: String(o?.label ?? "").slice(0, 200), description: o?.description ? String(o.description).slice(0, 400) : undefined })), ...multiQuestions(q.questions) };
+}
+
+/** Several questions in one card (2-4), trimmed like the single form. */
+export function multiQuestions(qs: any): { questions?: RemoteQuestion["questions"] } {
+  if (!Array.isArray(qs) || qs.length < 2) return {};
+  return { questions: qs.slice(0, 4).map((q: any) => ({ header: String(q?.header ?? "").slice(0, 40), question: String(q?.question ?? "").slice(0, 2000), ...(q?.context ? { context: String(q.context).slice(0, 2000) } : {}), options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((o: any) => ({ label: String(o?.label ?? "").slice(0, 200), description: o?.description ? String(o.description).slice(0, 400) : undefined })) })) };
+}
+
+export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteHub> {
+  const { token, push } = options; const links = pageRoutes(); // frame check, web tabs, file tabs (page-routes.ts)
+  // Notify the phone when a session finishes a turn, i.e. Pi is waiting for Brook. Background jobs
+  // alone do not notify; when one ends Pi resumes, and that turn's end notifies. Only the session
+  // name and outcome are sent, never message text: the push service can read the title.
+  const notifyChanges = (old: Registered | undefined, next: Registered) => {
+    if (!push || !old) return;
+    // brook 11-17 ("one behaviour on Mac or away; only notifications differ"): no push while Brook is using the Mac.
+    if ((options.macIdleMs ?? readMacIdleMs)() < macAwayMs) return;
+    // Like chat apps: no notification on a phone that has Phi open on screen right now.
+    // Idle but background work still running: Pi resumes by itself, so Brook is not needed yet.
+    if (next.question && next.question.id !== old.question?.id) notifyPhones({ title: next.name, body: "Pi has a question", session: next.id, tag: `ask-${next.id}` });
+    if (old.busy && !next.busy && !next.waiting) notifyPhones({ title: next.name, body: "Pi finished", session: next.id, tag: `turn-${next.id}` });
+  };
+  // A phone that switches apps may be suspended before its "hidden" report arrives, so a "visible"
+  // report is only trusted until it expires. A push held back for an on-screen phone is sent then if
+  // the phone went silent; any newer presence report means it was really showing Phi, so it stays quiet.
+  const presenceMs = options.presenceMs ?? 25_000;
+  const heldBack = new Set<ReturnType<typeof setTimeout>>();
+  const onScreenNow = (endpoint: string) => (onScreen.get(endpoint) ?? 0) > Date.now();
+  const notifyPhones = (message: { title: string; body: string; session: string; tag: string; view?: string }) => {
+    for (const [endpoint, until] of onScreen) if (until > Date.now()) holdBack(message, endpoint, until);
+    void quiet(() => push!.notify(message, onScreenNow));
+  };
+  const holdBack = (message: { title: string; body: string; session: string; tag: string; view?: string }, endpoint: string, until: number) => {
+    const timer = setTimeout(quietly(() => {
+      heldBack.delete(timer);
+      if (onScreen.get(endpoint) === until) void quiet(() => push!.notify(message, other => other !== endpoint));
+    }), until - Date.now() + 50);
+    timer.unref?.();
+    heldBack.add(timer);
+  };
+  // Phone endpoint -> time until which it counts as looking at Phi (refreshed every 10 s while visible).
+  const onScreen = new Map<string, number>();
+  const sessions = new Map<string, Registered>();
+  let learnStartedAt = 0;
+  const mediaBySession = new Map<string, Map<string, RemoteMedia>>();
+  const phones = new Set<ServerResponse>();
+
+  // Otty reconcile results: a label per session, and live Pi panes the hub has no entry for.
+  let paneStates: Record<string, PaneState> = {}, unregistered: OttyPiPane[] = [], missing: Record<string, number> = {};
+  // brook 11-23: per-session sidebar icon (a built-in glyph name or one emoji), phi.db kv "session-icons" {id: icon}.
+  const icons = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-icons", {}, options.phiHome) ?? {}; } catch { return {}; } };
+  const summary = () => { const ic = icons(); return [...sessions.values()]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .map((entry) => {
+      const { id, name, named, cwd, busy, waiting, nextLook, progress, peerWait, updatedAt, messages, todos, question } = entry;
+      // The same text as this session's spinner row (core/live-line.ts), for every session list (brook 11-09).
+      const live = liveActivity(entry);
+      const last = messages.at(-1);
+      const preview = last?.background ? `Job ${last.background.id}: ${last.background.state}` : last?.text.slice(0, 140) ?? "";
+      // The step it is on now: 4u uses this to see what brook is working on.
+      const todo = todos?.find(t => t.status === "active")?.text.slice(0, 160);
+      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), ...(peerWait ? { peerWait } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}), ...(ic[id] ? { icon: ic[id] } : {}) };
+    }).concat(unregistered.map(p => ({ id: p.sessionId, name: p.name || "Pi session", named: true, cwd: p.cwd, busy: p.state === "processing", waiting: 0, nextLook: undefined, updatedAt: 0, preview: "", pane: p.state, unregistered: true, ...(ic[p.sessionId] ? { icon: ic[p.sessionId] } : {}) } as any))); };
+  let lastIds = "";
+  const publish = (event: string, data: unknown) => {
+    if (event === "sessions" && options.onRegistered) { const ids = [...sessions.keys()].sort(), key = ids.join(","); if (key !== lastIds) { lastIds = key; options.onRegistered(ids); } }
+    const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const phone of phones) phone.write(frame);
+  };
+  // Plugins: each gets the hub's shared pieces and adds routes, phone events and session fields.
+  const ctx: HubContext = {
+    publish: (event, data) => publish(event, data),
+    notify: message => { if (push) notifyPhones(message); },
+    liveSessions: () => [...sessions.values()].map(({ id, name, cwd, busy, parent, waiting, question, todos, role, run }) => ({ id, name, cwd, busy, parent, waiting, todos, asks: question?.question, role, run })),
+    queue: (sid, text) => {
+      const live = sessions.get(sid);
+      if (!live) return false;
+      live.prompts.push(live.busy ? { text, images: [], mode: "followUp" } : text);
+      if (live.waiter) { const w = live.waiter; live.waiter = undefined; w(live.prompts.splice(0)); }
+      return true;
+    },
+    note: (sid, text) => {
+      const live = sessions.get(sid);
+      if (!live) return false;
+      live.prompts.push({ text, images: [], mode: "quiet" });
+      if (live.waiter) { const w = live.waiter; live.waiter = undefined; w(live.prompts.splice(0)); }
+      return true;
+    },
+    refreshSession: id => { advance(id); publish("sessions", summary()); },
+  };
+  const transports = enabledTransports(undefined, options.transports), hubPlugins = (options.plugins ?? registeredHubPlugins()).map(p => p(ctx));
+  const extras = () => hubPlugins.flatMap(p => p.initial?.() ?? []);
+  function extraSummary(id: string) { return Object.assign({}, ...hubPlugins.map(p => p.summary?.(id) ?? {})); }
+  function extraSession(id: string, snapshot?: any) { return Object.assign({}, ...hubPlugins.map(p => p.session?.(id, snapshot) ?? {})); }
+  // brook 11-25 (one-cursor protocol): every change to a session moves a hub-wide clock; the phone asks "after N".
+  // The clock starts at wall time, so a cursor from an earlier hub is older than any session registered here (=> fresh open).
+  let clock = Date.now();
+  const tick = () => (clock = Math.max(clock + 1, Date.now()));
+  type Track = { cursor: number; resetAt: number; metaAt: number; meta: string; ids: string[]; json: string[]; at: number[] };
+  const tracks = new Map<string, Track>();
+  /** Record what a session looks like now; returns true when it moved (and nudges phones). */
+  const advance = (id: string) => {
+    const s = sessions.get(id);
+    if (!s) return false;
+    const { messages, updatedAt: _u, ...meta } = publicSession(s);
+    const json = messages.map(m => JSON.stringify(m)), metaJson = JSON.stringify(meta), old = tracks.get(id);
+    if (!old || (old.ids.length && json.length && old.ids[0] !== messages[0]?.id)) {
+      const c = tick();
+      tracks.set(id, { cursor: c, resetAt: c, metaAt: c, meta: metaJson, ids: messages.map(m => m.id), json, at: json.map(() => c) });
+      if (old) publish("cursor", { id, cursor: c });
+      return true;
+    }
+    let c = 0;
+    const now = () => (c ||= tick());
+    const at = json.map((j, i) => (old.json[i] === j ? old.at[i] : now()));
+    if (json.length < old.json.length) now();
+    const metaAt = metaJson === old.meta ? old.metaAt : now();
+    if (!c) return false;
+    tracks.set(id, { cursor: c, resetAt: json.length < old.json.length ? c : old.resetAt, metaAt, meta: metaJson, ids: messages.map(m => m.id), json, at });
+    publish("cursor", { id, cursor: c });
+    return true;
+  };
+  /** The one read: what changed after cursor N. after=0 (or a cursor this hub cannot answer) is a fresh open of the last 5 turns,
+   long tool text cut to Pi's preview; all=1 is every message, whole ("Show earlier", scripts). */
+  const since = (s: Registered, after: number, all: boolean) => {
+    const t = tracks.get(s.id)!;
+    const { messages, updatedAt: _u, ...meta } = publicSession(s);
+    if (!(after > 0) || after < t.resetAt || after > t.cursor || all) {
+      const tail = all ? 0 : messages.length - tailSession({ messages }, relayTurns).messages.length;
+      return { cursor: t.cursor, n: messages.length, reset: true, meta, changed: (all ? messages : lightSession({ messages: messages.slice(tail) }).messages).map((m, i) => [tail + i, m]) };
+    }
+    const changed: [number, unknown][] = [];
+    t.at.forEach((c, i) => { if (c > after) changed.push([i, messages[i]]); });
+    return { cursor: t.cursor, n: messages.length, ...(t.metaAt > after ? { meta } : {}), changed: lightSession({ messages: changed.map(x => x[1]) as any[] }).messages.map((m, k) => [changed[k][0], m]) };
+  };
+  const publicSession = ({ prompts: _p, waiter: _w, seenAt: _s, ...s }: Registered) => ({ ...s, helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
+  const drop = (id: string) => {
+    const session = sessions.get(id);
+    if (!session) return;
+    session.waiter?.([]);
+    sessions.delete(id);
+    mediaBySession.delete(id);
+    tracks.delete(id);
+    publish("sessions", summary());
+  };
+  const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, sweep = setInterval(quietly(() => {
+    // A session holding an open /next poll is alive even when its heartbeat sent nothing new (idle sessions skip identical PUTs).
+    for (const [id, session] of sessions) { if (session.waiter) session.seenAt = Date.now(); else if (Date.now() - session.seenAt > timing.staleMs) drop(id); }
+  }), timing.sweepMs);
+  sweep.unref();
+  // GuardWatchdog (brook 11-27, spec/PhoneSync.tla): a data-only "ping" block every 5 s. EventSource drops ": comments", so the page's
+  // watchdog sees this as a "message" event; the relay agent forwards only typed events, so it adds no relay traffic.
+  const pinger = setInterval(quietly(() => { for (const phone of phones) phone.write("data: ping\n\n"); }), options.eventPingMs ?? 5_000);
+  pinger.unref();
+
+  const server = createServer(quietly(async (req: IncomingMessage, res: ServerResponse) => {
+    const t0 = performance.now();
+    res.once("finish", quietly(() => logAccess({ method: req.method, path: req.url ?? "/", status: res.statusCode, ms: performance.now() - t0 }, options.accessLog)));
+    try {
+      const url = new URL(req.url ?? "/", "http://localhost");
+      const path = url.pathname;
+      // One auth check for every route (page, API, event stream, push): the token, or a transport that vouches for the request.
+      const trusted = !!await trustedBy(transports, req);
+      if (req.method === "GET" && /^\/(index\.html|v[12]\/?)?$/.test(path)) return send(res, 200, pageHtml(path, req.headers.cookie, trusted), "text/html");
+      if (req.method === "GET" && path === "/manifest.webmanifest") return send(res, 200, remoteManifest, "application/manifest+json");
+      if (req.method === "GET" && path === "/sw.js") return send(res, 200, remoteServiceWorker, "text/javascript");
+      if (req.method === "GET" && path.startsWith("/term/")) return await term.route(req, res, path); if (req.method === "GET" && path === "/icon.svg") return send(res, 200, remoteIconSvg, "image/svg+xml"); if (req.method === "GET" && path === "/icon.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(remoteIconPng); }
+
+      // The empty sandboxed frame an HTML preview's bundle is written into (same shell the relay Worker serves).
+      if (req.method === "GET" && path === "/phi-frame") { res.writeHead(200, webFrameHeaders); return res.end(webFrameHtml); }
+      // Path probe (brook 12-04): no token, only the Mac time; page origins of the enabled transports may read it.
+      if (path === "/api/ping" && (req.method === "GET" || req.method === "OPTIONS")) {
+        res.writeHead(req.method === "GET" ? 200 : 204, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...probeCors(transports, req.headers.origin), "x-content-type-options": "nosniff" });
+        return res.end(req.method === "GET" ? JSON.stringify({ t: Date.now() }) : undefined);
+      }
+      const bearer = req.headers.authorization?.replace(/^Bearer /, "");
+      if (!trusted && !sameToken(bearer ?? url.searchParams.get("token"), token)) return send(res, 401, { error: "unauthorized" });
+
+      if (path === "/api/push" && req.method === "GET") return push ? send(res, 200, { publicKey: await push.publicKey(), phones: await push.count() }) : send(res, 404, { error: "notifications are off" });
+      if (path === "/api/push" && req.method === "POST") {
+        if (!push) return send(res, 404, { error: "notifications are off" });
+        const input = await body(req) as any;
+        if (typeof input?.presence === "string" && typeof input.endpoint === "string" && input.endpoint.length < 1000) {
+          if (input.presence === "visible") onScreen.set(input.endpoint, Date.now() + presenceMs); else onScreen.delete(input.endpoint);
+          if (onScreen.size > 20) onScreen.delete(onScreen.keys().next().value!);
+          return send(res, 200, { ok: true });
+        }
+        if (typeof input?.unsubscribe === "string" && input.unsubscribe.length < 1000) { await push.unsubscribe(input.unsubscribe); onScreen.delete(input.unsubscribe); return send(res, 200, { ok: true }); }
+        if (!validSubscription(input?.subscription)) return send(res, 400, { error: "invalid subscription" });
+        await push.subscribe(input.subscription);
+        if (input.test) await push.notify({ title: "phi", body: "Notifications are on", tag: "phi-test" });
+        return send(res, 200, { ok: true });
+      }
+      if (req.method === "GET" && path === "/api/events") {
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+        res.write(`event: sessions\ndata: ${JSON.stringify(summary())}\n\n`);
+        for (const [event, data] of extras()) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+        phones.add(res);
+        req.on("close", quietly(() => phones.delete(res)));
+        return;
+      }
+      if (req.method === "GET" && path === "/api/sessions") return send(res, 200, summary()); if (path.startsWith("/api/term/")) return await term.route(req, res, path);
+      if (req.method === "GET" && path === "/api/extras") return send(res, 200, extras()); if (req.method === "GET" && path === "/api/theme") return send(res, 200, autoThemes());
+      for (const p of hubPlugins) {
+        const r = await p.route?.(req.method ?? "GET", path, () => body(req));
+        if (r) return send(res, r.status, r.body);
+      }
+      if (req.method === "GET" && path === "/api/folders") {
+        const browse = await listFolders(url.searchParams.get("path") ?? "", options.home);
+        if (!browse) return send(res, 404, { error: "folder unavailable" });
+        return send(res, 200, { ...browse, recent: url.searchParams.get("path") ? undefined : await recentFolders(options.sessionsDir) });
+      }
+      if (req.method === "POST" && path === "/api/launch") {
+        if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
+        const b = await body(req), dir = await launchableFolder(b?.path, options.home, options.sessionsDir);
+        if (!dir) return send(res, 400, { error: "choose a folder in your home directory" });
+        // New chat from the phone: the first message (and model) start Pi, so nothing runs until brook sends.
+        const prompt = typeof b?.prompt === "string" && b.prompt.trim() ? b.prompt.slice(0, 100_000) : undefined;
+        const model = typeof b?.model === "string" && /^[\w.:/-]{1,120}$/.test(b.model) ? b.model : undefined;
+        try { await (prompt || model ? options.launch(dir, undefined, { prompt, model }) : options.launch(dir)); } catch (error) { return send(res, 500, { error: `Could not start Pi: ${error instanceof Error ? error.message : String(error)}` }); }
+        return send(res, 202, { started: true, path: dir });
+      }
+      // brook 11-15: the learn session (hub/learn-session.ts) opens idle in ~, learn skill on; a live one is just shown.
+      if (req.method === "POST" && path === "/api/learn") {
+        // One learn session only (11-15: five fast taps before it joined made five tabs): a start in flight counts as live.
+        if (sessions.has(LEARN_ID) || Date.now() - learnStartedAt < 60_000) return send(res, 200, { started: false, id: LEARN_ID });
+        learnStartedAt = Date.now();
+        if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
+        const l = learnSession(options.home);
+        try { await options.launch(l.cwd, undefined, { sessionId: l.id, name: l.name, skill: l.skill }); } catch (error) { learnStartedAt = 0; return send(res, 500, { error: `Could not start Pi: ${error instanceof Error ? error.message : String(error)}` }); }
+        return send(res, 202, { started: true, id: LEARN_ID });
+      }
+      // Reopen a saved session, like `pi -r` on the Mac. Live sessions are already in the list.
+      if (req.method === "GET" && path === "/api/past") return send(res, 200, await pastSessions(options.sessionsDir, new Set(sessions.keys())));
+      if (req.method === "POST" && path === "/api/resume") {
+        if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
+        const target = await resumableSession((await body(req))?.path, options.sessionsDir);
+        if (!target) return send(res, 400, { error: "choose a saved session" });
+        try { await options.launch(target.cwd, target.file); } catch (error) { return send(res, 500, { error: `Could not start Pi: ${error instanceof Error ? error.message : String(error)}` }); }
+        return send(res, 202, { started: true, path: target.cwd });
+      }
+      if (req.method === "GET" && path === "/api/clipboard") {
+        // What an agent copied on the Mac (pbcopy), so brook can take it on the phone. Text only, capped.
+        try { const text = await (options.readClipboard ?? (async () => execFileSync("pbpaste", { encoding: "utf8", timeout: 3000, maxBuffer: 1 << 20 })))(); return send(res, 200, { text: String(text).slice(0, 200_000) }); }
+        catch { return send(res, 500, { error: "Could not read the Mac clipboard" }); }
+      }
+      if (req.method === "GET" && path === "/api/links") return send(res, 200, await readRemoteLinks(options.linksPath));
+      if (req.method === "GET" && path === "/api/memory") return send(res, 200, await listMemory(options.memoryRoot));
+      if (req.method === "GET" && path === "/api/memory/file") {
+        const file = await readMemory(url.searchParams.get("path"), options.memoryRoot);
+        return file ? send(res, 200, { path: file.path, html: renderRemoteMarkdown(file.text) }) : send(res, 404, { error: "file unavailable" });
+      }
+      const mediaGet = path.match(/^\/api\/sessions\/([^/]+)\/media\/([a-f0-9]{64})$/);
+      if (req.method === "GET" && mediaGet) {
+        const id = decodeURIComponent(mediaGet[1]);
+        if (!sessions.has(id)) return send(res, 404, { error: "session is no longer connected" });
+        const media = mediaBySession.get(id)?.get(mediaGet[2]);
+        if (!media) return send(res, 404, { error: "image unavailable" });
+        // The chat shows a small copy (~640 px JPEG); the full image loads only when brook opens it.
+        if (url.searchParams.get("thumb") === "1") return send(res, 200, { ...media, ...(await mediaThumbnail(media)) });
+        return send(res, 200, media);
+      }
+      // Mac files named in chat or browsed in the Files panel; remote-files.ts checks every path.
+      // Phone editor: open and save existing Markdown/text files; saveEditable refuses stale overwrites.
+      const makeMatch = path.match(/^\/api\/sessions\/([^/]+)\/file\/(create|image|upload|chunk)$/);
+      if (makeMatch && req.method === "POST") {
+        if (!sessions.has(decodeURIComponent(makeMatch[1]))) return send(res, 404, { error: "session is no longer connected" });
+        const roots = { home: options.home, hubRoot: options.memoryRoot };
+        const input = await body(req);
+        const { status, ...result } = makeMatch[2] === "create" ? createEditable(input, roots) : makeMatch[2] === "chunk" ? saveUploadChunk(input, options.uploadsDir ?? remoteUploadsDir) : makeMatch[2] === "upload" ? saveUpload(input, options.uploadsDir ?? remoteUploadsDir) : saveMarkdownImage(input, roots);
+        return send(res, status, result);
+      }
+      const editMatch = path.match(/^\/api\/sessions\/([^/]+)\/file\/(source|save)$/);
+      if (editMatch && (req.method === "GET" && editMatch[2] === "source" || req.method === "POST" && editMatch[2] === "save")) {
+        if (!sessions.has(decodeURIComponent(editMatch[1]))) return send(res, 404, { error: "session is no longer connected" });
+        const roots = { home: options.home, hubRoot: options.memoryRoot };
+        const { status, ...result } = editMatch[2] === "source" ? readEditable(url.searchParams.get("path"), roots) : saveEditable(await body(req), roots);
+        return send(res, status, result);
+      }
+      // Phone only: a Mac-local dev link (localhost/LAN) becomes a transport's https URL for that port (Tailscale Serve, tailnet-only).
+      if (req.method === "GET" && path === "/api/web-map") { const web = await (options.devPages ?? (() => transports.find(t => t.devPages)?.devPages?.() ?? Promise.resolve(undefined)))(); const previews = options.webPreviews ? options.webPreviews() : readPreviews(); return send(res, 200, { ...(web ?? { ports: [] }), local: web?.local?.length ? web.local : localHosts(), previews }); }
+      // /rc status: each enabled transport's state, the primary first.
+      if (req.method === "GET" && path === "/api/transports") return send(res, 200, await Promise.all(transports.map(async t => ({ name: t.name, label: t.label, ...await t.status().catch(e => ({ state: "down", detail: String(e?.message ?? e) })) }))));
+      if (req.method === "GET" && path === "/api/ping/config") return send(res, 200, { paths: await probePaths(transports) });
+      if (req.method === "POST" && path === "/api/usage") return send(res, 200, { ok: countUse((await body(req))?.name, Date.now(), options.phiHome) }); if (req.method === "POST" && path === "/api/ping/log") return send(res, 200, { ok: true, n: recordProbes(await body(req), options.phiHome) });
+      if (req.method === "POST" && path === "/api/pin-proxy") { const r = await pinProxy(await body(req), { autoPorts: () => new Set([...sessionPorts([...sessions.values()].flatMap(x => x.messages as any[]), Date.now(), [Number((server.address() as AddressInfo | null)?.port)]), ...links.ports()]), blocked: [Number((server.address() as AddressInfo | null)?.port)] }); return send(res, r.status, r.body); }
+      { const r = await links.route(req.method ?? "", path, url.searchParams, { hubPort: Number((server.address() as AddressInfo | null)?.port), home: options.home, memoryRoot: options.memoryRoot }); if (r) return send(res, r.status, r.body); } // page-routes.ts
+      // Mac files and links on the phone: the folder list, album thumbnails, and every preview through preview/core.ts.
+      const fileMatch = path.match(/^\/api\/sessions\/([^/]+)\/(files|file\/thumb|preview)$/);
+      if (req.method === "GET" && fileMatch) {
+        const session = sessions.get(decodeURIComponent(fileMatch[1]));
+        if (!session) return send(res, 404, { error: "session is no longer connected" });
+        const roots = { home: options.home, hubRoot: options.memoryRoot };
+        const target = url.searchParams.get("path");
+        if (fileMatch[2] === "files") {
+          const list = listRemoteFiles(target || (checkRemotePath(session.cwd, roots)?.dir ? session.cwd : ""), roots);
+          return list ? send(res, 200, list) : send(res, 404, { error: "folder unavailable" });
+        }
+        if (fileMatch[2] === "file/thumb") {
+          const { status, ...result } = await remoteThumbnail(target, roots);
+          return send(res, status, result);
+        }
+        const page = Number(url.searchParams.get("page"));
+        const r = await servePreview(url.searchParams, { roots, width: clampWidth(url.searchParams.get("width")), page: Number.isInteger(page) && page > 0 ? page : undefined,
+          markdown: (text, dir) => renderRemoteMarkdown(text, { home: options.home, hubRoot: options.memoryRoot, dirs: [dir] }) });
+        return send(res, r.status, r.body);
+      }
+      const iconMatch = path.match(/^\/api\/sessions\/([^/]+)\/icon$/);
+      if (req.method === "POST" && iconMatch) {
+        const id = decodeURIComponent(iconMatch[1]), b = await body(req), icon = typeof b?.icon === "string" ? b.icon.trim() : "";
+        if (icon && !(/^[a-z]{2,8}$/.test(icon) || ([...icon].length <= 2 && !/[\s<>"'&]/.test(icon)))) return send(res, 400, { error: "icon: a glyph name or one emoji" });
+        const all = icons(); if (icon) all[id] = icon; else delete all[id];
+        kvSet("session-icons", all, options.phiHome);
+        publish("sessions", summary());
+        return send(res, 200, { id, icon });
+      }
+      // brook 11-25 workspace: a helper's conversation (read-only) and a job's log by byte offset.
+      const wsMatch = req.method === "GET" ? path.match(/^\/api\/sessions\/([^/]+)\/(helper|job)\/([^/]+)$/) : null;
+      if (wsMatch) {
+        const session = sessions.get(decodeURIComponent(wsMatch[1])), item = decodeURIComponent(wsMatch[3]);
+        if (!session) return send(res, 404, { error: "session is no longer connected" });
+        if (wsMatch[2] === "helper") { const h = session.helpers?.find(x => x.id === item); return h ? send(res, 200, await helperTranscript(h)) : send(res, 404, { error: "helper not found" }); }
+        const j = session.jobList?.find(x => x.id === item);
+        return j ? send(res, 200, await jobLog(j, Number(url.searchParams.get("from") ?? -1))) : send(res, 404, { error: "job not found" });
+      }
+      const sessionMatch = path.match(/^\/api\/sessions\/([^/]+)(\/prompt|\/abort|\/action|\/command)?$/);
+      if (sessionMatch) {
+        const session = sessions.get(decodeURIComponent(sessionMatch[1]));
+        if (!session) return send(res, 404, { error: "session is no longer connected" });
+        if (req.method === "GET" && !sessionMatch[2]) {
+          // Field selector: ?tool=<id> is one tool row's full input and output (the read shows Pi's short preview).
+          const toolId = url.searchParams.get("tool");
+          if (toolId) {
+            // A block message (a subagent notice) is read the same way, by its message id.
+            const tool = session.messages.flatMap((m: any) => m.block ? [{ id: m.id, input: "", output: m.block.full }] : m.tools ?? []).find((t: any) => t.id === toolId);
+            return tool ? send(res, 200, { id: tool.id, input: tool.input, output: tool.output }) : send(res, 404, { error: "tool not found" });
+          }
+          return send(res, 200, since(session, Number(url.searchParams.get("after")) || 0, url.searchParams.get("all") === "1"));
+        }
+        if (req.method === "POST" && sessionMatch[2] === "/abort") {
+          await body(req);
+          session.prompts.push({ abort: true });
+          if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
+          return send(res, 202, { queued: true });
+        }
+        if (req.method === "POST" && sessionMatch[2] === "/command") {
+          // brook 11-09: a phone "/command" runs the session's registered command, like the Mac's editor; never a chat message.
+          const input = await body(req), text = typeof input.text === "string" ? input.text.trim().slice(0, 10_000) : "";
+          const name = /^\/(\S+)/.exec(text)?.[1];
+          if (!name || !(session as any).commands?.some((c: { name: string }) => c.name === name)) return send(res, 400, { error: `Unknown command /${name ?? ""}` });
+          session.prompts.push({ command: text });
+          if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
+          return send(res, 202, { queued: true });
+        }
+        if (req.method === "POST" && sessionMatch[2] === "/action") {
+          const input = await body(req), action = input.action, value = typeof input.value === "string" ? input.value : undefined;
+          if (!["reload", "new", "compact", "close", "delete", "model", "cycleModel", "thinking", "answer", "rewind"].includes(action)) return send(res, 400, { error: "unknown action" });
+          // Only offer what this session listed, so the phone cannot pick arbitrary models.
+          if (action === "answer" && (!session.question || !value?.trim())) return send(res, 400, { error: "no question is waiting" });
+          if (action === "model" && !session.models?.some(m => m.id === value)) return send(res, 400, { error: "unknown model" });
+          if (action === "rewind" && !session.rewinds?.some(r => r.id === value)) return send(res, 400, { error: "unknown message" });
+          if (action === "thinking" && !session.thinkingLevels?.includes(value ?? "")) return send(res, 400, { error: "unknown thinking level" });
+          // A question arrives mid-turn, so answering is the one action allowed while Pi works.
+          if (session.busy && action !== "answer") return send(res, 409, { error: "Pi is working. Stop it or wait, then try again." });
+          session.prompts.push(value ? { action, value } : { action });
+          if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
+          return send(res, 202, { queued: true });
+        }
+        if (req.method === "POST" && sessionMatch[2] === "/prompt") {
+          const input = await body(req);
+          const text = String(input.text ?? "").trim();
+          const images = input.images ?? [];
+          if (!Array.isArray(images) || images.length > 9 || images.some((image: any) => !imageRef({ type: "image", ...image }))
+            || images.reduce((sum: number, image: any) => sum + image.data.length, 0) > maxImageBase64) return send(res, 400, { error: "invalid or oversized image" });
+          if (!text && !images.length) return send(res, 400, { error: "empty prompt" });
+          // Idempotent send: the phone tags each message with an id and retries with the same id until it gets an answer,
+          // so a retry after a lost reply (timeout, reconnect) is acknowledged without queueing the message twice.
+          const cid = typeof input.cid === "string" && /^[\w-]{8,64}$/.test(input.cid) ? input.cid : "";
+          if (cid) { const seen: string[] = (session as any).cids ??= loadSentIds(session.id, options.phiHome); if (seen.includes(cid)) return send(res, 202, { queued: true, duplicate: true }); seen.push(cid); saveSentIds(session.id, seen, options.phiHome); }
+          const mode = input.mode === "followUp" ? "followUp" : input.mode === "steer" ? "steer" : undefined;
+          // The id travels on to Pi too: the hub's memory of ids is lost when it hands over to a newer process, Pi's is not.
+          session.prompts.push(images.length || mode || cid ? { text: text.slice(0, 100_000), images, ...(mode ? { mode } : {}), ...(cid ? { cid } : {}) } : text.slice(0, 100_000));
+          if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
+          return send(res, 202, { queued: true });
+        }
+      }
+
+      const mediaPut = path.match(/^\/agent\/([^/]+)\/media\/([a-f0-9]{64})$/);
+      if (req.method === "PUT" && mediaPut) {
+        const media = (await body(req)) as RemoteMedia;
+        const ref = imageRef({ type: "image", ...media });
+        if (!ref || ref.id !== mediaPut[2]) return send(res, 400, { error: "invalid image" });
+        const id = decodeURIComponent(mediaPut[1]);
+        let items = mediaBySession.get(id);
+        if (!items) { items = new Map(); mediaBySession.set(id, items); }
+        items.delete(ref.id);
+        items.set(ref.id, { ...ref, data: media.data });
+        while (items.size > 24) items.delete(items.keys().next().value!);
+        return send(res, 200, { ok: true });
+      }
+      const streamPut = path.match(/^\/agent\/([^/]+)\/stream$/);
+      if (req.method === "PUT" && streamPut) {
+        const session = sessions.get(decodeURIComponent(streamPut[1]));
+        if (!session) return send(res, 404, { error: "not registered" });
+        const input = await body(req);
+        session.streaming = typeof input.streaming === "string" && input.streaming ? input.streaming.slice(-12_000) : undefined;
+        session.streamingHtml = session.streaming && typeof input.streamingHtml === "string" ? input.streamingHtml.slice(0, 200_000) : undefined;
+        session.busy = session.busy || !!session.streaming; session.seenAt = Date.now();
+        publish("stream", { id: session.id, streaming: session.streaming ?? "", streamingHtml: session.streamingHtml ?? "" });
+        return send(res, 200, { ok: true });
+      }
+      const agentMatch = path.match(/^\/agent\/([^/]+)(\/next)?$/);
+      if (agentMatch) {
+        const id = decodeURIComponent(agentMatch[1]);
+        if (req.method === "PUT" && !agentMatch[2]) {
+          const snapshot = (await body(req)) as RemoteSnapshot;
+          const old = sessions.get(id);
+          const { prompts: _p, waiter: _w, seenAt: _s, updatedAt: _u, cids: _c, ...extra } = snapshot as any;
+          const next: Registered = {
+            ...extra,
+            id, name: String(snapshot.name || "Pi session"), named: snapshot.named === true, cwd: String(snapshot.cwd || ""), busy: Boolean(snapshot.busy), question: validQuestion((snapshot as any).question), waiting: Math.max(validQuestion((snapshot as any).question) ? 1 : 0, Number(snapshot.waiting) || 0) /* an open question is something waiting for brook (brook 11-17) */, nextLook: Number.isFinite(Number(snapshot.nextLook)) && Number(snapshot.nextLook) > 0 ? Number(snapshot.nextLook) : undefined, progress: typeof (snapshot as any).progress === "string" && (snapshot as any).progress ? String((snapshot as any).progress).slice(0, 40) : undefined,
+            model: snapshot.model, thinking: snapshot.thinking, models: Array.isArray(snapshot.models) ? snapshot.models : undefined, thinkingLevels: Array.isArray(snapshot.thinkingLevels) ? snapshot.thinkingLevels.slice(0, 10) : undefined, modelLabel: typeof snapshot.modelLabel === "string" ? snapshot.modelLabel.slice(0, 120) : undefined,
+            rewinds: Array.isArray(snapshot.rewinds) ? snapshot.rewinds.slice(-40).map((r: any) => ({ id: String(r?.id ?? "").slice(0, 100), text: String(r?.text ?? "").slice(0, 300) })) : undefined,
+            messages: Array.isArray(snapshot.messages) ? snapshot.messages : [], streaming: snapshot.streaming || undefined, streamingHtml: snapshot.streamingHtml || undefined,
+            helpers: cleanHelpers((snapshot as any).helpers), jobList: cleanJobs((snapshot as any).jobList),
+            seenAt: Date.now(), updatedAt: Date.now(), prompts: old?.prompts ?? [], waiter: old?.waiter,
+            // Sent-message ids outlive snapshots, or a phone retry after any update is queued twice.
+            ...((old as any)?.cids ? { cids: (old as any).cids } : {}),
+          };
+          // The screen model's working row is the session's one live line (core/screen-state.ts workingPart), the same text
+          // as `live` in /api/sessions; a snapshot that came without it (an older Mac plugin, a test fixture) gets it here, still on the Mac.
+          const screen: any[] = Array.isArray((next as any).screen) ? (next as any).screen : [];
+          if (!screen.some((r: any) => r?.kind === "working")) (next as any).screen = withWorking(screen, workingPart(next as any));
+          sessions.set(id, next);
+          notifyChanges(old, next);
+          // A session joining can add a "Send to" button to the card.
+          if (!old) for (const p of hubPlugins) p.sessionJoined?.(id);
+          // Phones get a "now at cursor M" nudge and ask for what changed; a heartbeat with nothing new moves nothing.
+          if (advance(id) || !old) publish("sessions", summary());
+          // "fresh": this hub has no images from this session (it restarted, or the session is new here), so the session
+          // must upload them again; otherwise the phone shows "Image unavailable" after a reconnect.
+          return send(res, 200, { ok: true, fresh: !mediaBySession.has(id) });
+        }
+        if (req.method === "DELETE" && !agentMatch[2]) { drop(id); return send(res, 200, { ok: true }); }
+        if (req.method === "GET" && agentMatch[2]) {
+          const session = sessions.get(id);
+          if (!session) return send(res, 404, { error: "not registered" });
+          session.seenAt = Date.now();
+          if (session.prompts.length) return send(res, 200, { prompts: session.prompts.splice(0) });
+          if (url.searchParams.get("wait") === "0") return send(res, 200, { prompts: [] }); // a peek: answer now (tests)
+          session.waiter?.([]);
+          let finished = false;
+          let timer: ReturnType<typeof setTimeout>;
+          const finish = (prompts: (string | RemotePrompt | RemoteAbort | RemoteAction)[]) => {
+            if (finished) return;
+            finished = true;
+            clearTimeout(timer);
+            if (session.waiter === finish) session.waiter = undefined;
+            // The Mac's poll went away (sleep, network change): keep its prompts for the next poll instead of dropping them.
+            if (!res.destroyed && !res.writableEnded) send(res, 200, { prompts });
+            else if (prompts.length) session.prompts.unshift(...prompts);
+          };
+          timer = setTimeout(quietly(() => finish([])), pollMs);
+          session.waiter = finish;
+          res.on("close", quietly(() => finish([])));
+          return;
+        }
+      }
+      send(res, 404, { error: "not found" });
+    } catch (error) {
+      if (!res.headersSent) send(res, error instanceof Error && error.message === "body too large" ? 413 : 400, { error: error instanceof Error ? error.message : String(error) });
+    }
+  })); const term = termProxy({ socket: options.termSocket }); term.sockets(server, async (req, t) => !!(await trustedBy(transports, req)) || sameToken(t, token)); // tab sockets: the same login
+
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(options.port ?? remoteDefaultPort, options.host ?? remoteHost, () => { server.off("error", reject); resolve(); });
+    });
+  } catch (error) {
+    // Another process holds the port: stop what this one already started, or every session keeps the 4u file watchers
+    // and timers of a hub that never ran (brook 11-03: idle sessions re-parsed the 1.5 MB inbox all day).
+    clearInterval(sweep); clearInterval(pinger);
+    for (const p of hubPlugins) try { p.close?.(); } catch {}
+    throw error;
+  }
+  const address = server.address();
+  const port = typeof address === "object" && address ? address.port : options.port ?? remoteDefaultPort;
+  const ottyDeps = options.ottySync?.(port);
+  let syncing = false;
+  // One line per hub start, so ~/.phi/logs/orphan-pi.log shows the sync is running even before any kill.
+  ottyDeps?.log(`${new Date().toISOString()} otty sync started hub pid=${process.pid}`);
+  const ottyTimer = ottyDeps && setInterval(quietly(async () => {
+    if (syncing) return; syncing = true;
+    try {
+      // A session with no Otty pane (4u daemon, a chat started from the phone) lives while it talks to the hub.
+      const r = await ottySyncTick(ottyDeps, [...sessions.keys()], missing, new Set([process.pid]), 60_000, id => Date.now() - (sessions.get(id)?.seenAt ?? 0) < 90_000, id => sessions.get(id)?.name);
+      missing = r.missingSince;
+      const before = JSON.stringify([paneStates, unregistered]);
+      paneStates = r.states; unregistered = r.unregistered;
+      for (const id of r.drop) drop(id);
+      if (JSON.stringify([paneStates, unregistered]) !== before) publish("sessions", summary());
+    } catch {} finally { syncing = false; }
+  }), 30_000);
+  ottyTimer && ottyTimer.unref();
+  return {
+    server,
+    port,
+    close: () => new Promise<void>((resolve) => {
+      clearInterval(sweep); clearInterval(pinger); if (ottyTimer) clearInterval(ottyTimer);
+      for (const p of hubPlugins) p.close?.();
+      for (const timer of heldBack) clearTimeout(timer);
+      for (const session of sessions.values()) session.waiter?.([]);
+      for (const phone of phones) phone.end();
+      server.close(() => resolve());
+      server.closeAllConnections?.();
+    }),
+  };
+}

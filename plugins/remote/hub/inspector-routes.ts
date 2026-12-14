@@ -1,0 +1,39 @@
+// brook 12-13 (inspector PR 3, Otty-like): the inspector's tabs come from ~/.phi/config.json `inspector.tabs`;
+// GET /api/inspector reads them, POST saves them (Settings > Inspector). POST /api/reveal {session, how, path} runs
+// `open -R <path>` (Finder) or `code <path>` (VS Code) on the Mac, only for that session's own cwd; the relay never
+// forwards it (the phone hides those actions).
+import { execFile } from "node:child_process";
+import { quietly } from "../../core/stale.ts";
+import type { HubPlugin } from "../../core/hub-plugin.ts";
+import { readConfig, writeInspectorTabs, type InspectorTab } from "../../core/config.ts";
+
+export type Run = (cmd: string, args: string[]) => void;
+const realRun: Run = (cmd, args) => { execFile(cmd, args, { timeout: 10_000 }, quietly(() => {})); };
+
+export const inspectorRelayAllowed = (path: string, method: string) => path === "/api/inspector" && (method === "GET" || method === "POST");
+
+export const inspectorHub = (opts: { run?: Run } = {}): HubPlugin => ctx => {
+	const run = opts.run ?? realRun;
+	return {
+		route(method, path, body) {
+			if (path === "/api/inspector") {
+				if (method === "GET") return { status: 200, body: { tabs: readConfig().inspector.tabs } };
+				if (method !== "POST") return undefined;
+				return (async () => {
+					const b = await body();
+					try { writeInspectorTabs(b?.tabs as InspectorTab[]); } catch (e) { return { status: 400, body: { error: (e as Error).message } }; }
+					return { status: 200, body: { tabs: readConfig().inspector.tabs } };
+				})();
+			}
+			if (path !== "/api/reveal" || method !== "POST") return undefined;
+			return (async () => {
+				const b = await body(), s = ctx.liveSessions().find(x => x.id === b?.session);
+				if (!s || typeof b?.path !== "string" || b.path !== s.cwd) return { status: 403, body: { error: "only the session's own folder" } };
+				if (b.how === "finder") run("open", ["-R", s.cwd]);
+				else if (b.how === "code") run("code", [s.cwd]);
+				else return { status: 400, body: { error: "how: finder or code" } };
+				return { status: 200, body: { ok: true } };
+			})();
+		},
+	};
+};

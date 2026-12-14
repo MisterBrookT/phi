@@ -1,0 +1,78 @@
+// Deploy the relay Worker (phone page) through the one deploy gate, mlkit's `mk gate --checks phi` (brook 11-03):
+// pre-check the phone path, deploy, then the served-page check, post-check, on failure flip KV `live` back, recheck, alert.
+// The phi checks themselves live in scripts/deploy-gate.mjs (--check --only ...).
+// The domain is served by the router (worker/router/, Worker pix-remote-relay); this script only uploads the slot Workers
+// pix-relay-blue/green and flips KV `live`. Rollback = flip KV back. There is no single-Worker path (brook 11-17 root fix).
+import { spawnSync } from "node:child_process";
+import { mkdirSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { logTiming } from "./test-run.mjs";
+
+const q = s => `'${s.replace(/'/g, `'\\''`)}'`;
+// ---- Blue/green (brook 11-17: "when blue one is okay, then switch ... within 1 seconds") ----
+// After the cutover the domain is served by the router (worker/router/) and the page by two slot Workers. A deploy updates the
+// slot that is NOT live, checks it through the router (?slot=), then flips KV `live`: open pages move their socket over
+// without a gap (the Mac already holds a socket in both slots). Rollback = flip KV back. The router redeploys only when
+// worker/router/ changed; nothing else ever uploads the router.
+const KV_NAMESPACE = "71df97bbc477451b9275c5fe1bc3ed7f";
+/** The relay Worker has no file system, so the installed web pieces (plugins/core/installed-web.ts finds them at run time)
+ *  are written as static imports to a file wrangler bundles in place of `#installed-web` (--alias). -> the source. */
+export const installedWebModule = files => [
+  ...files.map((f, i) => `import { web as w${i} } from ${JSON.stringify(f)};`),
+  `export const installedWeb = [${files.map((_, i) => `w${i}`).join(", ")}];`, "",
+].join("\n");
+const otherSlot = live => live === "blue" ? "green" : "blue";
+export const flipCmd = (relay, slot) => `cd ${q(relay)} && npx wrangler kv key put --namespace-id ${KV_NAMESPACE} live ${slot} --remote`;
+/** The ordered shell steps of a blue/green deploy, and the rollback. `changed` = files of the commit. */
+export function relayPlan({ relay, scripts, live, changed = [], web = "" }) {
+  const target = otherSlot(live);
+  const node = (f, env = "") => `${env}node ${q(join(scripts, f))}`;
+  const up = c => `npx wrangler deploy -c ${c}${web && c.startsWith("slot/") ? ` --alias ${q(`#installed-web:${web}`)}` : ""}`;
+  const retry = c => `(${up(c)} || (sleep 5 && ${up(c)}) || (sleep 10 && ${up(c)}))`;
+  const steps = [];
+  if (changed.some(f => f.startsWith("plugins/remote/transports/cloudflare/worker/router/"))) steps.push({ name: "router", cmd: `cd ${q(relay)} && ${retry("router/wrangler.jsonc")}` });
+  steps.push({ name: `deploy ${target}`, cmd: `cd ${q(relay)} && ${retry(`slot/wrangler.${target}.jsonc`)} 2>&1 | tee ${q(join(homedir(), ".phi/relay-deploy.out"))}; test \${PIPESTATUS[0]} -eq 0` });
+  steps.push({ name: `check ${target}`, cmd: `${node("relay-served.mjs", `PHI_RELAY_SLOT=${target} `)} && ${node("deploy-gate.mjs", `PHI_RELAY_SLOT=${target} `)} --check --only 'phone -> relay -> Mac'` });
+  steps.push({ name: `flip to ${target}`, cmd: flipCmd(relay, target) });
+  steps.push({ name: "served page", cmd: node("relay-served.mjs") });
+  return { target, steps, rollback: flipCmd(relay, live) };
+}
+/** mk gate runs phi's checks from PHI_DIR: the tree being deployed (a release folder with its own node_modules), never the
+ *  checkout. brook 12-12: the gate ran them from ~/workspace/tools/phi, whose node_modules lacked the release's new
+ *  dependency (@zerodice0/ghostty-web): MODULE_NOT_FOUND, and the relay deploy was blocked. */
+export const gateEnv = (scripts, env = process.env) => ({ ...env, PHI_DIR: join(scripts, "..") });
+/** Live slot from the router, or undefined when /slots cannot be read. */
+export async function readLive(origin, fetcher = fetch) {
+  if (!origin) return undefined;
+  try { const r = await fetcher(origin.replace(/\/$/, "") + "/slots", { cache: "no-store", signal: AbortSignal.timeout(8000) }); if (!r.ok) return undefined; const v = await r.json(); return v?.live === "blue" || v?.live === "green" ? v.live : undefined; } catch { return undefined; }
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  const relay = new URL("../plugins/remote/transports/cloudflare/worker/", import.meta.url).pathname, scripts = new URL("./", import.meta.url).pathname;
+  const log = m => console.log(`[relay deploy] ${m}`);
+  const { cloudflareOrigin } = await import("../plugins/remote/transports/cloudflare/index.ts");
+  const origin = cloudflareOrigin();
+  const live = await readLive(origin);
+  // Unreadable /slots (network blip, slow edge): stop, nothing changed. There is no fallback deploy.
+  if (!live) { log(`could not read the live slot from ${origin || "(no origin)"}/slots; not deploying, nothing changed. Retry.`); process.exit(1); }
+  if (live) {
+    // release --follow runs this from a release folder (no .git) and passes the files changed since the last release.
+    const changed = process.env.PHI_RELAY_CHANGED != null ? process.env.PHI_RELAY_CHANGED.split("\n").filter(Boolean) : spawnSync("git", ["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
+    const { pluginFiles } = await import("../plugins/core/installed.ts");
+    const web = join(relay, ".wrangler/installed-web.ts");
+    mkdirSync(join(relay, ".wrangler"), { recursive: true }); writeFileSync(web, installedWebModule(pluginFiles("web.ts")));
+    const plan = relayPlan({ relay, scripts, live, changed, web });
+    log(`live slot ${live}; deploying ${plan.target}: ${plan.steps.map(s => s.name).join(" -> ")}; rollback = flip back to ${live}`);
+    mkdirSync(join(homedir(), ".phi"), { recursive: true });
+    const deploy = plan.steps.map(s => `echo '[relay deploy] ${s.name}' && ${s.cmd}`).join(" && ") + (process.env.PHI_DEPLOY_DRILL === "1" ? " && false" : "");
+    const mk = process.env.PHI_MK ?? join(homedir(), "workspace/tools/mlkit/mk");
+    const t0 = Date.now();
+    const r = spawnSync(mk, ["gate", "--checks", "phi", "--", `bash -c ${q(deploy)}`, "--rollback", plan.rollback], { stdio: "inherit", env: gateEnv(scripts) });
+    if (r.error) log(`could not run ${mk}: ${r.error.message}. Not deployed; the commit is kept.`);
+    logTiming([{ name: "deploy relay", ms: Date.now() - t0, ok: r.status === 0 }]);
+    log(`${r.status === 0 ? `deployed, ${plan.target} is live` : "NOT deployed (live slot unchanged or flipped back)"} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+    process.exit(r.status ?? 1);
+  }
+}
+

@@ -1,0 +1,176 @@
+#!/usr/bin/env node
+// brook 2026-12-12 ("a release must never break my running sessions again"): a release reloaded running sessions in place
+// and they lost their extensions (#270). Before a candidate goes live, this starts a real pi in tmux on the CURRENT live
+// release, starts a background job in it (the background tool, called by a fake model), then flips a scratch live link
+// to the candidate and reloads the session the way autoreload does with a job running (/rc reload = in place). It must
+// keep every tool it had (each extension that loaded before is still loaded) and PUT to the test hub after the reload.
+//   node scripts/upgrade-check.mjs --from <live release dir> --to <candidate dir>
+// Hermetic: scratch HOME, PHI_HOME, PHI_RELEASE_HOME and Pi agent dir; a fake hub on a spare port (never 8787); its own
+// tmux socket. Exit 0 = the upgrade keeps the session whole; else one FAIL line per break (release.mjs logs the first).
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { createServer } from "node:http";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repo = dirname(dirname(fileURLToPath(import.meta.url)));
+const piCli = dir => join(dir, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
+
+/** A fake hub that records each session PUT, and a fake model: a background-tool call that starts a long job, then an answer. */
+async function fakeServers(servers) {
+	const puts = [];
+	const hub = createServer((req, res) => { req.resume(); req.on("end", () => {
+		if (req.method === "PUT" && /^\/agent\/[^/]+$/.test(req.url)) puts.push(Date.now());
+		if (/\/next/.test(req.url)) return setTimeout(() => { res.writeHead(200, { "content-type": "application/json" }); res.end('{"prompts":[]}'); }, 1_000);
+		res.writeHead(200, { "content-type": "application/json" }); res.end(req.url.startsWith("/api/sessions") ? "[]" : '{"ok":true}');
+	}); });
+	// Answer by request content, not order: other model calls (titles, summaries) may come first and must not eat the tool call.
+	const served = { requests: 0, toolCall: false };
+	const model = createServer((req, res) => { served.requests++; let body = ""; req.on("data", d => { body += d; }); req.on("end", () => {
+		let msgs = [], tools = [];
+		try { ({ messages: msgs = [], tools = [] } = JSON.parse(body)); } catch {}
+		const last = msgs.at(-1), wantsJob = last?.role === "user" && JSON.stringify(last.content).includes("start a long background job")
+			&& tools.some(t => t.function?.name === "background");
+		res.writeHead(200, { "content-type": "text/event-stream" });
+		const chunk = (delta, finish_reason = null) => res.write(`data: ${JSON.stringify({ id: "up", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
+		if (wantsJob) { served.toolCall = true; chunk({ role: "assistant", tool_calls: [{ index: 0, id: "call_bg", type: "function", function: { name: "background", arguments: JSON.stringify({ action: "start", command: "sleep 600" }) } }] }); chunk({}, "tool_calls"); }
+		else { chunk({ role: "assistant", content: last?.role === "tool" ? "job started" : "ok" }); chunk({}, "stop"); }
+		res.end("data: [DONE]\n\n");
+	}); });
+	for (const s of [hub, model]) { await new Promise(ok => s.listen(0, "127.0.0.1", ok)); servers.push(s); }
+	return { hub, model, puts, served };
+}
+
+/** Scratch HOME with Pi settings that load the release packages behind `live` (the base, and personal/ when present), a
+ *  probe extension (tool list at each session_start, tool ends, idles -> probeOut), and the pi launcher script. */
+function scratchPi({ scratch, from, live, port, modelPort }) {
+	const home = join(scratch, "home"), agent = join(home, ".pi/agent"), probeOut = join(scratch, "probe.jsonl");
+	mkdirSync(join(agent, "phi-remote"), { recursive: true }); mkdirSync(join(home, ".phi"), { recursive: true });
+	writeFileSync(join(agent, "phi-remote/token"), "u".repeat(32), { mode: 0o600 });
+	writeFileSync(join(home, ".phi/knobs.json"), JSON.stringify({ "health.evening": "07:00-07:00" }));
+	writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { faux: { baseUrl: `http://127.0.0.1:${modelPort}/v1`, api: "openai-completions", apiKey: "upgrade", models: [{ id: "m" }] } } }));
+	const packages = [live, ...(existsSync(join(from, "personal/package.json")) ? [join(live, "personal")] : [])];
+	writeFileSync(join(agent, "settings.json"), JSON.stringify({ packages, quietStartup: true, radiusIntroShown: true, lastChangelogVersion: "999.0.0", defaultProvider: "faux", defaultModel: "m", compaction: { enabled: false } }));
+	const probe = join(scratch, "probe.mjs");
+	writeFileSync(probe, `import { appendFileSync } from "node:fs";
+export default function (pi) {
+	const w = o => appendFileSync(${JSON.stringify(probeOut)}, JSON.stringify({ t: Date.now(), ...o }) + "\\n");
+	pi.on("session_start", e => { const all = pi.getAllTools(); w({ ev: "start", reason: e.reason, tools: all.map(t => t.name), src: Object.fromEntries(all.map(t => [t.name, t.sourceInfo?.path ?? ""])) }); });
+	pi.on("tool_execution_end", e => w({ ev: "tool", name: e.toolName, error: !!e.isError }));
+	pi.on("agent_end", () => w({ ev: "idle" }));
+}
+`);
+	const env = { HOME: home, PI_CODING_AGENT_DIR: agent, PHI_HOME: join(home, ".phi"), PHI_RELEASE_HOME: scratch, PHI_PROACTIVE_DIR: join(home, "proactive"),
+		PHI_CHAT_OFF: "1", PHI_REMOTE_AUTOSTART: "1", PHI_REMOTE_PORT: String(port), PI_OFFLINE: "1",
+		// tmux hands pi the caller's env (launchd: http_proxy=127.0.0.1:7897); the fake model and hub are local, never proxied.
+		NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", PATH: process.env.PATH ?? "", TERM: "xterm-256color",
+		PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(process.env.HOME ?? "", "Library/Caches/ms-playwright") };
+	const cli = existsSync(piCli(from)) ? piCli(from) : piCli(repo);
+	const launcher = join(scratch, "pi.sh");
+	writeFileSync(launcher, `${Object.entries(env).map(([k, v]) => `export ${k}=${q(v)}`).join("\n")}\ncd ${q(home)}\nexec ${q(process.execPath)} ${q(cli)} --model faux/m -e ${q(probe)} 2>${q(join(scratch, "pi.err"))}\n`);
+	const events = () => { try { return readFileSync(probeOut, "utf8").trim().split("\n").filter(Boolean).map(l => JSON.parse(l)); } catch { return []; } };
+	return { launcher, events };
+}
+const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+/** Tools the session had before the reload and lacks after it. A tool whose source file is gone from the candidate was
+ *  removed on purpose (brook 12-12: #284 removed pi_docs and every later release was refused); one whose file is still
+ *  there failed to load (#270), and counts. `before`/`after` = probe start events {tools, src: name -> file}. */
+export function lostTools(before, after, { roots, to, exists = existsSync }) {
+	const real = p => { try { return realpathSync(p); } catch { return p; } };
+	const dirs = [...new Set(roots.flatMap(r => [r, real(r)]))].map(r => r.replace(/\/$/, "") + "/");
+	return before.tools.filter(t => !after.tools.includes(t)).filter(t => {
+		const file = before.src?.[t], root = file && dirs.find(r => file.startsWith(r));
+		return !root || exists(join(to, file.slice(root.length)));
+	});
+}
+
+/** On failure: the screen, pi.err's tail, the kept scratch dir; -> why the check itself broke, if it did (else undefined). */
+function report({ tmux, scratch, served, broke, log }) {
+	const pane = tmux("capture-pane", "-p", "-t", "up").stdout?.trim().split("\n").filter(Boolean).slice(-8).join("\n    ");
+	if (pane) log(`screen:\n    ${pane}`);
+	try { const err = readFileSync(join(scratch, "pi.err"), "utf8").trim(); if (err) log(`pi.err tail:\n    ${err.slice(-1500).split("\n").join("\n    ")}`); } catch {}
+	log(`scratch kept: ${scratch}`);
+	if (!served || served.toolCall || !broke.some(b => b.startsWith("a background job runs"))) return undefined;
+	return served.requests ? "the fake model never got the background-tool request" : "pi never reached the fake model";
+}
+
+/** Run the check; -> { ok, broke: string[], broken?: string }. `broken` = the check itself failed (pi never reached the
+ *  fake model, or the model never got the tool request): that says nothing about the candidate. */
+export async function upgradeCheck({ from, to, budgetMs = 90_000, log = m => console.log(`[upgrade-check] ${m}`) }) {
+	const scratch = mkdtempSync(join(tmpdir(), "phi-upgrade-")), broke = [], t0 = Date.now();
+	const socket = `phi-upgrade-${process.pid}-${Date.now()}`;
+	const tmux = (...a) => spawnSync("tmux", ["-L", socket, ...a], { encoding: "utf8" });
+	const servers = [];
+	let served, broken;
+	try {
+		// The scratch live link points at a releases/<id> folder (autoreload follows it only from a release path).
+		const rel = join(scratch, "releases");
+		mkdirSync(rel, { recursive: true });
+		symlinkSync(from, join(rel, "from")); symlinkSync(to, join(rel, "to"));
+		const live = join(scratch, "live");
+		symlinkSync(join(rel, "from"), live);
+
+		const { hub, model, puts, served: sv } = await fakeServers(servers);
+		served = sv; const port = hub.address().port;
+
+		const { launcher, events } = scratchPi({ scratch, from, live, port, modelPort: model.address().port });
+		const until = async (cond, what) => {
+			for (;;) {
+				const v = cond(); if (v) return v;
+				if (Date.now() - t0 > budgetMs) throw Error(`timed out: ${what}`);
+				if (tmux("has-session", "-t", "up").status !== 0) throw Error(`pi exited while waiting for ${what}`);
+				await new Promise(r => setTimeout(r, 150));
+			}
+		};
+		// A slash command opens the completion list; its first Enter may only pick the entry, so Enter goes once more.
+		const send = async text => { tmux("send-keys", "-t", "up", "-l", text); await new Promise(r => setTimeout(r, 400)); tmux("send-keys", "-t", "up", "Enter"); if (text.startsWith("/")) { await new Promise(r => setTimeout(r, 400)); tmux("send-keys", "-t", "up", "Enter"); } };
+		const step = async (name, fn) => { try { const v = await fn(); log(`ok   ${name}`); return v ?? true; } catch (e) { broke.push(`${name}: ${e.message}`); log(`FAIL ${name}: ${e.message}`); return undefined; } };
+
+		if (tmux("new-session", "-d", "-s", "up", "-x", "160", "-y", "45", `sh ${q(launcher)}`).status !== 0) throw Error("tmux would not start");
+		tmux("set-option", "-t", "up", "remain-on-exit", "off");
+		const before = await step("pi starts on the live release", () => until(() => events().find(e => e.ev === "start" && e.tools), "session start"));
+		const job = before && await step("a background job runs", async () => {
+			await new Promise(r => setTimeout(r, 500)); // the editor takes keys once the first frame is up
+			await send("start a long background job");
+			const e = await until(() => events().find(e => e.ev === "tool" && e.name === "background"), "the background tool call");
+			if (e.error) throw Error("the background tool failed");
+			await until(() => events().some(e => e.ev === "idle"), "the turn to end");
+		});
+		const after = job && await step("the session reloads in place onto the candidate", async () => {
+			const flipTmp = `${live}.tmp`; symlinkSync(join(rel, "to"), flipTmp); renameSync(flipTmp, live);
+			await new Promise(r => setTimeout(r, 300));
+			await send("/rc reload");
+			return until(() => events().find(e => e.ev === "start" && e.reason === "reload"), "session_start after /rc reload");
+		});
+		if (after) {
+			const reloadedAt = after.t;
+			await step("every extension that loaded before is still loaded", () => {
+				const lost = lostTools(before, after, { roots: [live, join(rel, "from"), from], to });
+				if (lost.length) throw Error(`tools gone after the upgrade: ${lost.join(", ")}`);
+			});
+			await step("the session PUTs to the hub after the reload", () => until(() => puts.some(t => t >= reloadedAt), "a PUT after the reload"));
+		}
+		if (broke.length) broken = report({ tmux, scratch, served, broke, log });
+	} catch (e) {
+		broke.push(e.message); log(`FAIL ${e.message}`);
+	} finally {
+		tmux("kill-server");
+		for (const s of servers) s.close();
+		// pi may still be writing as tmux dies (ENOTEMPTY); a cleanup error says nothing about the candidate.
+		if (!broke.length) try { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { log(`scratch not removed: ${e.code ?? e.message}`); }
+	}
+	return { ok: !broke.length, broke, ...(broken ? { broken } : {}) };
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+	const arg = n => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
+	const from = arg("--from"), to = arg("--to");
+	if (!from || !to) { console.error("usage: upgrade-check.mjs --from <live release> --to <candidate>"); process.exit(2); }
+	const t0 = Date.now(), { ok, broke, broken } = await upgradeCheck({ from, to });
+	if (broken) { console.error(`[upgrade-check] BROKEN: ${broken} (${broke.join("; ")})`); process.exit(3); }
+	if (!ok) { console.error(`[upgrade-check] FAIL: ${broke.join("; ")}`); process.exit(1); }
+	console.log(`[upgrade-check] passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
+	process.exit(0);
+}

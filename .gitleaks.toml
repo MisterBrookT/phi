@@ -1,0 +1,13 @@
+# gitleaks config (brook 12-09, prepare for public): the default rules, plus the values below that are public by design.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "public values, not secrets"
+regexes = [
+  '''9d1c250a-e61b-44d9-88ed-5944d1962f5e''',           # Claude Code's public OAuth client id
+  '''Ctrl\+Shift\+Key[A-Z]''',                           # keymap strings
+  '''interleaved-thinking-2025-05-14''',                 # an Anthropic beta header name
+  '''simulator-demo-token-not-production''',             # demo token in the simulator script
+  '''BTBZMqHH6r4Tts7J_aSIgg''',                          # RFC 8291 Web Push test vector
+]

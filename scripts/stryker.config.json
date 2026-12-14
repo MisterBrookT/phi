@@ -1,0 +1,22 @@
+{
+  "$comment": "brook 11-27 (test audit step 8): mutation testing on the pure modules, nightly (scripts/nightly.mjs), score only, no gate. Run by hand: npx stryker run scripts/stryker.config.json",
+  "mutate": [
+    "plugins/core/screen-state.ts",
+    "plugins/core/live-session.ts"
+  ],
+  "testRunner": "command",
+  "commandRunner": {
+    "command": "node --test tests/core/flow-screen-behaviour.test.mjs tests/core/flow-talk-queue-screens.test.mjs"
+  },
+  "reporters": [
+    "json",
+    "clear-text"
+  ],
+  "jsonReporter": {
+    "fileName": ".ratchet/mutation.json"
+  },
+  "tempDirName": ".stryker-tmp",
+  "concurrency": 4,
+  "timeoutMS": 60000,
+  "symlinkNodeModules": true
+}

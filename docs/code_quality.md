@@ -1,0 +1,62 @@
+# Code quality
+
+How Phi stays simple and how we know it works.
+
+## Rules
+
+Adapted from hub [skills/code/testing.md](https://github.com/MisterBrookT/my-agent-config/blob/main/skills/code/testing.md). A rule exists because a bug happened; `manual (review)` means no incident on record.
+
+| Rule | Why (incident) | Check |
+|---|---|---|
+| Every rule here names its incident and its check; every check file named here exists | manual (review) | `tests/flow-code-quality.test.mjs` |
+| A plugin imports only itself, `core/` and `account/` (a lazy `import()` is allowed); core holds only what 2+ plugins use | 9 single-user files had piled up in core (8cab3f2c); cross-plugin imports kept plugins from loading alone (158ec69a) | dependency-cruiser (`.dependency-cruiser.cjs`), `tests/flow-depcruise.test.mjs` |
+| One writer per data file | the 4u inbox had two writers; migrateFlat rewrote it (384da714) | `tests/flow-one-owner.test.mjs` + `tests/one-owner.json` |
+| Every plugin loads alone | a plugin switched off in `pi config` broke another (158ec69a) | `tests/flow-plugins-standalone.test.mjs` |
+| No patches on node_modules | patched upstream packages broke on upgrade; now owned in the plugin that uses it (209abd02) | `tests/core/flow-no-patches.test.mjs` |
+| Tests are hermetic: no network but loopback, no real Keychain | a test read the real Claude keychain (#60) | `tests/scripts/flow-hermetic.test.mjs` (`tests/helpers/hermetic.mjs`) |
+| Tests run without the caller's `PI_SUBAGENT_*` env | a subagent parent id made routing count every test request as that seat (a830a14f, 3b9c7156) | `tests/scripts/test-run.test.mjs` |
+| Wait for the real condition, never a fixed sleep; the count only goes down | 224 fixed waits, flaky browser files (5eb3087b) | `tests/core/flow-no-fixed-waits.test.mjs` |
+| Every file at most 500 code lines (blank and comment lines not counted; packages/ and tests/ too); files already over it may only shrink | agents could not read and diagnose 8k-line files (the pi-subagents backend executor, now in `phi-personal:plugins/subagents/backend`, at 7.8k code lines, brook 12-05) | ESLint `max-lines` in `eslint.config.mjs` (new files), baseline `eslint-suppressions.json` + `tests/file-size-baseline.json` (`scripts/file-size.mjs`: a listed file may not grow; the nightly lowers the numbers), `tests/scripts/file-size.test.mjs` |
+| Complexity only goes down: no new function over complexity 15; old ones stay in the baseline until fixed | manual (review) | ESLint `complexity` in `eslint.config.mjs`, baseline `eslint-suppressions.json`, `tests/flow-eslint.test.mjs` |
+| No middle dot '·' in user-visible strings | brook 10-28, 11-09 sweep (4u 6c61e940) | ESLint `no-restricted-syntax` in `eslint.config.mjs`, `tests/flow-eslint.test.mjs` |
+| Coverage and test count only go up; skips and known failures listed with reasons | manual (review) | `npm run ratchet`, `tests/ratchet.json` |
+| A new or changed test fails on the merge base | PRs bounced on CI 12+ times; workers kept base copies (phi-bare, phi-stable) to pre-check | `tests/scripts/flow-dev-loop.test.mjs` (commit hook, `--base-check`), `tests/scripts/test-run.test.mjs` (`failsOnBase`) |
+| The full suite runs only in the nightly job; the commit hook (= `npm run check`) runs the commit tests nearest the change | workers spent 34% of 20 h running full suites locally and queued 25-30 min on a run lock (12-02) | `tests/scripts/nightly.test.mjs` (guard), `tests/scripts/flow-dev-loop.test.mjs` |
+| Red means red: the gate never reruns; flaky twice in 7 days is quarantined | flaky files passed on rerun and hid real breaks (ec7c0f8e) | `tests/scripts/test-run.test.mjs`, `tests/quarantine.json` |
+| Tests mirror the code: `plugins/<p>/<module>.ts` is tested in `tests/<p>/<module>.test.mjs`; cross-module tests are `tests/<p>/flow-<name>.test.mjs`; shared data in `tests/fixtures/`. No dates or feature names in test file names | tests named by date and feature could not be found from the code (b30becc6) | `tests/flow-tests-layout.test.mjs` (unmapped files in `tests/tests-layout.json`; the list only shrinks) |
+| A package (phi-personal) runs the same four checks from its pinned base: `node node_modules/@brooktang/pi-x/scripts/checks.mjs` (eslint, file-size, knip, types on its own files and baselines) | brook 12-10 repo split | `scripts/checks.mjs` |
+| No dead code: no new unused file, export, type or dependency | 170 un-exported helpers and dead exports removed by hand (brook 11-20) | knip (`knip.json`), `tests/flow-knip.test.mjs` + baseline `tests/knip-baseline.json` (only shrinks) |
+| Relay deploys only from main | a worker commit on a worktree branch went live (844b33b7) | `tests/scripts/flow-safety-hooks.test.mjs` |
+| A real Pi session still starts (chain smoke) | helpers crashed on Pi 1.5 while a tool-exists check passed (598448e) | `scripts/smoke-session.mjs`, `tests/scripts/flow-safety-hooks.test.mjs` |
+
+## Tests
+
+The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live in code (`BUDGET` in `scripts/test-run.mjs`, `tests/tiers.json`, `tests/quarantine.json`, `tests/ratchet.json`). Tags: `// @area <area> @speed <commit|pr|nightly>`, plus `@deploy`, `@mac` (CI skips), `@real` (nightly only), `@passes-on-base <reason>`. Hermetic preload: `tests/helpers/hermetic.mjs`. Docs can't rot: `tests/flow-docs-paths.test.mjs` fails on any repo path or `npm run` script named in AGENTS.md, docs/ or a plugin README that does not exist.
+
+| Command | When |
+|---|---|
+| `node --test tests/<file>.test.mjs` | While developing |
+| `npm run check` | The pre-commit hook: ESLint on the changed files, the commit files nearest the change, `--base-check` |
+| `node scripts/test-run.mjs --area <x>` | One area's commit + pr files |
+| `npm test` | Every commit-tier test (`--tier commit`) |
+| `npm run ratchet` | Full suite with coverage; nightly launchd job only |
+
+## Runs
+
+| Run | Where | Budget | Runs |
+|---|---|---|---|
+| commit | `scripts/git-hooks/pre-commit` = `npm run check` | 10 s (over = warning) | Lint of the changed files, the commit files that import or name a changed file, `--base-check`; one line with the total and slowest part (skip once `PHI_SKIP_PRECOMMIT=1`) |
+| pr | `.github/workflows/pr.yml`, DGX runner, the one required check `test (locked)` (ruleset `main`) | 5 min | `test-run.mjs --tier pr --no-browser --ci` (budget, tiers drift, report), page browser tests (every chromium test of `@area ui-phone`, `relay/pins`) when a page input changed, `--base-check`, chain smoke `scripts/smoke-session.mjs` |
+| nightly | `scripts/nightly.mjs` (launchd `dev.brook.phi-nightly`, 04:00) | 60 min | Fresh worktree at origin/main; latest pi; every tier incl. `@mac`, coverage ratchet, Stryker, flake quarantine |
+
+Deploy checks (no tiers): release = `scripts/release.mjs --follow` (launchd `dev.brook.phi-release`, every 2 min; relay through `mk gate --checks phi`); live = none yet (gap: the chain smoke against live is not scheduled). Other hooks: `post-commit` (`scripts/deploy-commit.mjs`) deploys the relay when its inputs change; `post-merge` runs `scripts/smoke-session.mjs`.
+
+## Resource use
+
+- **Priority:** each runner yields itself (`scripts/test-run.mjs` yieldToHub: nice 15; no `taskpolicy -b`, it pins work to efficiency cores even on an idle Mac); the hub raises itself (`hub-service.ts` hubPriorityArgs). No phi-wide hook on agent commands.
+
+## Seeing the health
+
+- `npm run doctor`: one line per part (hub, relay, daemon, Pi version, last ratchet, top hotspots), under 3 s.
+- `npm run lint`: ESLint (complexity, middot) against the baseline. Doctor's hotspots = baselined findings × churn per file, not a gate.
+- `npm run agents -- <name>`: where a session's time went, from the event log.

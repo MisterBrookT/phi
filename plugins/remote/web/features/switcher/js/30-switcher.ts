@@ -1,0 +1,68 @@
+// Phone page script, verbatim, in page order (split, brook 11-10).
+export default String.raw`function paintSwitcher(){$('switcherList').innerHTML=switcherItems.map((x,i)=>x.kind==='new'?'<div class="switch-row new" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'">'+svgIcon('<path d="M10 4.5v11M4.5 10h11"/>')+'<span class="switch-main"><b>New session…</b><small>Start Pi in a folder</small></span></div>':'<div class="switch-row'+(x.s.id===active?' current':'')+'" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'"><span class="switch-main"><b>'+esc(x.s.name)+'</b><small>'+esc(shortPath(x.s.cwd))+'</small></span>'+(x.s.id===active?'<span class="switch-tag">Current</span>':'')+sessionState(x.s)+'</div>').join('');
+$('switcherInput').setAttribute('aria-activedescendant','sw'+switcherIndex);$('sw'+switcherIndex)?.scrollIntoView({block:'nearest'})}
+function showSwitcher(open){if(open===!$('switcher').hidden)return;if(open){switcherReturn=document.activeElement;setDrawer(false);setFiles(false);showActions(false);showModel(false);$('switcher').hidden=false;$('switcherShade').hidden=false;$('switcherInput').value='';renderSwitcher();$('switcherInput').focus()}
+else{$('switcher').hidden=true;$('switcherShade').hidden=true;const back=switcherReturn;switcherReturn=null;if(back&&back!==document.body&&document.contains(back)&&!back.closest('#switcher'))back.focus({preventScroll:true});else if(kbd)readHere()}}
+function pickSwitcher(i){const x=switcherItems[i];if(!x)return;const wasTyping=switcherReturn===$('input');showSwitcher(false);if(x.kind==='new'){folders('');soon(()=>{if(!$('sheet').hidden)focusIn($('sheet'))});return}
+if(x.s.id!==active)void open(x.s.id).then(()=>{/* a switch that finishes after the switcher reopened must not steal its focus (check 11-10) */if(!$('switcher').hidden)return;if(wasTyping)$('input').focus({preventScroll:true});else if(kbd)readHere()})}
+$('switcherInput').oninput=renderSwitcher;
+$('switcherInput').onkeydown=e=>{if(e.isComposing||e.keyCode===229&&e.key!=='Enter')return;const n=switcherItems.length;
+if(e.key==='ArrowDown'||keyIs(e,'listDown')){e.preventDefault();switcherIndex=(switcherIndex+1)%n;paintSwitcher()}
+else if(e.key==='ArrowUp'||keyIs(e,'listUp')){e.preventDefault();switcherIndex=(switcherIndex-1+n)%n;paintSwitcher()}
+else if(e.key==='Enter'){e.preventDefault();e.stopPropagation();pickSwitcher(switcherIndex)}
+else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();showSwitcher(false)}};
+$('switcherInput').addEventListener('beforeinput',e=>{if(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph'){e.preventDefault();pickSwitcher(switcherIndex)}});
+$('switcherList').onclick=e=>{const r=e.target.closest('[data-i]');if(r)pickSwitcher(Number(r.dataset.i))};
+$('switcherShade').onclick=()=>showSwitcher(false);
+// ⌘, on window, capture phase, first of all key handlers; iPadOS hardware keyboards may report only keyCode 188.
+keyRun.settings=()=>{if(!$('sheet').hidden&&$('sheet').classList.contains('appearance-sheet'))sheet('');else showAppearance()};
+keyRun.openQuickly=()=>showSwitcher($('switcher').hidden);
+function keyHelp(){sheet('Keyboard','<div class="key-help">'+keyEntries().filter(x=>x.scope!=='reserved'||['newline','escape','pageKeys'].includes(x.id)).map(x=>'<p><kbd>'+esc((x.scope==='global'?[keyShown(x)]:x.keys).map(keyText).join(' '))+'</kbd><span>'+esc(x.help)+'</span></p>').join('')+'</div>')}
+document.addEventListener('keydown',e=>{
+if(['Escape','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Tab','PageUp','PageDown'].includes(e.key)||e.metaKey||e.ctrlKey||(document.activeElement===$('input')&&e.keyCode!==229&&hardwareKeyboard()))markKeyboard(true);
+const mod=e.metaKey||e.ctrlKey;
+let typing=document.activeElement?.closest?.('textarea,input');
+const panel=openPanel();
+if(panel&&typing&&!panel.contains(typing)&&!mod&&!e.altKey&&!e.isComposing&&['ArrowDown','ArrowUp','ArrowLeft','ArrowRight','Enter'].includes(e.key)){typing.blur();typing=null;markKeyboard(true);{e.preventDefault();focusIn(panel,panel===$('filesPanel')?'.file-row':panel===document.querySelector('aside.list')?'.row-wrap.on [data-id]':'[aria-checked="true"]');return}}
+if(panel&&!typing&&!mod&&!e.altKey){
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();moveFocus(panel,e.key==='ArrowDown'?1:-1);return}
+  if(panel===$('filesPanel')&&(e.key==='ArrowLeft'||e.key==='Backspace')){const up=$('fileCrumbs').querySelector('.crumb-up');if(up){e.preventDefault();up.click()}return}
+  if(e.key==='ArrowRight'&&document.activeElement?.dataset?.kind==='folder'){e.preventDefault();document.activeElement.click();return}
+  if(panel===$('filesPanel')&&keyMatch(e,'read')==='readFiles'){e.preventDefault();setFiles(false);readHere();return}
+  if(panel===document.querySelector('aside.list')&&keyMatch(e,'read')==='readSessions'){e.preventDefault();setDrawer(false);readHere();return}
+  return}
+if(scrollKey(e))return;
+if(typing||mod||e.altKey||e.isComposing)return;
+const onButton=document.activeElement&&document.activeElement!==document.body&&document.activeElement.closest('button,a,summary,details');
+// iPad/Mac: like Pi, any printable key types straight into the message box (no Enter or i first).
+if(wide()&&e.key.length===1&&!onButton&&$('sheet').hidden&&$('imageViewer').hidden){e.preventDefault();const ta=$('input');ta.focus({preventScroll:true});ta.setRangeText(e.key,ta.selectionStart,ta.selectionEnd,'end');ta.dispatchEvent(new Event('input',{bubbles:true}));return}
+const k=keyMatch(e,'read');
+const act={
+  readType:keyCode(e)==='Enter'&&onButton?null:()=>{$('input').focus()},
+  readSwitch:()=>showSwitcher(true),
+  readSessions:()=>{setDrawer(true);soon(()=>focusIn(document.querySelector('aside.list'),'.row-wrap.on [data-id]'))},
+  readFiles:()=>{setFiles(true);soon(()=>focusIn($('filesPanel'),'.file-row'))},
+  readModel:()=>{if(!current)return;showModel(true);soon(()=>focusIn($('modelSheet'),'[aria-checked="true"]'))},
+  // iPad/Mac: like Pi, typing never opens the + menu, uploads or voice (paste with ⌘V instead).
+  readAdd:wide()?null:()=>{showActions(true);soon(()=>focusIn($('actions')))},
+  readAttach:wide()?null:()=>$('file').click(),
+  readVoice:wide()?null:()=>{if(typeof toggleVoice==='function'&&Speech)toggleVoice()},
+  readNew:()=>{$('newSession').click();soon(()=>{if(!$('sheet').hidden)focusIn($('sheet'))})},
+  readEdit:()=>{if(!$('fileView').hidden&&!$('editFile').hidden)$('editFile').click()},
+  readHelp:()=>keyHelp(),
+}[k];
+if(act&&$('fileView').hidden===false&&!['readEdit','readHelp','readType'].includes(k))return;
+if(act){e.preventDefault();act()}});
+// Keyboard shortcuts for a Bluetooth keyboard: ⌘/Ctrl+. stops Pi, ⌥↑/⌥↓ switches session, / focuses the message box.
+document.addEventListener('keydown',e=>{const mod=e.metaKey||e.ctrlKey,typing=e.target.closest?.('textarea,input');
+if(!typing&&!mod&&!e.altKey&&keyCode(e)==='Slash'&&!e.shiftKey&&$('sheet').hidden){e.preventDefault();$('input').focus()}});
+keyRun.stop=()=>{if(!current?.busy)return false;$('stop').click()};
+keyRun.save=()=>{if(!editor)return false;void saveEdit()};
+/* Pi's model keys (Pi in Otty): Ctrl+P next model, Shift+Ctrl+P previous. Only from the chat itself (composer or page), never the browser's Print. */
+keyRun.nextModel=e=>{const typing=e.target.closest?.('textarea,input');if(!current||!$('sheet').hidden||typing&&e.target.id!=='input')return false;cycleModelKey(e.shiftKey?'backward':'forward')};
+keyRun.voice=()=>{if(!Speech||wide())return false;toggleVoice()};
+/* While typing: Ctrl+U attaches a photo (Ctrl+letters that move the cursor in Apple text fields stay untouched). */
+keyRun.attach=()=>{if(wide())return false;(editor&&!$('insertImage').hidden?$('insertImage'):$('file')).click()};
+function stepSession(up){if(sessions.length<2)return false;const order=orderedSessions(sessions),i=order.findIndex(s=>s.id===active),next=order[(i+(up?order.length-1:1))%order.length];if(next)void open(next.id).then(()=>$('input').focus())}
+keyRun.prevTab=()=>stepSession(true);keyRun.nextTab=()=>stepSession(false);
+`;
