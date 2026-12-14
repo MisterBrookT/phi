@@ -73,6 +73,7 @@ body.hide-side.hide-details #app{grid-template-columns:0 0 1fr 0 0}body.hide-sid
 .kind-ic{display:grid;place-items:center;flex:none;color:var(--faint)}.row.on .kind-ic{color:inherit}
 .twisty,.chev{width:10px;display:grid;place-items:center;color:var(--faint);transform:rotate(90deg);transition:transform .12s;flex:none}
 .row.child .twisty{margin-left:-14px}
+/* brook 12-14: a meta session's head row (row.head) keeps its twisty in the left padding, so its sessions read as indented under it. */.row.head .twisty{margin-left:-9px}
 .twisty.collapsed,.ghead.collapsed .chev{transform:none}
 .badge{flex:none;width:7px;height:7px;border-radius:50%}.badge.dot{background:var(--accent)}.badge.err{background:var(--badge-error)}
 .badge.spin{width:13px;height:13px;border:1.5px solid var(--spin-track);border-top-color:var(--spin-head);animation:spin .8s linear infinite}
