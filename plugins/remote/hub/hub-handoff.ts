@@ -63,6 +63,11 @@ export interface SuperviseOptions {
 	checkMs?: number;
 	/** Restart only once the code has been quiet this long (several workers commit in bursts). */
 	quietMs?: number;
+	/** How long a handoff waits for the new worker's "loaded". The old worker serves meanwhile, so waiting costs nothing. */
+	loadedMs?: number;
+	/** After a failed handoff that kept the old worker: retry after this long, doubling each failure up to retryMaxMs. */
+	retryMs?: number;
+	retryMaxMs?: number;
 }
 
 /**
@@ -76,6 +81,10 @@ export function superviseHub(o: SuperviseOptions) {
 	let base = o.version(), seen = base, changedAt = 0;
 	const selfBase = o.self?.();
 	let selfSeen = selfBase, selfAt = 0;
+	// brook 12-14 (relay.log): at load 30-36 with swap thrash a new worker missed the 60 s "loaded" wait; base already
+	// named the new code, so the hub stayed on the old code until the next change. A failed handoff now retries.
+	const retryMin = o.retryMs ?? 60_000, retryMax = o.retryMaxMs ?? 15 * 60_000;
+	let backoff = retryMin, retry: ReturnType<typeof setTimeout> | undefined;
 	const launch = (handoff: boolean) => {
 		const w = o.spawn();
 		w.send({ type: "start", options: o.options ?? {}, handoff });
@@ -95,11 +104,12 @@ export function superviseHub(o: SuperviseOptions) {
 	const handoff = async () => {
 		const old = current, t0 = Date.now();
 		if (!old) return start();
+		clearTimeout(retry); retry = undefined;
 		handing = true;
 		const next = launch(true);
 		let released = false;
 		try {
-			await waitFor(next, "loaded", 60_000);
+			await waitFor(next, "loaded", o.loadedMs ?? 180_000);
 			// Both at once: the new worker retries its listen every 50 ms until the old one has let the port go.
 			old.send({ type: "release" });
 			released = true;
@@ -109,11 +119,18 @@ export function superviseHub(o: SuperviseOptions) {
 			old.send({ type: "stop" });
 			setTimeout(quietly(() => { try { old.kill("SIGKILL"); } catch {} }), 10_000).unref?.();
 			o.log(`hub handoff ${old.pid} -> ${next.pid} in ${Date.now() - t0} ms`);
+			backoff = retryMin;
 		} catch (e) {
-			o.log(`hub handoff failed: ${(e as Error).message}`);
 			try { next.kill("SIGKILL"); } catch {}
-			// The old worker gave up its port: replace it the plain way. Otherwise it keeps serving the old code.
-			if (released) { current = undefined; try { old.kill("SIGKILL"); } catch {} if (!stopped) await start(); }
+			// The old worker gave up its port: replace it the plain way (a fresh worker runs the new code).
+			if (released) { o.log(`hub handoff failed: ${(e as Error).message}`); current = undefined; try { old.kill("SIGKILL"); } catch {} if (!stopped) await start(); }
+			// Otherwise it keeps serving the old code: try again later.
+			else if (!stopped) {
+				o.log(`hub handoff failed: ${(e as Error).message}; old worker keeps serving, retrying in ${Math.round(backoff / 1000)} s`);
+				retry = setTimeout(quietly(() => { retry = undefined; if (!stopped && !handing) void quiet(handoff); }), backoff);
+				retry.unref?.();
+				backoff = Math.min(backoff * 2, retryMax);
+			}
 		} finally { handing = false; }
 	};
 	const tick = () => {
@@ -136,6 +153,6 @@ export function superviseHub(o: SuperviseOptions) {
 	};
 	const timer = setInterval(quietly(tick), o.checkMs ?? 10_000);
 	timer.unref?.();
-	const stop = () => { stopped = true; clearInterval(timer); try { current?.kill("SIGTERM"); } catch {} };
+	const stop = () => { stopped = true; clearInterval(timer); clearTimeout(retry); try { current?.kill("SIGTERM"); } catch {} };
 	return { ready, worker: () => current, handoff, stop };
 }
