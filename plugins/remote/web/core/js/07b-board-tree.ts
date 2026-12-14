@@ -1,5 +1,5 @@
 // brook 12-13 (phi-personal docs/agents.md step 6): the inspector's Board tab, the same on both pages: the selected
-// session's group as a tree (the orchestrator at the top, its sessions under it, each session's runs and their running
+// session's group as a tree (the meta session at the top, its sessions under it, each session's runs and their running
 // subagents under the session), with roles, run states, todos, and what waits on brook first. No session selected (a plain
 // terminal tab) = every group. Data: the board (GET /api/groups, event 'groups', plugins/remote/hub/groups.ts).
 // boardTree is pure (tests/remote/web/core/js/07b-board-tree.test.mjs); boardTreeHtml draws it with the page's esc.
@@ -19,5 +19,5 @@ function boardTreeHtml(t){const todo=d=>d&&d.total?'<span class="bt-todo">todo '
     +n.runs.map(r=>'<div class="bt-row bt-run'+(r.status==='running'?'':' done')+'" style="--depth:'+(depth+1)+'" data-run="'+esc(r.id)+'" title="'+esc(r.goal||'')+'"><span>'+esc(r.label)+'</span>'+(r.asks?'<span class="bt-asks">asks</span>':'')+'</div>'+r.agents.map(a=>sess(a,depth+2)).join('')).join('')
     +n.kids.map(k=>sess(k,depth+1)).join('');
   return(t.needs.length?'<div class="bt-needs"><h4>Needs you</h4>'+t.needs.map(n=>'<div class="bt-row bt-need"'+(n.session?' data-session="'+esc(n.session)+'"':'')+'>'+esc(n.text)+'</div>').join('')+'</div>':'')
-    +(t.roots.length?t.roots.map(r=>sess(r,0)).join(''):'<div class="bt-empty">No groups yet. Drag a session onto another in the sidebar, or start one from an orchestrator.</div>')}
+    +(t.roots.length?t.roots.map(r=>sess(r,0)).join(''):'<div class="bt-empty">No groups yet. Drag a session onto another in the sidebar, or start one from a meta session.</div>')}
 `;

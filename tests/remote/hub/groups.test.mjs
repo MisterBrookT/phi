@@ -1,7 +1,7 @@
 // @area relay/pins @speed commit
 // @passes-on-base 2026-12-14: the read loop stops on stream end instead of spinning (no behaviour change when the stream works)
 // brook 2026-12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): "the board is the one source of truth
-// (hub data): groups (an orchestrator and the sessions whose parent it is), sessions, running subagents, each run's state,
+// (hub data): groups (a meta session and the sessions whose parent it is), sessions, running subagents, each run's state,
 // todos, what waits on brook. The sidebar and the inspector only show it." Drag a session onto a group sets its parent.
 // Rule: GET /api/groups is that board; a run is folded from its ~/.phi/runs/<id>.jsonl (engine RunEvents) into a label like
 // `build: review 2/3`; POST /api/groups/parent sets a parent that wins over the snapshot's, survives a hub restart, never loops.
@@ -53,9 +53,10 @@ test("a run log as phi-personal's store writes it: owner from the `run` line, su
 	assert.equal(r.label, "build: review 2/3", "hub lines do not move the state");
 });
 
-test("groups: an orchestrator and its sessions; subagents stay out; needs-you lists questions, asks and failures", () => {
+// brook 12-14: the session role `orchestrator` is now `meta` (an area session leading its long-lived sessions).
+test("groups: a meta session and its sessions; subagents stay out; needs-you lists questions, asks and failures", () => {
 	const live = [
-		{ id: "orch", name: "tools", cwd: "/t", busy: true, role: "orchestrator" },
+		{ id: "orch", name: "tools", cwd: "/t", busy: true, role: "meta" },
 		{ id: "phi", name: "phi", cwd: "/p", busy: false, parent: "orch", asks: "merge?", todos: [{ text: "a", status: "done" }, { text: "b", status: "active" }, { text: "c", status: "pending" }] },
 		{ id: "w1", name: "worker", cwd: "/p", busy: true, parent: "phi", role: "worker", run: "r1:work:b" },
 		{ id: "lone", name: "lone", cwd: "/", busy: false },
@@ -65,7 +66,7 @@ test("groups: an orchestrator and its sessions; subagents stay out; needs-you li
 	assert.deepEqual(b.groups.map(g => [g.id, g.members]), [["orch", ["phi"]]], "w1 is a subagent: in its run, not a group member");
 	const by = Object.fromEntries(b.sessions.map(s => [s.id, s]));
 	assert.deepEqual(by.phi.todo, { done: 1, total: 3, active: "b" });
-	assert.equal(by.w1.kind, "subagent"); assert.equal(by.w1.run, "r1"); assert.equal(by.orch.role, "orchestrator");
+	assert.equal(by.w1.kind, "subagent"); assert.equal(by.w1.run, "r1"); assert.equal(by.orch.role, "meta");
 	assert.equal(b.runs.find(r => r.id === "r1").session, "phi", "a run with no session belongs to its agents' parent");
 	assert.deepEqual(b.needs.map(n => n.session ?? n.run), ["phi", "orch", "lone"]);
 	assert.deepEqual(buildBoard(live, [], { phi: "" }).groups, [{ id: "orch", members: [] }], "a parent set to empty clears it");
@@ -79,7 +80,7 @@ test("the relay forwards the board read and the parent write (POST: the relay ag
 });
 
 test("role: the newest phi-agent entry, else the PHI_AGENT the session started with", () => {
-	assert.equal(sessionRole([{ type: "custom", customType: "phi-agent", data: { role: "worker" } }, { type: "custom", customType: "phi-agent", data: { role: "orchestrator" } }], "pi"), "orchestrator");
+	assert.equal(sessionRole([{ type: "custom", customType: "phi-agent", data: { role: "worker" } }, { type: "custom", customType: "phi-agent", data: { role: "meta" } }], "pi"), "meta");
 	assert.equal(sessionRole([], " reviewer "), "reviewer");
 	assert.equal(sessionRole([], undefined), undefined);
 });
@@ -95,7 +96,7 @@ test("GET /api/groups, the `groups` event, POST /api/groups/parent (kept across 
 	const put = (id, extra) => fetch(`${base()}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name: id, cwd: "/tmp", busy: false, messages: [], ...extra }) });
 	const get = async () => (await fetch(`${base()}/api/groups`, { headers })).json();
 	const setParent = (session, parent) => fetch(`${base()}/api/groups/parent`, { method: "POST", headers, body: JSON.stringify({ session, parent }) });
-	await put("orch", { role: "orchestrator" }); await put("phi"); await put("w", { parent: "phi", run: "r1:work:b", role: "worker" });
+	await put("orch", { role: "meta" }); await put("phi"); await put("w", { parent: "phi", run: "r1:work:b", role: "worker" });
 	let b = await get();
 	assert.equal(b.runs[0].label, "build: review 2/3", "a torn last line is skipped");
 	assert.deepEqual(b.groups.map(g => [g.id, g.members]), [["orch", []]]);
@@ -116,7 +117,7 @@ test("GET /api/groups, the `groups` event, POST /api/groups/parent (kept across 
 	ctl.abort();
 	await hub.close();
 	hub = await start();
-	await put("orch", { role: "orchestrator" }); await put("phi");
+	await put("orch", { role: "meta" }); await put("phi");
 	b = await get();
 	assert.deepEqual(b.groups[0].members, ["phi"], "the parent brook set survives a hub restart");
 });

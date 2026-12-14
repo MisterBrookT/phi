@@ -15,7 +15,7 @@ function dateLabel(ms,now=Date.now()){const day=x=>new Date(x).setHours(0,0,0,0)
 /* By project: the git root's folder, the home folder as "~", the first letter up like Otty's headers (Brook, Phi, Hub). */
 const projectOf=t=>{const p=t.root||t.cwd||'';if(!p||p===(typeof home==='string'&&home))return '~';const n=p.split('/').pop()||'~';return n[0].toUpperCase()+n.slice(1)};
 const groupOf=(t,ui)=>ui.group==='project'?projectOf(t):ui.group==='date'?dateLabel(t.created):null;
-/* brook 12-11: a session started by another session sits under it (an orchestrator shows its workers), collapsible.
+/* brook 12-11: a session started by another session sits under it (a meta session shows its workers), collapsible.
    brook 12-13: the rows come from the shared sidebar model (core/js/07-side-model.ts); this is phi's own config, today's look:
    By Project / By Date headers (the group menu), workers nested, the kind icon, the name, a spinner. A plugin's config
    (sideConfigAdd) replaces it when picked in the group menu, or when it is marked default and nothing is picked. */

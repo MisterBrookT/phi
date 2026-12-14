@@ -50,7 +50,7 @@ its parent: `POST /api/groups/parent {session, parent}` (`sideGroupDrop`).
 ## Board tab
 
 The inspector's Board tab (today's page: section `board`, in the default tabs Info, Board, Files; the new page: the details
-view `board`) shows the selected session's group as a tree: its orchestrator, the sessions under it, each session's runs
+view `board`) shows the selected session's group as a tree: its meta session, the sessions under it, each session's runs
 and their running subagents, with roles, run states, todos, and what waits on brook first. One renderer for both pages,
 `boardTree` / `boardTreeHtml` in `core/js/07b-board-tree.ts`, styled by `core/css/07-board-tree.ts`. A plain terminal tab shows
 every group.
