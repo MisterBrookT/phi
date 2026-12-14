@@ -1,5 +1,5 @@
 // @area relay/pins @speed commit
-// @passes-on-base the parent route is POST now (the relay forwards a body only with POST); the rule is unchanged
+// @passes-on-base 2026-12-14: the read loop stops on stream end instead of spinning (no behaviour change when the stream works)
 // brook 2026-12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): "the board is the one source of truth
 // (hub data): groups (an orchestrator and the sessions whose parent it is), sessions, running subagents, each run's state,
 // todos, what waits on brook. The sidebar and the inspector only show it." Drag a session onto a group sets its parent.
@@ -107,7 +107,8 @@ test("GET /api/groups, the `groups` event, POST /api/groups/parent (kept across 
 	// The event stream sends the board on connect and again on change.
 	const ctl = new AbortController(), res = await fetch(`${base()}/api/events`, { headers, signal: ctl.signal }), rd = res.body.getReader(), dec = new TextDecoder();
 	let text = "";
-	const until = async re => { while (!re.test(text)) text += dec.decode((await rd.read()).value); };
+	// brook 2026-12-14: a closed stream throws; reading on after `done` spun a microtask loop for 14 h (the timeout never ran).
+	const until = async re => { while (!re.test(text)) { const { done, value } = await rd.read(); if (done) throw new Error(`event stream ended before ${re}; got: ${text.slice(-300)}`); text += dec.decode(value); } };
 	await until(/event: groups\ndata: .*"orch"/);
 	text = "";
 	writeFileSync(join(runsDir, "r1.jsonl"), [...reviewRun(), { type: "ended", status: "done", time: t0 + 9 }].map(e => JSON.stringify(e)).join("\n"));
