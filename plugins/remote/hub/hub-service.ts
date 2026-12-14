@@ -110,6 +110,8 @@ export interface HubServiceOptions {
 	spawn?: Spawner; hasOtty?: boolean;
 	/** Hub handoff: runs after every module and plugin loaded, right before the port is taken (the old worker frees it). */
 	beforeListen?: () => Promise<void>;
+	/** Test seam: wait this long before loading plugins (a slow worker start, as under heavy load or swap). */
+	loadDelayMs?: number;
 	log?: (line: string) => void;
 }
 
@@ -121,6 +123,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	const port = o.port ?? remoteDefaultPort;
 	const token = await readRemoteToken(tokenPath);
 	const transports = o.transports ?? enabledTransports();
+	if (o.loadDelayMs) await new Promise(r => setTimeout(r, o.loadDelayMs));
 	const loaded: string[] = [], plugins: HubPlugin[] = [], jobs: HubJob[] = [];
 	for (const spec of o.plugins ?? defaultHubPlugins) {
 		try { const m = await spec.load(); if (!m?.hub) throw new Error("no hub export"); plugins.push(guarded(spec.name, m.hub, log)); if (m.job) jobs.push(m.job); loaded.push(spec.name); }
@@ -161,6 +164,11 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	/** Resolves once every transport link is up (or after maxMs). */
 	const linked = (maxMs = 15_000) => links.linked(maxMs);
 	return { hub, loaded, port: hub.port, close, release, linked };
+}
+
+/** Hub worker env: node's module compile cache (import 470 -> 320 ms measured 12-14) unless NODE_COMPILE_CACHE is set. */
+export function hubWorkerEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+	return env.NODE_COMPILE_CACHE ? env : { ...env, NODE_COMPILE_CACHE: join(env.PHI_HOME || join(env.HOME || homedir(), ".phi"), "cache/node-compile") };
 }
 
 /** brook 11-25 ("the hub goes first"): while test runs and demos filled swap the hub missed checks and a phone message was
@@ -213,7 +221,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === (() => { try { return 
 		// handoff to a worker started from the new release; edits in the working checkout never reach the hub.
 		const root = () => { const r = codeVersion(phiRoot); return r.startsWith("/") && existsSync(join(r, "plugins")) ? r : phiRoot; };
 		const self = () => { try { return createHash("sha256").update(readFileSync(join(root(), "plugins/remote/hub/hub-handoff.ts"))).digest("hex"); } catch { return ""; } };
-		const sup = superviseHub({ spawn: () => fork(join(root(), "plugins/remote/hub/hub-service.ts"), ["--worker"], { stdio: "inherit" }), version: () => root() === phiRoot ? hubCodeVersion(phiRoot) : root(), self, exit: () => setTimeout(quietly(() => process.exit(0)), 3_000), log });
+		const sup = superviseHub({ spawn: () => fork(join(root(), "plugins/remote/hub/hub-service.ts"), ["--worker"], { stdio: "inherit", env: hubWorkerEnv() }), version: () => root() === phiRoot ? hubCodeVersion(phiRoot) : root(), self, exit: () => setTimeout(quietly(() => process.exit(0)), 3_000), log });
 		const stop = () => { sup.stop(); setTimeout(quietly(() => process.exit(0)), 3_000).unref?.(); };
 		process.on("SIGTERM", stop); process.on("SIGINT", stop);
 	}

@@ -65,12 +65,8 @@ async function fakeRelay() {
 	return { origin: `http://127.0.0.1:${server.address().port}`, offline, close: () => { wss.close(); server.closeAllConnections?.(); server.close(); } };
 }
 
-// A hub restart hands over: the new worker listens and holds both relay slots before the old one stops. The phone, asking
-// every 100 ms through the live slot, never goes more than 1 s without an answer, and never sees agent-offline. The new
-// worker loads every module and plugin before the old one frees the port, so the gap is only the listen (~200 ms).
-// 12-10: CI measured 1055 ms on a loaded runner. The rule is "no agent-offline, no restart-sized hole": the limit is 2 s
-// (a cold restart without handoff loads every plugin, several seconds), and waits are on answers, not fixed sleeps.
-test("hub handoff: the phone's relay link has no gap over 2 s across a hub restart", { timeout: 90_000 }, async t => {
+/** A supervised hub on a free port with a phone on the fake relay asking /api/sessions every 100 ms. */
+async function hubWithPhone(t, sup0 = {}) {
 	const home = realpathSync(await mkdtemp(join(tmpdir(), "phi-handoff-")));
 	t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5 }));
 	const relay = await fakeRelay(); t.after(() => relay.close());
@@ -81,30 +77,77 @@ test("hub handoff: the phone's relay link has no gap over 2 s across a hub resta
 	const port = await new Promise(r => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 	const env = { PATH: process.env.PATH, HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_REMOTE_PORT: String(port), PHI_REMOTE_RELAY_URL: relay.origin };
 	const logs = [];
-	const sup = superviseHub({ spawn: () => fork(join(root, "plugins/remote/hub/hub-service.ts"), ["--worker"], { env, stdio: "ignore" }), version: () => "v1", log: l => logs.push(l), checkMs: 3_600_000,
-		options: { ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false } });
+	// Read at every worker start, so a test can make the next worker slow.
+	const options = { ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false };
+	const sup = superviseHub({ spawn: () => fork(join(root, "plugins/remote/hub/hub-service.ts"), ["--worker"], { env, stdio: "ignore" }), version: () => "v1", log: l => logs.push(l), checkMs: 3_600_000, options, ...sup0 });
 	t.after(() => sup.stop());
 	await sup.ready;
-	const first = sup.worker().pid;
 	// The phone on the live slot.
 	const phone = new WebSocket(`${relay.origin.replace("http", "ws")}/socket/${relayRoom(secret)}/phone?slot=blue`);
 	await new Promise(r => phone.addEventListener("open", r));
+	t.after(() => phone.close());
 	const answers = [];
 	phone.addEventListener("message", e => { try { const m = openRelayFrame(secret, String(e.data)); if (m.kind === "response" && m.status === 200) answers.push(Date.now()); } catch {} });
 	let n = 0;
 	const ask = setInterval(() => { if (phone.readyState === 1) phone.send(sealRelayFrame(secret, { kind: "request", id: `r${n++}`, path: "/api/sessions", method: "GET", body: "" })); }, 100);
 	t.after(() => clearInterval(ask));
 	await until(() => answers.length > 5);
-	assert.ok(answers.length > 5, `the phone gets answers before the restart (${answers.length})`);
+	const gap = from => { const d = answers.filter(a => a >= from - 1000); let g = 0; for (let i = 1; i < d.length; i++) g = Math.max(g, d[i] - d[i - 1]); return g; };
+	return { sup, logs, relay, answers, options, gap, stopAsking: () => clearInterval(ask) };
+}
+
+// A hub restart hands over: the new worker listens and holds both relay slots before the old one stops. The phone, asking
+// every 100 ms through the live slot, never goes more than 1 s without an answer, and never sees agent-offline. The new
+// worker loads every module and plugin before the old one frees the port, so the gap is only the listen (~200 ms).
+// 12-10: CI measured 1055 ms on a loaded runner. The rule is "no agent-offline, no restart-sized hole": the limit is 2 s
+// (a cold restart without handoff loads every plugin, several seconds), and waits are on answers, not fixed sleeps.
+test("hub handoff: the phone's relay link has no gap over 2 s across a hub restart", { timeout: 90_000 }, async t => {
+	const { sup, logs, relay, answers, gap, stopAsking } = await hubWithPhone(t);
+	const first = sup.worker().pid;
 	const offlineBefore = relay.offline.length, from = Date.now();
 	await sup.handoff();
 	const after = Date.now(); await until(() => answers.filter(a => a > after).length >= 10);
-	clearInterval(ask);
+	stopAsking();
 	assert.notEqual(sup.worker().pid, first, `a new worker serves: ${logs.join(" | ")}`);
-	const during = answers.filter(a => a >= from - 1000);
-	let gap = 0; for (let i = 1; i < during.length; i++) gap = Math.max(gap, during[i] - during[i - 1]);
-	t.diagnostic(`max answer gap across the handoff: ${gap} ms; ${logs.filter(l => /handoff/.test(l)).join(" | ")}`);
-	assert.ok(gap < 2000, `max gap ${gap} ms`);
+	const g = gap(from);
+	t.diagnostic(`max answer gap across the handoff: ${g} ms; ${logs.filter(l => /handoff/.test(l)).join(" | ")}`);
+	assert.ok(g < 2000, `max gap ${g} ms`);
 	assert.deepEqual(relay.offline.slice(offlineBefore), [], "no agent-offline during the handoff");
-	phone.close();
+});
+
+// brook 12-14 (relay.log 07:00, load avg 30-36, swap 7.5 GB): a new worker took ~15 s to load. The old worker serves
+// until the new one has loaded, so a slow load is no gap for the phone: still none over 2 s.
+test("hub handoff: a slow worker load (3 s) still gives the phone no gap over 2 s", { timeout: 90_000 }, async t => {
+	const { sup, logs, relay, answers, options, gap, stopAsking } = await hubWithPhone(t);
+	const first = sup.worker().pid;
+	options.loadDelayMs = 3_000;
+	const offlineBefore = relay.offline.length, from = Date.now();
+	await sup.handoff();
+	assert.ok(Date.now() - from >= 3_000, "the load delay was applied");
+	const after = Date.now(); await until(() => answers.filter(a => a > after).length >= 10);
+	stopAsking();
+	assert.notEqual(sup.worker().pid, first, `a new worker serves: ${logs.join(" | ")}`);
+	const g = gap(from);
+	t.diagnostic(`max answer gap across a slow handoff: ${g} ms; ${logs.filter(l => /handoff/.test(l)).join(" | ")}`);
+	assert.ok(g < 2000, `max gap ${g} ms`);
+	assert.deepEqual(relay.offline.slice(offlineBefore), [], "no agent-offline during the handoff");
+});
+
+// brook 12-14 (relay.log 07:03: "hub handoff failed: no loaded within 60000 ms"): the hub then stayed on the old code until
+// the next code change. A load slower than loadedMs fails the handoff, the old worker keeps answering, and the supervisor
+// retries (backoff retryMs, doubling) until the new code lands.
+test("hub handoff: a load slower than loadedMs fails, the old worker keeps serving, and a retry lands the new code", { timeout: 90_000 }, async t => {
+	let version = "v1";
+	const { sup, logs, answers, options, stopAsking } = await hubWithPhone(t, { version: () => version, checkMs: 100, quietMs: 0, loadedMs: 1_500, retryMs: 1_000 });
+	const first = sup.worker().pid;
+	options.loadDelayMs = 4_000;
+	version = "v2";
+	await until(() => logs.some(l => /hub handoff failed: no loaded within 1500 ms.*retrying/.test(l)), 15_000);
+	assert.equal(sup.worker().pid, first, "the old worker still serves after the failure");
+	const failedAt = Date.now(); await until(() => answers.filter(a => a > failedAt).length >= 3, 5_000);
+	options.loadDelayMs = 0; // the load recovers
+	await until(() => sup.worker()?.pid !== first && logs.some(l => /hub handoff \d+ -> \d+/.test(l)), 20_000);
+	const after = Date.now(); await until(() => answers.filter(a => a > after).length >= 3);
+	stopAsking();
+	t.diagnostic(logs.filter(l => /handoff/.test(l)).join(" | "));
 });
