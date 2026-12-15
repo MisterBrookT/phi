@@ -60,7 +60,7 @@ The relay is optional: with neither transport set up, phi runs on the Mac alone.
 
 - [Goal](docs/goal.md): what phi is for, and its principles
 - [Architecture](docs/architecture.md): plugins, data flow, where data lives
-- Method: [remote](docs/method/remote.md) · [models](docs/method/models.md) · [agent work](docs/method/agent-work.md) · [tools](docs/method/tools.md)
+- Method: [remote](docs/method/remote.md) · [models](https://github.com/MisterBrookT/phi-personal/blob/main/docs/method/models.md) · [agent work](docs/method/agent-work.md) · [tools](https://github.com/MisterBrookT/phi-personal/blob/main/docs/method/tools.md)
 - [Code quality](docs/code_quality.md): rules, tests, gates
 
 ## Repo map

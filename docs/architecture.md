@@ -31,10 +31,10 @@ A plugin imports only from itself and `core/`. Every plugin loads on its own, so
 |---|---|---|
 | Phone link | remote | [remote](method/remote.md) |
 | Proactive (phi-personal) | foryou | phi-personal |
-| Models (phi-personal) | account, phi-anthropic, phi-codex, fast-mode | [models](method/models.md) |
+| Models (phi-personal) | account, phi-anthropic, phi-codex, fast-mode | [models](https://github.com/MisterBrookT/phi-personal/blob/main/docs/method/models.md) |
 | Agent work (phi-personal) | subagents, background, todo, chat, question, btw, resume | [agent-work](method/agent-work.md) |
-| Tools (phi-personal) | web, computer, image-gen, history | [tools](method/tools.md) |
-| Mac UI (phi-personal) | editor, footer, context, mermaid, math, terminal-support, health, time | [tools](method/tools.md) |
+| Tools (phi-personal) | web, computer, image-gen, history | [tools](https://github.com/MisterBrookT/phi-personal/blob/main/docs/method/tools.md) |
+| Mac UI (phi-personal) | editor, footer, context, mermaid, math, terminal-support, health, time | [tools](https://github.com/MisterBrookT/phi-personal/blob/main/docs/method/tools.md) |
 | State (phi-personal) | state | below |
 
 ## Data flow
