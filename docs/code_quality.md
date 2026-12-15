@@ -51,7 +51,7 @@ The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live 
 | pr | `.github/workflows/pr.yml`, GitHub-hosted (DGX on dispatch), the one required check `test (locked)` (ruleset `main`) | 5 min | `test-run.mjs --tier pr --no-browser --ci --affected` in 3 shards (the files the diff can affect, `node scripts/test-select.mjs` prints them and why; budget, tiers drift, report; flaky files to `scripts/quarantine.mjs` in the last job), page browser tests (every chromium test of `@area ui-phone`, `relay/pins`) when a page input changed, `--base-check`, chain smoke `scripts/smoke-session.mjs` |
 | nightly | `scripts/nightly.mjs` (launchd `dev.brook.phi-nightly`, 04:00) | 60 min | Fresh worktree at origin/main; latest pi; every tier incl. `@mac` and quarantined files, coverage ratchet, Stryker, flake quarantine (flaky tonight = quarantined; 3 green nights in a row = out) |
 
-Deploy checks (no tiers): release = `scripts/release.mjs --follow` (launchd `dev.brook.phi-release`, every 2 min; relay through `mk gate --checks phi`); live = none yet (gap: the chain smoke against live is not scheduled). Other hooks: `post-commit` (`scripts/deploy-commit.mjs`) deploys the relay when its inputs change; `post-merge` runs `scripts/smoke-session.mjs`.
+Deploy checks (no tiers): release = `scripts/release.mjs --follow` (launchd `dev.brook.phi-release`, every 15 s; relay through `mk gate --checks phi`); live = none yet (gap: the chain smoke against live is not scheduled). Other hooks: `post-commit` (`scripts/deploy-commit.mjs`) deploys the relay when its inputs change; `post-merge` runs `scripts/smoke-session.mjs`.
 
 ## Resource use
 
