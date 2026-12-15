@@ -28,12 +28,13 @@ Adapted from hub [skills/code/testing.md](https://github.com/MisterBrookT/my-age
 | Tests mirror the code: `plugins/<p>/<module>.ts` is tested in `tests/<p>/<module>.test.mjs`; cross-module tests are `tests/<p>/flow-<name>.test.mjs`; shared data in `tests/fixtures/`. No dates or feature names in test file names | tests named by date and feature could not be found from the code (b30becc6) | `tests/flow-tests-layout.test.mjs` (unmapped files in `tests/tests-layout.json`; the list only shrinks) |
 | A package (phi-personal) runs the same four checks from its pinned base: `node node_modules/@brooktang/pi-x/scripts/checks.mjs` (eslint, file-size, knip, types on its own files and baselines) | brook 12-10 repo split | `scripts/checks.mjs` |
 | No dead code: no new unused file, export, type or dependency | 170 un-exported helpers and dead exports removed by hand (brook 11-20) | knip (`knip.json`), `tests/flow-knip.test.mjs` + baseline `tests/knip-baseline.json` (only shrinks) |
+| Every repo path, path glob, `npm run` script and relative link named in AGENTS.md, README.md, docs/ or a folder README exists | README.md and docs/architecture.md linked a removed docs/method/foryou.md; 4 plugin READMEs named test globs that matched nothing (audit 12-15) | `tests/flow-docs-paths.test.mjs` |
 | Relay deploys only from main | a worker commit on a worktree branch went live (844b33b7) | `tests/scripts/flow-safety-hooks.test.mjs` |
 | A real Pi session still starts (chain smoke) | helpers crashed on Pi 1.5 while a tool-exists check passed (598448e) | `scripts/smoke-session.mjs`, `tests/scripts/flow-safety-hooks.test.mjs` |
 
 ## Tests
 
-The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live in code (`BUDGET` in `scripts/test-run.mjs`, `tests/tiers.json`, `tests/quarantine.json`, `tests/ratchet.json`). Tags: `// @area <area> @speed <commit|pr|nightly>`, plus `@deploy`, `@mac` (CI skips), `@real` (nightly only), `@passes-on-base <reason>`. Hermetic preload: `tests/helpers/hermetic.mjs`. Docs can't rot: `tests/flow-docs-paths.test.mjs` fails on any repo path or `npm run` script named in AGENTS.md, docs/ or a plugin README that does not exist.
+The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live in code (`BUDGET` in `scripts/test-run.mjs`, `tests/tiers.json`, `tests/quarantine.json`, `tests/ratchet.json`). Tags: `// @area <area> @speed <commit|pr|nightly>`, plus `@deploy`, `@mac` (CI skips), `@real` (nightly only), `@passes-on-base <reason>`. Hermetic preload: `tests/helpers/hermetic.mjs`. Docs can't rot: `tests/flow-docs-paths.test.mjs` fails on any repo path, path glob or `npm run` script named in AGENTS.md, README.md, docs/ or a folder README that does not exist, and on any relative markdown link that does not resolve.
 
 | Command | When |
 |---|---|

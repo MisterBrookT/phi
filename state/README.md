@@ -10,4 +10,4 @@ The one system-wide event log: append-only `~/.phi/state/events/<kind>/<subject>
 
 ## Data flow
 
-Writers: `plugins/state` (session events), `plugins/account` (accounts, usage), `plugins/foryou` (loop). Readers: `scripts/agents.mjs`, `plugins/account/usage.ts`. Tests: `state/index.test.mjs`, `tests/state/`.
+Writers (phi-personal): `phi-personal:plugins/state` (session events), `phi-personal:plugins/account` (accounts, usage), `phi-personal:plugins/foryou` (loop). Readers: `scripts/agents.mjs`, `phi-personal:plugins/account/usage.ts`. Tests: `state/index.test.mjs`, `tests/state/`.

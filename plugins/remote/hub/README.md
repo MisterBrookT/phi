@@ -10,4 +10,4 @@ Files: `access-log.ts`, `code-server.ts`, `groups.ts` (the board's data: groups,
 
 - **Writes:** ~/.phi/remote/access.log, shares.json, hub log, phi.db kv `session-parents` (groups.ts).
 - **Reads:** ~/.phi/runs/<id>.jsonl (workflow run logs, written by phi-personal's run store; engine.ts RunEvent lines, plus the store's `hub` lines: `run` (parent = the session that started the run) and `session` (the pi session running a token); see phi-personal plugins/agents/store.ts).
-- **Check:** `npm run doctor` (hub line); `svkit status phi-hub`; tests/remote-hub*.test.mjs, tests/remote/hub/hub-service.test.mjs.
+- **Check:** `npm run doctor` (hub line); `svkit status phi-hub`; `tests/remote/hub/`.
