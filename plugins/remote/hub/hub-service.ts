@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
+import { phiHome } from "../../core/phi-home.ts";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { HubJob, HubPlugin, HubPluginInstance, RelayRule } from "../../core/hub-plugin.ts";
 import { pluginFiles } from "../../core/installed.ts";
@@ -136,7 +137,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 		await launchPi(cwd, "1", { spawn: o.spawn, hasOtty: o.hasOtty, session, ...first });
 	};
 	// A handoff: the old worker is still closing its port; retry for up to 3 s.
-	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: process.env.PHI_HOME ?? join(homedir(), ".phi"), launch, plugins, transports, onRegistered: ids => recordRegistered(ids), push: createPushSender(join(dir, "push.json")),
+	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: phiHome(), launch, plugins, transports, onRegistered: ids => recordRegistered(ids), push: createPushSender(join(dir, "push.json")),
 		...(o.ottySync === false ? {} : { ottySync: (p: number) => ottyDefaultDeps(p) }) }); } catch (e) { if ((e as any)?.code !== "EADDRINUSE" || i >= 60) throw e; await new Promise(r => setTimeout(r, 50)); } } };
 	await o.beforeListen?.();
 	const hub: RemoteHub = await listen();

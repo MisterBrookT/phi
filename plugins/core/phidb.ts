@@ -3,11 +3,11 @@
 // WAL + busy_timeout so many processes read and write at once. Log rows older than 90 days are pruned.
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { phiHome } from "./phi-home.ts";
 
 export const LOG_KEEP_MS = 90 * 86400_000;
-const home = () => process.env.PHI_HOME ?? join(homedir(), ".phi");
+const home = phiHome;
 export const phiDbPath = (h = home()) => join(h, "phi.db");
 const dbs = new Map<string, DatabaseSync>();
 /** How long a writer waits for the lock. Writes are single small rows, so a long wait only happens under heavy load. */
