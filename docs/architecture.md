@@ -30,7 +30,7 @@ A plugin imports only from itself and `core/`. Every plugin loads on its own, so
 | Group | Plugins | Method doc |
 |---|---|---|
 | Phone link | remote | [remote](method/remote.md) |
-| Proactive | foryou | [foryou](method/foryou.md) |
+| Proactive (phi-personal) | foryou | phi-personal |
 | Models (phi-personal) | account, phi-anthropic, phi-codex, fast-mode | [models](method/models.md) |
 | Agent work (phi-personal) | subagents, background, todo, chat, question, btw, resume | [agent-work](method/agent-work.md) |
 | Tools (phi-personal) | web, computer, image-gen, history | [tools](method/tools.md) |
