@@ -32,10 +32,10 @@ if(document.body.classList.contains('open')){setDrawer(false);readHere();return}
 /* Nothing open: Esc stops Pi, like the terminal. */if(current?.busy){e.preventDefault();$('stop').onclick()}});
 /* Wide screens (iPad, Mac): drag a panel's edge to resize it (remembered); ⌘B hides/shows sessions, ⌘E files. */
 const wide=()=>matchMedia('(min-width:761px)').matches;
-for(const [k,v] of [['side',localStorage.phiSideW],['files',localStorage.phiFilesW]])if(v)document.documentElement.style.setProperty('--'+k+'-w',v+'px');
+for(const [k,v] of [['side',localStorage.phiSideW],['files',localStorage.phiFilesW],['insp',localStorage.phiInspW]])if(v)document.documentElement.style.setProperty('--'+k+'-w',v+'px');
 if(localStorage.phiSideHidden==='1')document.body.classList.add('side-hidden');
 document.addEventListener('pointerdown',e=>{const g=e.target.closest?.('[data-grip]');if(!g||!wide())return;e.preventDefault();const k=g.dataset.grip;g.classList.add('drag');g.setPointerCapture?.(e.pointerId);
-const move=ev=>{const z=+document.documentElement.style.zoom||1,x=(k==='side'?ev.clientX:innerWidth-ev.clientX)/z,w=Math.round(Math.max(220,Math.min(560,x)));document.documentElement.style.setProperty('--'+k+'-w',w+'px');localStorage[k==='side'?'phiSideW':'phiFilesW']=w};
+const move=ev=>{const z=+document.documentElement.style.zoom||1,x=(k==='side'?ev.clientX:innerWidth-ev.clientX)/z,w=Math.round(Math.max(220,Math.min(560,x)));document.documentElement.style.setProperty('--'+k+'-w',w+'px');localStorage[{side:'phiSideW',files:'phiFilesW',insp:'phiInspW'}[k]]=w};
 const up=()=>{g.classList.remove('drag');removeEventListener('pointermove',move);removeEventListener('pointerup',up)};addEventListener('pointermove',move);addEventListener('pointerup',up)});
 function toggleSide(){if(!wide()){setDrawer(!document.body.classList.contains('open'));return}const h=document.body.classList.toggle('side-hidden');localStorage.phiSideHidden=h?'1':'0'}
 /* Keys in KEYMAP (14-keymap): the tabs panel ⌘⇧L / ⌘B is the sessions list. */keyRun.tabsPanel=()=>toggleSide();
