@@ -1,5 +1,4 @@
 // @area relay/pins @speed commit
-// @passes-on-base timing only (2026-12-12): a longer watch window so a slow CI runner gets 2 checks in; the rules are unchanged
 // brook 2026-12-12: "a release must never break my running sessions again." Rule: for 10 minutes after a release goes
 // live, every 30 s, the phi hub answers, the page loads, and every session registered just before the flip is back
 // within 2 min (brook 12-14: the old "at most 1 dropped" missed a single lost session; a session whose pid is gone
@@ -32,7 +31,11 @@ function home(t) {
 	for (const r of ["a", "b"]) mkdirSync(join(h, "releases", r), { recursive: true });
 	return { h, a: join(h, "releases/a"), b: join(h, "releases/b") };
 }
-const fast = { watchMs: 3000, everyMs: 1, missingMs: 0, sleep: () => new Promise(r => setTimeout(r, 5)) };
+// brook 2026-12-15 (code audit): "finish the code audit ... land the top 3 low-risk findings"; this file took 6.6 s of
+// the 10 s commit budget waiting out a real 3 s window. Rule: the watch runs on a fake clock (each sleep advances it), so
+// a window of 30 checks costs no wall time and a slow runner still gets every check in.
+/** Fresh options per watch: a fake clock that each sleep moves forward. */
+const fast = () => { let t = 0; return { watchMs: 30_000, everyMs: 1000, missingMs: 0, now: () => t, sleep: ms => { t += ms; return new Promise(r => setImmediate(r)); } }; };
 const before = [{ id: "s1", pid: 11 }, { id: "s2", pid: 12 }, { id: "s3", pid: 13 }, { id: "s4", pid: 14 }];
 
 test("a live flip that drops sessions is rolled back, held, and put on 4u once", async t => {
@@ -40,7 +43,7 @@ test("a live flip that drops sessions is rolled back, held, and put on 4u once",
 	const { flip } = await import("../../scripts/release.mjs");
 	flip(join(h, "live"), b); flip(join(h, "live.previous"), a);
 	const items = [];
-	const out = await watch({ phiHome: h, release: b, previous: a, before, hub: await hub(t, () => ["s1", "s2"]), isAlive: () => true, addFourU: i => items.push(i), ...fast });
+	const out = await watch({ phiHome: h, release: b, previous: a, before, hub: await hub(t, () => ["s1", "s2"]), isAlive: () => true, addFourU: i => items.push(i), ...fast() });
 	assert.equal(out, "rolled back");
 	assert.equal(readlinkSync(join(h, "live")), a);
 	assert.equal(readlinkSync(join(h, "live.previous")), b);
@@ -57,7 +60,7 @@ test("a healthy release stays live; sessions that exited on their own do not rol
 	flip(join(h, "live"), b);
 	const items = [];
 	// s3 and s4 exited on their own (pid gone).
-	const out = await watch({ phiHome: h, release: b, previous: a, before, hub: await hub(t, () => ["s1", "s2"]), isAlive: pid => pid < 13, addFourU: i => items.push(i), ...fast });
+	const out = await watch({ phiHome: h, release: b, previous: a, before, hub: await hub(t, () => ["s1", "s2"]), isAlive: pid => pid < 13, addFourU: i => items.push(i), ...fast() });
 	assert.equal(out, "ok");
 	assert.equal(readlinkSync(join(h, "live")), b);
 	assert.equal(items.length, 0);
@@ -71,7 +74,7 @@ test("one failed check followed by a good one does not roll back", async t => {
 	flip(join(h, "live"), b);
 	const items = [];
 	let n = 0; // the 1st answer lists only s1 (a blip: 3 of 4 gone), every later one all four
-	const out = await watch({ phiHome: h, release: b, previous: a, before, hub: await hub(t, () => (n++ === 0 ? ["s1"] : ["s1", "s2", "s3", "s4"])), isAlive: () => true, addFourU: i => items.push(i), ...fast });
+	const out = await watch({ phiHome: h, release: b, previous: a, before, hub: await hub(t, () => (n++ === 0 ? ["s1"] : ["s1", "s2", "s3", "s4"])), isAlive: () => true, addFourU: i => items.push(i), ...fast() });
 	assert.equal(out, "ok");
 	assert.equal(readlinkSync(join(h, "live")), b);
 	assert.equal(items.length, 0);
@@ -123,13 +126,13 @@ test("under high load the watch does not judge: a hub timeout is a hold, not a r
 	const items = [], logs = [];
 	const orig = console.log; console.log = m => logs.push(m); t.after(() => { console.log = orig; });
 	const down = { base: "http://127.0.0.1:9", token: "" };
-	const out = await watch({ phiHome: h, release: b, previous: a, before, hub: down, isAlive: () => true, addFourU: i => items.push(i), busy: () => "load 40.0 over 2 x 10 CPUs", ...fast, watchMs: 200, maxMs: 400 });
+	const out = await watch({ phiHome: h, release: b, previous: a, before, hub: down, isAlive: () => true, addFourU: i => items.push(i), busy: () => "load 40.0 over 2 x 10 CPUs", ...fast(), watchMs: 2000, maxMs: 4000 });
 	assert.equal(out, "ok");
 	assert.equal(readlinkSync(join(h, "live")), b, "not rolled back");
 	assert.equal(items.length, 0);
 	assert.ok(logs.some(l => /not judging: load 40/.test(l)), logs.join("\n"));
 	// The same hub down with the load fine is a rollback.
-	assert.equal(await watch({ phiHome: h, release: b, previous: a, before, hub: down, isAlive: () => true, addFourU: i => items.push(i), ...fast }), "rolled back");
+	assert.equal(await watch({ phiHome: h, release: b, previous: a, before, hub: down, isAlive: () => true, addFourU: i => items.push(i), ...fast() }), "rolled back");
 });
 
 // brook 2026-12-14 19:41: 491be5cd was rolled back for "1 of 11 sessions not back within 2 min (01a273bd)". No session was

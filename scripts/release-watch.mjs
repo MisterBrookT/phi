@@ -110,21 +110,22 @@ function judged(why, busy) {
 }
 
 /** Watch `release` for `watchMs`; -> "ok" | "rolled back" | "replaced" (a newer release went live). `busy()` -> a reason
- *  the machine is overloaded (or ""): that check is skipped and the window grows by it, up to `maxMs`. */
-export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, addFourU, restart, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)) }) {
-	const live = join(phiHome, "live"), start = Date.now();
+ *  the machine is overloaded (or ""): that check is skipped and the window grows by it, up to `maxMs`. `sleep`/`now`: a
+ *  test passes a fake clock so the window costs no wall time. */
+export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, addFourU, restart, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now }) {
+	const live = join(phiHome, "live"), start = now();
 	let end = start + watchMs;
 	log(`watching ${basename(release)} for ${Math.round(watchMs / 60_000)} min (${before.length} sessions before the flip)`);
 	// brook 12-12: one slow answer rolled back a healthy release (the hub was busy with the relay deploy and the deploy
 	// gate's browser run). A failure must hold for STRIKES checks in a row (~1 min) before it counts.
-	let strikes = 0, last = Date.now();
+	let strikes = 0, last = now();
 	const missing = new Map();
-	while (Date.now() < end) {
+	while (now() < end) {
 		await sleep(everyMs);
 		if (target(live) !== release) { log(`${basename(release)} is no longer live; watch ends`); return "replaced"; }
 		const over = busy();
-		if (over) { end = Math.min(start + maxMs, end + (Date.now() - last)); last = Date.now(); log(`not judging: ${over}`); continue; }
-		last = Date.now();
+		if (over) { end = Math.min(start + maxMs, end + (now() - last)); last = now(); log(`not judging: ${over}`); continue; }
+		last = now();
 		const why = await judged(await checkOnce({ hub, before, runDir, isAlive, missing, missingMs }), busy);
 		if (!why) { strikes = 0; continue; }
 		if (++strikes < STRIKES) { log(`check ${strikes} of ${STRIKES} failed: ${why}; checking again`); continue; }
@@ -132,7 +133,7 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 		await rollBack({ phiHome, release, previous, why, addFourU, restart });
 		return "rolled back";
 	}
-	log(`${basename(release)} held up for ${Math.round((Date.now() - start) / 60_000)} min`);
+	log(`${basename(release)} held up for ${Math.round((now() - start) / 60_000)} min`);
 	return "ok";
 }
 
