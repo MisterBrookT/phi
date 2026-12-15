@@ -84,7 +84,7 @@ flowchart LR
     T[Pi TUI sessions + plugins] -->|publish / prompts| H[hub :8787 svkit phi-hub]
     D[4u daemon] --> F[(foryou.db)] --> H
     T --> E[(state events, phi.db)]
-    R[release.mjs every 2 min] -->|checked origin/main| L[~/.phi/live]
+    R[release.mjs every 15 s] -->|checked origin/main| L[~/.phi/live]
   end
   H <-->|E2E frames| W[relay Worker] <--> P[iPhone / iPad page]
   R -->|deploy when build differs| W
