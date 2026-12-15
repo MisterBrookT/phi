@@ -23,6 +23,8 @@ Loading is strict: an unknown key, a wrong value or unreadable JSON is refused, 
 | `accounts[].disabled` | true or false | absent | true = not routed |
 | `remote.transports` | a list of one of cloudflare, tailscale without repeats | `["cloudflare","tailscale"]` | the enabled phone transports in order, the first is the primary (docs/method/remote.md) |
 | `remote.cloudflare.origin` | https://host | absent | the relay Worker origin; absent = cloudflare cannot start or pair |
+| `remote.mcp.domain` | host name | absent | the public host of the read-only MCP Worker (docs/mcp.md); absent = not deployed |
+| `remote.mcp.vpcService` | id | absent | the Workers VPC service that reaches the Mac's MCP port 127.0.0.1:8790 (docs/mcp.md) |
 | `remote.tailscale.socket` | absolute path | absent | the tailscale CLI socket (absent = $TAILSCALE_SOCKET, else ~/.local/share/tailscaled/sock) |
 | `remote.tailscale.owner` | login | absent | the Tailscale login trusted without the token (absent = the Self user) |
 | `remote.theme.light` | theme name | `"glass-light"` | the theme Auto uses on a light device (plugins/remote/web/themes/*.ottytheme) |

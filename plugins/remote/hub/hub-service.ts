@@ -110,6 +110,8 @@ export interface HubServiceOptions {
 	spawn?: Spawner; hasOtty?: boolean;
 	/** Hub handoff: runs after every module and plugin loaded, right before the port is taken (the old worker frees it). */
 	beforeListen?: () => Promise<void>;
+	/** The MCP listener's port (default PHI_MCP_PORT or 8790); false = off. It runs only while ~/.pi/agent/phi-remote/mcp-token exists. */
+	mcpPort?: number | false;
 	/** Test seam: wait this long before loading plugins (a slow worker start, as under heavy load or swap). */
 	loadDelayMs?: number;
 	log?: (line: string) => void;
@@ -141,6 +143,10 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	log(`hub up on ${remoteHost}:${hub.port} plugins=${loaded.join(",")}`);
 	const stops: (() => void)[] = [];
 	const links = await startTransports(transports, { port: hub.port, token, log });
+	// The read-only MCP listener (mcp.ts): on only while its token file exists; its own port, /mcp only.
+	const mcpTokenFile = join(dir, "mcp-token");
+	const mcp = o.mcpPort !== false && existsSync(mcpTokenFile) ? await (async () => { const m = await import("./mcp.ts"); return m.startMcpServer({ get: m.hubGetter(`http://${remoteHost}:${hub.port}`, token), port: (o.mcpPort as number | undefined) ?? (Number(process.env.PHI_MCP_PORT) || m.mcpDefaultPort), tokenPath: mcpTokenFile, log }); })().catch(e => { log(`mcp did not start: ${(e as Error)?.message ?? e}`); return undefined; }) : undefined;
+	if (mcp) log(`mcp on ${remoteHost}:${mcp.port}`);
 	log(`transports: ${transports.map(t => t.name).join(", ") || "none"}`);
 	if (o.jobs !== false) for (const job of jobs) try { stops.push(job(log)); } catch (e) { log(`hub job failed to start: ${(e as Error)?.message ?? e}`); }
 	if (o.eventCap !== false) stops.push(startEventCap(log));
@@ -159,11 +165,11 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	let closing: Promise<void> | undefined;
 	let releasing: Promise<void> | undefined;
 	// Handoff: give up the port and every job, but keep the transport sockets answering (now through the new hub on the same port).
-	const release = () => releasing ??= (async () => { links.retire(); for (const s of stops) try { s(); } catch {} await hub.close(); })();
+	const release = () => releasing ??= (async () => { links.retire(); for (const s of stops) try { s(); } catch {} await mcp?.close(); await hub.close(); })();
 	const close = () => closing ??= (async () => { await release(); links.stop(); })();
 	/** Resolves once every transport link is up (or after maxMs). */
 	const linked = (maxMs = 15_000) => links.linked(maxMs);
-	return { hub, loaded, port: hub.port, close, release, linked };
+	return { hub, loaded, port: hub.port, mcpPort: mcp?.port, close, release, linked };
 }
 
 /** Hub worker env: node's module compile cache (import 470 -> 320 ms measured 12-14) unless NODE_COMPILE_CACHE is set. */

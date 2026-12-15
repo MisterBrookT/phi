@@ -8,6 +8,7 @@ The Cloudflare transport: the relay Worker serves the phone page and forwards se
 - `relay-agent.ts`: AES-256-GCM frames, one agent socket per blue/green slot, `relayOrigin` (config `remote.cloudflare.origin`).
 - `share-links.ts`: read-only share links, one room each.
 - `worker/`: the Worker itself (own README).
+- `mcp-worker/`: the public edge of the read-only MCP server (docs/mcp.md): token check, forwards only `POST /mcp` to the Mac over Workers VPC.
 
 ## Ownership
 
