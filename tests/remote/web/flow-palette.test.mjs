@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base flaky on base: the modal width was read mid open-animation (646px), green or red by timing
 // brook 2026-12-12: "Build a command palette component for phi's phone/Mac pages, using the mature ninja-keys web component
 // (npm ninja-keys@1.2.2, lit-based), vendored, not hand-written." paletteOpen(items) loads /term/ninja-keys.js once (with the
 // page nonce), shows the items, runs the chosen one's handler and closes; Esc closes it; ninja binds no page key.
@@ -64,6 +65,8 @@ for (const [name, open] of [["today's page", openOld], ["new page", openNew]]) {
 			const { page, errors } = await open(t, viewport);
 			await openWithItems(page);
 			assert.equal(await shown(page), true);
+			// brook 2026-12-15 (local red): the open animation scales the modal to 1.01 (646px) mid-way; measure it at rest.
+			await page.evaluate(() => Promise.all(document.querySelector("ninja-keys").shadowRoot.getAnimations({ subtree: true }).map(a => a.finished)));
 			const box = await page.evaluate(() => { const r = document.querySelector("ninja-keys").shadowRoot.querySelector(".modal-content").getBoundingClientRect(); return { x: r.x, y: r.y, r: r.right, b: r.bottom, w: r.width }; });
 			assert.ok(box.x >= 0 && box.y >= 0 && box.r <= viewport.width && box.b <= viewport.height, `inside the viewport: ${JSON.stringify(box)}`);
 			assert.ok(box.w <= 641, `at most 640px wide: ${box.w}`);

@@ -26,7 +26,9 @@ export function settingsPackages(dir = agentDir()): string[] {
 const pkgName = (r: string) => { try { return JSON.parse(readFileSync(join(r, "package.json"), "utf8")).name as string; } catch { return undefined; } };
 /** The base root first, then every other installed package root. Another copy of the base (the dev checkout loading
  *  while settings name ~/.phi/live) is the same package, so it is left out, like Pi identifies packages by name. */
-export function packageRoots(env = process.env.PHI_PACKAGES): string[] {
+// brook 2026-12-15 (local red): under `node --test` (NODE_TEST_CONTEXT) an unset PHI_PACKAGES means the base alone, so a
+// bare test run never loads this Mac's personal packages; test-run.mjs and the hermetic preload already set it to "".
+export function packageRoots(env = process.env.PHI_PACKAGES ?? (process.env.NODE_TEST_CONTEXT ? "" : undefined)): string[] {
 	const extra = env !== undefined ? env.split(":").filter(Boolean) : settingsPackages();
 	const out: string[] = [baseRoot], names = [pkgName(baseRoot)];
 	for (const r of extra) {
