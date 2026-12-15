@@ -4,6 +4,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { phiHome } from "../../../core/phi-home.ts";
 import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import { readRemoteToken } from "../../hub/remote-hub.ts";
@@ -50,7 +51,7 @@ export const openRelayFrame = (secret: string, frame: string): any => {
 
 /** The phone's link log (brook 11-17 outage the Mac never saw): the page sends its ring of link events when it reconnects;
  * the agent itself appends them, tagged iPhone/iPad, to ~/.phi/phone-link.log (no hub route). */
-const phoneLinkPath = () => join(process.env.PHI_HOME ?? join(homedir(), ".phi"), "phone-link.log");
+const phoneLinkPath = () => join(phiHome(), "phone-link.log");
 export function writePhoneLink(body: string, file = phoneLinkPath()): number {
   const v = JSON.parse(body || "{}"), device = v?.device === "iPad" ? "iPad" : "iPhone", build = String(v?.build ?? "").slice(0, 20);
   const events = (Array.isArray(v?.events) ? v.events : []).slice(-200).filter((e: any) => Number.isFinite(e?.t) && typeof e?.e === "string");

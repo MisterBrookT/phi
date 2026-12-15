@@ -7,11 +7,11 @@ import { request, type IncomingMessage, type Server, type ServerResponse } from 
 import { termAsset } from "../web/term/assets.ts";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { phiHome } from "../../core/phi-home.ts";
 import { fileURLToPath } from "node:url";
 
-export const termSocketPath = (home = process.env.PHI_HOME ?? join(homedir(), ".phi")) => join(home, "term.sock");
+export const termSocketPath = (home = phiHome()) => join(home, "term.sock");
 const hostFile = fileURLToPath(new URL("./term-host.ts", import.meta.url));
 /** Relay rule: what the phone may ask through the encrypted relay. */
 export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\/(tabs|meta|home|ui|open|open-session)$/.test(path) && (method === "GET" || method === "POST")

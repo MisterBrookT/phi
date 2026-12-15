@@ -10,8 +10,8 @@
 // A session with no session file gets a new id on every /reload (same process); its links move to the new id (relinkParents).
 // (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { phiHome } from "../../core/phi-home.ts";
 import { kvGet, kvSet } from "../../core/phidb.ts";
 import { quietly } from "../../core/stale.ts";
 import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
@@ -183,7 +183,7 @@ function loops(session: string, parent: string, parentOf: (id: string) => string
 export const groupsRelayAllowed = (path: string, method: string) => (path === "/api/groups" && method === "GET") || (path === "/api/groups/parent" && method === "POST");
 
 export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: number } = {}): HubPlugin => ctx => {
-	const runs = runReader(o.runsDir ?? join(o.phiHome ?? process.env.PHI_HOME ?? join(homedir(), ".phi"), "runs"));
+	const runs = runReader(o.runsDir ?? join(o.phiHome ?? phiHome(), "runs"));
 	const parents = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-parents", {}, o.phiHome) ?? {}; } catch { return {}; } };
 	// The sessions seen live (kv "session-seen", so a hub restart still knows the old ids), for relinkParents.
 	let known: Record<string, Seen> = (() => { try { return kvGet<Record<string, Seen>>("session-seen", {}, o.phiHome) ?? {}; } catch { return {}; } })(), saved = "", savedAt = 0;

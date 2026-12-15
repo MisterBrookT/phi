@@ -5,12 +5,12 @@
 import { quietly } from "../../core/stale.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { kvGet, kvSet } from "../../core/phidb.ts";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { phiHome } from "../../core/phi-home.ts";
 import type { HubPlugin } from "../../core/hub-plugin.ts";
 
 export interface MacControls { cover: boolean; awake: boolean }
-export const controlsPath = () => process.env.PHI_HOME ?? join(homedir(), ".phi");
+export const controlsPath = () => phiHome();
 
 export function readControls(file = controlsPath()): MacControls {
 	const j = kvGet<any>("mac-controls", {}, file) ?? {}; return { cover: j.cover === true, awake: j.awake === true };

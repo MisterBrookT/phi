@@ -5,8 +5,8 @@
 // Code-written state is in phi.db (core/phidb.ts). Cached by mtime, so a hand edit applies within seconds.
 import crypto from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { phiHome } from "./phi-home.ts";
 import DEFAULTS from "./config-defaults.json" with { type: "json" };
 import { SCHEMA, type PLACES } from "./config-schema.ts";
 import { check, merge, type DAYS, type ModelRef } from "./config-nodes.ts";
@@ -30,7 +30,7 @@ export interface PhiConfig {
 	remote: { transports: ("cloudflare" | "tailscale")[]; cloudflare: { origin?: string }; mcp?: { domain?: string; vpcService?: string }; tailscale: { socket?: string; owner?: string }; theme: { light: string; dark: string } };
 }
 
-const home = () => process.env.PHI_HOME ?? join(homedir(), ".phi");
+const home = phiHome;
 export const configPath = (h = home()) => join(h, "config.json");
 /** The base defaults file with every installed config part's defaults and model roles merged in. */
 const ALL_DEFAULTS = installedConfig.reduce((d, p) => merge(d, { ...p.defaults, models: p.roles ?? {} }), DEFAULTS as unknown);
