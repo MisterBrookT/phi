@@ -136,11 +136,12 @@ export interface Seen { pid?: number; name: string; cwd: string; first: number; 
 const RELINK_MS = 3_600_000;
 const recent = (k: Seen, now: number) => !k.movedTo && now - k.last < RELINK_MS;
 /** The live session an old id became, or undefined: a new id in its pid, else (it is gone) the one new-enough live session
- * with its name and cwd. */
+ * with its name and cwd that first showed up no earlier than the old one was last live (a sibling running beside it is
+ * not its reload: brook 12-15 audit, a child that exited re-parented its parent to itself). */
 function successor(old: string, o: Seen, known: Record<string, Seen>, live: HubLiveSession[], seen: Record<string, Seen>): HubLiveSession | undefined {
 	const byPid = o.pid ? live.find(s => s.id !== old && !known[s.id] && s.pid === o.pid) : undefined;
 	if (byPid || live.some(s => s.id === old)) return byPid;
-	const byName = live.filter(s => s.id !== old && !known[s.id]?.movedTo && s.name === o.name && s.cwd === o.cwd && seen[s.id].first >= o.first);
+	const byName = live.filter(s => s.id !== old && !known[s.id]?.movedTo && s.name === o.name && s.cwd === o.cwd && seen[s.id].first >= o.last);
 	return byName.length === 1 ? byName[0] : undefined;
 }
 /** Every id seen in the last day, the live ones stamped now. */
@@ -157,9 +158,11 @@ function seenNow(known: Record<string, Seen>, live: HubLiveSession[], now: numbe
  * Only an id live in the last hour can move, so a pid reused after a reboot never matches. Pure. */
 export function relinkParents(known: Record<string, Seen>, live: HubLiveSession[], parents: Record<string, string>, now = Date.now()): { known: Record<string, Seen>; parents: Record<string, string>; moved: [string, string][] } {
 	const seen = seenNow(known, live, now), out = { ...parents }, moved: [string, string][] = [];
+	const taken = new Set(Object.values(seen).map(k => k.movedTo).filter(Boolean)); // a session continues at most one old id
 	for (const [old, o] of Object.entries(known)) {
 		const to = recent(o, now) ? successor(old, o, known, live, seen) : undefined;
-		if (!to) continue;
+		if (!to || taken.has(to.id)) continue;
+		taken.add(to.id);
 		if (Object.hasOwn(out, old)) { out[to.id] ??= out[old]; delete out[old]; }
 		for (const [k, v] of Object.entries(out)) if (v === old) out[k] = to.id;
 		seen[old] = { ...o, movedTo: to.id };
