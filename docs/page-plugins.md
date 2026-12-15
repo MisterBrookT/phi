@@ -16,12 +16,7 @@ Otty's 12 x 27 cells on a transparent grid, the 188 px details panel's tab as a 
 
 ## Slots
 
-| Slot | Register with | Gives |
-|---|---|---|
-| Tab kind | `tabKind({...})` (`term/script/01-core.ts`) | `id`, `label`, `devices?` (`iphone`, `ipad`, `mac`; absent = all), `list()` its saved tabs, `open(opts)` a new one, `mount(info, el)` draws it and returns `{focus, resize, dispose, close}`, `rows?()` extra sidebar rows, `plus?` a label that puts it in the sidebar's + menu |
-| Sidebar section | `sideSet` rows from a kind's `rows()` | rows next to the tabs |
-| Inspector tab | `hooks.on('detailsViews', () => [{id, name, render(tabId)}])` (`term/script/06-details.ts`) | a tab in the details panel |
-| Sidebar config | `sideConfigAdd({...})` (`core/js/07-side-model.ts`, both pages) | how the sidebar's rows nest and what they show; see below |
+Slots: tab kinds (`tabKind`, `plugins/remote/web/term/script/01-core.ts`), sidebar rows (a kind's `rows()`), inspector tabs (hook `detailsViews`, `plugins/remote/web/term/script/06-details.ts`), sidebar configs (`sideConfigAdd`, below). Their fields are the types in those files.
 
 How a kind saves is its own: terminal tabs live in the terminal host (`plugins/remote/hub/term-host.ts`, scrollback replayed
 on reload); chat tabs are a list in the page layout (`/api/term/ui`, key `chats`).
@@ -35,17 +30,7 @@ inspector's Todo section show them (brook 12-14). A session that comes back unde
 keeps its links: same pid, or the one new session with its name and cwd (`relinkParents`; phi.db kv `session-parents`,
 `session-seen`).
 
-| Field | Meaning |
-|---|---|
-| `id`, `label` | the config's name; `label` shows in the new page's group menu under Sidebar |
-| `pages` | `['v1']`, `['v2']` or both (absent = both) |
-| `default` | used when nothing is picked (new page: `ui.side`; today's page: `localStorage.phiSide`) |
-| `levels` | `[{key(item, x), header?(key, items, x), head?}]`: one header per key in first-seen order, nested level by level; a null key = no header; `header` gives a label or `{label, parts}`. `head: true`: the key is a session id and that session's row is the header (drawn once, `row.head`, a drop target; its group's rows at depth 1); rows with a null key come after every group |
-| `nest` | `true` or `(item, x) => bool`: a row sits under the row of the session it names as parent, collapsible |
-| `parts` | row parts in order: the page's own (`icon`, `name`, `count`, `busy`) and data parts the model fills from the board (`role`, `run` = `build: review 2/3`, `asks`), or a function `(item, x) => text` |
-| `sort(a, b, x)`, `filter(item, x)` | order and keep (e.g. hide finished subagents) |
-
-`x` is `{board, info(item), parentId(item), runs(item)}`. phi's own configs are today's look: the new page's By Project / By
+A config's fields (`levels`, `nest`, `parts`, `sort`, `filter`, ...) are documented on `sideConfigAdd` in `plugins/remote/web/core/js/07-side-model.ts`. phi's own configs are today's look: the new page's By Project / By
 Date headers with workers nested (`SIDE_PHI`, `term/script/02-model.ts`), today's page one flat list with project headers in the
 Mac app (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). Dragging a session row (`data-session`) onto a group header or a head row (`data-group`) sets
 its parent: `POST /api/groups/parent {session, parent}` (`sideGroupDrop`).

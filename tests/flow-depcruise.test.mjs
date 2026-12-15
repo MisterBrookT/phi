@@ -1,7 +1,7 @@
 // @area tools @speed pr
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; 12-11 a list entry for the new shared session-parent.ts; the rule is unchanged
 // brook 2026-12-01: "replace homegrown dev tooling with mature tools so the repo is mostly its main job" (step 2, dependency-cruiser).
-// Rule (brook 11-10, 11-20): a plugin imports only itself, core/ and account/ (.dependency-cruiser.cjs, rule plugin-imports-plugin;
+// Rule (brook 11-10, 11-20): a plugin imports only itself and core/ (.dependency-cruiser.cjs, rule plugin-imports-plugin;
 // a lazy import() is allowed, the importer still loads alone). Core holds only what 2+ plugins share: a core file that one plugin
 // uses lives in that plugin; core files no plugin imports are core's own extensions or registries (CORE_OWN).
 // Replaces the regex import scans in tests/core/flow-shared-only.test.mjs and tests/remote/hub/flow-plugins.test.mjs.
