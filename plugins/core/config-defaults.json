@@ -43,6 +43,7 @@
       "tailscale"
     ],
     "cloudflare": {},
+    "mcp": {},
     "tailscale": {},
     "theme": {
       "light": "glass-light",

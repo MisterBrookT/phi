@@ -44,6 +44,10 @@ export const SCHEMA = obj({
 	remote: obj({
 		transports: list(oneOf(["cloudflare", "tailscale"], "a phone transport"), "the enabled phone transports in order, the first is the primary (docs/method/remote.md)", { unique: true }),
 		cloudflare: obj({ origin: str(/^https:\/\/[^/?#\s]+\/?$/, "https://host", "the relay Worker origin; absent = cloudflare cannot start or pair") }),
+		mcp: obj({
+			domain: str(/^[a-z0-9.-]+\.[a-z]{2,}$/i, "host name", "the public host of the read-only MCP Worker (docs/mcp.md); absent = not deployed"),
+			vpcService: str(/^[0-9a-f-]{36}$/i, "id", "the Workers VPC service that reaches the Mac's MCP port 127.0.0.1:8790 (docs/mcp.md)"),
+		}),
 		tailscale: obj({
 			socket: str(/^\//, "absolute path", "the tailscale CLI socket (absent = $TAILSCALE_SOCKET, else ~/.local/share/tailscaled/sock)"),
 			owner: str(/^[^@\s]+@[^@\s]+$/, "login", "the Tailscale login trusted without the token (absent = the Self user)"),

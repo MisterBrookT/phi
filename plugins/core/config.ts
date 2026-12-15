@@ -27,7 +27,7 @@ export interface PhiConfig {
 	accounts: AccountEntry[];
 	inspector: { tabs: InspectorTab[] };
 	release: { packages: { name: string; repo: string }[]; everyMin: number; activeMin: number; night: { from: string; until: string }; loadPerCpu: number };
-	remote: { transports: ("cloudflare" | "tailscale")[]; cloudflare: { origin?: string }; tailscale: { socket?: string; owner?: string }; theme: { light: string; dark: string } };
+	remote: { transports: ("cloudflare" | "tailscale")[]; cloudflare: { origin?: string }; mcp?: { domain?: string; vpcService?: string }; tailscale: { socket?: string; owner?: string }; theme: { light: string; dark: string } };
 }
 
 const home = () => process.env.PHI_HOME ?? join(homedir(), ".phi");
