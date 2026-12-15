@@ -1,7 +1,7 @@
 // The hub's door to the terminal host (term-host.ts): /api/term/* requests and /api/term/ws/<tab> sockets, both only after
 // the hub's own login check, forwarded over the host's unix socket. The host is started on first use (detached, so it
 // outlives hub handoffs) and found again by its socket.
-import { quietly } from "../../core/stale.ts";
+import { quietly, quietlyVoid } from "../../core/stale.ts";
 import { spawn } from "node:child_process";
 import { request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { termAsset } from "../web/term/assets.ts";
@@ -66,7 +66,7 @@ export function termProxy(o: { socket?: string; start?: boolean } = {}) {
 	}
 	/** Tab sockets (/api/term/ws/<tab>) on the hub's server, only when `allowed` (token in the query, or a trusting transport). */
 	function sockets(server: Server, allowed: (req: IncomingMessage, token: string | null) => Promise<boolean>) {
-		server.on("upgrade", quietly(async (req: IncomingMessage, sock: Duplex, head: Buffer) => {
+		server.on("upgrade", quietlyVoid(async (req: IncomingMessage, sock: Duplex, head: Buffer) => {
 			const url = new URL(req.url ?? "/", "http://localhost");
 			if (!/^\/api\/term\/ws\/\d+$/.test(url.pathname) || !(await allowed(req, url.searchParams.get("token")))) return sock.destroy();
 			url.searchParams.delete("token"); req.url = url.pathname + url.search;

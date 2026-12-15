@@ -11,7 +11,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { z } from "zod";
 import { remoteHost, remoteTokenPath } from "../../core/hub-paths.ts";
-import { quietly } from "../../core/stale.ts";
+import { quietly, quietlyVoid } from "../../core/stale.ts";
 
 export const mcpDefaultPort = 8790;
 const mcpTokenPath = join(dirname(remoteTokenPath), "mcp-token");
@@ -134,7 +134,7 @@ const reply = (res: ServerResponse, status: number, message: string) => {
 
 /** The /mcp-only listener. Every request: token check, then a fresh stateless server + transport (no sessions kept). */
 export async function startMcpServer(o: { get: HubGet; port?: number; host?: string; tokenPath?: string; log?: (l: string) => void }): Promise<{ server: Server; port: number; close: () => Promise<void> }> {
-	const server = createServer(quietly(async (req: IncomingMessage, res: ServerResponse) => {
+	const server = createServer(quietlyVoid(async (req: IncomingMessage, res: ServerResponse) => {
 		const url = new URL(req.url ?? "/", "http://localhost");
 		if (url.pathname !== "/mcp") return reply(res, 404, "not found: the MCP endpoint is /mcp");
 		const bearer = /^Bearer\s+(.+)$/i.exec(req.headers.authorization ?? "")?.[1]?.trim();

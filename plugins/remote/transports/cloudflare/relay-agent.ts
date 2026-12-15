@@ -1,4 +1,4 @@
-import { quiet, quietly } from "../../../core/stale.ts";
+import { quiet, quietly, quietlyVoid } from "../../../core/stale.ts";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
@@ -185,7 +185,7 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
     }), beatMs); });
     socket.addEventListener("close", () => clearInterval(heartbeat));
     socket.addEventListener("open", () => { connected = true; clearTimeout(readyTimer); resolveReady(); options.onState?.("connected"); stream = new AbortController(); void quiet(() => listen(stream!)); });
-    socket.addEventListener("message", async (event) => {
+    socket.addEventListener("message", quietlyVoid(async (event: MessageEvent) => {
       try {
         if (event.data === "pong") { lastPong = Date.now(); return; }
         const message = openRelayFrame(secret, String(event.data));
@@ -210,7 +210,7 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
         // Preview pieces are up to 1.4 MB each: answer, then forget (a replay just reads the piece again).
         if (/\/preview\?/.test(message.path)) requests.delete(message.id);
       } catch { /* Never act on unauthenticated or malformed frames. */ }
-    });
+    }));
     let ended = false;
     const ended1 = (delay: number) => { if (ended) return; ended = true; clearInterval(heartbeat); closeTerms(); options.onState?.("closed"); stream?.abort(); if (running && socket === current) retry = setTimeout(quietly(connect), delay); };
     const abandon = () => { relayRoute.fail(); ended1(0); try { (current as any).terminate?.() ?? current.close(); } catch {} };
@@ -249,7 +249,7 @@ export function startRelayAgents(options: Omit<AgentOptions, "slot" | "router" |
     if (!running || slots) return;
     const found = await relaySlots(options.origin, options.fetcher);
     if (!running) return;
-    if (!found) { probe = setTimeout(quietly(check), options.probeMs ?? 15_000); return; }
+    if (!found) { probe = setTimeout(quietlyVoid(check), options.probeMs ?? 15_000); return; }
     slots = found;
     options.onState?.(`slots ${found.join(",")}`);
     const next = found.map(slot => ({ slot, agent: startRemoteRelayAgent({ ...options, slot, requests, router: route(), onState: s => options.onState?.(`${slot} ${s}`) }) }));

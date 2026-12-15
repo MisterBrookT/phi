@@ -8,7 +8,8 @@
 //   knip       the repo's knip.json, tests/knip-baseline.json
 //   types      the repo's tsconfig.json (a package extends the base's), tests/types-baseline.json
 // Only the repo's own files count: a package's linked base folders (symlinks into .base or a release) are skipped.
-//   node scripts/checks.mjs [--dir <repo>] [eslint|file-size|knip|types ...]   default: cwd, all four
+//   eslint-typed  eslint.typed.config.mjs (PR gate only, not in the default four)
+//   node scripts/checks.mjs [--dir <repo>] [eslint|eslint-typed|file-size|knip|types ...]   default: cwd, the four
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -27,6 +28,14 @@ const bin = (dir, pkg, file) => { for (let d = resolve(dir); ; d = dirname(d)) {
 /** ESLint over the repo's own files with its config and suppressions. -> {ok, out}. */
 export function eslintCheck(dir) {
 	const r = spawnSync(process.execPath, [bin(dir, "eslint", "bin/eslint.js"), "--no-warn-ignored", "--cache", "--cache-location", "node_modules/.cache/eslint/", ...ownFiles(dir)], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+	return { ok: r.status === 0, out: r.stdout + r.stderr };
+}
+
+/** Type-aware ESLint (the repo's eslint.typed.config.mjs: no-floating-promises, no-misused-promises,
+ *  switch-exhaustiveness-check) over its own files. About twice the time of plain lint, so the PR gate runs it, not
+ *  pre-commit, and it is not in the default list below. -> {ok, out}. */
+export function eslintTypedCheck(dir) {
+	const r = spawnSync(process.execPath, [bin(dir, "eslint", "bin/eslint.js"), "-c", "eslint.typed.config.mjs", "--no-warn-ignored", ...ownFiles(dir)], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
 	return { ok: r.status === 0, out: r.stdout + r.stderr };
 }
 
@@ -87,6 +96,7 @@ export async function runChecks(dir, names = ["eslint", "file-size", "knip", "ty
 	const bad = [];
 	for (const n of names) {
 		if (n === "eslint") { const r = eslintCheck(dir); if (!r.ok) bad.push(`eslint:\n${r.out.trim()}`); }
+		else if (n === "eslint-typed") { const r = eslintTypedCheck(dir); if (!r.ok) bad.push(`eslint-typed:\n${r.out.trim()}`); }
 		else if (n === "file-size") { const { check } = await import("./file-size.mjs"); bad.push(...(await check(undefined, dir)).map(x => `file-size: ${x}`)); }
 		else if (n === "knip") { const { added, fixed } = knipCheck(dir); if (added.length) bad.push(`knip: new dead code (remove it, or add a real entry point to knip.json):\n${added.join("\n")}`); if (fixed.length) bad.push(`knip: fixed, delete from tests/knip-baseline.json:\n${fixed.join("\n")}`); }
 		else if (n === "types") bad.push(...typesCheck(dir).map(x => `types: ${x}`));

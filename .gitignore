@@ -12,6 +12,7 @@ __pycache__/
 .manus/
 /*.mjs
 !/eslint.config.mjs
+!/eslint.typed.config.mjs
 /*.cpuprofile
 /*.html
 /services.toml
