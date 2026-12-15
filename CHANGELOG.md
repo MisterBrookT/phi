@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-15
+
+- Mermaid on the phone page (brook 12-15: his LR diagram showed on the iPad as a flat "a -> b" list; the box art was fitted to 44 columns on every device, and every compact step stayed over 82). The Mac now draws each diagram as SVG with beautiful-mermaid (ELK layout, no DOM, no network, like KaTeX for math; no page script). A sideways diagram also comes top-down; a container query on the figure shows the wide one where it fits at 80% size or more. A drawing never shrinks below 70% (then it scrolls). `<br/>` is a line break; a node named before its label (`Q --> AG` then `AG[agent]`) keeps its label. Box art, then the outline, stay for kinds it cannot draw (pie, gantt, mindmap). Tests: `tests/remote/session/flow-mermaid-wide.test.mjs` (402, 1180, 1920), `remote-markdown.test.mjs`.
+
 ## 2026-12-14
 
 - Sidebar, new page: a meta session's head row keeps its twisty in the left padding, so its sessions read as indented under it (the twisty had pushed the head's name to the sessions' indent).

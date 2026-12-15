@@ -33,7 +33,7 @@ test("phone renders GFM tables in a horizontal scroller with escaped cells", () 
 
 test("phone draws Mermaid as a readable diagram and falls back to source when invalid", () => {
   const html = renderRemoteMarkdown("```mermaid\nflowchart LR\n  A[Phone] --> B[Relay] --> C[Mac]\n```");
-  assert.match(html, /<figure class="diagram" aria-label="Mermaid diagram"><pre>/);
+  assert.match(html, /<figure class="diagram drawn" aria-label="Mermaid diagram"><style>@container[^<]*<\/style><div class="dg [^"]*wide"><svg /);
   for (const label of ["Phone", "Relay", "Mac"]) assert.match(html, new RegExp(label));
   assert.doesNotMatch(html, /flowchart LR/, "source is replaced by the drawing");
   const bad = renderRemoteMarkdown("```mermaid\nnot a diagram <script>\n```");
