@@ -56,7 +56,9 @@ import { renderRemoteMarkdown } from '../../../plugins/remote/session/remote-mar
     await ack;
     await route.fulfill({ response });
   });
-  await page.getByPlaceholder('Steer Pi…').fill(steering);
+  // brook 2026-12-16: "remove 'Steer Pi…'": a busy session shows no placeholder at all; idle keeps 'Message Pi'.
+  assert.equal(await page.locator('#input').getAttribute('placeholder'), '', 'no placeholder while Pi is busy');
+  await page.locator('#input').fill(steering);
   await page.getByRole('button', { name: 'Send' }).click();
   const { cid: sentCid, ...got } = await requestReceived; { const cid = sentCid; assert.match(cid, /^[\w-]{8,64}$/, 'each send carries a client id'); assert.deepEqual(got, { text: steering, images: [] }); }
   await bubble.waitFor();
@@ -83,10 +85,10 @@ import { renderRemoteMarkdown } from '../../../plugins/remote/session/remote-mar
   await page.unrouteAll({ behavior: 'wait' });
   await page.route('**/api/sessions/fixture/prompt', route => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Fixture delivery unavailable' }) }));
   const failed = 'Please check the unavailable deployment too.';
-  await page.getByPlaceholder('Steer Pi…').fill(failed);
+  await page.locator('#input').fill(failed);
   await page.getByRole('button', { name: 'Send' }).click();
   await page.getByText('Not sent', { exact: false }).first().waitFor();
-  assert.equal(await page.getByPlaceholder('Steer Pi…').inputValue(), failed, 'the unsent text stays in the box, once');
+  assert.equal(await page.locator('#input').inputValue(), failed, 'the unsent text stays in the box, once');
   assert.doesNotMatch(await page.locator('#messages').textContent(), /Please check the unavailable deployment too/);
   await page.screenshot({ path: join(output, '03-steering-failure.png'), fullPage: true });
   assert.deepEqual(errors, []);
