@@ -8,6 +8,14 @@ import { shownMessage, shownTool } from "../../core/shown-renderers.ts";
 const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
 export interface RemoteImage { id: string; mimeType: string }
+/** brook 2026-12-15 (code audit item 10): what comes in from Pi (or a helper's transcript file) is not trusted to have any
+ *  shape: every field is unknown and checked where it is read. What goes out to the hub is RemoteMessage below. */
+export interface PiPart { type?: unknown; text?: unknown; id?: unknown; name?: unknown; arguments?: unknown; mimeType?: unknown; data?: unknown }
+export interface PiMessage {
+  role?: unknown; content?: unknown; timestamp?: unknown; toolCallId?: unknown; isError?: unknown; details?: unknown;
+  stopReason?: unknown; errorMessage?: unknown; customType?: unknown; display?: unknown;
+}
+const partsOf = (content: unknown): PiPart[] => Array.isArray(content) ? content.filter((p): p is PiPart => !!p && typeof p === "object") : [];
 export interface RemoteMedia extends RemoteImage { data: string }
 export const maxImageBase64 = 1_200_000; // Encrypted relay frames must stay below 2 MB.
 const imageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
@@ -17,13 +25,13 @@ const imageTypes = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"
 // Keyed by the part object (Pi keeps the same message objects) with a small LRU on the data string for copies.
 const refByPart = new WeakMap<object, RemoteImage | null>();
 const refByData = new Map<string, RemoteImage | null>();
-function imageRefUncached(part: any): RemoteImage | undefined {
-  if (part?.type !== "image" || !imageTypes.has(part.mimeType) || typeof part.data !== "string"
+function imageRefUncached(part: PiPart): RemoteImage | undefined {
+  if (part?.type !== "image" || typeof part.mimeType !== "string" || !imageTypes.has(part.mimeType) || typeof part.data !== "string"
     || !part.data.length || part.data.length > maxImageBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(part.data)) return;
   return { id: createHash("sha256").update(part.mimeType).update(part.data).digest("hex"), mimeType: part.mimeType };
 }
-export function imageRef(part: any): RemoteImage | undefined {
-  if (part?.type !== "image" || typeof part.data !== "string") return;
+export function imageRef(part: PiPart | undefined): RemoteImage | undefined {
+  if (part?.type !== "image" || typeof part.data !== "string" || typeof part.mimeType !== "string") return;
   // Only supported, well-formed parts are remembered (a rejected type for the same bytes must not hide a later valid one).
   if (!imageTypes.has(part.mimeType)) return;
   const own = refByPart.get(part);
@@ -40,24 +48,22 @@ export function imageRef(part: any): RemoteImage | undefined {
   if (ref) refByPart.set(part, ref);
   return ref ? { ...ref } : undefined;
 }
-const imagesOf = (content: unknown): RemoteImage[] => Array.isArray(content)
-  ? content.filter((part: any) => part?.type === "image").flatMap((part: any) => { const ref = imageRef(part); return ref ? [ref] : []; }) : [];
+const imagesOf = (content: unknown): RemoteImage[] => partsOf(content).filter(part => part.type === "image").flatMap(part => { const ref = imageRef(part); return ref ? [ref] : []; });
 
 /** Image bytes stay on the authenticated Mac hub; transcript snapshots carry only references. */
-export function remoteMedia(messages: readonly any[]): RemoteMedia[] {
+export function remoteMedia(messages: readonly (PiMessage | undefined)[]): RemoteMedia[] {
   const media = new Map<string, RemoteMedia>();
   for (const message of messages) {
     if (message?.role !== "user" && message?.role !== "toolResult") continue;
-    if (!Array.isArray(message.content)) continue;
-    for (const part of message.content) {
+    for (const part of partsOf(message.content)) {
       const ref = imageRef(part);
-      if (ref) media.set(ref.id, { ...ref, data: part.data });
+      if (ref) media.set(ref.id, { ...ref, data: part.data as string });
     }
   }
   return [...media.values()];
 }
 
-interface RemoteTool {
+export interface RemoteTool {
   id: string;
   name: string;
   input?: string;
@@ -79,6 +85,8 @@ interface RemoteTool {
   streaming?: boolean;
   /** Set when the call read a skill's SKILL.md: shown as "Skill loaded", not as a plain read. */
   skill?: { name: string; description: string };
+  /** Set by the hub's first read when input and output were left out (they load on expand). */
+  cut?: boolean;
 }
 
 interface RemoteBackground {
@@ -90,20 +98,26 @@ interface RemoteBackground {
   fullOutputPath?: string;
 }
 
-export interface RemoteMessage {
-  id: string;
-  role: "user" | "assistant" | "system";
-  text: string;
-  html?: string;
-  tools?: RemoteTool[];
+interface RemoteBase { id: string; text: string; html?: string; timestamp: number; /** Set by the hub's first read when long tool text was left out. */ cut?: boolean }
+/** One row the phone draws, keyed on role: a user's words (with images), the assistant's answer with its tool calls, or a
+ *  system row (a background job, a custom message drawn as one block, a display-only note, a card in html). */
+interface RemoteUserMessage extends RemoteBase { role: "user"; images?: RemoteImage[] }
+interface RemoteAssistantMessage extends RemoteBase { role: "assistant"; tools?: RemoteTool[] }
+interface RemoteSystemMessage extends RemoteBase {
+  role: "system";
   background?: RemoteBackground;
   /** A custom message drawn by its Pi renderer (pi-subagents notices): collapsed and expanded text, one block like a tool. */
   block?: { preview: string; full: string };
-  images?: RemoteImage[];
   /** brook 11-10: display-only (core/display-only.ts); never in any model context. */
   onlyYou?: boolean;
-  timestamp: number;
 }
+export type RemoteMessage = RemoteUserMessage | RemoteAssistantMessage | RemoteSystemMessage;
+
+const ROLES = new Set(["user", "assistant", "system"]);
+/** The hub's boundary: a snapshot's messages come over HTTP from a Mac plugin (maybe an older one). Rows that are not an
+ *  object with a known role are dropped; the rest are taken as sent. */
+export const remoteMessagesIn = (x: unknown): RemoteMessage[] => Array.isArray(x)
+  ? x.filter((m): m is RemoteMessage => !!m && typeof m === "object" && ROLES.has((m as { role?: unknown }).role as string)) : [];
 
 const clip = (text: string, limit = 12_000) => (text.length > limit ? `${text.slice(0, limit)}\n… truncated` : text);
 
@@ -111,28 +125,28 @@ function textOf(content: unknown): string {
   if (typeof content === "string") return content;
   if (!Array.isArray(content)) return "";
   return content
-    .map((part: any) => (part?.type === "text" ? part.text : part?.type === "image" && !imageRef(part) ? "[image too large or unsupported]" : ""))
+    .map((part: PiPart | undefined) => (part?.type === "text" ? part.text : part?.type === "image" && !imageRef(part) ? "[image too large or unsupported]" : ""))
     .filter(Boolean)
     .join("\n");
 }
 
 /** The row's key detail: the same core summary the Mac row shows (brook 11-09). */
-function toolLabel(name: string, args: any): string | undefined {
+function toolLabel(name: string, args: unknown): string | undefined {
   return toolSummary(name, args).detail || undefined;
 }
 
 /** Tool calls the model is still writing (partial arguments), as one assistant row the phone shows right away. */
-export function streamingToolRow(calls: readonly any[], messages: readonly RemoteMessage[]): RemoteMessage | undefined {
-  const known = new Set(messages.flatMap(m => (m.tools ?? []).map(t => t.id)));
-  const tools: RemoteTool[] = calls.filter(c => c?.id && !known.has(String(c.id)))
+export function streamingToolRow(calls: readonly (PiPart | undefined)[], messages: readonly RemoteMessage[]): RemoteMessage | undefined {
+  const known = new Set(messages.flatMap(m => (m.role === "assistant" ? m.tools ?? [] : []).map(t => t.id)));
+  const tools: RemoteTool[] = calls.filter((c): c is PiPart => !!c?.id && !known.has(String(c.id)))
     .map(c => ({ id: String(c.id), name: String(c.name), label: toolLabel(String(c.name), c.arguments), streaming: true }));
   return tools.length ? { id: `streaming-${tools[0].id}`, role: "assistant", text: "", html: "", tools, timestamp: Date.now() } : undefined;
 }
 
 const skillPath = /(?:^|\/)([^/]+)\/SKILL\.md$/;
 /** A read of `<name>/SKILL.md` is a skill load; name and description come from its frontmatter when present. */
-function skillOf(name: string, args: any, output: string): RemoteTool["skill"] {
-  const path = name === "read" && typeof args?.path === "string" ? args.path : "";
+function skillOf(name: string, args: unknown, output: string): RemoteTool["skill"] {
+  const p = (args as { path?: unknown } | undefined)?.path, path = name === "read" && typeof p === "string" ? p : "";
   const dir = path.match(skillPath)?.[1];
   if (!dir) return undefined;
   const front = output.match(/^---\n([\s\S]*?)\n---/)?.[1] ?? "";
@@ -166,12 +180,21 @@ const quietRow = (quiet: string, text: string) => { const k = messageKindOf(text
 const quietHtml = (line: string, text: string) => `<details class="loop-ctx quiet"><summary>${escapeText(line)}</summary><pre>${escapeText(text)}</pre></details>`;
 const loopPromptHtml = (s: { title: string; you?: string }, text: string) => `<p><b>${escapeText(s.title)}</b>${s.you ? `<br>You: ${escapeText(s.you)}` : ""}</p><details class="loop-ctx"><summary>Details</summary><pre>${escapeText(text)}</pre></details>`;
 
+const BG_STATES: readonly RemoteBackground["state"][] = ["running", "completed", "failed", "stopped"];
+/** A phi-background message's details, checked: a job row, or undefined. */
+function backgroundOf(details: unknown): RemoteBackground | undefined {
+  const d = details as { id?: unknown; state?: unknown; command?: unknown; output?: unknown; truncated?: unknown; fullOutputPath?: unknown } | undefined;
+  if (!d || typeof d.id !== "string" || !BG_STATES.includes(d.state as RemoteBackground["state"]) || typeof d.command !== "string" || typeof d.output !== "string") return undefined;
+  return { id: d.id, state: d.state as RemoteBackground["state"], command: clip(d.command, 240), output: clip(d.output, 4_000),
+    truncated: Boolean(d.truncated), ...(typeof d.fullOutputPath === "string" ? { fullOutputPath: d.fullOutputPath } : {}) };
+}
+
 /** Build remote messages from Pi agent messages; tool results attach to the assistant call that produced them. */
 /** `from`: skip (not render) messages before this index; ids keep their full-branch index so they stay stable. */
-export function remoteMessages(messages: readonly any[], files?: MentionContext, from = 0, cwd = ""): RemoteMessage[] {
+export function remoteMessages(messages: readonly (PiMessage | undefined)[], files?: MentionContext, from = 0, cwd = ""): RemoteMessage[] {
   const result: RemoteMessage[] = [];
   const tools = new Map<string, RemoteTool>();
-  const args = new Map<string, any>();
+  const args = new Map<string, unknown>();
   messages.forEach((message, index) => {
     if (index < from) return;
     const timestamp = typeof message?.timestamp === "number" ? message.timestamp : 0;
@@ -192,14 +215,14 @@ export function remoteMessages(messages: readonly any[], files?: MentionContext,
       }
       if (text || images.length) result.push({ id, role: "user", text: clip(text), html: loop ? loopPromptHtml(loop, clip(text)) : renderRemoteMarkdown(clip(text), files, { inline: true }), images: images.length ? images : undefined, timestamp });
     } else if (message?.role === "assistant") {
-      const parts = Array.isArray(message.content) ? message.content : [];
+      const parts = partsOf(message.content);
       const calls: RemoteTool[] = parts
-        .filter((part: any) => part?.type === "toolCall")
-        .map((part: any) => ({ id: String(part.id), name: String(part.name), input: clip(stringify(part.arguments), 2_000), label: toolLabel(String(part.name), part.arguments) }));
-      for (const call of calls) { tools.set(call.id, call); const c = shownTool(call.name, call.id, parts.find((p: any) => p?.type === "toolCall" && String(p.id) === call.id)?.arguments, undefined, cwd).call; if (c) call.call = c; }
-      for (const part of parts) if (part?.type === "toolCall") args.set(String(part.id), part.arguments);
+        .filter(part => part.type === "toolCall")
+        .map(part => ({ id: String(part.id), name: String(part.name), input: clip(stringify(part.arguments), 2_000), label: toolLabel(String(part.name), part.arguments) }));
+      for (const call of calls) { tools.set(call.id, call); const c = shownTool(call.name, call.id, parts.find(p => p.type === "toolCall" && String(p.id) === call.id)?.arguments, undefined, cwd).call; if (c) call.call = c; }
+      for (const part of parts) if (part.type === "toolCall") args.set(String(part.id), part.arguments);
       const text = textOf(parts);
-      const error = message.stopReason === "error" && message.errorMessage ? `Error: ${message.errorMessage}` : "";
+      const error = message.stopReason === "error" && message.errorMessage ? `Error: ${String(message.errorMessage)}` : "";
       if (!calls.length && !error && /^\s*No change\.?\s*$/i.test(text)) return;
       if (text || calls.length || error) result.push({ id, role: "assistant", text: clip(text || error), html: renderRemoteMarkdown(clip(text || error), files, { inline: true }), tools: calls.length ? calls : undefined, timestamp });
     } else if (message?.role === "toolResult") {
@@ -226,7 +249,7 @@ export function remoteMessages(messages: readonly any[], files?: MentionContext,
       // brook 11-10: messages only brook sees get an "only you" tag and a muted colour.
       if (displayOnly(message.customType)) { result.push({ id, role: "system", text: clip(text), onlyYou: true, html: `<div class="only-you"><span class="only-you-tag">${ONLY_YOU}:</span><pre class="only-you-body">${escapeHtml(clip(text))}</pre></div>`, timestamp }); return; }
       // brook 11-05: watchdog and chat-check notes are one slim line (who + first sentence); the full text on tap.
-      const who = ({ "phi-watchdog": "watchdog", "phi-chat-check": "chat" } as Record<string, string>)[message.customType];
+      const who = ({ "phi-watchdog": "watchdog", "phi-chat-check": "chat" } as Record<string, string>)[String(message.customType)];
       if (who) { result.push({ id, role: "system", text: clip(text), html: msgCardHtml("note", who, "", renderRemoteMarkdown(clip(text)), ""), timestamp }); return; }
       // brook 11-04: a message from another session is a collapsed card like a tool call (sender + first line).
       const peer = message.customType === "phi-chat" ? message.details as { from?: string; text?: string } | undefined : undefined;
@@ -240,13 +263,7 @@ export function remoteMessages(messages: readonly any[], files?: MentionContext,
       // Old 4u batches and chat notes without details: the phone draws the quiet form as a card (card family).
       const quiet = quietSummary(text);
       if (quiet) { result.push({ id, role: "system", text: clip(text), html: quietRow(quiet, clip(text)), timestamp }); return; }
-      const details = message.customType === "phi-background" ? message.details : undefined;
-      const valid = details && typeof details.id === "string" && ["running", "completed", "failed", "stopped"].includes(details.state)
-        && typeof details.command === "string" && typeof details.output === "string";
-      const background: RemoteBackground | undefined = valid ? {
-        id: details.id, state: details.state, command: clip(details.command, 240), output: clip(details.output, 4_000),
-        truncated: Boolean(details.truncated), ...(typeof details.fullOutputPath === "string" ? { fullOutputPath: details.fullOutputPath } : {}),
-      } : undefined;
+      const background = message.customType === "phi-background" ? backgroundOf(message.details) : undefined;
       if (background) { result.push({ id, role: "system", text: clip(text), background, timestamp }); return; }
       // brook 12-04: every other custom message is one block, drawn the way Pi draws it on the Mac (its renderer, else
       // Pi's default "[type]" box): the collapsed text is the preview, Ctrl+O's text the full view. No phone-side code per type.
@@ -259,12 +276,12 @@ export function remoteMessages(messages: readonly any[], files?: MentionContext,
 }
 
 /** Visible messages on the active branch, including Pi's custom_message session entries. */
-export function branchMessages(entries: readonly any[]): any[] {
+export function branchMessages(entries: readonly { type?: unknown; message?: PiMessage; customType?: unknown; content?: unknown; display?: unknown; details?: unknown; timestamp?: unknown }[]): (PiMessage | undefined)[] {
   return entries.flatMap((entry) => {
     if (entry?.type === "message") return [entry.message];
     if (entry?.type === "custom_message" && entry.display !== false) return [{
       role: "custom", customType: entry.customType, content: entry.content,
-      display: entry.display, details: entry.details, timestamp: Date.parse(entry.timestamp) || 0,
+      display: entry.display, details: entry.details, timestamp: Date.parse(String(entry.timestamp)) || 0,
     }];
     return [];
   });

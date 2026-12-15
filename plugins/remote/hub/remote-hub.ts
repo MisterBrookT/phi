@@ -3,7 +3,7 @@
 import { localHosts, readPreviews, type TailnetWeb } from "../transports/tailscale/web.ts";
 import { enabledTransports, probeCors, probePaths, trustedBy, type Transport } from "../transports/index.ts";
 import { recordProbes } from "./path-probe.ts"; import { countUse } from "../../core/usage.ts";
-import { pageRoutes } from "./page-routes.ts";
+import { pageRoutes } from "./page-routes.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
 import { pinProxy, sessionPorts } from "./pin-proxy.ts"; import { termProxy } from "./term-proxy.ts"; import { parentField } from "../../core/session-parent.ts";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { logAccess } from "./access-log.ts";
 import { dirname, join } from "node:path";
-import { imageRef, maxImageBase64, type RemoteMedia, type RemoteMessage } from "../session/remote-state.ts";
+import { imageRef, maxImageBase64, remoteMessagesIn, type RemoteMedia, type RemoteMessage, type RemoteTool } from "../session/remote-state.ts";
 import { validSubscription, type PushSender } from "../push/remote-push.ts";
 import { remoteServiceWorker } from "../web/remote-sw.ts";
 import { launchableFolder, listFolders, pastSessions, resumableSession, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
@@ -73,7 +73,7 @@ export interface RemoteSnapshot {
   screen?: import("../../core/screen-state.ts").ScreenRow[];
   /** The Mac subagent widget's own rows (core/subagent-line.ts), drawn the same on the phone. */
   subagents?: { agent: string; task: string; startedAt?: number; model?: string; running?: boolean; endedAt?: number }[];
-  footer?: { work?: string; core?: string; waits?: string; metrics?: string; right?: string };
+  footer?: { work?: string; core?: string; waits?: string; metrics?: string; right?: string; status?: string };
   /** Current model and thinking level, and the choices the phone may switch between. */
   model?: { id: string; name: string };
   thinking?: string;
@@ -89,6 +89,7 @@ export interface RemotePrompt { text: string; images: { mimeType: string; data: 
 /** A phone request to stop the current Pi turn, like pressing Escape in the terminal. */
 export interface RemoteAbort { abort: true }
 type RemoteActionName = "reload" | "new" | "compact" | "close" | "delete";
+const ACTIONS: readonly RemoteAction["action"][] = ["reload", "new", "compact", "close", "delete", "model", "cycleModel", "thinking", "answer", "rewind"];
 export interface RemoteCommand { command: string }
 export interface RemoteAction { action: RemoteActionName | "model" | "cycleModel" | "thinking" | "answer" | "rewind"; value?: string }
 export interface RemoteQuestion { id: string; question: string; context?: string; options: { label: string; description?: string }[]; questions?: { header: string; question: string; context?: string; options: { label: string; description?: string }[] }[] }
@@ -98,12 +99,13 @@ interface Registered extends RemoteSnapshot {
   updatedAt: number;
   prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[];
   waiter?: (prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[]) => void;
+  /** Phone-sent message ids already queued (idempotent send); they outlive snapshots. */
+  cids?: string[];
 }
 
 /** A fresh open shows the last 5 whole turns; "Show earlier" asks for all. */
 const relayTurns = 5;
 const pollMs = 25_000;
-const bodyLimit = 2_000_000;
 // A relay frame base64-encodes the encrypted JSON again; leave room for that wrapper.
 /**
  * Only the last `turns` turns (0 = all): from the `turns`-th last user message on. Tool calls and results
@@ -120,14 +122,14 @@ export function tailSession<T extends { messages: unknown[] }>(session: T, turns
 /** For the phone's first view: a tool (or a block message) carries Pi's collapsed preview; long input and full output are
  *  left out and load when Ctrl+O (or a tap on iPhone) expands every block. */
 const toolPreviewChars = 240;
-const big = (t: any, chars: number) => (t.input?.length ?? 0) > chars || (t.output?.length ?? 0) > chars;
-function lightSession<T extends { messages: any[] }>(session: T, chars = toolPreviewChars): T {
+const big = (t: RemoteTool, chars: number) => (t.input?.length ?? 0) > chars || (t.output?.length ?? 0) > chars;
+function lightSession<T extends { messages: RemoteMessage[] }>(session: T, chars = toolPreviewChars): T {
   let changed = false;
   const messages = session.messages.map(m => {
-    if (m?.block && m.block.full.length > chars) { changed = true; return { ...m, block: { preview: m.block.preview, full: "" }, cut: true }; }
-    if (!Array.isArray(m?.tools) || !m.tools.some((t: any) => big(t, chars))) return m;
+    if (m?.role === "system" && m.block && m.block.full.length > chars) { changed = true; return { ...m, block: { preview: m.block.preview, full: "" }, cut: true }; }
+    if (m?.role !== "assistant" || !Array.isArray(m.tools) || !m.tools.some(t => big(t, chars))) return m;
     changed = true;
-    return { ...m, tools: m.tools.map((t: any) => big(t, chars) ? { ...t, input: "", output: t.output == null ? t.output : "", cut: true } : t) };
+    return { ...m, tools: m.tools.map(t => big(t, chars) ? { ...t, input: "", output: t.output == null ? t.output : "", cut: true } : t) };
   });
   return changed ? { ...session, messages } : session;
 }
@@ -161,16 +163,6 @@ function sameToken(given: string | null | undefined, token: string): boolean {
   return a.length === b.length && timingSafeEqual(a, b);
 }
 
-async function body(req: IncomingMessage): Promise<any> {
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req) {
-    size += chunk.length;
-    if (size > bodyLimit) throw new Error("body too large");
-    chunks.push(chunk);
-  }
-  return chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
-}
 
 function send(res: ServerResponse, status: number, value: unknown, type = "application/json") {
   const text = type === "application/json" ? JSON.stringify(value) : String(value);
@@ -234,17 +226,10 @@ function readMacIdleMs(): number {
   } catch { return Infinity; }
 }
 
-function validQuestion(q: any): RemoteQuestion | undefined {
-  if (!q || typeof q.id !== "string" || typeof q.question !== "string" || !Array.isArray(q.options)) return undefined;
-  return { id: q.id.slice(0, 200), question: q.question.slice(0, 4000), ...(typeof q.context === "string" && q.context.trim() ? { context: q.context.slice(0, 2000) } : {}),
-    options: q.options.slice(0, 12).map((o: any) => ({ label: String(o?.label ?? "").slice(0, 200), description: o?.description ? String(o.description).slice(0, 400) : undefined })), ...multiQuestions(q.questions) };
-}
 
-/** Several questions in one card (2-4), trimmed like the single form. */
-export function multiQuestions(qs: any): { questions?: RemoteQuestion["questions"] } {
-  if (!Array.isArray(qs) || qs.length < 2) return {};
-  return { questions: qs.slice(0, 4).map((q: any) => ({ header: String(q?.header ?? "").slice(0, 40), question: String(q?.question ?? "").slice(0, 2000), ...(q?.context ? { context: String(q.context).slice(0, 2000) } : {}), options: (Array.isArray(q?.options) ? q.options : []).slice(0, 6).map((o: any) => ({ label: String(o?.label ?? "").slice(0, 200), description: o?.description ? String(o.description).slice(0, 400) : undefined })) })) };
-}
+
+export { multiQuestions };
+const previewOf = (m: RemoteMessage | undefined) => m?.role === "system" && m.background ? `Job ${m.background.id}: ${m.background.state}` : m?.text.slice(0, 140) ?? "";
 
 export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteHub> {
   const { token, push } = options; const links = pageRoutes(); // frame check, web tabs, file tabs (page-routes.ts)
@@ -296,7 +281,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       // The same text as this session's spinner row (core/live-line.ts), for every session list (brook 11-09).
       const live = liveActivity(entry);
       const last = messages.at(-1);
-      const preview = last?.background ? `Job ${last.background.id}: ${last.background.state}` : last?.text.slice(0, 140) ?? "";
+      const preview = previewOf(last);
       // The step it is on now: 4u uses this to see what brook is working on.
       const todo = todos?.find(t => t.status === "active")?.text.slice(0, 160);
       return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), ...(peerWait ? { peerWait } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}), ...(ic[id] ? { icon: ic[id] } : {}) };
@@ -330,8 +315,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   };
   const transports = enabledTransports(undefined, options.transports), hubPlugins = (options.plugins ?? registeredHubPlugins()).map(p => p(ctx));
   const extras = () => hubPlugins.flatMap(p => p.initial?.() ?? []);
-  function extraSummary(id: string) { return Object.assign({}, ...hubPlugins.map(p => p.summary?.(id) ?? {})); }
-  function extraSession(id: string, snapshot?: any) { return Object.assign({}, ...hubPlugins.map(p => p.session?.(id, snapshot) ?? {})); }
+  function extraSummary(id: string): Record<string, unknown> { return Object.assign({}, ...hubPlugins.map(p => p.summary?.(id) ?? {})) as Record<string, unknown>; }
+  function extraSession(id: string, snapshot?: RemoteSnapshot): Record<string, unknown> { return Object.assign({}, ...hubPlugins.map(p => p.session?.(id, snapshot) ?? {})) as Record<string, unknown>; }
   // brook 11-25 (one-cursor protocol): every change to a session moves a hub-wide clock; the phone asks "after N".
   // The clock starts at wall time, so a cursor from an earlier hub is older than any session registered here (=> fresh open).
   let clock = Date.now();
@@ -371,7 +356,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     }
     const changed: [number, unknown][] = [];
     t.at.forEach((c, i) => { if (c > after) changed.push([i, messages[i]]); });
-    return { cursor: t.cursor, n: messages.length, ...(t.metaAt > after ? { meta } : {}), changed: lightSession({ messages: changed.map(x => x[1]) as any[] }).messages.map((m, k) => [changed[k][0], m]) };
+    return { cursor: t.cursor, n: messages.length, ...(t.metaAt > after ? { meta } : {}), changed: lightSession({ messages: changed.map(x => x[1]) as RemoteMessage[] }).messages.map((m, k) => [changed[k][0], m]) };
   };
   const publicSession = ({ prompts: _p, waiter: _w, seenAt: _s, ...s }: Registered) => ({ ...s, helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
   const drop = (id: string) => {
@@ -419,7 +404,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (path === "/api/push" && req.method === "GET") return push ? send(res, 200, { publicKey: await push.publicKey(), phones: await push.count() }) : send(res, 404, { error: "notifications are off" });
       if (path === "/api/push" && req.method === "POST") {
         if (!push) return send(res, 404, { error: "notifications are off" });
-        const input = await body(req) as any;
+        const input = await body(req);
         if (typeof input?.presence === "string" && typeof input.endpoint === "string" && input.endpoint.length < 1000) {
           if (input.presence === "visible") onScreen.set(input.endpoint, Date.now() + presenceMs); else onScreen.delete(input.endpoint);
           if (onScreen.size > 20) onScreen.delete(onScreen.keys().next().value!);
@@ -523,7 +508,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (req.method === "GET" && path === "/api/transports") return send(res, 200, await Promise.all(transports.map(async t => ({ name: t.name, label: t.label, ...await t.status().catch(e => ({ state: "down", detail: String(e?.message ?? e) })) }))));
       if (req.method === "GET" && path === "/api/ping/config") return send(res, 200, { paths: await probePaths(transports) });
       if (req.method === "POST" && path === "/api/usage") return send(res, 200, { ok: countUse((await body(req))?.name, Date.now(), options.phiHome) }); if (req.method === "POST" && path === "/api/ping/log") return send(res, 200, { ok: true, n: recordProbes(await body(req), options.phiHome) });
-      if (req.method === "POST" && path === "/api/pin-proxy") { const r = await pinProxy(await body(req), { autoPorts: () => new Set([...sessionPorts([...sessions.values()].flatMap(x => x.messages as any[]), Date.now(), [Number((server.address() as AddressInfo | null)?.port)]), ...links.ports()]), blocked: [Number((server.address() as AddressInfo | null)?.port)] }); return send(res, r.status, r.body); }
+      if (req.method === "POST" && path === "/api/pin-proxy") { const r = await pinProxy(await body(req), { autoPorts: () => new Set([...sessionPorts([...sessions.values()].flatMap(x => x.messages), Date.now(), [Number((server.address() as AddressInfo | null)?.port)]), ...links.ports()]), blocked: [Number((server.address() as AddressInfo | null)?.port)] }); return send(res, r.status, r.body); }
       { const r = await links.route(req.method ?? "", path, url.searchParams, { hubPort: Number((server.address() as AddressInfo | null)?.port), home: options.home, memoryRoot: options.memoryRoot }); if (r) return send(res, r.status, r.body); } // page-routes.ts
       // Mac files and links on the phone: the folder list, album thumbnails, and every preview through preview/core.ts.
       const fileMatch = path.match(/^\/api\/sessions\/([^/]+)\/(files|file\/thumb|preview)$/);
@@ -572,7 +557,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           const toolId = url.searchParams.get("tool");
           if (toolId) {
             // A block message (a subagent notice) is read the same way, by its message id.
-            const tool = session.messages.flatMap((m: any) => m.block ? [{ id: m.id, input: "", output: m.block.full }] : m.tools ?? []).find((t: any) => t.id === toolId);
+            const tool = session.messages.flatMap((m): { id: string; input?: string; output?: string }[] => m.role === "system" && m.block ? [{ id: m.id, input: "", output: m.block.full }] : m.role === "assistant" ? m.tools ?? [] : []).find(t => t.id === toolId);
             return tool ? send(res, 200, { id: tool.id, input: tool.input, output: tool.output }) : send(res, 404, { error: "tool not found" });
           }
           return send(res, 200, since(session, Number(url.searchParams.get("after")) || 0, url.searchParams.get("all") === "1"));
@@ -587,14 +572,14 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           // brook 11-09: a phone "/command" runs the session's registered command, like the Mac's editor; never a chat message.
           const input = await body(req), text = typeof input.text === "string" ? input.text.trim().slice(0, 10_000) : "";
           const name = /^\/(\S+)/.exec(text)?.[1];
-          if (!name || !(session as any).commands?.some((c: { name: string }) => c.name === name)) return send(res, 400, { error: `Unknown command /${name ?? ""}` });
+          if (!name || !session.commands?.some(c => c.name === name)) return send(res, 400, { error: `Unknown command /${name ?? ""}` });
           session.prompts.push({ command: text });
           if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
           return send(res, 202, { queued: true });
         }
         if (req.method === "POST" && sessionMatch[2] === "/action") {
-          const input = await body(req), action = input.action, value = typeof input.value === "string" ? input.value : undefined;
-          if (!["reload", "new", "compact", "close", "delete", "model", "cycleModel", "thinking", "answer", "rewind"].includes(action)) return send(res, 400, { error: "unknown action" });
+          const input = await body(req), action = input.action as RemoteAction["action"], value = typeof input.value === "string" ? input.value : undefined;
+          if (!ACTIONS.includes(action)) return send(res, 400, { error: "unknown action" });
           // Only offer what this session listed, so the phone cannot pick arbitrary models.
           if (action === "answer" && (!session.question || !value?.trim())) return send(res, 400, { error: "no question is waiting" });
           if (action === "model" && !session.models?.some(m => m.id === value)) return send(res, 400, { error: "unknown model" });
@@ -609,14 +594,16 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (req.method === "POST" && sessionMatch[2] === "/prompt") {
           const input = await body(req);
           const text = String(input.text ?? "").trim();
-          const images = input.images ?? [];
-          if (!Array.isArray(images) || images.length > 9 || images.some((image: any) => !imageRef({ type: "image", ...image }))
-            || images.reduce((sum: number, image: any) => sum + image.data.length, 0) > maxImageBase64) return send(res, 400, { error: "invalid or oversized image" });
+          const imagesIn = input.images ?? [];
+          if (!Array.isArray(imagesIn) || imagesIn.length > 9 || (imagesIn as object[]).some(image => !imageRef({ type: "image", ...image }))) return send(res, 400, { error: "invalid or oversized image" });
+          // imageRef passed: each is an object with a supported mimeType and base64 data.
+          const images = imagesIn as RemotePrompt["images"];
+          if (images.reduce((sum, image) => sum + image.data.length, 0) > maxImageBase64) return send(res, 400, { error: "invalid or oversized image" });
           if (!text && !images.length) return send(res, 400, { error: "empty prompt" });
           // Idempotent send: the phone tags each message with an id and retries with the same id until it gets an answer,
           // so a retry after a lost reply (timeout, reconnect) is acknowledged without queueing the message twice.
           const cid = typeof input.cid === "string" && /^[\w-]{8,64}$/.test(input.cid) ? input.cid : "";
-          if (cid) { const seen: string[] = (session as any).cids ??= loadSentIds(session.id, options.phiHome); if (seen.includes(cid)) return send(res, 202, { queued: true, duplicate: true }); seen.push(cid); saveSentIds(session.id, seen, options.phiHome); }
+          if (cid) { const seen: string[] = session.cids ??= loadSentIds(session.id, options.phiHome); if (seen.includes(cid)) return send(res, 202, { queued: true, duplicate: true }); seen.push(cid); saveSentIds(session.id, seen, options.phiHome); }
           const mode = input.mode === "followUp" ? "followUp" : input.mode === "steer" ? "steer" : undefined;
           // The id travels on to Pi too: the hub's memory of ids is lost when it hands over to a newer process, Pi's is not.
           session.prompts.push(images.length || mode || cid ? { text: text.slice(0, 100_000), images, ...(mode ? { mode } : {}), ...(cid ? { cid } : {}) } : text.slice(0, 100_000));
@@ -627,14 +614,14 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
 
       const mediaPut = path.match(/^\/agent\/([^/]+)\/media\/([a-f0-9]{64})$/);
       if (req.method === "PUT" && mediaPut) {
-        const media = (await body(req)) as RemoteMedia;
+        const media = (await body(req)) as Partial<RemoteMedia>;
         const ref = imageRef({ type: "image", ...media });
         if (!ref || ref.id !== mediaPut[2]) return send(res, 400, { error: "invalid image" });
         const id = decodeURIComponent(mediaPut[1]);
         let items = mediaBySession.get(id);
         if (!items) { items = new Map(); mediaBySession.set(id, items); }
         items.delete(ref.id);
-        items.set(ref.id, { ...ref, data: media.data });
+        items.set(ref.id, { ...ref, data: media.data as string });
         while (items.size > 24) items.delete(items.keys().next().value!);
         return send(res, 200, { ok: true });
       }
@@ -653,24 +640,24 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (agentMatch) {
         const id = decodeURIComponent(agentMatch[1]);
         if (req.method === "PUT" && !agentMatch[2]) {
-          const snapshot = (await body(req)) as RemoteSnapshot;
+          const snapshot = (await body(req)) as Partial<RemoteSnapshot> & Body;
           const old = sessions.get(id);
-          const { prompts: _p, waiter: _w, seenAt: _s, updatedAt: _u, cids: _c, ...extra } = snapshot as any;
+          const { prompts: _p, waiter: _w, seenAt: _s, updatedAt: _u, cids: _c, ...extra } = snapshot;
           const next: Registered = {
             ...extra,
-            id, name: String(snapshot.name || "Pi session"), named: snapshot.named === true, cwd: String(snapshot.cwd || ""), busy: Boolean(snapshot.busy), question: validQuestion((snapshot as any).question), waiting: Math.max(validQuestion((snapshot as any).question) ? 1 : 0, Number(snapshot.waiting) || 0) /* an open question is something waiting for brook (brook 11-17) */, nextLook: Number.isFinite(Number(snapshot.nextLook)) && Number(snapshot.nextLook) > 0 ? Number(snapshot.nextLook) : undefined, progress: typeof (snapshot as any).progress === "string" && (snapshot as any).progress ? String((snapshot as any).progress).slice(0, 40) : undefined,
+            id, name: String(snapshot.name || "Pi session"), named: snapshot.named === true, cwd: String(snapshot.cwd || ""), busy: Boolean(snapshot.busy), question: validQuestion(snapshot.question), waiting: Math.max(validQuestion(snapshot.question) ? 1 : 0, Number(snapshot.waiting) || 0) /* an open question is something waiting for brook (brook 11-17) */, nextLook: Number.isFinite(Number(snapshot.nextLook)) && Number(snapshot.nextLook) > 0 ? Number(snapshot.nextLook) : undefined, progress: typeof snapshot.progress === "string" && snapshot.progress ? snapshot.progress.slice(0, 40) : undefined,
             model: snapshot.model, thinking: snapshot.thinking, models: Array.isArray(snapshot.models) ? snapshot.models : undefined, thinkingLevels: Array.isArray(snapshot.thinkingLevels) ? snapshot.thinkingLevels.slice(0, 10) : undefined, modelLabel: typeof snapshot.modelLabel === "string" ? snapshot.modelLabel.slice(0, 120) : undefined,
-            rewinds: Array.isArray(snapshot.rewinds) ? snapshot.rewinds.slice(-40).map((r: any) => ({ id: String(r?.id ?? "").slice(0, 100), text: String(r?.text ?? "").slice(0, 300) })) : undefined,
-            messages: Array.isArray(snapshot.messages) ? snapshot.messages : [], streaming: snapshot.streaming || undefined, streamingHtml: snapshot.streamingHtml || undefined,
-            helpers: cleanHelpers((snapshot as any).helpers), jobList: cleanJobs((snapshot as any).jobList),
+            rewinds: Array.isArray(snapshot.rewinds) ? (snapshot.rewinds as { id?: unknown; text?: unknown }[]).slice(-40).map(r => ({ id: String(r?.id ?? "").slice(0, 100), text: String(r?.text ?? "").slice(0, 300) })) : undefined,
+            messages: remoteMessagesIn(snapshot.messages), streaming: snapshot.streaming || undefined, streamingHtml: snapshot.streamingHtml || undefined,
+            helpers: cleanHelpers(snapshot.helpers), jobList: cleanJobs(snapshot.jobList),
             seenAt: Date.now(), updatedAt: Date.now(), prompts: old?.prompts ?? [], waiter: old?.waiter,
             // Sent-message ids outlive snapshots, or a phone retry after any update is queued twice.
-            ...((old as any)?.cids ? { cids: (old as any).cids } : {}),
+            ...(old?.cids ? { cids: old.cids } : {}),
           };
           // The screen model's working row is the session's one live line (core/screen-state.ts workingPart), the same text
           // as `live` in /api/sessions; a snapshot that came without it (an older Mac plugin, a test fixture) gets it here, still on the Mac.
-          const screen: any[] = Array.isArray((next as any).screen) ? (next as any).screen : [];
-          if (!screen.some((r: any) => r?.kind === "working")) (next as any).screen = withWorking(screen, workingPart(next as any));
+          const screen = Array.isArray(next.screen) ? next.screen : [];
+          if (!screen.some(r => r?.kind === "working")) next.screen = withWorking(screen, workingPart(next));
           sessions.set(id, next);
           notifyChanges(old, next);
           // A session joining can add a "Send to" button to the card.
@@ -691,7 +678,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           session.waiter?.([]);
           let finished = false;
           let timer: ReturnType<typeof setTimeout>;
-          const finish = (prompts: (string | RemotePrompt | RemoteAbort | RemoteAction)[]) => {
+          const finish = (prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[]) => {
             if (finished) return;
             finished = true;
             clearTimeout(timer);
