@@ -23,7 +23,7 @@ export const FOUNDATIONS = /^(tests\/helpers\/|scripts\/(test-run|test-select|ti
  *  (git ls-files, allTests, a recursive readdir, eslint, knip, tsc, depcruise) must be listed here. */
 export const SMOKE = [
 	"tests/flow-code-quality.test.mjs", "tests/flow-dead-code.test.mjs", "tests/flow-depcruise.test.mjs", "tests/flow-docs-paths.test.mjs",
-	"tests/flow-eslint.test.mjs", "tests/flow-knip.test.mjs", "tests/flow-no-private-names.test.mjs", "tests/flow-one-owner.test.mjs",
+	"tests/flow-eslint.test.mjs", "tests/flow-eslint-typed.test.mjs", "tests/flow-knip.test.mjs", "tests/flow-no-private-names.test.mjs", "tests/flow-one-owner.test.mjs",
 	"tests/flow-plugins-standalone.test.mjs", "tests/flow-readmes.test.mjs", "tests/flow-repo-clutter.test.mjs", "tests/flow-tests-layout.test.mjs",
 	"tests/flow-types.test.mjs", "tests/core/flow-no-old-name.test.mjs", "tests/core/flow-no-tracked-scratch.test.mjs",
 	"tests/core/flow-no-fixed-waits.test.mjs", "tests/core/flow-knobs-registry.test.mjs", "tests/scripts/flow-baselines-only-shrink.test.mjs",

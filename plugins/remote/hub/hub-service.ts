@@ -3,7 +3,7 @@
 // loopback HTTP (PUT /agent/:id, GET /agent/:id/next); a hub restart is a 404 they answer with a fresh PUT.
 // Everything the session-hosted hub did lives here: hub plugins, New session, otty sync, push, the transports, cover, reopen.
 // The token, relay key and push keys are read from their files, never argv or env (they would show in `ps`).
-import { quietAsync, quietly } from "../../core/stale.ts";
+import { quietAsync, quietly, quietlyVoid } from "../../core/stale.ts";
 import { KEEP_DAYS, prune } from "../../../state/agents.ts";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -207,7 +207,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === (() => { try { return 
 		const stop = () => void quietAsync(async () => { await svc?.close(); }).finally(() => process.exit(0));
 		process.on("SIGTERM", stop); process.on("SIGINT", stop); process.on("disconnect", quietly(stop));
 		const run = async (options: HubServiceOptions, beforeListen?: () => Promise<void>) => { svc = await startHubService({ port, ...options, watchCode: false, beforeListen }); await svc.linked(); process.send!({ type: "up" }); };
-		process.on("message", quietly(async (m: any) => {
+		process.on("message", quietlyVoid(async (m: any) => {
 			try {
 				if (m?.type === "start" && !m.handoff) await run(m.options);
 				// Load everything first; the old worker gives up the port only then, so the gap is just the listen.

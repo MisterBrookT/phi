@@ -4,7 +4,7 @@
 // (~/.phi/term.sock, mode 0600); the hub (term-proxy.ts) is the one door, behind its token / passkey / relay login.
 // It exits when its code changed and no tab is open, or when idle with no tab for PHI_TERM_IDLE_MS (default 30 min);
 // it checks its hub is alive every PHI_TERM_ORPHAN_MS (default 1 s).
-import { quietly } from "../../core/stale.ts";
+import { quietly, quietlyVoid } from "../../core/stale.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
@@ -164,7 +164,7 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 		const dir = resolve(d.cwd, url.searchParams.get("dir") || ".");
 		return ok({ dir, entries: files(dir) });
 	}
-	const server = createServer(quietly(async (req: IncomingMessage, res: ServerResponse) => {
+	const server = createServer(quietlyVoid(async (req: IncomingMessage, res: ServerResponse) => {
 		lastUse = Date.now(); heard(req);
 		if (req.url === "/hello") return send(res, 200, { ok: true });
 		const url = new URL(req.url ?? "/", "http://x"), path = url.pathname.replace(/^\/api\/term/, "");

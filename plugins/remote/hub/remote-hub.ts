@@ -25,7 +25,7 @@ import { webFrameHtml, webFrameHeaders } from "../web/web-frame.ts";
 import { mediaThumbnail, remoteThumbnail } from "../files/remote-thumb.ts";
 import { remoteIconPng, remoteIconSvg, remoteManifest } from "../web/remote-web.ts";
 import { pageHtml } from "./page-pick.ts"; import { autoThemes } from "../web/themes/theme-hub.ts";
-import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly } from "../../core/stale.ts";
+import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly, quietlyVoid } from "../../core/stale.ts";
 import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { ottySyncTick, type OttySyncDeps } from "../mac/otty-sync.ts";
 import type { OttyPiPane, PaneState } from "../mac/otty-reconcile.ts";
@@ -393,7 +393,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const pinger = setInterval(quietly(() => { for (const phone of phones) phone.write("data: ping\n\n"); }), options.eventPingMs ?? 5_000);
   pinger.unref();
 
-  const server = createServer(quietly(async (req: IncomingMessage, res: ServerResponse) => {
+  const server = createServer(quietlyVoid(async (req: IncomingMessage, res: ServerResponse) => {
     const t0 = performance.now();
     res.once("finish", quietly(() => logAccess({ method: req.method, path: req.url ?? "/", status: res.statusCode, ms: performance.now() - t0 }, options.accessLog)));
     try {
@@ -730,7 +730,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   let syncing = false;
   // One line per hub start, so ~/.phi/logs/orphan-pi.log shows the sync is running even before any kill.
   ottyDeps?.log(`${new Date().toISOString()} otty sync started hub pid=${process.pid}`);
-  const ottyTimer = ottyDeps && setInterval(quietly(async () => {
+  const ottyTimer = ottyDeps && setInterval(quietlyVoid(async () => {
     if (syncing) return; syncing = true;
     try {
       // A session with no Otty pane (4u daemon, a chat started from the phone) lives while it talks to the hub.

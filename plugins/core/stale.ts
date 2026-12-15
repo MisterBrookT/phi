@@ -40,6 +40,10 @@ export function quiet<T>(fn: () => T): T | undefined {
 /** fn, quiet: for timers, sockets, child-process and event callbacks that outlive a reload. */
 export const quietly = <A extends unknown[], T>(fn: (...args: A) => T) => (...args: A): T | undefined => quiet(() => fn(...args));
 
+/** quietly for an async callback handed to an API that wants a void return (a server handler, a listener, a timer): the
+ *  promise is caught and dropped, so no-misused-promises holds (brook 2026-12-15, code audit item 5). */
+export const quietlyVoid = <A extends unknown[]>(fn: (...args: A) => Promise<unknown>) => (...args: A): void => { void quiet(() => fn(...args)); };
+
 /** The same for async work: a rejection resolves to undefined. */
 export async function quietAsync<T>(fn: () => Promise<T>): Promise<T | undefined> {
 	try { return await fn(); } catch (error) { reportCallbackError(error); return undefined; }
