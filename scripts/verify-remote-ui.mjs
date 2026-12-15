@@ -104,12 +104,12 @@ try {
   await publish();
   await page.locator("#messages strong").getByText("Still writing").waitFor();
   await page.getByRole("button", { name: "Stop Pi" }).waitFor();
-  assert.equal(await page.getByPlaceholder("Steer Pi…").isVisible(), true, "a busy session invites steering");
+  assert.equal(await page.locator("#input").getAttribute("placeholder"), "", "a busy session shows no placeholder");
   assert.equal(await page.locator("#send").isVisible(), false, "Stop replaces Send while Pi works");
-  await page.getByPlaceholder("Steer Pi…").fill("change course");
+  await page.locator("#input").fill("change course");
   assert.equal(await page.locator("#send").isVisible(), true, "typing brings Send back to steer");
   assert.equal(await page.locator("#stop").isVisible(), false);
-  await page.getByPlaceholder("Steer Pi…").fill("");
+  await page.locator("#input").fill("");
   const abortRequest = page.waitForRequest(r => r.url().endsWith("/api/sessions/fixture/abort") && r.method() === "POST");
   await page.getByRole("button", { name: "Stop Pi" }).click();
   await abortRequest;
