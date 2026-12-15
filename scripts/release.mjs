@@ -103,6 +103,13 @@ async function followDeploy({ name, inputs, script, kv }, sha, dir, prevSha, { k
   log(`${name} NOT deployed for ${sha} (try ${step.row.tries} of ${DEPLOY_TRIES})${step.alert ? "; giving up until main moves" : `; retry after ${new Date(step.row.next).toLocaleTimeString()}`}`);
 }
 
+/** A candidate that failed its check is removed, unless live or live.previous points at it (a manual re-run of a kept
+ *  release whose check fails must not break the rollback target). */
+export function dropFailed(dir, links = [live, prevLink]) {
+  if (links.some(l => target(l) === dir)) { log(`kept ${basename(dir)}: ${links.filter(l => target(l) === dir).map(l => basename(l)).join(", ")} points at it`); return; }
+  rmSync(dir, { recursive: true, force: true });
+}
+
 export function flip(link, dir) {
   const tmp = `${link}.tmp-${process.pid}`;
   try { rmSync(tmp, { force: true }); } catch {}
@@ -327,7 +334,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   log(`checking the whole chain in ${sha} (hub -> session -> prompt answered -> phone page)`);
   // PHI_PACKAGES: the candidate's packages are the ones checked (their extensions load, their parts are found), not the Mac's settings.
   const check = spawnSync(process.execPath, [join(dir, "scripts/release-check.mjs")], { cwd: dir, stdio: "inherit", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: pkgs.map(p => join(dir, p.name)).join(":") } });
-  if (check.status !== 0) { kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha} failed its check; live stays ${cur ? basename(cur) : "(none)"}`); rmSync(dir, { recursive: true, force: true }); process.exit(1); }
+  if (check.status !== 0) { kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha} failed its check; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
   // brook 12-12: a release must never break running sessions. A pi on the live release with a background job reloads in
   // place onto the candidate (scripts/upgrade-check.mjs); a lost extension or no PUT after it keeps the candidate out.
   if (cur && existsSync(join(dir, "scripts/upgrade-check.mjs"))) {
@@ -343,7 +350,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     } else if (up.status !== 0) {
       const why = /FAIL: (.*)/.exec(up.stderr ?? "")?.[1] ?? (up.error ? String(up.error.message) : `exit ${up.status}`);
       kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha} failed its upgrade check (${why}); live stays ${basename(cur)}`);
-      rmSync(dir, { recursive: true, force: true }); process.exit(1);
+      dropFailed(dir); process.exit(1);
     }
   }
   writeFileSync(join(dir, ".release-ok"), new Date().toISOString());

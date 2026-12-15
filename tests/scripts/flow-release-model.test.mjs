@@ -5,16 +5,23 @@
 //  S2 a red sha is checked once under --follow, never again until main moves;
 //  S3 rollback sticks: after --rollback, --follow does not put the rolled-away sha back live (it waits for a new commit);
 //  S4 live.previous is the release that was live before the last flip.
+// brook 2026-12-15 (code audit item 12): "could rmSync of releases/<sha> after a failed check delete the dir live.previous
+// points to, breaking rollback?"
+//  S5 live and live.previous always point at existing dirs with .release-ok, whatever sequence of follow/manual runs,
+//     failed checks and rollbacks.
+// Counterexample found by this test (S5): follow c1, follow c3, then main reverted to c1 (or a manual `release.mjs c1`) reuses the kept folder; when its check failed
+// (a flaky check, a broken machine) the folder was removed, so live.previous dangled and --rollback had nowhere to go.
+// Fixed: dropFailed keeps a folder live or live.previous points at.
 // Counterexample found by this test (S3): --rollback did not remember the sha it left, so the next --follow tick (2 min)
 // saw origin/main != live, rebuilt from the kept folder and flipped it straight back. Fixed: kv release-held.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readlinkSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync, readlinkSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { check, fc } from "../helpers/props.mjs";
-import { flip, shouldSkip } from "../../scripts/release.mjs";
+import { dropFailed, flip, shouldSkip } from "../../scripts/release.mjs";
 import { kvGet, kvSet } from "../../plugins/core/phidb.ts";
 
 const script = new URL("../../scripts/release.mjs", import.meta.url).pathname;
@@ -60,4 +67,39 @@ test("S1 S2 S4: any sequence of main commits and red/green checks", () => {
 		// S2: a red sha is checked once per stretch of main sitting on it (main moving away and back may check it again).
 		for (const [sha, n] of checked) if (!verdict.get(sha)) assert.ok(n <= commits.filter((c, i) => c.sha === sha && commits[i - 1]?.sha !== sha).length, `S2 ${sha} checked ${n}x`);
 	}), 120);
+});
+
+/** One release.mjs run (follow or manual) as main() does it: skip, build (a folder with .release-ok is reused), check, and on
+ *  a failed check the real dropFailed; or a --rollback. */
+function run(home, step) {
+	const live = join(home, "live"), prev = join(home, "live.previous"), target = l => { try { return readlinkSync(l); } catch { return undefined; } };
+	const cur = target(live);
+	if (step.kind === "rollback") {
+		const p = target(prev);
+		if (!p || !existsSync(p)) return;
+		flip(live, p); if (cur) flip(prev, cur); kvSet("release-held", basename(cur ?? ""), home); return;
+	}
+	const follow = step.kind === "follow";
+	if (shouldSkip({ sha: step.sha, live: cur ? basename(cur) : "", failed: kvGet("release-failed", "", home), follow, held: kvGet("release-held", "", home) })) return;
+	const dir = join(home, "releases", step.sha); mkdirSync(dir, { recursive: true });
+	if (!step.green) { kvSet("release-failed", step.sha, home); dropFailed(dir, [live, prev]); return; }
+	writeFileSync(join(dir, ".release-ok"), "ok");
+	if (cur) flip(prev, cur);
+	flip(live, dir);
+}
+
+test("S5: live and live.previous always point at checked dirs, whatever runs, failed checks and rollbacks", () => {
+	const step = fc.oneof(
+		fc.record({ kind: fc.constantFrom("follow", "manual"), sha: fc.constantFrom("c1", "c2", "c3"), green: fc.boolean() }),
+		fc.constant({ kind: "rollback" }));
+	check(fc.property(fc.array(step, { minLength: 1, maxLength: 12 }), steps => {
+		const home = mkdtempSync(join(tmpdir(), "rel-s5-"));
+		for (const s of steps) {
+			run(home, s);
+			for (const l of ["live", "live.previous"]) {
+				let t; try { t = readlinkSync(join(home, l)); } catch { continue; }
+				assert.ok(existsSync(join(t, ".release-ok")), `S5 ${l} -> ${basename(t)} has no .release-ok after ${JSON.stringify(s)}`);
+			}
+		}
+	}), 200);
 });
