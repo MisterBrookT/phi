@@ -81,3 +81,13 @@ test("upgrade check sweeps the tmux servers of earlier checks whose process is g
 	const src = (await import("node:fs")).readFileSync(new URL("../../scripts/upgrade-check.mjs", import.meta.url), "utf8");
 	assert.match(src, /process\.once\("SIGTERM", onSignal\)/, "its own server dies on SIGTERM");
 });
+
+// brook 2026-12-15: phi-personal #44 dropped the `loops` alias from foryou/index.ts on purpose; the file stayed (it still
+// registers `foryou`), and every later release was refused ("tools gone: loops"). Rule: a tool is lost only when nothing
+// from its file loaded after the reload and the file is still in the candidate.
+test("lostTools: a tool dropped by an extension that still loads is not lost; a whole extension that failed is", async () => {
+	const { lostTools } = await import("../../scripts/upgrade-check.mjs");
+	const before = { tools: ["foryou", "loops", "generate_image", "pi_docs"], src: { foryou: "/r/from/foryou.ts", loops: "/r/from/foryou.ts", generate_image: "/r/from/image.ts", pi_docs: "/r/from/docs.ts" } };
+	const after = { tools: ["foryou"], src: { foryou: "/r/from/foryou.ts" } };
+	assert.deepEqual(lostTools(before, after, { roots: ["/r/from"], to: "/r/to", exists: f => f !== "/r/to/docs.ts" }), ["generate_image"]);
+});

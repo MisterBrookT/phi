@@ -160,12 +160,14 @@ export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `
     return { name, mirror: m, sha: git(["rev-parse", "--short=12", "main"], m).trim() };
   });
 }
-export function addPackages(dir, pkgs) {
+export function addPackages(dir, pkgs, { install = npmAdd } = {}) {
   for (const p of pkgs) {
     const to = join(dir, p.name);
     rmSync(to, { recursive: true, force: true }); mkdirSync(to, { recursive: true });
     execFileSync("sh", ["-c", `git -C '${p.mirror}' archive ${p.sha} | tar -x -C '${to}'`]);
     writeFileSync(join(to, "RELEASE"), `${p.sha}\n`);
+    const missing = missingDeps(dir, to);
+    if (missing.length) { log(`${p.name}: installing ${missing.map(([n]) => n).join(", ")} (not in the base)`); install(to, missing); }
     if (existsSync(join(to, "scripts/link-base.mjs"))) execFileSync(process.execPath, [join(to, "scripts/link-base.mjs"), dir], { stdio: "inherit" });
     // Its own scripts keep their release paths (~/.phi/live/scripts/4u.mjs is a contract other repos call): linked into
     // the release's scripts/ where the base has no file of that name.
@@ -173,6 +175,23 @@ export function addPackages(dir, pkgs) {
     if (own.length) mkdirSync(join(dir, "scripts"), { recursive: true });
     for (const f of own) if (!existsSync(join(dir, "scripts", f))) symlinkSync(join(to, "scripts", f), join(dir, "scripts", f));
   }
+}
+/** brook 12-15: phi-personal #47 added @brooktang/kaji-quota; the base lacks it, so account, image-gen and health failed
+ *  to load in every candidate (the upgrade check: "tools gone: generate_image"). -> [name, spec] of the package's
+ *  dependencies the base's node_modules lacks (the base itself, its pinned dependency, excluded). */
+export function missingDeps(dir, to) {
+  let deps = {}, base = "";
+  try { deps = JSON.parse(readFileSync(join(to, "package.json"), "utf8")).dependencies ?? {}; } catch {}
+  try { base = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).name ?? ""; } catch {}
+  return Object.entries(deps).filter(([n]) => n !== base && !existsSync(join(dir, "node_modules", n, "package.json")));
+}
+/** Installs `deps` into <to>/node_modules alone: npm in the package folder would install its whole tree (the base too). */
+function npmAdd(to, deps) {
+  const tmp = join(to, ".deps");
+  rmSync(tmp, { recursive: true, force: true }); mkdirSync(tmp); writeFileSync(join(tmp, "package.json"), "{}\n");
+  execFileSync("npm", ["install", "--no-save", "--no-package-lock", "--ignore-scripts", "--no-audit", "--no-fund", ...deps.map(([n, s]) => `${n}@${s}`)], { cwd: tmp, stdio: "inherit", timeout: 600_000 });
+  renameSync(join(tmp, "node_modules"), join(to, "node_modules"));
+  rmSync(tmp, { recursive: true, force: true });
 }
 /** Pi loads a package listed in its settings.json `packages`: each released package is listed as ~/.phi/live/<name>
  *  (relative to the agent dir, like the base's entry). Adds only what is missing; -> the entries added. */

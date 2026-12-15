@@ -192,6 +192,28 @@ test("released packages: placed in the release at their sha, in the release id, 
   assert.deepEqual(JSON.parse(readFileSync(join(agent, "settings.json"), "utf8")), { packages: ["../live", "npm:x", "../live/personal"], theme: "t" });
 });
 
+// brook 2026-12-15: phi-personal #47 added @brooktang/kaji-quota, which the base does not have; packages get no install of
+// their own, so account, image-gen and health failed to load in every candidate. Rule: a package's dependencies the base
+// lacks are installed into its own node_modules; the base and what it already has are not.
+test("released packages: dependencies the base lacks are installed into the package", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { addPackages, packageShas } = await import("../../scripts/release.mjs");
+  const d = mkdtempSync(join(tmpdir(), "rel-deps-")), src = join(d, "personal-src");
+  const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { encoding: "utf8" }).trim();
+  mkdirSync(src);
+  writeFileSync(join(src, "package.json"), JSON.stringify({ name: "personal", dependencies: { base: "git+x", have: "1.0.0", need: "git+https://x/need.git#abc" } }));
+  git(src, "init", "-q", "-b", "main"); git(src, "add", "."); git(src, "commit", "-qm", "p");
+  const pkgs = packageShas([{ name: "personal", repo: src }], { mirror: n => join(d, "mirrors", `${n}.git`) });
+  const rel = join(d, "releases/x"); mkdirSync(join(rel, "node_modules/have"), { recursive: true });
+  writeFileSync(join(rel, "package.json"), JSON.stringify({ name: "base" })); writeFileSync(join(rel, "node_modules/have/package.json"), "{}");
+  const calls = [];
+  addPackages(rel, pkgs, { install: (to, deps) => calls.push([to, deps]) });
+  assert.deepEqual(calls, [[join(rel, "personal"), [["need", "git+https://x/need.git#abc"]]]]);
+  calls.length = 0; mkdirSync(join(rel, "node_modules/need")); writeFileSync(join(rel, "node_modules/need/package.json"), "{}");
+  addPackages(rel, pkgs, { install: (to, deps) => calls.push([to, deps]) });
+  assert.deepEqual(calls, [], "nothing missing: no install");
+});
+
 // brook 12-12: release a6458ab3 was pruned while a long-running pi still loaded code from it; its next subagent start
 // failed with ERR_MODULE_NOT_FOUND. Rule: prune never deletes a release a running process uses (a live session's pid
 // file names its code root; lsof adds open files and cwds), nor a link placed in releases/ by hand.

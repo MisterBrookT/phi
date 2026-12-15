@@ -74,14 +74,18 @@ export default function (pi) {
 }
 const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
 
-/** Tools the session had before the reload and lacks after it. A tool whose source file is gone from the candidate was
- *  removed on purpose (brook 12-12: #284 removed pi_docs and every later release was refused); one whose file is still
- *  there failed to load (#270), and counts. `before`/`after` = probe start events {tools, src: name -> file}. */
+/** Tools of an extension that loaded before the reload and not after it (#270). A tool is lost only when no tool comes
+ *  from its source file after the reload, and that file is still in the candidate: a file gone was removed on purpose
+ *  (brook 12-12: #284 removed pi_docs and every later release was refused), and an extension that still registers
+ *  tools dropped this one on purpose (12-15: phi-personal #44 dropped the `loops` alias from foryou/index.ts).
+ *  `before`/`after` = probe start events {tools, src: name -> file}. */
 export function lostTools(before, after, { roots, to, exists = existsSync }) {
 	const real = p => { try { return realpathSync(p); } catch { return p; } };
 	const dirs = [...new Set(roots.flatMap(r => [r, real(r)]))].map(r => r.replace(/\/$/, "") + "/");
+	const loaded = new Set(Object.values(after.src ?? {}));
 	return before.tools.filter(t => !after.tools.includes(t)).filter(t => {
 		const file = before.src?.[t], root = file && dirs.find(r => file.startsWith(r));
+		if (file && loaded.has(file)) return false;
 		return !root || exists(join(to, file.slice(root.length)));
 	});
 }
