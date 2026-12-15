@@ -2,7 +2,8 @@
 // a 4 MB ring buffer per tab so a reloaded page or a phone back from a dropped link gets what it missed.
 // Its own process (like a tmux server), so tabs outlive hub handoffs and restarts. It listens only on a unix socket
 // (~/.phi/term.sock, mode 0600); the hub (term-proxy.ts) is the one door, behind its token / passkey / relay login.
-// It exits when its code changed and no tab is open, or when idle with no tab for PHI_TERM_IDLE_MS (default 30 min).
+// It exits when its code changed and no tab is open, or when idle with no tab for PHI_TERM_IDLE_MS (default 30 min);
+// it checks its hub is alive every PHI_TERM_ORPHAN_MS (default 1 s).
 import { quietly } from "../../core/stale.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -35,7 +36,7 @@ function loadPty() {
 	return pty;
 }
 
-export function startTermHost(o: { socket?: string; idleMs?: number; codeHash?: () => string; parent?: number } = {}) {
+export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: number; codeHash?: () => string; parent?: number } = {}) {
 	const pty = loadPty();
 	const socket = o.socket ?? termSocketPath();
 	const tabs = new Map<string, Tab>();
@@ -203,7 +204,9 @@ export function startTermHost(o: { socket?: string; idleMs?: number; codeHash?: 
 	const ready = new Promise<void>((ready0, bad) => { server.once("error", quietly(bad)); server.listen(socket, quietly(() => { try { chmodSync(socket, 0o600); } catch {} ready0(); })); });
 	const start0 = o.codeHash?.();
 	const idleMs = o.idleMs ?? Number(process.env.PHI_TERM_IDLE_MS ?? 30 * 60_000);
-	const orphan = setInterval(quietly(() => { for (const p of hubs) if (!isAlive(p)) hubs.delete(p); if (o.parent && !hubs.size) stop(); }), 1000);
+	// How often it checks that a hub is still alive (default 1 s; the orphan test uses a short one).
+	const orphanMs = o.orphanMs ?? Number(process.env.PHI_TERM_ORPHAN_MS ?? 1000);
+	const orphan = setInterval(quietly(() => { for (const p of hubs) if (!isAlive(p)) hubs.delete(p); if (o.parent && !hubs.size) stop(); }), orphanMs);
 	const watch = setInterval(quietly(() => {
 		if (tabs.size) return;
 		if ((start0 && o.codeHash?.() !== start0) || Date.now() - lastUse > idleMs) stop();
