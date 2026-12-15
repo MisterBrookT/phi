@@ -1,0 +1,12 @@
+flowchart LR
+  Q[question<br/>'who roasts whom in 盟军'] --> AG
+  DB[(msg.db<br/>messages)] --> AG
+  subgraph P[processor]
+    AG[agent<br/>plans and checks] -->|SQL| DB
+    AG -->|define a lens| L[lens<br/>prompt + label set]
+    L --> T[tag<br/>batch model calls<br/>per month, cached]
+    T --> AN[(ana.db<br/>people, tags)]
+    AG -->|SQL counts| AN
+  end
+  AG --> OUT[answer<br/>claims + numbers + message ids]
+  OUT --> V[viewer<br/>click a number, see the messages]

@@ -3,12 +3,68 @@ import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import katex from "katex";
+import { renderMermaidSVG } from "beautiful-mermaid";
 import { replaceMath } from "../../core/math-spans.ts";
 import { renderFitted } from "../../core/mermaid.ts";
 import { formatSize, mentionedFolders, resolveMention, type MentionContext } from "../files/remote-files.ts";
 
-// Phone column width in monospace cells; wider diagrams scroll horizontally.
+// Phone column width in monospace cells for the text fallback; wider art scrolls horizontally.
 const phoneColumns = 44;
+
+/* Mermaid (brook 12-15: his LR diagram showed as a flat "a -> b" list on the iPad): drawn on the Mac as SVG with
+   beautiful-mermaid (ELK layout, no DOM, no network), like KaTeX for math, so the page loads no script. Each diagram
+   comes as written and, when it runs sideways, also top-down; a container query scoped to this figure shows the wide one
+   only where it fits at >= 80% size. A drawing never shrinks below 70% (13 px labels stay >= 9 px): past that it scrolls.
+   Kinds it cannot draw (pie, gantt, mindmap) fall back to box art, then the outline, then the source. */
+const MIN_SCALE = 0.7, WIDE_SCALE = 0.8;
+const svgCache = new Map<string, string | null>();
+function drawSvg(src: string, tag: string): { svg: string; width: number } | undefined {
+  let svg: string;
+  try { svg = renderMermaidSVG(src, { transparent: true, padding: 8 }); } catch { return undefined; }
+  // Own output is escaped text; refuse anything active anyway (a style value is copied into attributes).
+  if (/<(script|foreignObject|image|use|a|iframe)\b|\son\w+\s*=\s*"|href\s*=/i.test(svg)) return undefined;
+  const box = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
+  if (!box) return undefined;
+  const width = Math.ceil(+box[1]);
+  svg = svg.replace(/@import url\([^)]*\);|\btext \{ font-family:[^}]*\}|\.mono \{[^}]*\}/g, "") // page fonts, no Google Fonts fetch
+    .replace(/^(\s*)svg \{/gm, "$1.diagram svg {") // its <style> is page-wide: keep its variables on diagrams
+    .replace(/ id="([^"]+)"/g, ` id="${tag}-$1"`).replace(/url\(#([^)]+)\)/g, `url(#${tag}-$1)`) // ids unique in the page
+    .replace(/^<svg [^>]*>/, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${box[1]} ${box[2]}" role="img" style="width:min(100%,${width}px);min-width:${Math.ceil(width * MIN_SCALE)}px">`);
+  return { svg, width };
+}
+/* beautiful-mermaid 1.1.3 keeps a node's first mention: `Q --> AG` then `AG[agent<br/>plans]` draws "AG" (Mermaid draws
+   the label). Declare such nodes, with their label, right after the header. */
+const NODE_DEF = /(?<![\w-])([A-Za-z_][\w-]*)(\[\(|\(\[|\(\(|\[\[|\[|\(|\{)(?:"[^"]*"|[^\]\)\}"]*)(?:\)\]|\]\)|\)\)|\]\]|\]|\)|\})/g;
+function labelsFirst(src: string): string {
+  const head = /^\s*(?:flowchart|graph)\b[^\n]*\n/.exec(src);
+  if (!head) return src;
+  const body = src.slice(head[0].length).replace(/^\s*(?:subgraph|classDef|class|style|linkStyle|click|%%).*$/gm, "");
+  const late: string[] = [];
+  for (const m of body.matchAll(NODE_DEF)) {
+    const first = new RegExp(`(?<![\\w-])${m[1]}(?![\\w-])`).exec(body)!.index;
+    if (first < m.index! && !late.some(d => d.startsWith(m[1] + m[2][0]))) late.push(m[0]);
+  }
+  return late.length ? head[0] + late.map(d => "  " + d + "\n").join("") + src.slice(head[0].length) : src;
+}
+function mermaidSvg(src: string): string | undefined {
+  if (svgCache.has(src)) return svgCache.get(src) ?? undefined;
+  const id = "dg" + createHash("sha256").update(src).digest("hex").slice(0, 10);
+  src = labelsFirst(src);
+  const wide = drawSvg(src, id + "w");
+  let html: string | undefined;
+  if (wide) {
+    const flipped = src.replace(/^(\s*(?:flowchart|graph)\s+)(LR|RL)\b/m, (_m, kw, d) => kw + (d === "LR" ? "TD" : "BT"));
+    const tall = flipped === src ? undefined : drawSvg(flipped, id + "t");
+    const fit = Math.ceil(wide.width * WIDE_SCALE);
+    html = !tall || tall.width >= wide.width
+      ? `<div class="dg">${wide.svg}</div>`
+      : `<style>@container (max-width:${fit - 1}px){.${id}.wide{display:none}}@container (min-width:${fit}px){.${id}.tall{display:none}}</style>`
+        + `<div class="dg ${id} wide">${wide.svg}</div><div class="dg ${id} tall">${tall.svg}</div>`;
+  }
+  svgCache.set(src, html ?? null);
+  if (svgCache.size > 100) svgCache.delete(svgCache.keys().next().value!);
+  return html;
+}
 
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, char => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -73,6 +129,8 @@ const parser = new Marked({ renderer: {
   code(token) {
     const language = (token.lang || "").trim().split(/\s+/)[0];
     if (language === "mermaid") {
+      const svg = mermaidSvg(token.text);
+      if (svg) return `<figure class="diagram drawn" aria-label="Mermaid diagram">${svg}</figure>`;
       try {
         const art = renderFitted(token.text, phoneColumns);
         if (!art.warnings.length && art.plain.length) return `<figure class="diagram" aria-label="Mermaid diagram"><pre>${escapeHtml(art.plain.join("\n"))}</pre></figure>`;
