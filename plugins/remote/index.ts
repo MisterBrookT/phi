@@ -18,7 +18,7 @@ import { kindInjector } from "../core/inject.ts";
 import { messageKindOf } from "../core/message-kinds.ts";
 import { multiQuestions, fitRemoteSnapshot, readRemoteToken, type RemoteAbort, type RemoteAction, type RemoteCommand, type RemotePrompt, type RemoteSnapshot } from "./hub/remote-hub.ts";
 import { remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
-import { branchMessages, remoteMedia, remoteMessages, streamingToolRow } from "./session/remote-state.ts";
+import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { CHAT_WAITING } from "../core/chat-waiting.ts";
@@ -110,8 +110,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   const phoneImages = new Set<string>();
   pi.registerEntryRenderer<{ timestamp: number }>("phi-remote-image", (entry, _options, theme) => {
     const message = ctx && sessionEntries(ctx).find(e => e.type === "message" && e.message.role === "user" && e.message.timestamp === entry.data?.timestamp);
-    const content = message?.type === "message" && Array.isArray(message.message.content) ? message.message.content : [];
-    const images = content.filter(part => part.type === "image");
+    const content: unknown = message?.type === "message" ? message.message.content : undefined;
+    const images = (Array.isArray(content) ? content as { type?: unknown; data?: unknown; mimeType?: unknown }[] : []).filter((part): part is { type: "image"; data: string; mimeType: string } => part?.type === "image" && typeof part.data === "string" && typeof part.mimeType === "string");
     if (!images.length) return undefined;
     const box = new Container();
     box.addChild(new Text(theme.fg("dim", "Photo from phone"), 1, 0));
@@ -136,8 +136,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   pi.events.on(QUESTION_OPEN, (d: any) => { if (d?.id && !openQuestions().some(q => q.id === d.id)) busOnly.set(String(d.id), { ...d, id: String(d.id), answer: (a: string) => pi.events.emit(QUESTION_ANSWER, { id: String(d.id), answer: a }), cancel: () => {} }); schedulePush(); });
   pi.events.on(BACKGROUND_CHANGED, () => schedulePush());
   let chatWaiting: string | undefined;
-  pi.events.on(CHAT_WAITING, (data: any) => { chatWaiting = typeof data?.text === "string" && data.text ? data.text.slice(0, 120) : undefined; schedulePush(); });
-  pi.events.on(QUESTION_CLOSE, (data: any) => { answeredIds.delete(String(data?.id)); busOnly.delete(String(data?.id)); schedulePush(); });
+  pi.events.on(CHAT_WAITING, (d: unknown) => { const data = d as { text?: unknown } | undefined; chatWaiting = typeof data?.text === "string" && data.text ? data.text.slice(0, 120) : undefined; schedulePush(); });
+  pi.events.on(QUESTION_CLOSE, (d: unknown) => { const data = d as { id?: unknown } | undefined; answeredIds.delete(String(data?.id)); busOnly.delete(String(data?.id)); schedulePush(); });
   // Clear the question as soon as it is answered: the picker closes a moment later (QUESTION_CLOSE), and a message
   // typed in that gap used to be taken as a second answer to an already-answered question, so it was lost.
   const answerQuestion = (answer: string) => {
@@ -148,7 +148,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     return true;
   };
   let streaming = "";
-  let streamingCalls: any[] = [];
+  let streamingCalls: PiPart[] = [];
   let sessionId = ""; const agentEnv = startAgentEnv(); // PHI_AGENT, PHI_RUN, read before the agents extension removes them
   let polling: AbortController | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -206,18 +206,18 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   };
 
   // Like double Esc on the Mac: earlier user messages the phone may rewind to (newest last).
-  const rewindPoints = (entries: readonly any[]) => entries.flatMap((e: any) => {
+  const rewindPoints = (entries: readonly { type?: unknown; id?: unknown; message?: PiMessage }[]) => entries.flatMap(e => {
     if (e?.type !== "message" || e.message?.role !== "user") return [];
-    const c = e.message.content, text = typeof c === "string" ? c : Array.isArray(c) ? c.filter((p: any) => p?.type === "text").map((p: any) => p.text).join(" ") : "";
+    const c = e.message.content, text = typeof c === "string" ? c : Array.isArray(c) ? (c as PiPart[]).filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
     return text.trim() ? [{ id: String(e.id), text: text.trim().slice(0, 300) }] : [];
   }).slice(-40);
-  const snapshot = (branch: readonly any[]): RemoteSnapshot | undefined => {
+  const snapshot = (branch: readonly (PiMessage | undefined)[]): RemoteSnapshot | undefined => {
     if (!ctx) return;
     const manager = ctx.sessionManager;
     // Render only the tail: markdown for a whole long session took ~1 s per push and froze typing (2026-10-31).
     // A margin of messages keeps tool calls paired with their results; ids stay full-branch indexes.
     const messages = remoteMessages(branch, { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }, Math.max(0, branch.length - messageLimit * 3), ctx.cwd).slice(-messageLimit);
-    for (const m of messages) for (const t of m.tools ?? []) {
+    for (const m of messages) for (const t of m.role === "assistant" ? m.tools ?? [] : []) {
       const x = toolTimes.get(t.id); if (!x) continue;
       if (x.ms !== undefined) t.ms = x.ms; else if (t.output == null) { t.startedAt = x.startedAt; if (x.live) t.live = x.live; }
     }
@@ -283,7 +283,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   };
 
   // The 8 s heartbeat pushes: reuse the branch until the leaf moves (brook 11-09, typing-perf.test.mjs).
-  let leafMemo: { branch: readonly any[]; messages: any[] } | undefined;
+  let leafMemo: { branch: readonly unknown[]; messages: (PiMessage | undefined)[] } | undefined;
   const leafMessages = (c: ExtensionContext) => {
     const branch = sessionBranch(c);
     if (leafMemo?.branch !== branch) leafMemo = { branch, messages: branchMessages(branch) };
@@ -361,7 +361,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       return;
     }
     // Exactly once: a phone retry whose first try did arrive (reply lost while the hub moved to a new process) is dropped here.
-    const cid = typeof prompt === "object" && typeof (prompt as any).cid === "string" ? (prompt as any).cid : "";
+    const cid = typeof prompt === "object" && "cid" in prompt && typeof prompt.cid === "string" ? prompt.cid : "";
     if (cid) { if (deliveredCids.includes(cid)) return; deliveredCids.push(cid); if (deliveredCids.length > 200) deliveredCids.shift(); }
     // One row per phone message (brook 11-09: "the message i sent happened twice"): the page drops its own copy when the
     // Mac says what that cid became, never by guessing. A chat message gets its timestamp at message_end; anything else
@@ -409,7 +409,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const nameCmd = /^\/name\s+(.+)$/.exec(slash);
     if (nameCmd) { (pi as any).setSessionName?.(nameCmd[1].trim()); schedulePush(); return; }
     if (slash && ctx.isIdle()) { pi.sendUserMessage(slash, { expandPromptTemplates: true }); return; }
-    if (slash) { pi.sendUserMessage(slash, { expandPromptTemplates: true, deliverAs: typeof prompt === "object" && (prompt as any).mode === "followUp" ? "followUp" : "steer" }); return; }
+    if (slash) { pi.sendUserMessage(slash, { expandPromptTemplates: true, deliverAs: typeof prompt === "object" && "mode" in prompt && prompt.mode === "followUp" ? "followUp" : "steer" }); return; }
     // brook 11-09: Phi's own automatic inputs (a registered message kind) are injections, shown as one muted row.
     if (typeof content === "string" && messageKindOf(content)) {
       injectKind(content, ctx.isIdle() ? { triggerTurn: true } : { triggerTurn: true, deliverAs: typeof prompt === "object" && prompt.mode === "followUp" ? "followUp" : "steer" });
@@ -476,7 +476,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   const track = (_event: unknown, next: ExtensionContext) => { ctx = next; };
   const toolTimes = new Map<string, { startedAt: number; ms?: number; live?: string }>();
   const trimTimes = () => { while (toolTimes.size > 600) toolTimes.delete(toolTimes.keys().next().value!); };
-  const toolText = (r: any): string | undefined => typeof r === "string" ? r : Array.isArray(r?.content) ? r.content.filter((c: any) => c?.type === "text").map((c: any) => c.text).join("") : undefined;
+  const toolText = (r: unknown): string | undefined => { const c = (r as { content?: unknown } | undefined)?.content; return typeof r === "string" ? r : Array.isArray(c) ? (c as PiPart[]).filter(p => p?.type === "text").map(p => p.text).join("") : undefined; };
   pi.on("agent_start", (_e, next) => { ctx = next; busy = true; streaming = ""; schedulePush(); });
   pi.on("agent_settled", (_e, next) => { ctx = next; busy = false; streaming = ""; schedulePush(); if (connected) autoReload?.tick(); });
   pi.on("message_update", (event, next) => {
@@ -484,13 +484,13 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const delta = event.assistantMessageEvent;
     if (delta.type === "text_delta") { streaming += delta.delta; scheduleStream(); }
     // brook 11-09: a call still streaming its arguments already shows its key detail (queries, url, command), like the Mac row.
-    if (delta.type === "toolcall_start" || delta.type === "toolcall_delta" || delta.type === "toolcall_end") { streamingCalls = (delta.partial?.content ?? []).filter((p: any) => p?.type === "toolCall"); schedulePush(150); }
+    if (delta.type === "toolcall_start" || delta.type === "toolcall_delta" || delta.type === "toolcall_end") { streamingCalls = ((delta.partial?.content ?? []) as PiPart[]).filter(p => p?.type === "toolCall"); schedulePush(150); }
   });
   pi.on("message_end", (event, next) => {
     ctx = next; streaming = ""; streamingCalls = []; clearTimeout(streamTimer); streamTimer = undefined; streamDirty = false; schedulePush();
     const message = event.message;
     if (message.role === "user" && awaitingEcho.length) {
-      const text = typeof message.content === "string" ? message.content : (message.content as any[]).filter(p => p.type === "text").map(p => p.text).join("\n");
+      const text = typeof message.content === "string" ? message.content : (message.content as PiPart[]).filter(p => p.type === "text").map(p => p.text).join("\n");
       const i = awaitingEcho.findIndex(a => a.text === text || text.includes(a.text));
       if (i >= 0) markDelivered(awaitingEcho.splice(i, 1)[0].cid, typeof message.timestamp === "number" ? message.timestamp : "");
     }
