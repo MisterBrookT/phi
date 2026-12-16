@@ -40,7 +40,9 @@ async function open(t, viewport, q = "") {
 }
 const text = page => page.evaluate(() => {
 	const tab = [...window.__tabs.values()].find(x => x.el.classList.contains("on")), b = tab.t.buffer.active, out = [];
-	for (let y = 0; y < b.length; y++) out.push(b.getLine(y)?.translateToString(true) ?? "");
+	// Soft-wrapped rows join back into one line: with the hermetic HOME the shell's default prompt is long, and at iPhone
+	// width the pre-typed resume line wrapped mid-word, so a per-row join split it (12-14).
+	for (let y = 0; y < b.length; y++) { const l = b.getLine(y), s = l?.translateToString(true) ?? ""; if (l?.isWrapped && out.length) out[out.length - 1] += s; else out.push(s); }
 	return out.join("\n");
 });
 async function waitText(page, re, ms = 15000) {
