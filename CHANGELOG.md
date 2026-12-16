@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-16
 
+- MCP: the public edge moved to a private Worker outside this repo (one connector for several sources). Deleted the `phi-mcp` edge Worker (`plugins/remote/transports/cloudflare/mcp-worker/`), `scripts/mcp.mjs deploy`, and config `remote.mcp` (`domain`, `vpcService`). `scripts/mcp.mjs` keeps `token` and `revoke`; `check` now tests the Mac listener on 127.0.0.1:8790. docs/mcp.md describes the Mac side only.
 - PR budget 3 min (hub testing.md 7f0c2b1): `BUDGET.prMs` 300 s -> 180 s. Page PRs took 4.1-4.5 min (runs 49614866721, 49614123147, 49494186809, 49480295950): the page shards waited for the checks job (~70 s), then ran 2 x 125-187 s. They now start at once, count their own files, and run in 3 shards. Only `tests/helpers/hermetic.mjs` among the helpers is a foundation; any other helper selects its tests through the import graph (phi-personal #60 changed one db helper and ran all 291 files).
 
 ## 2026-12-15

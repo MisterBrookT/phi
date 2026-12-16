@@ -62,8 +62,6 @@ const FLIPS = {
 	"accounts": [[{ id: "z", label: "Z" }], async () => C.readConfig().accounts.map(a => a.id), ["z"]],
 	"remote.transports": [["tailscale"], async () => (await import("../../plugins/remote/transports/index.ts")).remoteConfig().transports],
 	"remote.cloudflare.origin": ["https://rc.example", async () => (await import("../../plugins/remote/transports/cloudflare/index.ts")).cloudflareOrigin()],
-	"remote.mcp.domain": ["mcp.example.com", async () => (await import("../../scripts/mcp.mjs")).mcpConfig().domain],
-	"remote.mcp.vpcService": ["01a278cf-0000-7000-8000-000000000000", async () => (await import("../../scripts/mcp.mjs")).mcpConfig().vpcService],
 	"remote.tailscale.socket": ["/tmp/ts.sock", async () => (await import("../../plugins/remote/transports/tailscale/cli.ts")).tailscaleSocket(C.readConfig().remote.tailscale)],
 	"remote.tailscale.owner": ["me@example.com", async () => C.readConfig().remote.tailscale.owner],
 	"remote.theme.light": ["glass-dark", async () => (await import("../../plugins/remote/web/themes/theme-hub.ts")).autoThemes().light],
