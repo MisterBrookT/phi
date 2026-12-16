@@ -1,4 +1,4 @@
-// Deploy the relay Worker (phone page) through the one deploy gate, mlkit's `mk gate --checks phi` (brook 11-03):
+// Deploy the relay Worker (phone page) through the one deploy gate, mlschedule's `mls gate --checks phi` (brook 11-03):
 // pre-check the phone path, deploy, then the served-page check, post-check, on failure flip KV `live` back, recheck, alert.
 // The phi checks themselves live in scripts/deploy-gate.mjs (--check --only ...).
 // The domain is served by the router (worker/router/, Worker pix-remote-relay); this script only uploads the slot Workers
@@ -38,9 +38,13 @@ export function relayPlan({ relay, scripts, live, changed = [], web = "" }) {
   steps.push({ name: "served page", cmd: node("relay-served.mjs") });
   return { target, steps, rollback: flipCmd(relay, live) };
 }
-/** mk gate runs phi's checks from PHI_DIR: the tree being deployed (a release folder with its own node_modules), never the
+/** mls gate runs phi's checks from PHI_DIR: the tree being deployed (a release folder with its own node_modules), never the
  *  checkout. brook 12-12: the gate ran them from ~/workspace/tools/phi, whose node_modules lacked the release's new
  *  dependency (@zerodice0/ghostty-web): MODULE_NOT_FOUND, and the relay deploy was blocked. */
+/** The gate's command line: `mls gate --checks phi --rollback <cmd> -- <deploy>` (its usage puts --rollback before --).
+ *  `mls` is found on PATH (~/.local/bin); PHI_MLS overrides it. */
+export const gateArgs = (deploy, rollback) => ["gate", "--checks", "phi", "--rollback", rollback, "--", deploy];
+export const gateBin = (env = process.env) => env.PHI_MLS ?? join(homedir(), ".local/bin/mls");
 export const gateEnv = (scripts, env = process.env) => ({ ...env, PHI_DIR: join(scripts, "..") });
 /** Live slot from the router, or undefined when /slots cannot be read. */
 export async function readLive(origin, fetcher = fetch) {
@@ -66,10 +70,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     log(`live slot ${live}; deploying ${plan.target}: ${plan.steps.map(s => s.name).join(" -> ")}; rollback = flip back to ${live}`);
     mkdirSync(join(homedir(), ".phi"), { recursive: true });
     const deploy = plan.steps.map(s => `echo '[relay deploy] ${s.name}' && ${s.cmd}`).join(" && ") + (process.env.PHI_DEPLOY_DRILL === "1" ? " && false" : "");
-    const mk = process.env.PHI_MK ?? join(homedir(), "workspace/tools/mlkit/mk");
+    const mls = gateBin();
     const t0 = Date.now();
-    const r = spawnSync(mk, ["gate", "--checks", "phi", "--", `bash -c ${q(deploy)}`, "--rollback", plan.rollback], { stdio: "inherit", env: gateEnv(scripts) });
-    if (r.error) log(`could not run ${mk}: ${r.error.message}. Not deployed; the commit is kept.`);
+    const r = spawnSync(mls, gateArgs(`bash -c ${q(deploy)}`, plan.rollback), { stdio: "inherit", env: gateEnv(scripts) });
+    if (r.error) log(`could not run ${mls}: ${r.error.message}. Not deployed; the commit is kept.`);
     logTiming([{ name: "deploy relay", ms: Date.now() - t0, ok: r.status === 0 }]);
     log(`${r.status === 0 ? `deployed, ${plan.target} is live` : "NOT deployed (live slot unchanged or flipped back)"} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
     process.exit(r.status ?? 1);

@@ -6,7 +6,9 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deploySetTree, linkUp, realChecks, runChecks, CHECK_BUDGET_MS, budgetFor } from "../../scripts/deploy-gate.mjs";
-import { gateEnv, relayPlan, flipCmd } from "../../scripts/deploy-relay.mjs";
+import { gateArgs, gateBin, gateEnv, relayPlan, flipCmd } from "../../scripts/deploy-relay.mjs";
+import { execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 
 test("phi checks cover the relay page, the phone->relay->Mac path, the proxy; a token link's 302 counts as up", () => {
   assert.ok(linkUp(200) && linkUp(302) && linkUp(401) && !linkUp(404) && !linkUp(502)); // brook 11-10: a login wall (401) is up
@@ -60,12 +62,26 @@ test("checks run in parallel, are timed, and one over the 30 s budget fails loud
   assert.deepEqual(ok.failed, []);
 });
 
-test("the relay deploy (post-commit hook) goes through the one gate, mk gate --checks phi, with a rollback that flips KV back", () => {
+test("the relay deploy (post-commit hook) goes through the one gate, mls gate --checks phi, with a rollback that flips KV back", () => {
   const src = readFileSync(new URL("../../scripts/deploy-relay.mjs", import.meta.url), "utf8");
-  assert.match(src, /"gate", "--checks", "phi"/);
-  assert.match(src, /"--rollback", plan\.rollback/);
+  assert.deepEqual(gateArgs("D", "R"), ["gate", "--checks", "phi", "--rollback", "R", "--", "D"], "mls usage: --rollback before --");
+  assert.match(src, /gateArgs\(`bash -c \$\{q\(deploy\)\}`, plan\.rollback\)/);
   assert.match(src, /relay-served\.mjs/, "post-deploy: this checkout's page must be served, else the gate rolls back");
   assert.match(readFileSync(new URL("../../plugins/remote/transports/cloudflare/index.ts", import.meta.url), "utf8"), /script: "scripts\/deploy-relay\.mjs"/, "cloudflare's deploy step is this script");
+});
+
+// mlschedule #606 renamed mk to mls; phi kept calling ~/workspace/tools/mlkit/mk and the phone page stopped deploying.
+test("the gate binary is mls, found at ~/.local/bin or PHI_MLS; no old mk path", () => {
+  assert.equal(gateBin({ PHI_MLS: "/x/mls" }), "/x/mls");
+  assert.match(gateBin({}), /\.local\/bin\/mls$/);
+  assert.ok(!readFileSync(new URL("../../scripts/deploy-relay.mjs", import.meta.url), "utf8").includes("mlkit/mk"), "no old mk path");
+});
+// @mac: when mls is installed, its own usage line agrees with gateArgs' order.
+test("gateArgs matches the installed mls gate usage", t => {
+  // The hermetic HOME hides ~/.local/bin, so look on PATH (the Mac's real install); CI has none.
+  const bin = (process.env.PATH ?? "").split(":").map(d => join(d, "mls")).find(existsSync); if (!bin) return t.skip("mls not installed (CI)");
+  let usage; try { usage = execFileSync(bin, ["gate", "--help"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { usage = String(e.stdout ?? "") + String(e.stderr ?? ""); }
+  assert.match(usage, /--checks NAME .*--rollback CMD\] -- DEPLOY_CMD/);
 });
 
 // brook 11-09: "how to ensure this consistency so later footer changes don't destroy it": typing speed rides in the gate.
@@ -103,7 +119,7 @@ test("a check with its own budget keeps it over the history budget", async () =>
   assert.deepEqual(none.failed, ["slow one"]);
 });
 
-// brook 12-04: "find why the relay page check takes >30 s ... make it fast". mk gate runs the deploy-set check before the
+// brook 12-04: "find why the relay page check takes >30 s ... make it fast". mls gate runs the deploy-set check before the
 // upload and again after the flip, 30 s each; the browser set (24 s quiet) ran twice and the second run timed out under load,
 // so the relay never deployed. One run per code tree: a pass for the same tree within 20 min is reused; a dirty tree never is.
 test("the deploy set runs once per code tree; the post-flip check reuses the pass", async () => {
@@ -118,13 +134,13 @@ test("the deploy set runs once per code tree; the post-flip check reuses the pas
   deploySetPassed("", { set, now: 3000 }); assert.equal(kv["gate-deploy-set"].tree, "t1");
 });
 
-// brook 12-12: release 65607c62 never reached the phone. The relay deploy runs from the release folder, but mk gate ran
+// brook 12-12: release 65607c62 never reached the phone. The relay deploy runs from the release folder, but the gate ran
 // phi's checks from the checkout (~/workspace/tools/phi), whose node_modules lacked the release's new dependency
 // (MODULE_NOT_FOUND). The gate gets PHI_DIR = the tree being deployed, so the checks use that release and its node_modules.
 test("the gate runs phi's checks from the tree being deployed, never the checkout", async () => {
   assert.equal(gateEnv("/h/.phi/releases/abc+p-1/scripts/", { A: "1" }).PHI_DIR, "/h/.phi/releases/abc+p-1");
   assert.equal(gateEnv("/s/", { A: "1" }).A, "1", "keeps the rest of the environment");
-  assert.match(readFileSync(new URL("../../scripts/deploy-relay.mjs", import.meta.url), "utf8"), /"gate", "--checks", "phi".*env: gateEnv\(scripts\)/);
+  assert.match(readFileSync(new URL("../../scripts/deploy-relay.mjs", import.meta.url), "utf8"), /gateArgs\(.*env: gateEnv\(scripts\)/);
 });
 
 // brook 12-12: a release folder has no .git, so the deploy set's pre-check pass was never reused after the flip.

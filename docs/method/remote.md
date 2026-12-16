@@ -64,6 +64,6 @@ flowchart LR
 
 ## Deploy and check
 
-- With `cloudflare` enabled, a commit on main touching the Worker or the phone page deploys it through the gate (`mk gate --checks phi`; `scripts/deploy-commit.mjs`); by hand `npm run deploy:relay`.
+- With `cloudflare` enabled, a commit on main touching the Worker or the phone page deploys it through the gate (`mls gate --checks phi`; `scripts/deploy-commit.mjs`); by hand `npm run deploy:relay`.
 - `node scripts/deploy-gate.mjs --check --only phone` checks the phone path.
 - Dev loop: `npm run sim` (iPhone Simulator against the live hub), `scripts/sim shot`.

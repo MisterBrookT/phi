@@ -1,4 +1,4 @@
-// Phi's checks for the one deploy gate, mlkit's `mk gate --checks phi` (brook 11-03: phone/iPad connection breaks must
+// Phi's checks for the one deploy gate, mlschedule's `mls gate --checks phi` (brook 11-03: phone/iPad connection breaks must
 // never happen again). The gate (pre-check, deploy, post-check, rollback, alert) lives in mlkit/gate.py; this file only
 // says whether the phone path works: node scripts/deploy-gate.mjs --check [--only relay,phone,link,proxy] (exit 0/1).
 import { execSync } from "node:child_process";
@@ -45,7 +45,7 @@ export function realChecks({ origin = cloudflareOrigin(), marker, slot = process
   // brook 11-09 (approved via 4u 8a733518): "deploy must be within 5 min". One deploy set, the test files tagged
   // `@deploy` (chat once at iPad 1180 + iPhone 390, 4u strip, local pages via /pin/, Mac parity, one spinner, typing),
   // run 4 at a time. Slow files (layout grid, TUI jitter, one live state, e2e talk) run in the full check, never here.
-  // brook 12-04: mk gate runs this same check before the upload and again after the flip, each under its 30 s cap; the
+  // brook 12-04: mls gate runs this same check before the upload and again after the flip, each under its 30 s cap; the
   // browser set took 24 s quiet and over 30 s under load, so the post-check timed out and two merges never reached the iPad.
   // The set now runs once per tree: a pass for the same code (git tree of HEAD) within 20 min is reused.
   // brook 12-03: the set itself takes 25 s quiet, so a 30 s cap failed every deploy under load (047b286c, phone math). It
@@ -113,7 +113,7 @@ export async function runChecks(checks, { budgetMs, rows, log = rows => logTimin
 // ---- CLI ----
 if (import.meta.url === `file://${process.argv[1]}`) {
   const i = process.argv.indexOf("--only"), only = i > 0 ? process.argv[i + 1].split(",") : undefined;
-  let checks = realChecks(); if (only) checks = checks.filter(c => only.some(o => c.name.includes(o) || c.group === o)); // a group rides along with mk gate's --only "relay page"
+  let checks = realChecks(); if (only) checks = checks.filter(c => only.some(o => c.name.includes(o) || c.group === o)); // a group rides along with mls gate's --only "relay page"
   const { failed } = await runChecks(checks);
   process.exit(failed.length ? 1 : 0);
 }
