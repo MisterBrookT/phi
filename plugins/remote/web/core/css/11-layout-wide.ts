@@ -27,7 +27,7 @@ html.is-mac-app .inspector{width:var(--insp-w,var(--otty-insp-w));font-size:var(
 html.is-mac-app #titleTabs{min-height:33px;padding:0 12px}html.is-mac-app .title-tab{color:var(--titlebar-foreground);font-weight:500}
 html.is-mac-app .list-head{min-height:33px;padding-left:72px}
 html.is-mac-app #sessions .row{min-height:0;height:var(--otty-row-h);padding:var(--otty-row-pad);gap:6px}html.is-mac-app #sessions .row b{font-size:var(--otty-font);line-height:var(--otty-line);font-weight:400}
-html.is-mac-app #sessions .row small,html.is-mac-app #sessions .row-ic,html.is-mac-app #sessions .row-more{display:none}
+html.is-mac-app #sessions .row small,html.is-mac-app #sessions .row-more{display:none}
 html.is-mac-app #sessions .row-group{font-size:var(--otty-header);font-weight:600;color:var(--muted);padding:6px 10px 2px}
 html.is-mac-app .inspector *{font-size:var(--otty-font)!important}html.is-mac-app .inspector h2{font-size:var(--otty-header)!important;color:var(--muted)}
 html.is-mac-app .insp-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}html.is-mac-app .insp-row{min-height:var(--otty-act-h);padding:0 8px;align-content:center}}

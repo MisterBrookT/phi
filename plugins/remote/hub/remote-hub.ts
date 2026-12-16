@@ -32,7 +32,7 @@ import type { OttyPiPane, PaneState } from "../mac/otty-reconcile.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
-import { kvGet, kvSet } from "../../core/phidb.ts"; import { loadSentIds, saveSentIds } from "./sent-ids.ts";
+import { loadSentIds, saveSentIds } from "./sent-ids.ts";
 import { remoteHost, remoteDefaultPort, remoteTokenPath, remoteUploadsDir, readRemoteLinks } from "../../core/hub-paths.ts";
 
 import { cleanHelpers, cleanJobs, helperTranscript, jobLog, publicHelpers, publicJobs, type HubHelper, type HubJob } from "./workspace-routes.ts";
@@ -273,9 +273,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
 
   // Otty reconcile results: a label per session, and live Pi panes the hub has no entry for.
   let paneStates: Record<string, PaneState> = {}, unregistered: OttyPiPane[] = [], missing: Record<string, number> = {};
-  // brook 11-23: per-session sidebar icon (a built-in glyph name or one emoji), phi.db kv "session-icons" {id: icon}.
-  const icons = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-icons", {}, options.phiHome) ?? {}; } catch { return {}; } };
-  const summary = () => { const ic = icons(); return [...sessions.values()]
+  const summary = () => { return [...sessions.values()]
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((entry) => {
       const { id, name, named, cwd, busy, waiting, nextLook, progress, peerWait, updatedAt, messages, todos, question } = entry;
@@ -285,8 +283,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const preview = previewOf(last);
       // The step it is on now: 4u uses this to see what brook is working on.
       const todo = todos?.find(t => t.status === "active")?.text.slice(0, 160);
-      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), ...(peerWait ? { peerWait } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}), ...(ic[id] ? { icon: ic[id] } : {}) };
-    }).concat(unregistered.map(p => ({ id: p.sessionId, name: p.name || "Pi session", named: true, cwd: p.cwd, busy: p.state === "processing", waiting: 0, nextLook: undefined, updatedAt: 0, preview: "", pane: p.state, unregistered: true, ...(ic[p.sessionId] ? { icon: ic[p.sessionId] } : {}) } as any))); };
+      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), ...(peerWait ? { peerWait } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}) };
+    }).concat(unregistered.map(p => ({ id: p.sessionId, name: p.name || "Pi session", named: true, cwd: p.cwd, busy: p.state === "processing", waiting: 0, nextLook: undefined, updatedAt: 0, preview: "", pane: p.state, unregistered: true } as any))); };
   let lastIds = "";
   const publish = (event: string, data: unknown) => {
     if (event === "sessions" && options.onRegistered) { const ids = [...sessions.keys()].sort(), key = ids.join(","); if (key !== lastIds) { lastIds = key; options.onRegistered(ids); } }
@@ -530,15 +528,6 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         const r = await servePreview(url.searchParams, { roots, width: clampWidth(url.searchParams.get("width")), page: Number.isInteger(page) && page > 0 ? page : undefined,
           markdown: (text, dir) => renderRemoteMarkdown(text, { home: options.home, hubRoot: options.memoryRoot, dirs: [dir] }) });
         return send(res, r.status, r.body);
-      }
-      const iconMatch = path.match(/^\/api\/sessions\/([^/]+)\/icon$/);
-      if (req.method === "POST" && iconMatch) {
-        const id = decodeURIComponent(iconMatch[1]), b = await body(req), icon = typeof b?.icon === "string" ? b.icon.trim() : "";
-        if (icon && !(/^[a-z]{2,8}$/.test(icon) || ([...icon].length <= 2 && !/[\s<>"'&]/.test(icon)))) return send(res, 400, { error: "icon: a glyph name or one emoji" });
-        const all = icons(); if (icon) all[id] = icon; else delete all[id];
-        kvSet("session-icons", all, options.phiHome);
-        publish("sessions", summary());
-        return send(res, 200, { id, icon });
       }
       // brook 11-25 workspace: a helper's conversation (read-only) and a job's log by byte offset.
       const wsMatch = req.method === "GET" ? path.match(/^\/api\/sessions\/([^/]+)\/(helper|job)\/([^/]+)$/) : null;

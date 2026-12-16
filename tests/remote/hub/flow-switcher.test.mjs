@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 2026-12-16 ui-plain: only the .row-ic probe was dropped from the centring check
 // @passes-on-base test audit 2026-12-14: a timed-out wait now fails instead of being swallowed (flake hygiene, same behaviour)
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -104,8 +105,8 @@ test("hold ⌘: ⌘1…⌘9 number the visible rows in order", async t => {
   await page.evaluate(() => renderList());
   await page.waitForTimeout(50);
   assert.equal(await page.locator("#sessions [data-id]").first().getAttribute("data-num"), "1", "still numbered after a redraw");
-  // brook 11-25: icon, name, status mark and ... sit on one vertical centre (within 1 px).
-  const mids = await page.evaluate(() => { const w = document.querySelector("#sessions .row-wrap"); return [".row-ic", ".row b", ".row-more"].map(q => w.querySelector(q)).filter(Boolean).map(e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }); });
+  // brook 11-25: name, status mark and ... sit on one vertical centre (within 1 px).
+  const mids = await page.evaluate(() => { const w = document.querySelector("#sessions .row-wrap"); return [".row b", ".row-more"].map(q => w.querySelector(q)).filter(Boolean).map(e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; }); });
   assert.ok(Math.max(...mids) - Math.min(...mids) <= 1, `row parts centred: ${mids}`);
   const second = await page.locator("#sessions [data-id]").nth(1).getAttribute("data-id");
   await page.keyboard.press("2");
