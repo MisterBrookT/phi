@@ -1,6 +1,10 @@
 // Safety net for the phone page split (brook 11-10: "can we add tests. so that migrating guarantee, ui behavior not changed?").
 // Serves the built page with a frozen fake state (tests/fixtures/ui-baseline/state.json), a fixed clock and no animations,
 // so the same build always paints the same pixels. Used by tests/ui-net-*.test.mjs.
+// brook 2026-12-16 (pixels red on a bare run since #56): these files are @real, so the hermetic preload does not run, and
+// #56 dropped the "under node --test an unset PHI_PACKAGES = base alone" default; the page then loaded this Mac's personal
+// packages. The baselines are the base alone, so the page here always is.
+process.env.PHI_PACKAGES ??= "";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { chromium } from "playwright";
