@@ -34,22 +34,12 @@ jobs:
     runs-on: ${{ inputs.runner == 'dgx' && fromJSON('["self-hosted","dgx"]') || 'ubuntu-latest' }}
     timeout-minutes: 8
     outputs:
-      page: ${{ steps.page.outputs.files }}
       mac: ${{ steps.mac.outputs.changed }}
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # the base check and the page selection diff against PHI_BASE
       - uses: ./.github/actions/setup
-      # How many page browser tests this PR needs (page shards start only when > 0).
-      - id: page
-        if: github.event_name == 'pull_request'
-        shell: bash
-        run: |
-          n=$(node scripts/test-run.mjs --page --ci --list 2>/dev/null | grep -c . || true)
-          echo "files=$n" >> "$GITHUB_OUTPUT"; echo "page browser tests: $n"
-        env:
-          PHI_BASE: ${{ github.event.pull_request.base.sha }}
       # Whether the Mac app (apps/phi-mac) changed: its Rust check starts only then.
       - id: mac
         if: github.event_name == 'pull_request'
@@ -111,25 +101,36 @@ jobs:
         run: node scripts/test-run.mjs --tier pr --ci --shard ${{ matrix.shard }}
 
   # brook 2026-12-06: a PR touching a page input (RELAY_INPUTS) also runs the phone-page browser tests (chromium only;
-  # pixel goldens and webkit stay on the Mac nightly). No page input: these shards do not start (no minutes).
+  # pixel goldens and webkit stay on the Mac nightly). No page input: each shard stops after counting (no chromium).
+  # brook 2026-12-16 (pr budget 3 min): page PRs took 4.1-4.5 min because these shards waited for `checks` (~70 s) and
+  # ran 2 x 125-187 s. They start at once, count their own files, and split 3 ways.
   page:
     name: page ${{ matrix.shard }}
-    needs: checks
-    if: needs.checks.outputs.page != '0' && needs.checks.outputs.page != ''
+    if: github.event_name == 'pull_request'
     runs-on: ${{ inputs.runner == 'dgx' && fromJSON('["self-hosted","dgx"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/2, 2/2]
+        shard: [1/3, 2/3, 3/3]
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # the changed paths vs PHI_BASE pick the page tests
       - uses: ./.github/actions/setup
+      - id: n
+        shell: bash
+        run: |
+          n=$(node scripts/test-run.mjs --page --ci --list 2>/dev/null | grep -c . || true)
+          echo "files=$n" >> "$GITHUB_OUTPUT"; echo "page browser tests: $n"
+        env:
+          PHI_BASE: ${{ github.event.pull_request.base.sha }}
+      - if: steps.n.outputs.files != '0'
+        uses: ./.github/actions/setup
         with:
           chromium: "true"
-      - run: node scripts/test-run.mjs --page --ci --shard ${{ matrix.shard }} --base ${{ github.event.pull_request.base.sha }} --flaky-out ${{ runner.temp }}/flaky.jsonl
+      - if: steps.n.outputs.files != '0'
+        run: node scripts/test-run.mjs --page --ci --shard ${{ matrix.shard }} --base ${{ github.event.pull_request.base.sha }} --flaky-out ${{ runner.temp }}/flaky.jsonl
       - if: always()
         uses: actions/upload-artifact@v4
         with:

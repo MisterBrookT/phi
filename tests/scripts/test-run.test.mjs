@@ -46,8 +46,9 @@ test("a hanging file fails with its name after the per-file timeout, and every f
 // brook 2026-12-03 (test tiers): "Exactly 4 numbers, in one place: commit budget 30 s (10 s since 2026-12-09), ci budget 5 min, night budget
 // 60 min (whole-tier wall time), hang timeout 3 min per file (kill + report). Tier over budget -> warning that lists the
 // 10 slowest files of that run; over 2x budget -> fail. Hang timeout always kills."
+// brook 2026-12-16 (hub testing.md 7f0c2b1): "the pr budget is now 3 min".
 test("tier budgets: the four numbers, and none of the old per-file timeouts", () => {
-	assert.deepEqual(BUDGET, { commitMs: 10_000, prMs: 300_000, nightlyMs: 3_600_000, hangMs: 180_000 });
+	assert.deepEqual(BUDGET, { commitMs: 10_000, prMs: 180_000, nightlyMs: 3_600_000, hangMs: 180_000 });
 	const src = readFileSync(script, "utf8");
 	for (const old of ["FILE_TIMEOUT_MS", "SLOW_TIMEOUT_MS", "FAST_BUDGET_MS", "GATE_FILE_MS", "GATE_TIER_MS", "STAGED_FILE_MS"]) assert.ok(!src.includes(old), old);
 });

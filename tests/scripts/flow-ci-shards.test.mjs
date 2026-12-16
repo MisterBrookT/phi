@@ -31,8 +31,8 @@ test("pr.yml: hosted parallel jobs, one aggregate `test (locked)`, cache saved o
 	assert.equal((y.match(/runs-on:/g) ?? []).length, 5, "jobs: checks (pr 1/3), pr (2/3, 3/3), page (matrix), mac app, test (locked)");
 	// brook 12-09: the Mac app job (macOS) starts only when apps/phi-mac changed.
 	assert.match(y, /needs: checks\n\s+if: needs\.checks\.outputs\.mac != '0'/);
-	// brook 12-09: each job bills at least 1 min; page shards start only when the PR has page tests.
-	assert.match(y, /needs: checks\n\s+if: needs\.checks\.outputs\.page != '0'/);
+	// brook 12-09: page shards run the browser only when the PR has page tests (2026-12-16: they count their own files).
+	assert.match(y, /if: steps\.n\.outputs\.files != '0'\n\s+uses: \.\/\.github\/actions\/setup/);
 	assert.match(y, /name: test \(locked\)\n\s+if: always\(\)\n\s+needs: \[/);
 	assert.doesNotMatch(y, /actions\/cache@v4/, "the combined action saves (2.5 min) on every run");
 	assert.match(y, /actions\/cache\/restore@v4/);

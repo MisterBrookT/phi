@@ -49,6 +49,16 @@ test("a shared foundation runs the whole tier", () => {
 	assert.equal(affected(["plugins/a/x.ts"], ["tests/a.test.mjs"], { rev: new Map(), smoke: [] }).all, false);
 });
 
+// brook 2026-12-16 ("a normal PR's required CI check finishes under 3 min"): phi-personal PR #60 changed
+// tests/helpers/fy-db.mjs and ran all 291 files (run 49726073565, 7.4 min). Only the preloaded helper (hermetic.mjs) touches
+// every test; any other helper reaches its tests through the import graph like any source file.
+test("a plain test helper runs the tests that import it, not the whole tier", () => {
+	const rev = new Map([["tests/helpers/db.mjs", new Set(["tests/a.test.mjs"])]]);
+	const r = affected(["tests/helpers/db.mjs"], ["tests/a.test.mjs", "tests/b.test.mjs"], { rev, smoke: [] });
+	assert.equal(r.all, false);
+	assert.deepEqual(r.files, ["tests/a.test.mjs"]);
+});
+
 test("imports: relative, #package imports and new URL resolve to repo files; bare packages do not", () => {
 	const root = repo({ "plugins/a/x.ts": "", "plugins/a/k.json": "{}", "scripts/s.mjs": "" });
 	const got = importsOf("tests/a/t.test.mjs", "import a from '../../plugins/a/x.ts'; import b from 'ws'; import('#x'); new URL('../../scripts/s.mjs', import.meta.url); import c from '../../plugins/a/k.json' with { type: 'json' };", { root, imports: { "#x": "./plugins/a/x.ts" } });

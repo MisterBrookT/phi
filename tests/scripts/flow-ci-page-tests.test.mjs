@@ -33,6 +33,16 @@ test("the required check 'test (locked)' runs the page tests with a cached chrom
 	assert.match(y, /test-run\.mjs --page --ci/);
 });
 
+// brook 2026-12-16 ("a normal PR's required CI check finishes under 3 min"): page PRs took 4.1-4.5 min (runs 49614866721,
+// 49494186809, 49480295950): the page shards waited for the checks job (~70 s), then ran 2 shards of 125-187 s. They now
+// start at once, select their own files, and split 3 ways.
+test("page shards start in parallel with the checks job, 3 of them", () => {
+	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8");
+	const page = y.slice(y.indexOf("\n  page:"), y.indexOf("\n  mac-app:"));
+	assert.doesNotMatch(page, /needs:/);
+	assert.match(page, /shard: \[1\/3, 2\/3, 3\/3\]/);
+});
+
 // brook 2026-12-09: "these broke unseen because they run only in the nightly. Propose and implement the simple fix: e.g. a
 // PR that touches a file runs the nightly tests mapped to it too (by @area)." Rule: a PR touching a page input runs every
 // chromium pr-tier test of the page areas (@area ui-phone, relay/pins), wherever the file lives (remote/hub, remote/session,
