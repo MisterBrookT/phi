@@ -131,7 +131,8 @@ test("a real Pi session lists its / commands for the phone, and a typed /name fr
 });
 
 // brook 11-12 "dont lock, i can select other model"; 11-13 iPad /model: the phone lists Auto first, then the available models.
-test("Ctrl+P cycles the offered models and comes back; Auto is listed first", async t => {
+// 2026-12-16: "Cmd+P ... must step only through Pi's scoped models ... in Pi's order".
+test("Ctrl+P walks the session scope in Pi's order and comes back; Auto is listed first", async t => {
   const { createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices, ModelRuntime, SessionManager, SettingsManager } = await import("@earendil-works/pi-coding-agent");
   const { InMemoryCredentialStore } = await import("@earendil-works/pi-ai");
   const dir = await mkdtemp(join(tmpdir(), "phi-remote-cycle-")); t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
@@ -142,7 +143,9 @@ test("Ctrl+P cycles the offered models and comes back; Auto is listed first", as
   await modelRuntime.setRuntimeApiKey("anthropic", "test-only");
   const all = modelRuntime.getModels("anthropic").filter(m => m.reasoning);
   const model = all[0];
-  const scope = [{ model: all[0] }, { model: all[1], thinkingLevel: "high" }, { model: all[2] }];
+  modelRuntime.registerProvider("other-anthropic", { api: model.api, baseUrl: model.baseUrl, apiKey: "test-only", models: [model] });
+  const twin = modelRuntime.getModel("other-anthropic", model.id);
+  const scope = [{ model }, { model: twin, thinkingLevel: "high" }, { model: all[2] }];
   const sessionManager = SessionManager.inMemory(dir);
   // Seed two finished turns directly in the session tree; no model call is needed to rewind.
   sessionManager.appendMessage({ role: "user", content: [{ type: "text", text: "first question" }], timestamp: 1 });
@@ -172,13 +175,16 @@ test("Ctrl+P cycles the offered models and comes back; Auto is listed first", as
   assert.equal(s0.models[0].id, "phi-auto/auto");
   assert.ok(s0.models.some(m => m.id === key(all[0])), "the current model is offered too");
   const cycle = value => fetch(`${base}/api/sessions/${id}/action`, { method: "POST", headers, body: JSON.stringify({ action: "cycleModel", value }) });
-  assert.equal((await cycle("forward")).status, 202);
-  assert.equal((await cycle("backward")).status, 202);
-  // One step forward and one back ends on the model it started from.
-  // The two actions run in order but async; wait for them to settle instead of a fixed 100 ms (flaked on 11-17).
-  for (let i = 0; i < 40 && runtime.session.model.id !== all[0].id; i++) await new Promise(r => setTimeout(r, 50));
-  assert.equal(runtime.session.model.id, all[0].id);
-  await until(x => x.model?.id === key(all[0]), "the phone sees the model it started from");
+  assert.equal(twin.id, model.id);
+  for (const [direction, want] of [["forward", twin], ["forward", all[2]], ["forward", model], ["backward", all[2]], ["backward", twin]]) {
+    assert.equal((await cycle(direction)).status, 202);
+    await until(x => x.model?.id === key(want), `the next ${direction} model in scope is ${key(want)}`);
+    assert.equal(key(runtime.session.model), key(want));
+    if (want === twin) assert.equal(runtime.session.thinkingLevel, "high", "scoped thinking level applies");
+  }
+  const pick = await fetch(`${base}/api/sessions/${id}/action`, { method: "POST", headers, body: JSON.stringify({ action: "model", value: key(model) }) });
+  assert.equal(pick.status, 202);
+  await until(x => x.model?.id === key(model), "the picker can return to the original provider with the same model ID");
 });
 
 test("the phone rewinds a real Pi session to an earlier message, only among offered ones", async t => {

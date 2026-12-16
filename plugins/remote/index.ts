@@ -41,6 +41,7 @@ import { registerHubPlugin } from "../core/hub-plugin.ts"; import { agentFields,
 import { recordToolRenderers } from "../core/shown-renderers.ts";
 import { codeServerHub, codeRelayAllowed } from "./hub/code-server.ts";
 import { planFromResult, planItems } from "../core/plan-state.ts";
+import { modelKey, cycleScopedModel } from "./session/remote-models.ts";
 
 /** True when brook has typed something not yet sent in the Mac input box (a reload would lose it). */
 export function hasDraft(ctx: { hasUI?: boolean; ui?: { getEditorText?: () => string } } | undefined) {
@@ -251,7 +252,6 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     return undefined;
   };
 
-  const modelKey = (m: { provider: string; id: string }) => `${m.provider}/${m.id}`;
   const modelChoices = () => {
     if (!ctx) return {};
     const current = effectiveAutoModel(pi, ctx);
@@ -269,11 +269,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   let cycling: Promise<void> = Promise.resolve();
   const cycleModel = (direction: "forward" | "backward") => cycling = cycling.then(() => cycleOnce(direction)).catch(() => {});
   const cycleOnce = async (direction: "forward" | "backward") => {
-    if (!ctx?.isIdle()) return;
-    const models = ctx.modelRegistry.getAvailable(), index = models.findIndex(m => modelKey(m) === (ctx?.model && modelKey(ctx.model)));
-    if (!models.length) return;
-    await pi.setModel(models[(index + (direction === "backward" ? -1 : 1) + models.length) % models.length]);
-    schedulePush();
+    if (ctx?.isIdle() && await cycleScopedModel(pi, ctx, direction)) schedulePush();
   };
   const switchModel = async (value: string) => {
     if (!ctx?.isIdle()) return;
