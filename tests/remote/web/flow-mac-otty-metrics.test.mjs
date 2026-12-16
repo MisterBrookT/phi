@@ -1,4 +1,7 @@
 // @area ui-phone @speed pr
+// @passes-on-base fails on base only in a bare `node --test` (no PHI_PACKAGES), which test-run.mjs never does
+// brook 2026-12-16: "rows grouped" failed on a bare run since #56: the page loaded this Mac's personal sidebar config
+// (phi-personal 'agents', default), which replaces the project headers. The page here is the base alone (helpers/ui-net.mjs).
 // brook 12-11: Phi.app's sidebar and inspector match Otty's measured values (docs/mac-app.md "Mac look"): widths 187/188 px,
 // 13 px text (measured: 9 px cap height; brook guessed 11), one line per session row under small group headers, the cwd on one line with ~, and no session-name bar above
 // the chat (the name goes in the window title). Mac app only (<html class="is-mac-app">, wide); iPhone/iPad unchanged.
