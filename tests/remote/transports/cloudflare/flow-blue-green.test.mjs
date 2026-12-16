@@ -76,7 +76,7 @@ test("deploy plan: deploy the idle slot, check it through ?slot=, flip KV, check
   assert.ok(!page.steps.some(s => /router/.test(s.cmd)), "a page-only change never redeploys the router");
   const r = relayPlan({ relay: "/r/", scripts: "/s/", live: "green", changed: ["plugins/remote/transports/cloudflare/worker/router/index.ts"] });
   assert.equal(r.target, "blue"); assert.equal(r.steps[0].name, "router");
-  assert.match(readFileSync(new URL("../../../../scripts/deploy-relay.mjs", import.meta.url), "utf8"), /"gate", "--checks", "phi"/, "still through the mk gate");
+  assert.match(readFileSync(new URL("../../../../scripts/deploy-relay.mjs", import.meta.url), "utf8"), /gateArgs\(/, "still through the mls gate");
 });
 
 test("deploy checks can aim at one slot (PHI_RELAY_SLOT) without touching the live one", async () => {
