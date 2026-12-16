@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bisect, failureList, failureText, prOf } from "./culprit.mjs";
 import { cleanWorktrees, repoList } from "./worktree-cleanup.mjs";
-import { parseJunit, suiteEnv, ownHome } from "./ratchet.mjs";
+import { parseJunit, suiteEnv, suitePreload } from "./ratchet.mjs";
 import { FULL_RUN_REFUSED, TEST_FLAGS, TIMINGS, budgetVerdict, fullRunAllowed, logTiming } from "./test-run.mjs";
 import { addQuarantine, nightTally } from "./quarantine.mjs";
 
@@ -227,7 +227,7 @@ const realDeps = async () => {
 		culprit: async (files, from, to) => {
 			let commits; try { commits = git("rev-list", "--reverse", "--first-parent", `${from}..${to}`).split("\n").filter(Boolean); } catch { return { unknown: "last green commit not found" }; }
 			try {
-				const r = await bisect({ commits, failsAt: sha => { git("checkout", "-q", "--detach", sha); return spawnSync(process.execPath, [...ownHome(dir), ...TEST_FLAGS, "--test", ...files], { cwd: dir, env: suiteEnv(process.env, ""), stdio: "ignore", timeout: 300_000 }).status !== 0; } });
+				const r = await bisect({ commits, failsAt: sha => { git("checkout", "-q", "--detach", sha); return spawnSync(process.execPath, [...suitePreload(dir), ...TEST_FLAGS, "--test", ...files], { cwd: dir, env: suiteEnv(process.env, ""), stdio: "ignore", timeout: 300_000 }).status !== 0; } });
 				return r.sha ? { sha: r.sha, ...prOf(git("log", "-1", "--format=%s", r.sha)) } : r;
 			} catch (e) { return { unknown: String(e.message ?? e).split("\n")[0] }; } finally { try { git("checkout", "-q", "--detach", to); } catch {} }
 		},

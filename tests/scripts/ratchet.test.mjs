@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { check, coverageFromV8, coverageOf, isSource, isTestPath, lastRunLine, lowered, measure, parseJunit, pathMatches, raised, sourceLines, TEST_GLOBS } from "../../scripts/ratchet.mjs";
 import { tests as doctorTests } from "../../scripts/doctor.mjs";
@@ -237,17 +237,25 @@ test("parseJunit: a file under a symlinked dir (macOS /var -> /private/var) is r
 
 // brook 2026-12-14 (audit): the nightly's term/settings reds (blamed on #260) were state leaking between test files through
 // the one PHI_HOME of the full run (kv term-ui written by flow-term-otty). Rule: in the suite every test file gets its own
-// empty PHI_HOME (ownHome preloads tests/helpers/own-home.mjs).
-test("the suite gives every test file its own PHI_HOME", async () => {
-	const { suiteEnv, ownHome } = await import("../../scripts/ratchet.mjs");
+// empty PHI_HOME.
+// brook 2026-12-17 (nightly 12-16 red: flow-hermetic-home saw HOME /Users/tangyinghao): "one preload, one path". The suite
+// preloads the same tests/helpers/hermetic.mjs as the PR runner, so each file gets one temp HOME, Pi agent dir and PHI_HOME,
+// and a file tagged @real keeps the real paths.
+test("the suite gives every test file its own temp HOME; a @real file keeps the real one", async () => {
+	const { suiteEnv, suitePreload } = await import("../../scripts/ratchet.mjs");
 	const d = mkdtempSync(join(tmpdir(), "phi-own-home-"));
-	for (const n of ["a", "b"]) writeFileSync(join(d, `${n}.test.mjs`), `import test from "node:test"; test("t", () => { console.log("HOME=" + process.env.PHI_HOME); });`);
+	const body = `import test from "node:test"; test("t", () => { console.log("HOME=" + process.env.HOME + " PHI=" + process.env.PHI_HOME + " PI=" + process.env.PI_CODING_AGENT_DIR); });`;
+	for (const n of ["a", "b"]) writeFileSync(join(d, `${n}.test.mjs`), `// @area tools @speed commit\n${body}`);
+	writeFileSync(join(d, "r.test.mjs"), `// @area tools @speed nightly @real\n${body}`);
 	const root = new URL("../../", import.meta.url).pathname;
-	const out = execFileSync(process.execPath, [...ownHome(root), "--test", "--test-reporter=spec", join(d, "a.test.mjs"), join(d, "b.test.mjs")], { cwd: d, env: suiteEnv(process.env, ""), encoding: "utf8" });
-	const homes = [...out.matchAll(/HOME=(\S+)/g)].map(m => m[1]);
-	assert.equal(homes.length, 2, out);
-	assert.notEqual(homes[0], homes[1], "each file its own home");
-	assert.ok(homes.every(h => h.includes("phi-test-home-")), homes.join(" "));
+	const run = f => execFileSync(process.execPath, [...suitePreload(root), "--test", "--test-reporter=spec", join(d, f)], { cwd: d, env: suiteEnv({ ...process.env, HOME: userInfo().homedir }, ""), encoding: "utf8" });
+	const [a, b] = ["a", "b"].map(f => /HOME=(\S+) PHI=(\S+) PI=(\S+)/.exec(run(`${f}.test.mjs`)).slice(1));
+	assert.notEqual(a[0], b[0], "each file its own home");
+	for (const [home, phi, pi] of [a, b]) {
+		assert.ok(home.includes("phi-test-home-"), home);
+		assert.equal(phi, join(home, ".phi")); assert.equal(pi, join(home, ".pi/agent"));
+	}
+	assert.match(run("r.test.mjs"), new RegExp(`HOME=${userInfo().homedir} `), "@real keeps the real HOME");
 });
 
 // brook 2026-11-22: "do all, you decide". The full run reruns each file with a failure once alone; a file that then
