@@ -238,7 +238,7 @@ test("parseJunit: a file under a symlinked dir (macOS /var -> /private/var) is r
 // brook 2026-12-14 (audit): the nightly's term/settings reds (blamed on #260) were state leaking between test files through
 // the one PHI_HOME of the full run (kv term-ui written by flow-term-otty). Rule: in the suite every test file gets its own
 // empty PHI_HOME.
-// brook 2026-12-17 (nightly 12-16 red: flow-hermetic-home saw HOME /Users/tangyinghao): "one preload, one path". The suite
+// brook 2026-12-17 (nightly 12-16 red: flow-hermetic-home saw the real HOME): "one preload, one path". The suite
 // preloads the same tests/helpers/hermetic.mjs as the PR runner, so each file gets one temp HOME, Pi agent dir and PHI_HOME,
 // and a file tagged @real keeps the real paths.
 test("the suite gives every test file its own temp HOME; a @real file keeps the real one", async () => {
