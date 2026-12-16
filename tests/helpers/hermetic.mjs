@@ -2,10 +2,24 @@
 // test file not tagged @nightly. A TCP connect to anything but loopback fails with code EHERMETIC; unix sockets pass.
 import net from "node:net";
 
-// brook 2026-12-10 (repo split): a test sees only the packages it names, never this Mac's Pi settings (core/installed.ts).
-// Nor this Mac's ~/.phi/config.json: its personal keys are unknown to the base alone. A test that needs a home sets its own.
-process.env.PHI_PACKAGES ??= "";
-if (!process.env.PHI_HOME) { const { mkdtempSync } = await import("node:fs"); const { tmpdir } = await import("node:os"); process.env.PHI_HOME = mkdtempSync(`${tmpdir()}/phi-test-home-`); }
+// brook 2026-12-16 (testing.md rule 2): HOME, Pi's agent dir (PI_CODING_AGENT_DIR, read by Pi's getAgentDir) and PHI_HOME
+// all point into ONE fresh temp dir per test process, so no test sees this Mac's ~/.pi, ~/.phi, logins or Pi settings.
+// A HOME other than the user's (a parent test process's temp home, or one a test set for its child) is kept; only the unset
+// dirs are filled in under it. Files tagged @real skip this preload.
+{
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir, homedir, userInfo } = await import("node:os");
+  if (!process.env.HOME || process.env.HOME.replace(/\/$/, "") === userInfo().homedir) {
+    // Installed tools found through HOME stay found: Playwright's browser cache is a download, not user data.
+    process.env.PLAYWRIGHT_BROWSERS_PATH ??= process.platform === "darwin" ? `${homedir()}/Library/Caches/ms-playwright` : `${homedir()}/.cache/ms-playwright`;
+    const home = mkdtempSync(`${tmpdir()}/phi-test-home-`);
+    writeFileSync(`${home}/.gitconfig`, "[user]\n\tname = phi test\n\temail = test@phi.invalid\n[init]\n\tdefaultBranch = main\n");
+    Object.assign(process.env, { HOME: home, PI_CODING_AGENT_DIR: `${home}/.pi/agent`, PHI_HOME: `${home}/.phi` });
+  }
+  const home = process.env.HOME;
+  process.env.PI_CODING_AGENT_DIR ??= `${home}/.pi/agent`; process.env.PHI_HOME ??= `${home}/.phi`;
+  mkdirSync(process.env.PI_CODING_AGENT_DIR, { recursive: true }); mkdirSync(process.env.PHI_HOME, { recursive: true });
+}
 
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+|0\.0\.0\.0)$/i;
 const target = args => {
