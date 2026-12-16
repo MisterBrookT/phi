@@ -1,12 +1,18 @@
-// brook 2026-11-30 (testing.md rule 3, tests are hermetic): preloaded by scripts/test-run.mjs (`node --import`) into every
-// test file not tagged @nightly. A TCP connect to anything but loopback fails with code EHERMETIC; unix sockets pass.
+// brook 2026-11-30 (testing.md rule 3, tests are hermetic): preloaded (`node --import`) into every test process, by
+// scripts/test-run.mjs (PR gate) and scripts/ratchet.mjs (nightly full suite) alike. A TCP connect to anything but loopback
+// fails with code EHERMETIC; unix sockets pass.
+// brook 2026-12-17 ("one preload, one path"): the full suite is one `node --test` whose --import reaches every file, so the
+// @real rule lives here: a test file tagged @real in its first 5 lines gets none of this (real HOME, real network).
 import net from "node:net";
+import { readFileSync as readHead } from "node:fs";
+
+const realFile = (() => { try { return /@real\b/.test(readHead(process.argv[1], "utf8").split("\n").slice(0, 5).join("\n")); } catch { return false; } })();
 
 // brook 2026-12-16 (testing.md rule 2): HOME, Pi's agent dir (PI_CODING_AGENT_DIR, read by Pi's getAgentDir) and PHI_HOME
 // all point into ONE fresh temp dir per test process, so no test sees this Mac's ~/.pi, ~/.phi, logins or Pi settings.
 // A HOME other than the user's (a parent test process's temp home, or one a test set for its child) is kept; only the unset
 // dirs are filled in under it. Files tagged @real skip this preload.
-{
+if (!realFile) {
   const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
   const { tmpdir, homedir, userInfo } = await import("node:os");
   if (!process.env.HOME || process.env.HOME.replace(/\/$/, "") === userInfo().homedir) {
@@ -30,7 +36,7 @@ const target = args => {
   return { host: typeof args[1] === "string" ? args[1] : "localhost", port: a };
 };
 const connect = net.Socket.prototype.connect;
-net.Socket.prototype.connect = function (...args) {
+if (!realFile) net.Socket.prototype.connect = function (...args) {
   const t = target(args);
   if (t && !LOOPBACK.test(String(t.host).replace(/^\[|\]$/g, ""))) {
     const e = Object.assign(new Error(`EHERMETIC: tests may not reach ${t.host}:${t.port} (loopback only; tag the file @nightly for real network)`), { code: "EHERMETIC" });
@@ -45,7 +51,7 @@ net.Socket.prototype.connect = function (...args) {
 // out-of-process watchdog (one `sh`, a few `ps` per tick) that kills it when its runner or the runner's caller is gone, or
 // when it has run past PHI_TEST_MAX_MS (default 30 min, far above the 180 s hang timeout). Tick: PHI_TEST_WATCH_MS (5 s).
 const ARMED = Symbol.for("phi.test.watchdog");
-if (!globalThis[ARMED] && process.platform !== "win32") {
+if (!realFile && !globalThis[ARMED] && process.platform !== "win32") {
   globalThis[ARMED] = true;
   const { spawn } = await import("node:child_process");
   const step = Math.max(50, Number(process.env.PHI_TEST_WATCH_MS) || 5000), cap = Number(process.env.PHI_TEST_MAX_MS) || 30 * 60_000;

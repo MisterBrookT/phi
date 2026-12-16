@@ -104,10 +104,10 @@ export function recordPeak(key, rows, workers, { platform = process.platform, bi
   try { execFileSync(bin, ["record", key, String(mb), String(workers)], { stdio: "ignore" }); } catch {}
 }
 
-// brook 2026-11-30 (testing.md rule 3): every test file but @nightly ones runs with tests/helpers/hermetic.mjs preloaded:
-// non-loopback connects fail (code EHERMETIC).
-export const HERMETIC = join(root, "tests/helpers/hermetic.mjs");
-export const hermeticArgs = path => { if (!existsSync(HERMETIC)) return []; /* a copied-out test repo */ try { return /@real\b/.test(readFileSync(path, "utf8").split("\n").slice(0, 5).join("\n")) ? [] : ["--import", HERMETIC]; } catch { return ["--import", HERMETIC]; } };
+// brook 2026-11-30 (testing.md rule 3): every test process preloads tests/helpers/hermetic.mjs: non-loopback connects fail
+// (code EHERMETIC), temp HOME. 12-17: the PR gate and the nightly (ratchet.mjs) use this same preload; @real files are
+// exempted inside it. `dir` = the checkout (the nightly bisect runs older ones); none when it has no preload.
+export const hermeticArgs = (dir = root) => { const h = join(dir, "tests/helpers/hermetic.mjs"); return existsSync(h) ? ["--import", h] : []; };
 
 /** Workers for a run: the page run (all browser files) keeps BROWSER_JOBS; others take jobsFor. */
 export const runJobs = (o, jobs = () => jobsFor("phi-test")) => o.page ? BROWSER_JOBS : jobs();
@@ -273,7 +273,7 @@ export async function runFiles(files, { cwd = root, timeoutMs = BUDGET.hangMs, j
   let seq = 0;
   const one = file => new Promise(done => {
     const usage = join(tmp, `${seq++}.jsonl`), pre = usageArgs();
-    const t0 = Date.now(), p = spawn(process.execPath, [...pre, ...hermeticArgs(join(cwd, file)), ...TEST_FLAGS, "--test", "--test-reporter=dot", file], { cwd, env: { ...childEnv(), PHI_USAGE_FILE: usage }, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    const t0 = Date.now(), p = spawn(process.execPath, [...pre, ...hermeticArgs(), ...TEST_FLAGS, "--test", "--test-reporter=dot", file], { cwd, env: { ...childEnv(), PHI_USAGE_FILE: usage }, stdio: ["ignore", "pipe", "pipe"], detached: true });
     if (p.pid) liveGroups.add(p.pid); guard();
     let out = "", timedOut = false;
     p.stdout.on("data", d => out += d); p.stderr.on("data", d => out += d);
@@ -443,7 +443,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const t0 = Date.now(), jobs = runJobs(o);
   // Every file in its own process, killed at the hang timeout; failures rerun alone (not in CI).
   // Deploy: node --test 4 at a time (inside the deploy gate's own limit).
-  const r = o.deploy ? (() => { const s = spawnSync(process.execPath, [...(existsSync(HERMETIC) ? ["--import", HERMETIC] : []), ...TEST_FLAGS, "--test", "--test-concurrency=4", ...files], { cwd: root, env: childEnv(), stdio: "inherit" }); return { ok: s.status === 0, failed: [], flaky: [] }; })()
+  const r = o.deploy ? (() => { const s = spawnSync(process.execPath, [...hermeticArgs(), ...TEST_FLAGS, "--test", "--test-concurrency=4", ...files], { cwd: root, env: childEnv(), stdio: "inherit" }); return { ok: s.status === 0, failed: [], flaky: [] }; })()
     : await runFiles(files, ci ? { ...gatePolicy(o.affected ? changed : o.base ? changedPaths() : []), jobs } : { rerun: true, jobs });
   // brook 12-14: the gate no longer runs every file on every PR, so main can carry a red file no PR touched. A non-touched
   // file red twice here is run on the base too: red there as well = main's break, not this PR's (named, not blocking;

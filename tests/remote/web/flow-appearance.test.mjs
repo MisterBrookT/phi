@@ -1,5 +1,5 @@
 // @area ui-phone @speed pr
-// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
+// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged; 12-17: waits for the drawer slide to end (a race: red in the loaded nightly, can pass on an idle base)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -36,6 +36,8 @@ test("Settings: the drawer's top icon opens it; Appearance has Theme, Light or d
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.evaluate(() => { document.getElementById("login").hidden = true; });
   await page.evaluate(() => setDrawer(true)); // no top bar since brook 11-17 (swipe or ⌘⇧L)
+  // brook 2026-12-17 (nightly 12-16 red): the drawer slides in over .32 s; probing mid-slide hit-tests a button still off screen.
+  await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== "running"));
   const open = page.getByRole("button", { name: "Settings" });
   await open.waitFor();
   const btn = await open.boundingBox();

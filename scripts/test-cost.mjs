@@ -94,7 +94,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
 	const rows = [], q = [...list];
 	await Promise.all(Array.from({ length: Math.min(jobs, q.length) }, async () => {
 		while (q.length) {
-			const f = q.shift(), r = await measure(f, { cwd: root, args: hermeticArgs(join(root, f)) });
+			const f = q.shift(), r = await measure(f, { cwd: root, args: hermeticArgs() });
 			const row = costRow(r, tagsOf(f)); rows.push(row);
 			console.log(`${r.ok ? "ok  " : "FAIL"} ${String(r.wall_s.toFixed(1)).padStart(6)} s ${String(r.cpu_s.toFixed(1)).padStart(6)} cpu ${String(r.peak_rss_mb).padStart(5)} MB ${String(r.procs).padStart(3)} p  ${f}`);
 		}
