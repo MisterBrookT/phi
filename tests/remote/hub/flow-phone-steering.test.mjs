@@ -70,7 +70,7 @@ import { renderRemoteMarkdown } from '../../../plugins/remote/session/remote-mar
   assert.equal(await bubble.count(), 1, 'stream event retains optimistic steering');
   const queued = await (await fetch(`${base}/agent/fixture/next`, { headers })).json();
   // Queued sends are { text, images, cid } since 90b97bd; the cid is the one the phone sent.
-  assert.deepEqual(queued, { prompts: [{ text: steering, images: [], cid: sentCid }] });
+  assert.deepEqual(queued, { prompts: [{ text: steering, images: [], cid: sentCid, brook: true }] });
   messages.push({ id: 'user-steer', role: 'user', text: steering, timestamp: 3 });
   await publish();
   await page.waitForFunction(text => document.querySelectorAll('#messages .msg.user .bubble').length === 2 && document.querySelector('#messages').textContent.includes(text), steering);

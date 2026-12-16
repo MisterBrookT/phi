@@ -114,7 +114,7 @@ test("authenticated media stays off snapshots and image prompts enter the existi
     body: JSON.stringify({ text: "What is this?", images: [{ mimeType: media.mimeType, data: media.data }] }) });
   assert.equal(response.status, 202);
   response = await fetch(`${base}/agent/${id}/next`, { headers });
-  assert.deepEqual(await response.json(), { prompts: [{ text: "What is this?", images: [{ mimeType: media.mimeType, data: media.data }] }] });
+  assert.deepEqual(await response.json(), { prompts: [{ text: "What is this?", images: [{ mimeType: media.mimeType, data: media.data }], brook: true }] });
   response = await fetch(`${base}/api/sessions/${id}/prompt`, { method: "POST", headers,
     body: JSON.stringify({ text: "unsafe", images: [{ mimeType: "image/svg+xml", data: media.data }] }) });
   assert.equal(response.status, 400);
@@ -207,7 +207,7 @@ test("remote hub binds loopback, requires the token, and relays prompts to a ses
 	assert.deepEqual((await (await fetch(`${base}/api/sessions`, { headers: auth })).json()).map((s) => s.name), ["demo"]);
 	const next = fetch(`${base}/agent/s1/next`, { headers: auth }).then((r) => r.json());
 	assert.equal((await fetch(`${base}/api/sessions/s1/prompt`, { method: "POST", headers: auth, body: JSON.stringify({ text: "from phone" }) })).status, 202);
-	assert.deepEqual(await next, { prompts: ["from phone"] });
+	assert.deepEqual(await next, { prompts: [{ text: "from phone", images: [], brook: true }] });
 	await fetch(`${base}/agent/s1`, { method: "DELETE", headers: auth });
 	assert.deepEqual(await (await fetch(`${base}/api/sessions`, { headers: auth })).json(), []);
 });
@@ -223,7 +223,7 @@ test("remote hub recovers from replaced and closed agent polls without breaking 
   assert.deepEqual(await (await first).json(), { prompts: [] });
   const posted = await fetch(`${base}/api/sessions/s1/prompt`, { method: "POST", headers: auth, body: JSON.stringify({ text: "from phone" }) });
   assert.equal(posted.status, 202);
-  assert.deepEqual(await (await second).json(), { prompts: ["from phone"] });
+  assert.deepEqual(await (await second).json(), { prompts: [{ text: "from phone", images: [], brook: true }] });
   const third = new AbortController();
   const stale = fetch(`${base}/agent/s1/next`, { headers: auth, signal: third.signal }).catch(() => {});
   await new Promise((r) => setTimeout(r, 30));
@@ -231,7 +231,7 @@ test("remote hub recovers from replaced and closed agent polls without breaking 
   await stale;
   const again = await fetch(`${base}/api/sessions/s1/prompt`, { method: "POST", headers: auth, body: JSON.stringify({ text: "again" }) });
   assert.equal(again.status, 202);
-  assert.deepEqual(await (await fetch(`${base}/agent/s1/next`, { headers: auth })).json(), { prompts: ["again"] });
+  assert.deepEqual(await (await fetch(`${base}/agent/s1/next`, { headers: auth })).json(), { prompts: [{ text: "again", images: [], brook: true }] });
 });
 
 test("/rc delivers an image prompt to real Pi and exposes it only through authenticated media", async t => {

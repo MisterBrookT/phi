@@ -59,7 +59,7 @@ try {
   await page.getByPlaceholder("Message Pi").fill("Phone prompt through relay");
   await page.getByRole("button", { name: "Send" }).click();
   const response = await fetch(base + "/agent/fixture/next", { headers, signal: AbortSignal.timeout(10_000) });
-  assert.deepEqual(await response.json(), { prompts: ["Phone prompt through relay"] });
+  assert.deepEqual(await response.json(), { prompts: [{ text: "Phone prompt through relay", images: [], brook: true }] });
   await page.waitForTimeout(500);
   relay.stop();
   await page.locator('#connection[aria-label="Reconnecting"]').waitFor({ timeout: 10_000 });

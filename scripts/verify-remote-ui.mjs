@@ -351,7 +351,7 @@ try {
   assert.equal(await composer.inputValue(), 'First line\nSecond line', 'failed send retains the draft');
   await page.unroute('**/api/sessions/fixture/prompt');
   await page.getByRole('button', { name: 'Send' }).click();
-  assert.deepEqual(await (await fetch(`${base}/agent/fixture/next`, { headers: auth })).json(), { prompts: ['First line\nSecond line'] });
+  assert.deepEqual(await (await fetch(`${base}/agent/fixture/next`, { headers: auth })).json(), { prompts: [{ text: 'First line\nSecond line', images: [], brook: true }] });
   await page.waitForFunction(() => !sending);
   // Regression: Mac-rendered user Markdown collapsed a multi-line phone message onto one line.
   messages.push({ id: "multi", role: "user", text: "First line\nSecond line", timestamp: 9 });
@@ -363,7 +363,7 @@ try {
   await composer.fill("Phone-side prompt");
   await page.getByRole("button", { name: "Send" }).click();
   const response = await fetch(`${base}/agent/fixture/next`, { headers: auth });
-  assert.deepEqual(await response.json(), { prompts: ["Phone-side prompt"] });
+  assert.deepEqual(await response.json(), { prompts: [{ text: "Phone-side prompt", images: [], brook: true }] });
   const chooser = page.waitForEvent('filechooser');
   await page.getByRole("button", { name: "Add" }).click();
   await page.getByRole("menu", { name: "Quick actions" }).getByRole("menuitem", { name: /Photo/ }).click();
@@ -389,7 +389,7 @@ try {
   await page.waitForFunction(() => !sending);
   assert.equal(await composer.inputValue(), 'Next draft', 'in-flight send cannot erase a new draft');
   await page.unroute('**/api/sessions/fixture/prompt');
-  assert.deepEqual(await (await fetch(`${base}/agent/fixture/next`, { headers: auth })).json(), { prompts: ['First draft'] });
+  assert.deepEqual(await (await fetch(`${base}/agent/fixture/next`, { headers: auth })).json(), { prompts: [{ text: 'First draft', images: [], brook: true }] });
   await page.evaluate(() => events.dispatchEvent(new Event("error")));
   assert.equal(await page.locator("#connection").getAttribute("aria-label"), "Reconnecting");
   assert.equal(await page.locator("#title").textContent(), "Phi UI test");
