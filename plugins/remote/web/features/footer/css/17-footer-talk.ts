@@ -3,7 +3,7 @@ export default String.raw`
 
 .pi-footer{max-width:none;margin:0;padding:2px 0 0;font:var(--size)/1.55 var(--font-mono);color:var(--muted)}
 .pi-footer .pf-row{display:flex;align-items:center;gap:16px;white-space:nowrap;min-height:20px}
-.pi-footer .pf-talk{margin-left:1em}.pi-footer .pf-path,.pi-footer .pf-stat{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.pi-footer .pf-talk{flex:none;max-width:50%;overflow:hidden;text-overflow:ellipsis;margin-left:-6px}.pi-footer .pf-path,.pi-footer .pf-stat{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .pi-footer .pf-model:hover{color:var(--text)}
 .msg.steer-line{color:var(--muted);opacity:.75;font-size:var(--size);white-space:pre-wrap;overflow-wrap:anywhere;margin:2px 0}
 

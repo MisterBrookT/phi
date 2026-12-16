@@ -39,7 +39,9 @@ test("Settings: the drawer's top icon opens it; Appearance has Theme, Light or d
   const open = page.getByRole("button", { name: "Settings" });
   await open.waitFor();
   const btn = await open.boundingBox();
-  assert.ok(btn.height >= 44 && btn.y < 120, "top of the drawer with a 44px target (sidebar v2, 11-23)");
+  // brook 12-16: the visible box is Otty's 26x24; the 44px touch area is its ::before (flow-side-plain.test.mjs).
+  const reach = await page.evaluate(() => { const r = document.getElementById("appearanceButton").getBoundingClientRect(); return [r.top - 9, r.bottom + 9].every(y => document.elementFromPoint(r.left + r.width / 2, y)?.closest("#appearanceButton")); });
+  assert.ok(reach && btn.y < 120, "top of the drawer with a 44px target (sidebar v2, 11-23)");
   await open.click();
   const sheet = page.getByRole("dialog", { name: "Settings" });
   await sheet.waitFor();

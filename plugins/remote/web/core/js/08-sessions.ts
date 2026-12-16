@@ -1,6 +1,6 @@
 // Phone page script, verbatim, in page order (split, brook 11-10).
 import { syncState } from "../sync-state.ts";
-export default String.raw`/* brook 11-23 (sidebar v2, like otty): one quiet list. 4u and learn are ordinary rows; every row has its icon (pi by default, settable per session), its name and a small path; 4u's count is its unread badge. */
+export default String.raw`/* brook 11-23 (sidebar v2, like otty): one quiet list. 4u and learn are ordinary rows; every row is its name and a small path, no icon (brook 12-16: an icon only where it carries state, the spinner and the needs-you mark); 4u's count is its unread badge. */
 /* brook 11-25 (the 1-9 hints vanished after ~0.5 s while ⌘ was held): a list redraw (spinner, a session update) made new rows without their numbers; redraws keep them. */
 /* Data parts (role, run state, needs you) sit on the name line, after the name; no todo (brook 12-14). A config level with
    head: true draws a meta session's row as its group's header (row.head, data-group: a drop target). brook 12-13: the rows come from the shared sidebar model (core/js/07-side-model.ts), the same code as the new page. phi's own
@@ -8,11 +8,11 @@ export default String.raw`/* brook 11-23 (sidebar v2, like otty): one quiet list
    A plugin config (sideConfigAdd, pages incl. 'v1') marked default, or picked in localStorage phiSide, replaces it. */
 const isMacApp=()=>document.documentElement.classList.contains('is-mac-app')&&innerWidth>760;
 const projectKey=s=>{const p=shortPath(s.cwd||'');return p==='~'||!p?'~':p.split('/').filter(Boolean).pop().replace(/^./,c=>c.toUpperCase())};
-const SIDE_PHI_V1={id:'phi',label:'Phi',levels:[{key:s=>isMacApp()?projectKey(s):null}],nest:false,parts:['icon','name','count','busy']};
+const SIDE_PHI_V1={id:'phi',label:'Phi',levels:[{key:s=>isMacApp()?projectKey(s):null}],nest:false,parts:['name','count','busy']};
 let sideCollapsed={};try{sideCollapsed=JSON.parse(localStorage.phiSideCollapsed||'{}')}catch{}
 const sideConfigV1=()=>sidePick('v1',localStorage.phiSide)||SIDE_PHI_V1;
 function sideRowHtml(r){const s=r.item;if(r.kind==='header')return '<div class="row-group'+(r.collapsed?' collapsed':'')+'" role="heading" data-group="'+esc(r.id)+'" data-key="'+esc(r.key)+'">'+esc(r.label)+(r.parts||[]).map(sidePartHtml).join('')+'</div>';
-  const sub=!s.named||!s.cwd||shortPath(s.cwd)==='~'?'':shortPath(s.cwd),part={icon:()=>sessionIcon(s),name:()=>'<span class="row-main"><b>'+esc(s.name)+r.parts.filter(p=>!part[p.k]).map(sidePartHtml).join('')+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</span>',count:()=>hooks.run('rowCount',s)||'',busy:()=>sessionState(s)};
+  const sub=!s.named||!s.cwd||shortPath(s.cwd)==='~'?'':shortPath(s.cwd),part={name:()=>'<span class="row-main"><b>'+esc(s.name)+r.parts.filter(p=>!part[p.k]).map(sidePartHtml).join('')+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</span>',count:()=>hooks.run('rowCount',s)||'',busy:()=>sessionState(s)};
   return '<div class="row-wrap'+(s.id===active?' on':'')+(s.unregistered||s.pane==='dead'?' off':'')+(r.depth?' child':'')+(r.head?' head':'')+'" style="--depth:'+r.depth+'"'+(r.children?' data-parent':'')+(r.head?' data-group="'+esc(r.group)+'"':'')+'><button class="row '+(s.id===active?"on":"")+'" data-id="'+esc(s.id)+'" data-session="'+esc(s.id)+'"'+(sideConfigV1().nest?' draggable="true"':'')+'>'+r.parts.map(p=>part[p.k]?part[p.k]():'').join('')+'</button>'+('<button type="button" class="row-more" data-more="'+esc(s.id)+'" aria-label="More for '+esc(s.name)+'">'+moreIcon+'</button>')+'</div>'}
 function renderList(){queueMicrotask(()=>{if(document.body.classList.contains('cmd-held'))showNumbers(true)});hooks.run('list');const list=orderedSessions(sessions).map(s=>({...s,session:{id:s.id,parent:s.parent}}));$("sessions").innerHTML=sessionsLoaded||sessions.length?sideModel(list,sideConfigV1(),{collapsed:sideCollapsed,board:sideBoard}).map(sideRowHtml).join(""):waitDoodle(true)}
 $("sessions").addEventListener('click',e=>{const h=e.target.closest('.row-group[data-key]');if(!h||!sideConfigV1().nest)return;sideCollapsed[h.dataset.key]=!sideCollapsed[h.dataset.key];try{localStorage.phiSideCollapsed=JSON.stringify(sideCollapsed)}catch{}renderList()});
