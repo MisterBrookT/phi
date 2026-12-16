@@ -30,7 +30,7 @@ test("remote hub recovers from replaced and closed agent polls without breaking 
   assert.deepEqual(await (await first).json(), { prompts: [] });
   const posted = await fetch(`${base}/api/sessions/s1/prompt`, { method: "POST", headers: auth, body: JSON.stringify({ text: "from phone" }) });
   assert.equal(posted.status, 202);
-  assert.deepEqual(await (await second).json(), { prompts: ["from phone"] });
+  assert.deepEqual(await (await second).json(), { prompts: [{ text: "from phone", images: [], brook: true }] });
   const third = new AbortController();
   const thirdReady = pendingPoll();
   const stale = fetch(`${base}/agent/s1/next`, { headers: auth, signal: third.signal });
@@ -40,5 +40,5 @@ test("remote hub recovers from replaced and closed agent polls without breaking 
   await closed;
   const again = await fetch(`${base}/api/sessions/s1/prompt`, { method: "POST", headers: auth, body: JSON.stringify({ text: "again" }) });
   assert.equal(again.status, 202);
-  assert.deepEqual(await (await fetch(`${base}/agent/s1/next`, { headers: auth })).json(), { prompts: ["again"] });
+  assert.deepEqual(await (await fetch(`${base}/agent/s1/next`, { headers: auth })).json(), { prompts: [{ text: "again", images: [], brook: true }] });
 });

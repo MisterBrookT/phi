@@ -85,7 +85,8 @@ export interface RemoteSnapshot {
   rewinds?: { id: string; text: string }[];
 }
 
-export interface RemotePrompt { text: string; images: { mimeType: string; data: string }[]; mode?: "steer" | "followUp" | "quiet"; cid?: string }
+/** `brook`: typed in the phone composer (POST /prompt); a plugin's queue() or note() never sets it. */
+export interface RemotePrompt { text: string; images: { mimeType: string; data: string }[]; mode?: "steer" | "followUp" | "quiet"; cid?: string; brook?: true }
 /** A phone request to stop the current Pi turn, like pressing Escape in the terminal. */
 export interface RemoteAbort { abort: true }
 type RemoteActionName = "reload" | "new" | "compact" | "close" | "delete";
@@ -606,7 +607,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           if (cid) { const seen: string[] = session.cids ??= loadSentIds(session.id, options.phiHome); if (seen.includes(cid)) return send(res, 202, { queued: true, duplicate: true }); seen.push(cid); saveSentIds(session.id, seen, options.phiHome); }
           const mode = input.mode === "followUp" ? "followUp" : input.mode === "steer" ? "steer" : undefined;
           // The id travels on to Pi too: the hub's memory of ids is lost when it hands over to a newer process, Pi's is not.
-          session.prompts.push(images.length || mode || cid ? { text: text.slice(0, 100_000), images, ...(mode ? { mode } : {}), ...(cid ? { cid } : {}) } : text.slice(0, 100_000));
+          session.prompts.push({ text: text.slice(0, 100_000), images, ...(mode ? { mode } : {}), ...(cid ? { cid } : {}), brook: true });
           if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
           return send(res, 202, { queued: true });
         }

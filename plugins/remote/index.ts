@@ -22,6 +22,7 @@ import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiM
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { CHAT_WAITING } from "../core/chat-waiting.ts";
+import { emitBrookInput } from "../core/brook-input.ts";
 import { AUTO_KEY, effectiveAutoModel, modelLabel } from "../core/model-auto.ts";
 import { inspectorHelpers, runningHelpers } from "./session/remote-helpers.ts";
 import { currentSubagentRows } from "../core/subagent-line.ts";
@@ -347,7 +348,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       const name = /^\/(\S+)/.exec(prompt.command)?.[1];
       const named = /^\/name\s+(.+)$/.exec(prompt.command);
       if (named) { (pi as any).setSessionName?.(named[1].trim()); schedulePush(); return; }
-      if (name && slashCommands().some(c => c.name === name)) { pi.sendUserMessage(prompt.command, { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: "steer" as const }) }); setTimeout(quietly(() => schedulePush()), 50); }
+      if (name && slashCommands().some(c => c.name === name)) { emitBrookInput(pi.events, prompt, prompt.command); pi.sendUserMessage(prompt.command, { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: "steer" as const }) }); setTimeout(quietly(() => schedulePush()), 50); }
       else { pi.sendMessage({ customType: "phi-remote-command", content: `Command ${prompt.command} is not supported remotely. Use the Mac terminal.`, display: true }, { triggerTurn: false }); schedulePush(); }
       return;
     }
@@ -404,15 +405,14 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const slash = typeof content !== "string" && prompt && typeof prompt === "object" && !prompt.images?.length && /^\/\S/.test(prompt.text ?? "") ? prompt.text : typeof content === "string" && /^\/\S/.test(content) ? content : "";
     const nameCmd = /^\/name\s+(.+)$/.exec(slash);
     if (nameCmd) { (pi as any).setSessionName?.(nameCmd[1].trim()); schedulePush(); return; }
-    if (slash && ctx.isIdle()) { pi.sendUserMessage(slash, { expandPromptTemplates: true }); return; }
-    if (slash) { pi.sendUserMessage(slash, { expandPromptTemplates: true, deliverAs: typeof prompt === "object" && "mode" in prompt && prompt.mode === "followUp" ? "followUp" : "steer" }); return; }
+    if (slash) { emitBrookInput(pi.events, prompt, slash); pi.sendUserMessage(slash, { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: typeof prompt === "object" && "mode" in prompt && prompt.mode === "followUp" ? "followUp" as const : "steer" as const }) }); return; }
     // brook 11-09: Phi's own automatic inputs (a registered message kind) are injections, shown as one muted row.
     if (typeof content === "string" && messageKindOf(content)) {
       injectKind(content, ctx.isIdle() ? { triggerTurn: true } : { triggerTurn: true, deliverAs: typeof prompt === "object" && prompt.mode === "followUp" ? "followUp" : "steer" });
       if (cid) { const i = awaitingEcho.findIndex(a => a.cid === cid); if (i >= 0) awaitingEcho.splice(i, 1); markDelivered(cid, ""); }
       return;
     }
-    if (ctx.isIdle()) pi.sendUserMessage(content);
+    emitBrookInput(pi.events, prompt, typeof prompt === "object" && "text" in prompt ? prompt.text || "(photo)" : String(prompt)); if (ctx.isIdle()) pi.sendUserMessage(content);
     else pi.sendUserMessage(content, { deliverAs: typeof prompt === "object" && prompt.mode === "followUp" ? "followUp" : "steer" });
   };
 
