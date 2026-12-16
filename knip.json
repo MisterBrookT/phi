@@ -8,7 +8,6 @@
     "plugins/core/{capabilities,tool}.ts",
     "plugins/remote/hub/hub-service.ts",
     "plugins/remote/transports/cloudflare/worker/{src,router}/index.ts",
-    "plugins/remote/transports/cloudflare/mcp-worker/index.ts",
     "scripts/**/*.{mjs,ts}",
     "tests/**/*.{mjs,ts}"
   ],
