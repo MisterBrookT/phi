@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-16
+
+- PR budget 3 min (hub testing.md 7f0c2b1): `BUDGET.prMs` 300 s -> 180 s. Page PRs took 4.1-4.5 min (runs 49614866721, 49614123147, 49494186809, 49480295950): the page shards waited for the checks job (~70 s), then ran 2 x 125-187 s. They now start at once, count their own files, and run in 3 shards. Only `tests/helpers/hermetic.mjs` among the helpers is a foundation; any other helper selects its tests through the import graph (phi-personal #60 changed one db helper and ran all 291 files).
+
 ## 2026-12-15
 
 - Mermaid on the phone page (brook 12-15: his LR diagram showed on the iPad as a flat "a -> b" list; the box art was fitted to 44 columns on every device, and every compact step stayed over 82). The Mac now draws each diagram as SVG with beautiful-mermaid (ELK layout, no DOM, no network, like KaTeX for math; no page script). A sideways diagram also comes top-down; a container query on the figure shows the wide one where it fits at 80% size or more. A drawing never shrinks below 70% (then it scrolls). `<br/>` is a line break; a node named before its label (`Q --> AG` then `AG[agent]`) keeps its label. Box art, then the outline, stay for kinds it cannot draw (pie, gantt, mindmap). Tests: `tests/remote/session/flow-mermaid-wide.test.mjs` (402, 1180, 1920), `remote-markdown.test.mjs`.

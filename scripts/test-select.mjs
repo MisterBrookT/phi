@@ -3,7 +3,7 @@
 // gate runs only the test files a diff can affect: a changed test file itself, every test that imports a changed file
 // (through any chain of imports, `#name` package imports too) or names its path in a string (a test reading a script or
 // a page file as text), every test in the changed file's mirrored test folder (plugins/<p>/<dir>/x.ts -> tests/<p>/<dir>/),
-// plus SMOKE, the repo-wide checks that any change can break. A change to a shared foundation (test helpers, the runner,
+// plus SMOKE, the repo-wide checks that any change can break. A change to a shared foundation (the hermetic preload, the runner,
 // the lockfile) runs the whole tier. Root-relative paths; `root` is a parameter so phi-personal's runner uses the same code.
 //   node scripts/test-select.mjs [--base <sha>]   print the affected files and why (default base: merge base with origin/main)
 import { execFileSync } from "node:child_process";
@@ -15,8 +15,10 @@ const CODE = /\.(ts|mjs|js|cjs)$/;
 export const TEST = /\.test\.(mjs|ts|js)$/;
 const stem = p => p.replace(/\.(ts|mjs|js|cjs|json)$/, "");
 
-/** Changing one of these can break any test: the whole tier runs. */
-export const FOUNDATIONS = /^(tests\/helpers\/|scripts\/(test-run|test-select|tiers|test-usage)\.mjs$|package(-lock)?\.json$|\.github\/(workflows\/pr\.yml|actions\/)|tsconfig\.json$)/;
+/** Changing one of these can break any test: the whole tier runs. brook 2026-12-16 (pr budget 3 min): of the test helpers
+ *  only the preloaded hermetic.mjs; any other helper reaches its tests through the import graph (phi-personal #60 changed
+ *  one db helper and ran all 291 files, 7.4 min). */
+export const FOUNDATIONS = /^(tests\/helpers\/hermetic\.mjs$|scripts\/(test-run|test-select|tiers|test-usage)\.mjs$|package(-lock)?\.json$|\.github\/(workflows\/pr\.yml|actions\/)|tsconfig\.json$)/;
 
 /** brook 12-14: the always-run smoke set. Repo-wide checks (they read every file, so any change can break them) and the
  *  one test that loads every plugin. tests/scripts/test-select.test.mjs keeps it complete: a test that walks the repo

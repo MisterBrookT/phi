@@ -58,7 +58,7 @@ export const quarantined = () => quarantinedFiles(root);
 export const TIERS = ["commit", "pr", "nightly"];
 // brook 2026-12-03 (test tiers): the only four numbers. Wait-time budget per run (whole-tier wall time) and a
 // Bazel-style per-file hang timeout. Re-measure monthly from ~/.phi/timings.jsonl.
-export const BUDGET = { commitMs: 10_000, prMs: 300_000, nightlyMs: 3_600_000, hangMs: 180_000 };
+export const BUDGET = { commitMs: 10_000, prMs: 180_000, nightlyMs: 3_600_000, hangMs: 180_000 };
 // brook 2026-12-09 (nightly hangs, tests/scripts/flow-suite-exit.test.mjs): every `node --test` a script spawns takes these.
 // A failed test whose teardown threw left a hub listening and node waited on it forever; force-exit ends the file when its
 // tests end, the timeout ends a test (or hook) that waits on something that never comes.
