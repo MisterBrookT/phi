@@ -1,5 +1,5 @@
 // @area tools @speed pr
-// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; 12-11 a list entry for the new shared session-parent.ts; the rule is unchanged
+// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; 12-11 a list entry for the new shared session-parent.ts; brook-input.ts listed as shared core; the rule is unchanged
 // brook 2026-12-01: "replace homegrown dev tooling with mature tools so the repo is mostly its main job" (step 2, dependency-cruiser).
 // Rule (brook 11-10, 11-20): a plugin imports only itself and core/ (.dependency-cruiser.cjs, rule plugin-imports-plugin;
 // a lazy import() is allowed, the importer still loads alone). Core holds only what 2+ plugins share: a core file that one plugin
@@ -34,6 +34,7 @@ const CORE_OWN = new Set([
 	"ask-timeout.ts", "hub-plugin.ts", "inject.ts", "live-session.ts", "math-spans.ts", "mermaid.ts", "model-auto.ts", "plan-state.ts",
 	"question-events.ts", "session-cache.ts", "single-timer.ts", "strip-line.ts", "turn-resume.ts",
 	"session-parent.ts", // brook 12-11: remote's snapshot and phi-personal's state plugin share the parent rule
+	"brook-input.ts", // remote emits the phone-composer event; phi-personal's foryou gate listens for it
 ]);
 
 test("every core file is shared by 2+ plugins, or used inside core, or listed as core's own", () => {
