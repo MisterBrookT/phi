@@ -10,7 +10,7 @@ No Pi extension of its own except `capabilities.ts` and `tool.ts` (in `pi.extens
 - Tools panel (`/tool`): `tool*.ts`, `capabilit*.ts`
 - Session launch and liveness: `launch*.ts`, `live-*.ts`, `session-cache.ts`, `stale.ts`, `turn-resume.ts`
 - Mac screen strip and widgets: `strip-line.ts`, `screen-state.ts`, `widget-order.ts`, `subagent-line.ts`
-- Questions, plans, talk, chat waits: `ask-*.ts`, `question-events.ts`, `plan-state.ts`, `talk.ts`, `chat-waiting.ts`
+- Questions, plans, talk: `ask-*.ts`, `question-events.ts`, `plan-state.ts`, `talk.ts`
 - Model routing hooks: `model-auto.ts`, `route-outcome.ts`, `fast-mode.ts`
 - Math span detector: `math-spans.ts` (`$…$` / `$$…$$`, currency stays text), used by the Mac TUI (the math plugin, in phi-personal) and the phone (`plugins/remote`)
 - Model choices: `models.ts`, the one place with model names, by role (`main`, `fallback`, `4u`, `4u-round`, `search`, `helper-fallback`); a role is `{provider, family, version}`; version `newest` resolves against Pi's catalog; defaults in `config-defaults.json`, `~/.phi/config.json` `models` overrides

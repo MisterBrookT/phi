@@ -53,7 +53,6 @@ export interface RemoteSnapshot {
   /** Background jobs still running while the agent is idle: Pi will resume on its own. */
   waiting?: number;
   /** Chat asks/handoffs to other sessions without a reply yet ("Waiting for phi"); not running work. */
-  peerWait?: string;
   /** Next scheduled background health check (epoch ms), shown on the phone like the Mac footer. */
   nextLook?: number;
   /** A running job's last N/M, e.g. "rerun 40/100". */
@@ -276,14 +275,14 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const summary = () => { return [...sessions.values()]
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .map((entry) => {
-      const { id, name, named, cwd, busy, waiting, nextLook, progress, peerWait, updatedAt, messages, todos, question } = entry;
+      const { id, name, named, cwd, busy, waiting, nextLook, progress, updatedAt, messages, todos, question } = entry;
       // The same text as this session's spinner row (core/live-line.ts), for every session list (brook 11-09).
       const live = liveActivity(entry);
       const last = messages.at(-1);
       const preview = previewOf(last);
       // The step it is on now: 4u uses this to see what brook is working on.
       const todo = todos?.find(t => t.status === "active")?.text.slice(0, 160);
-      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), ...(peerWait ? { peerWait } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}) };
+      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}) };
     }).concat(unregistered.map(p => ({ id: p.sessionId, name: p.name || "Pi session", named: true, cwd: p.cwd, busy: p.state === "processing", waiting: 0, nextLook: undefined, updatedAt: 0, preview: "", pane: p.state, unregistered: true } as any))); };
   let lastIds = "";
   const publish = (event: string, data: unknown) => {

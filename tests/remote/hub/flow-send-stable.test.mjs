@@ -8,7 +8,7 @@ import { chromium } from "playwright";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { screenRows, statusPart, todoPart } from "../../../plugins/core/screen-state.ts";
 // brook 11-10 (core step 4e): the wait has one source, the screen model's status row (core/live-line.ts liveWait); the
-// old `peerWait` and `footer.status` fields are not read any more, so these cases ship the wait as that row.
+// old `footer.status` field is not read any more, so these cases ship the wait as that row.
 const waitRow = (text, busy) => screenRows({ status: statusPart(text, busy) });
 
 const record = () => { window.__f = []; const c = document.getElementById("chat"); const tick = () => { const m = document.getElementById("messages");

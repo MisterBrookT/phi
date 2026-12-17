@@ -21,7 +21,6 @@ import { remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-path
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
-import { CHAT_WAITING } from "../core/chat-waiting.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
 import { AUTO_KEY, effectiveAutoModel, modelLabel } from "../core/model-auto.ts";
 import { inspectorHelpers, runningHelpers } from "./session/remote-helpers.ts";
@@ -137,8 +136,6 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   };
   pi.events.on(QUESTION_OPEN, (d: any) => { if (d?.id && !openQuestions().some(q => q.id === d.id)) busOnly.set(String(d.id), { ...d, id: String(d.id), answer: (a: string) => pi.events.emit(QUESTION_ANSWER, { id: String(d.id), answer: a }), cancel: () => {} }); schedulePush(); });
   pi.events.on(BACKGROUND_CHANGED, () => schedulePush());
-  let chatWaiting: string | undefined;
-  pi.events.on(CHAT_WAITING, (d: unknown) => { const data = d as { text?: unknown } | undefined; chatWaiting = typeof data?.text === "string" && data.text ? data.text.slice(0, 120) : undefined; schedulePush(); });
   pi.events.on(QUESTION_CLOSE, (d: unknown) => { const data = d as { id?: unknown } | undefined; answeredIds.delete(String(data?.id)); busOnly.delete(String(data?.id)); schedulePush(); });
   // Clear the question as soon as it is answered: the picker closes a moment later (QUESTION_CLOSE), and a message
   // typed in that gap used to be taken as a second answer to an already-answered question, so it was lost.
@@ -226,7 +223,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const pending = streamingToolRow(streamingCalls, messages); if (pending) messages.push(pending);
     const visibleStream = streaming.slice(-12_000);
     const named = pi.getSessionName?.() || manager.getSessionName(), parent = sessionParent(manager.getSessionFile?.(), sessionId);
-    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, delivered: Object.fromEntries(delivered), ...(() => { const bg = backgroundState(pi); const n = bg.running + (bg.waits ?? 0); return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), ...(chatWaiting ? { peerWait: chatWaiting } : {}), rewinds: rewindPoints(sessionBranch(ctx)), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
+    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, delivered: Object.fromEntries(delivered), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
   };
 
   // The same / list Pi shows on the Mac: built-ins the phone can run, plus extension commands, prompts and skills.

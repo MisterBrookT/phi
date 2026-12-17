@@ -28,7 +28,7 @@ const CORE_OWN = new Set([
 	"capabilities.ts", "tool.ts", // core's own extensions
 	"bash-timeout.ts", "tool-overrides.ts", "tool-panel.ts", "tool-panel-view.ts", "tool-settings.ts", // used by them
 	// brook 2026-12-10 (repo split): core is the plugin API of installed packages too; these are used by phi-personal's plugins.
-	"chat-waiting.ts", "display-only.ts", "hub-paths.ts", "launch-guard.ts", "launch.ts", "loop-message.ts", "status-once.ts", "usage.ts",
+	"display-only.ts", "hub-paths.ts", "launch-guard.ts", "launch.ts", "loop-message.ts", "status-once.ts", "usage.ts",
 	// brook 2026-12-11 (feature plugins moved to phi-personal): used by remote here and by phi-personal's plugins, so shared.
 	// A core file only phi-personal uses lives there (its plugins/shared/).
 	"ask-timeout.ts", "hub-plugin.ts", "inject.ts", "live-session.ts", "math-spans.ts", "mermaid.ts", "model-auto.ts", "plan-state.ts",

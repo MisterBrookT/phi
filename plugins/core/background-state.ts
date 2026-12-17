@@ -8,8 +8,6 @@ export const BACKGROUND_JOB_END = "phi:background-job-end";
 export const BACKGROUND_CHANGED = "phi:background-changed";
 export interface BackgroundState {
 	running: number;
-	/** Chat asks/handoffs still waiting for a reply: background work done by another session. */
-	waits?: number;
 	/** Helpers (subagent runs) still running. */
 	subagents?: number;
 	/** Earliest scheduled health check (epoch ms) among running jobs, if any. */
