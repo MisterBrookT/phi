@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // brook 2026-12-12 ("a release must never break my running sessions again"): a release reloaded running sessions in place
 // and they lost their extensions (#270). Before a candidate goes live, this starts a real pi in tmux on the CURRENT live
-// release, starts a background job in it (the background tool, called by a fake model), then flips a scratch live link
+// release, starts a background job in it (the job tool, called by a fake model), then flips a scratch live link
 // to the candidate and reloads the session the way autoreload does with a job running (/rc reload = in place). It must
 // keep every tool it had (each extension that loaded before is still loaded) and PUT to the test hub after the reload.
 //   node scripts/upgrade-check.mjs --from <live release dir> --to <candidate dir>
@@ -17,7 +17,7 @@ import { fileURLToPath } from "node:url";
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
 const piCli = dir => join(dir, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
 
-/** A fake hub that records each session PUT, and a fake model: a background-tool call that starts a long job, then an answer. */
+/** A fake hub that records each session PUT, and a fake model: a job-tool call that starts a long job, then an answer. */
 async function fakeServers(servers) {
 	const puts = [];
 	const hub = createServer((req, res) => { req.resume(); req.on("end", () => {
@@ -31,10 +31,10 @@ async function fakeServers(servers) {
 		let msgs = [], tools = [];
 		try { ({ messages: msgs = [], tools = [] } = JSON.parse(body)); } catch {}
 		const last = msgs.at(-1), wantsJob = last?.role === "user" && JSON.stringify(last.content).includes("start a long background job")
-			&& tools.some(t => t.function?.name === "background");
+			&& tools.some(t => t.function?.name === "job");
 		res.writeHead(200, { "content-type": "text/event-stream" });
 		const chunk = (delta, finish_reason = null) => res.write(`data: ${JSON.stringify({ id: "up", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
-		if (wantsJob) { served.toolCall = true; chunk({ role: "assistant", tool_calls: [{ index: 0, id: "call_bg", type: "function", function: { name: "background", arguments: JSON.stringify({ action: "start", command: "sleep 600" }) } }] }); chunk({}, "tool_calls"); }
+		if (wantsJob) { served.toolCall = true; chunk({ role: "assistant", tool_calls: [{ index: 0, id: "call_bg", type: "function", function: { name: "job", arguments: JSON.stringify({ action: "start", command: "sleep 600" }) } }] }); chunk({}, "tool_calls"); }
 		else { chunk({ role: "assistant", content: last?.role === "tool" ? "job started" : "ok" }); chunk({}, "stop"); }
 		res.end("data: [DONE]\n\n");
 	}); });
@@ -97,7 +97,7 @@ function report({ tmux, scratch, served, broke, log }) {
 	try { const err = readFileSync(join(scratch, "pi.err"), "utf8").trim(); if (err) log(`pi.err tail:\n    ${err.slice(-1500).split("\n").join("\n    ")}`); } catch {}
 	log(`scratch kept: ${scratch}`);
 	if (!served || served.toolCall || !broke.some(b => b.startsWith("a background job runs"))) return undefined;
-	return served.requests ? "the fake model never got the background-tool request" : "pi never reached the fake model";
+	return served.requests ? "the fake model never got the job-tool request" : "pi never reached the fake model";
 }
 
 /** Kill the tmux server of every earlier upgrade check whose process is gone (socket name phi-upgrade-<pid>-<ms>). */
@@ -157,8 +157,8 @@ export async function upgradeCheck({ from, to, budgetMs = 90_000, log = m => con
 		const job = before && await step("a background job runs", async () => {
 			await new Promise(r => setTimeout(r, 500)); // the editor takes keys once the first frame is up
 			await send("start a long background job");
-			const e = await until(() => events().find(e => e.ev === "tool" && e.name === "background"), "the background tool call");
-			if (e.error) throw Error("the background tool failed");
+			const e = await until(() => events().find(e => e.ev === "tool" && e.name === "job"), "the job tool call");
+			if (e.error) throw Error("the job tool failed");
 			await until(() => events().some(e => e.ev === "idle"), "the turn to end");
 		});
 		const after = job && await step("the session reloads in place onto the candidate", async () => {

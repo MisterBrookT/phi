@@ -49,9 +49,9 @@ test("the Fast row owns no tools and shows the fast-mode setting", async () => {
 });
 
 test("rows use fixed functional groups and alphabetical names, not schema cost", () => {
-	const tools = ["write", "read", "bash", "todo", "background", "question", "lsp_fix", "lsp_diagnostics", "web_search", "subagent", "custom_z", "custom_a"].map(name => tool(name));
+	const tools = ["write", "read", "bash", "todo", "job", "check", "session", "question", "lsp_fix", "lsp_diagnostics", "web_search", "subagent", "custom_z", "custom_a"].map(name => tool(name));
 	const model = buildPanel(tools, []);
-	assert.deepEqual(model.rows.map(row => row.id), ["bash", "read", "write", "background", "question", "subagent", "todo", "lsp_diagnostics", "lsp_fix", "web", "fast", "custom_a", "custom_z"]);
+	assert.deepEqual(model.rows.map(row => row.id), ["bash", "read", "write", "check", "job", "question", "session", "subagent", "todo", "lsp_diagnostics", "lsp_fix", "web", "fast", "custom_a", "custom_z"]);
 	assert.deepEqual([...new Set(model.rows.map(panelGroup))], ["Core tools", "Workflow", "Code checks", "Capabilities", "Other"]);
 	const changedCosts = tools.toReversed().map((entry, i) => ({ ...entry, description: "x".repeat(i * 1000) }));
 	assert.deepEqual(buildPanel(changedCosts, ["read"]).rows.map(row => row.id), model.rows.map(row => row.id));

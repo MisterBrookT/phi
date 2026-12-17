@@ -23,7 +23,7 @@ export const computerVerbs = (script: string): string[] =>
 
 function detailOf(name: string, a: any): string {
   switch (name) {
-    case "bash": case "background": return [a.action && name === "background" && a.action !== "start" ? a.action : "", str(a.command) || str(a.id)].filter(Boolean).join(" ");
+    case "bash": case "job": return [a.action && name === "job" && a.action !== "start" ? a.action : "", str(a.command) || str(a.id)].filter(Boolean).join(" ");
     case "read": case "write": case "edit": case "ls": case "find": case "grep": return [str(a.pattern), tilde(str(a.path))].filter(Boolean).join(" in ");
     case "web_search": return [...list(a.query), ...list(a.queries)].join(", ");
     case "fetch_content": return [...list(a.url), ...list(a.urls)].join(", ");

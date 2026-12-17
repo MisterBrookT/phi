@@ -16,12 +16,12 @@ const tool = name => `export default function (pi) {
 		async execute() { return { content: [{ type: "text", text: "started job 1" }], details: {} }; } });
 }
 `;
-/** A fixture release: the base's real remote plugin (the PUTs), a `background` tool, and `extra` unless dropped. */
+/** A fixture release: the base's real remote plugin (the PUTs), a `job` tool, and `extra` unless dropped. */
 function release(home, id, { extra = true, removed = false } = {}) {
 	const dir = join(home, "releases", id); mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, "background.ts"), tool("background"));
+	writeFileSync(join(dir, "job.ts"), tool("job"));
 	if (!removed) writeFileSync(join(dir, "extra.ts"), tool("extra_tool"));
-	const extensions = [join(repo, "plugins/remote/index.ts"), "./background.ts", ...(extra ? ["./extra.ts"] : [])];
+	const extensions = [join(repo, "plugins/remote/index.ts"), "./job.ts", ...(extra ? ["./extra.ts"] : [])];
 	writeFileSync(join(dir, "package.json"), JSON.stringify({ name: `fixture-${id}`, type: "module", pi: { extensions } }));
 	return dir;
 }

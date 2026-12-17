@@ -28,9 +28,9 @@ test("phone prompt executes six real Pi tools through the hosted relay as one co
   { const agent = startRemoteRelayAgent({ origin: origin, secret: await readRelayKey(relayKeyPath), localBase: `http://127.0.0.1:${port}`, localToken: hubToken }); agent.ready.catch(() => {}); t.after(() => { agent.stop(); return hub.close(); }); }
   const h = await piSession(t, ({ index }) => index < 6
     ? call("bash", { command: index === 3 ? "exit 7" : `printf 'fixture step ${index + 1}\\n'` }, `fixture-call-${index}`)
-    : index === 10 ? call('background', { action: 'start', command: "printf 'fixture background output\\n'", reminder: 'off' }, 'background-call')
+    : index === 10 ? call('job', { action: 'start', command: "printf 'fixture background output\\n'", reminder: 'off' }, 'background-call')
     : say(index === 6 ? "## Fixture audit\n\nCompleted the **fixture audit**. [Local recording](file:///tmp/fixture.mp4) stays on the Mac." : index === 7 ? "Terminal follow-up received." : index === 8 || index === 9 ? "Image received." : "Background notification received."), {
-    tools: ["bash", "background"], extensions: [pi => registerRemote(pi, { port, tokenPath, transports: [cloudflare({ origin }, relayKeyPath)] })],
+    tools: ["bash", "job"], extensions: [pi => registerRemote(pi, { port, tokenPath, transports: [cloudflare({ origin }, relayKeyPath)] })],
   });
   await h.session.prompt("/rc");
   const secret = (await readFile(relayKeyPath, "utf8")).trim();

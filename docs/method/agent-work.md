@@ -20,4 +20,4 @@ Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendl
 - No hidden scheduler: every wake is a job end, a message, or a check brook's agent asked for.
 - Children never get more permissions than the parent.
 
-Check: `node scripts/test-run.mjs --area background/subagents`, `--area chat`.
+Check: `node scripts/test-run.mjs --area job/subagents`, `--area chat`.

@@ -1,4 +1,4 @@
-// @area background/subagents @speed commit
+// @area job/subagents @speed commit
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // brook 11-10: delete the separate "Helper stuck" alarm; the tracker's 30->60 quiet check (background/subagent-snapshot.ts
 // "Looks stuck") is the one rule for helpers. Keep "active 3m ago".
