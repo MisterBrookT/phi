@@ -21,6 +21,9 @@ if (!realFile) {
     const home = mkdtempSync(`${tmpdir()}/phi-test-home-`);
     writeFileSync(`${home}/.gitconfig`, "[user]\n\tname = phi test\n\temail = test@phi.invalid\n[init]\n\tdefaultBranch = main\n");
     Object.assign(process.env, { HOME: home, PI_CODING_AGENT_DIR: `${home}/.pi/agent`, PHI_HOME: `${home}/.phi` });
+    // brook 2026-12-18: the process that made the home removes it on exit (47.5k leaked homes had piled up in TMPDIR).
+    const { rmSync } = await import("node:fs");
+    process.on("exit", () => { try { rmSync(home, { recursive: true, force: true, maxRetries: 2 }); } catch {} });
   }
   const home = process.env.HOME;
   process.env.PI_CODING_AGENT_DIR ??= `${home}/.pi/agent`; process.env.PHI_HOME ??= `${home}/.phi`;
