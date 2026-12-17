@@ -1,4 +1,4 @@
-// @area background/subagents @speed commit
+// @area job/subagents @speed commit
 // brook 2026-12-11 (plan): "worker sessions nest under the session that started them in the new page's sidebar."
 // Rule: a session's parent is the helper run folder it sits in, else PI_SESSION_ID inherited from the bash tool of the
 // session that started it; its own id is never its parent.

@@ -37,7 +37,7 @@ export async function hub(c) {
 }
 
 /** Tools every fresh Phi session has (smoke-session checks bash+subagent are on at start). */
-export const DEFAULT_TOOLS = ["read", "bash", "edit", "write", "background", "question", "subagent"];
+export const DEFAULT_TOOLS = ["read", "bash", "edit", "write", "job", "check", "session", "question", "subagent"];
 
 /** Each live session's active tools (core/live-session.ts `tools`) against a fresh session's defaults. Read-only GETs. */
 export async function sessionTools(c) {

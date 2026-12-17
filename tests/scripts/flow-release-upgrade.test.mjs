@@ -16,12 +16,12 @@ const tool = name => `export default function (pi) {
 		async execute() { return { content: [{ type: "text", text: "started job 1" }], details: {} }; } });
 }
 `;
-/** A fixture release: the base's real remote plugin (the PUTs), a `background` tool, and `extra` unless dropped. */
+/** A fixture release: the base's real remote plugin (the PUTs), a `job` tool, and `extra` unless dropped. */
 function release(home, id, { extra = true, removed = false } = {}) {
 	const dir = join(home, "releases", id); mkdirSync(dir, { recursive: true });
-	writeFileSync(join(dir, "background.ts"), tool("background"));
+	writeFileSync(join(dir, "job.ts"), tool("job"));
 	if (!removed) writeFileSync(join(dir, "extra.ts"), tool("extra_tool"));
-	const extensions = [join(repo, "plugins/remote/index.ts"), "./background.ts", ...(extra ? ["./extra.ts"] : [])];
+	const extensions = [join(repo, "plugins/remote/index.ts"), "./job.ts", ...(extra ? ["./extra.ts"] : [])];
 	writeFileSync(join(dir, "package.json"), JSON.stringify({ name: `fixture-${id}`, type: "module", pi: { extensions } }));
 	return dir;
 }
@@ -62,7 +62,7 @@ test("the check passes under a proxy env from a release-runner copy; a check tha
 	writeFileSync(join(noTool, "package.json"), JSON.stringify({ name: "fixture-no-bg", type: "module", pi: { extensions: [join(repo, "plugins/remote/index.ts")] } }));
 	const r = await runnerCheck({ from: noTool, to: noTool, budgetMs: 15_000, log: () => {} });
 	assert.equal(r.ok, false);
-	assert.match(r.broken ?? "", /fake model never got the background-tool request/);
+	assert.match(r.broken ?? "", /fake model never got the job-tool request/);
 });
 
 // brook 2026-12-14: 11 pi processes but 9 sessions registered. One was the scratch pi of an upgrade check killed at its

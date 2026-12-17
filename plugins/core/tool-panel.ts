@@ -190,7 +190,7 @@ const PANEL_GROUPS = ["Core tools", "Workflow", "Code checks", "Capabilities", "
 export const panelGroup = (row: PanelRow): typeof PANEL_GROUPS[number] => {
 	if (OPTIONAL_BUILTINS.includes(row.id)) return "Optional built-ins";
 	if (["bash", "powershell", "edit", "read", "write"].includes(row.id)) return "Core tools";
-	if (["background", "codemode", "question", "subagent", "todo", "update_plan", "tool_search"].includes(row.id)) return "Workflow";
+	if (["job", "check", "session", "codemode", "question", "subagent", "todo", "update_plan", "tool_search"].includes(row.id)) return "Workflow";
 	if (["lsp_diagnostics", "lsp_fix"].includes(row.id)) return "Code checks";
 	return row.kind === "capability" ? "Capabilities" : "Other";
 };

@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-16
 
+- The `background` tool is `job` (phi-personal #77, which also added `check` and `session`): doctor's default tools, the tool panel's Workflow group, the tool summary, the upgrade check's fake model and the relay workflow fixture use `job`; test area `background/subagents` is `job/subagents`. `tests/scripts/flow-no-background-tool.test.mjs` keeps the old name out.
 - Chat waits are gone (brook 12-17, chat-plain): deleted `plugins/core/chat-waiting.ts`, the remote listener , the `peerWait` field in the snapshot, hub summary, live line and status-row spinner, and `BackgroundState.waits` (chat was its only source). phi-personal's chat plugin no longer emits it.
 - Fix: the phone page stopped deploying at 03:00 on 12-17: mlschedule #606 renamed `mk` to `mls`, and the relay deploy still called ~/workspace/tools/mlkit/mk. It now runs `mls gate --checks phi --rollback <cmd> -- <deploy>` (`mls`'s order), from ~/.local/bin or PHI_MLS. A test checks the order against the installed `mls gate` usage. Tests: `tests/scripts/deploy-gate.test.mjs`.
 - MCP: the public edge moved to a private Worker outside this repo (one connector for several sources). Deleted the `phi-mcp` edge Worker (`plugins/remote/transports/cloudflare/mcp-worker/`), `scripts/mcp.mjs deploy`, and config `remote.mcp` (`domain`, `vpcService`). `scripts/mcp.mjs` keeps `token` and `revoke`; `check` now tests the Mac listener on 127.0.0.1:8790. docs/mcp.md describes the Mac side only.
