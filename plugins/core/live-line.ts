@@ -2,7 +2,7 @@
 // list row (hub /api/sessions, iPad, iPhone, desktop page) show this same text. Plain JS inside the bodies: the phone
 // page embeds these functions' source, so the hub and the page run the very same code.
 export interface LiveSession {
-	busy?: boolean; question?: unknown; peerWait?: string;
+	busy?: boolean; question?: unknown;
 	/** Running background jobs (core/background-state.ts): working for Otty and the session list, no spinner-row text. */
 	jobs?: number;
 	screen?: { kind: string; status?: { text: string; kind: string }; subagents?: { running?: boolean }[] }[];
@@ -11,7 +11,7 @@ export interface LiveSession {
 }
 
 /** The wait the spinner row carries: the screen model's wait row only (brook 11-10, core step 4e: one source; no
- * footer.status or peerWait fallback, every sender ships `screen`). */
+ * footer.status fallback, every sender ships `screen`). */
 function liveWait(s: LiveSession | undefined): string {
 	const screen = s && Array.isArray(s.screen) ? s.screen : [];
 	const st = screen.find(r => r.kind === "status")?.status;
