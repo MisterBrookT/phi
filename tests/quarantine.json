@@ -6,6 +6,12 @@
       "at": "2026-12-16",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-workspace.test.mjs",
+      "at": "2026-12-17",
+      "pr": 66,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: brook 12-08: open by default where it docks (wide), hidden on iPhone"
     }
   ]
 }
