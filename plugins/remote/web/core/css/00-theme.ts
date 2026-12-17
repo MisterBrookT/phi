@@ -172,6 +172,8 @@ const derived = [
 	// brook 12-10 (Otty look, wide only): three steps from --size. Rows (sidebar, inspector) a step down, group headers and
 	// numbers three steps down; numbers are mono. The phone keeps --size and --size-sm.
 	"--size-row:calc(var(--size) - 1px)", "--size-header:calc(var(--size) - 3px)", "--size-number:calc(var(--size) - 3px)",
+	// Otty's ⌘N hint while ⌘ is held (measured 12-17 from the running app, ~10 px at the 14 px default): a step below the numbers.
+	"--size-hint:calc(var(--size) - 4px)",
 	// brook 12-09: top bars start below the iOS 26 top edge blur (01-base.ts sets --edge-band in standalone).
 	"--safe-inset:env(safe-area-inset-top)", "--edge-band:0px", "--safe-top:calc(var(--safe-inset) + var(--edge-band))",
 ].join(";");

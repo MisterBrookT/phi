@@ -1,6 +1,6 @@
 // Phone page CSS, verbatim, in page order (split, brook 11-10).
 export default String.raw`/* No status dots (design.md: calm first). State is said in words. */.dot,.helper .dot,.tl-pdot,.ln-dot{display:none!important}
-/* Otty's ⌘N hint (brook 12-17, measured from the running app at 2x): only while ⌘ is held, plain '⌘1' text, 10px, the row's text colour, right-aligned 11px in, no box. */body.cmd-held [data-num]{position:relative}body.cmd-held [data-num] .state{visibility:hidden}body.cmd-held [data-num]::after{content:'⌘' attr(data-num);position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:var(--size-number);font-weight:400;line-height:1;color:inherit;pointer-events:none}
+/* Otty's ⌘N hint (brook 12-17, measured from the running app at 2x): only while ⌘ is held, plain '⌘1' text, 10px, the row's text colour, right-aligned 11px in, no box. */body.cmd-held [data-num]{position:relative}body.cmd-held [data-num] .state{visibility:hidden}body.cmd-held [data-num]::after{content:'⌘' attr(data-num);position:absolute;right:12px;top:50%;transform:translateY(-50%);font-size:var(--size-hint);font-weight:400;line-height:1;color:inherit;pointer-events:none}
 
 /* Loops of a line run by another session: one quiet sub-row each. */
 .ln-loops{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:2px;font-size:var(--size);color:var(--muted)}.ln-loops b{font-weight:500;color:var(--text)}.ln-loops small{display:block;margin-left:0}
