@@ -9,6 +9,7 @@
 // (tests/remote/web/flow-keys-both-pages.test.mjs fires every global entry on both).
 // Where: Phi.app gets every key (apps/phi-mac's menu leaves them to the page). A desktop browser keeps some ⌘ keys for itself
 // (BROWSER_KEEPS) and iPadOS others (IPAD_KEEPS): those entries carry a fallback for that place (fb.browser ⌃⇧, fb.ipad ⌃).
+// brook 12-17: ⌘⇧[ ⌘⇧] never reach the page in iPad Safari (it switches its own tabs), so the iPad shows ⌃⇧[ ⌃⇧].
 // In a terminal tab ⌃ keys go to the terminal (pi and the shell need ⌃P ⌃U ⌃O ...): only ⌘ keys and this place's fallbacks
 // are app keys there. at: 'frame' = an app action (tabs, panes, panels); a chat page shown in a new-page tab hands it to the
 // page around it. at: 'chat' = a chat action; the new page hands it to the chat tab in front (term/script/08-keys.ts).
@@ -16,7 +17,7 @@
 // Codes are KeyboardEvent.code; Meta = ⌘, Ctrl = ⌃; Mod = ⌘ or ⌃ (only for the message box's own keys).
 // scope: global = anywhere (the dispatcher runs it); composer = only in the message box; read = a plain key when not typing;
 // list = inside the session switcher's box only; reserved = handled by a text field itself (listed so nothing else takes it).
-export default String.raw`const IPAD_KEEPS=['Meta+KeyW','Meta+KeyN','Meta+KeyT','Meta+KeyQ','Meta+KeyH','Meta+Tab','Meta+Shift+KeyT'];
+export default String.raw`const IPAD_KEEPS=['Meta+KeyW','Meta+KeyN','Meta+KeyT','Meta+KeyQ','Meta+KeyH','Meta+Tab','Meta+Shift+KeyT','Meta+Shift+BracketLeft','Meta+Shift+BracketRight'];
 const BROWSER_KEEPS=['Meta+KeyT','Meta+KeyW','Meta+KeyN','Meta+KeyQ','Meta+KeyH','Meta+KeyM','Meta+Shift+KeyT','Meta+Shift+KeyN','Meta+Shift+KeyW',
   'Meta+Shift+BracketLeft','Meta+Shift+BracketRight',...[1,2,3,4,5,6,7,8,9].map(n=>'Meta+Digit'+n)];
 const KEY_DIGITS=[1,2,3,4,5,6,7,8,9];

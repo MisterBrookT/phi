@@ -100,8 +100,8 @@ test("hold ⌘: ⌘1…⌘9 number the visible rows in order", async t => {
   await page.keyboard.down("Meta");
   assert.equal(await page.evaluate(() => document.body.classList.contains("cmd-held")), true);
   assert.equal(await page.locator("#sessions [data-id]").first().getAttribute("data-num"), "1");
-  // brook 11-25: the hint is the bare number (⌘ is already held), and it survives a list redraw while ⌘ stays down.
-  assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#sessions [data-num]"), "::after").content), '"1"');
+  // brook 12-17 (match Otty, replacing 11-25's bare number): the hint reads "⌘1" like Otty's, and it survives a list redraw while ⌘ stays down.
+  assert.match(await page.evaluate(() => getComputedStyle(document.querySelector("#sessions [data-num]"), "::after").content), /^"⌘"\s*"?1"?$|^"⌘1"$/);
   await page.evaluate(() => renderList());
   await page.waitForTimeout(50);
   assert.equal(await page.locator("#sessions [data-id]").first().getAttribute("data-num"), "1", "still numbered after a redraw");
