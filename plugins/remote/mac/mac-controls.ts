@@ -21,7 +21,8 @@ export function readControls(file = controlsPath()): MacControls {
 	return { cover: j.cover === true, awake: j.awake === true, autoAwake: j.autoAwake === true,
 		notify: Object.fromEntries(Object.entries(notifyDefaults).map(([k, d]) => [k, typeof n[k] === "boolean" ? n[k] : d])) as unknown as NotifyEvents };
 }
-export function writeControls(patch: Partial<MacControls>, file = controlsPath()): MacControls {
+export type ControlsPatch = Partial<Omit<MacControls, "notify">> & { notify?: Partial<NotifyEvents> };
+export function writeControls(patch: ControlsPatch, file = controlsPath()): MacControls {
 	const now = readControls(file), next = { ...now, ...patch, notify: { ...now.notify, ...patch.notify } };
 	kvSet("mac-controls", next, file);
 	return next;
@@ -52,12 +53,12 @@ export const macControlsHub = (opts: { file?: string; caffeinate?: Caffeinate; f
 			if (method === "GET") return { status: 200, body: apply(readControls(file)) };
 			if (method !== "POST") return undefined;
 			return (async () => {
-				const b = await body(), patch: Partial<MacControls> = {};
+				const b = await body(), patch: ControlsPatch = {};
 				if (typeof b?.cover === "boolean") patch.cover = b.cover;
 				if (typeof b?.awake === "boolean") patch.awake = b.awake;
 				if (typeof b?.autoAwake === "boolean") patch.autoAwake = b.autoAwake;
-				const n = Object.fromEntries(Object.keys(notifyDefaults).filter(k => typeof b?.notify?.[k] === "boolean").map(k => [k, b.notify[k]]));
-				if (Object.keys(n).length) patch.notify = n as any;
+				const n: Partial<NotifyEvents> = Object.fromEntries(Object.keys(notifyDefaults).filter(k => typeof b?.notify?.[k] === "boolean").map(k => [k, b.notify[k]]));
+				if (Object.keys(n).length) patch.notify = n;
 				return { status: 200, body: apply(writeControls(patch, file)) };
 			})();
 		},
