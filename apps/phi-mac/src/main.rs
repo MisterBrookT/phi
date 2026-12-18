@@ -47,10 +47,10 @@ const TRAFFIC_LIGHTS: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(
 const MAC_APP_SCRIPT: &str = "document.addEventListener('DOMContentLoaded',()=>document.documentElement.classList.add('is-mac-app'));";
 
 /// The glass, as Otty's Glass Dark theme (`[window] material = "vibrancy-regular"`): the desktop blurred behind the whole
-/// window (NSVisualEffectView, under-window material), kept live when Phi is not in front, as Otty does. The page draws its own tints on it.
+/// window (NSVisualEffectView, Otty's sidebar material), kept live when Phi is not in front, as Otty does. The page draws its own tints on it.
 fn glass() -> WindowEffectsConfig {
     WindowEffectsConfig {
-        effects: vec![Effect::UnderWindowBackground],
+        effects: vec![Effect::Sidebar],
         state: Some(EffectState::Active),
         ..Default::default()
     }
@@ -440,12 +440,10 @@ mod tests {
 
     // brook 12-18: "glass stays when Phi isn't the front window" (as Otty).
     #[test]
-    fn the_window_stays_glass_when_not_in_front() {
+    // brook 12-18: "Otty's sidebar material": Otty's binary names the `sidebar` material; picked by side-by-side shots.
+    fn the_window_stays_sidebar_glass_when_not_in_front() {
         let g = glass();
-        assert!(matches!(
-            g.effects.as_slice(),
-            [Effect::UnderWindowBackground]
-        ));
+        assert!(matches!(g.effects.as_slice(), [Effect::Sidebar]));
         assert!(matches!(g.state, Some(EffectState::Active)));
     }
 
