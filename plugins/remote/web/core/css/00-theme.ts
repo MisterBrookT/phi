@@ -188,4 +188,6 @@ export default String.raw`<style>html{-webkit-text-size-adjust:100%;text-size-ad
 :root:not([data-theme]){${themeCss(AUTO_LIGHT)}}
 @media(prefers-color-scheme:dark){:root:not([data-theme]){${themeCss(AUTO_DARK)}}}
 ${themeNames.map(block).join("\n")}
+/* brook 12-18 (otty 5a): the one reduce-motion rule for every transition and animation of the page. */
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;transition-delay:0s!important;animation-duration:0s!important;animation-delay:0s!important;animation-iteration-count:1!important}}
 `;

@@ -12,7 +12,7 @@ body.files-open .shade{opacity:0;pointer-events:none}
 .list .grip{right:0}/* The inspector scrolls, so its left-edge grip is fixed to the viewport at the inspector's edge. */.insp-grip{position:fixed;right:calc(var(--insp-w,280px) - 7px);height:100%}.files-grip{display:none}
 .grip:hover,.grip.drag{background:linear-gradient(to right,transparent 4px,var(--line) 4px,var(--line) 6px,transparent 6px)}
 }
-@media(max-width:760px){.grip{display:none}}@media(prefers-reduced-motion:reduce){.list,.shade,.activity .chevron{transition:none!important}}.dragging .list,.dragging .shade{transition:none!important}
+@media(max-width:760px){.grip{display:none}}.dragging .list,.dragging .shade{transition:none!important}
 /* brook 12-10 (Otty look, wide + mouse): sidebar rows at the row size, group headers small, semibold and muted. */@media(min-width:761px) and (pointer:fine){#sessions .row b{font-size:var(--size-row)}#sessions .row small{font-size:var(--size-header)}.list h2,.list h3,.list [role=heading]{font-size:var(--size-header);font-weight:600;color:var(--muted)}}
 /* brook 12-10 (Mac app glass, docs/mac-app.md): in the app (apps/phi-mac adds .is-mac-app) the window shows the blurred desktop
    (macOS vibrancy), so the page is see-through: side panels a faint tint, the chat a floating card. Phone and browser: unchanged. */
