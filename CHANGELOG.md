@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-19
+
+- The hub takes its proxy env from mls net (brook 12-19: every pi died at 19:23 and 01:40-02:02 when the proxy dropped; svkit started the hub with a hard-coded proxy port). `plugins/remote/hub/net-env.ts` runs `sh net.sh env` at start, every 3 min and after a failed proxy check, overrides the inherited env and passes it to every session the hub starts (tmux `-e`). A proxy watch (TCP connect every 30 s) pushes "Proxy down" once after 2 failures in a row and "Proxy back" once. No `127.0.0.1:78xx` literal in plugins/ or scripts/ (tests/scripts/flow-launchd-no-proxy.test.mjs).
+
 ## 2026-12-18
 
 - `phi skill show` (`scripts/phi.mjs`): prints the phi skill text live from the installed Pi (every slash command and skill, via Pi's `get_commands`), so the hub skill is a stub that can't drift (Otty's `skill show` idea).

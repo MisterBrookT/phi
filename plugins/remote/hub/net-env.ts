@@ -1,0 +1,110 @@
+// The hub's outbound network env comes from mls net, never a hard-coded proxy (brook 12-19: every pi died at 19:23 and
+// 01:40-02:02 when the proxy dropped; svkit started the hub with a proxy port that was no longer the proxy).
+// `sh net.sh env` prints `export K=V ...` / `unset K ...` lines (mls re-probes in the background); the hub applies them to its
+// own env, rereads them every few minutes and when the proxy stops answering, and hands them to every session it starts
+// (tmux -e, since the tmux server's env goes stale). A watch pushes brook once when the proxy is down and once when it is back.
+import { execFile } from "node:child_process";
+import { existsSync } from "node:fs";
+import { connect } from "node:net";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { quiet, quietly } from "../../core/stale.ts";
+import { bypassProxyForLoopback } from "../session/remote-loopback.ts";
+
+export interface NetEnv { set: Record<string, string>; unset: string[] }
+
+/** The `export K=V K2=V2` and `unset K K2` lines of `net.sh env` (values never hold spaces there). */
+export function parseNetEnv(text: string): NetEnv {
+	const set: Record<string, string> = {}, unset: string[] = [];
+	for (const line of text.split("\n")) {
+		const [cmd, ...words] = line.trim().split(/\s+/);
+		if (cmd === "export") for (const w of words) { const i = w.indexOf("="); if (i > 0) set[w.slice(0, i)] = w.slice(i + 1).replace(/^(['"])(.*)\1$/, "$2"); }
+		else if (cmd === "unset") unset.push(...words.filter(w => /^\w+$/.test(w)));
+	}
+	return { set, unset };
+}
+
+/** mls net's script: ~/.mlschedule (after `mls migrate-state`), else ~/.mlkit. */
+const netScript = (home = process.env.HOME || homedir()) => [join(home, ".mlschedule/net.sh"), join(home, ".mlkit/net.sh")].find(existsSync);
+
+export interface NetEnvOptions { script?: string | false; env?: NodeJS.ProcessEnv; everyMs?: number; log?: (line: string) => void }
+
+/** Apply mls net to `env` now and every `everyMs`; `sessionEnv()` is what a new session gets. Without the script the inherited
+ *  env stays and one line is logged. */
+export async function startNetEnv(o: NetEnvOptions = {}) {
+	const env = o.env ?? process.env, log = o.log ?? (() => {});
+	let current: NetEnv | undefined, missingLogged = false, running: Promise<void> | undefined;
+	const run = (script: string) => new Promise<string>((ok, bad) => execFile("sh", [script, "env"], { timeout: 20_000, env: { ...env, MK_NET_DONE: "" } }, quietly((e, out) => e ? bad(e) : ok(String(out)))));
+	const apply = (next: NetEnv) => {
+		if (!Object.keys(next.set).length && !next.unset.length) throw new Error("no export lines");
+		for (const k of next.unset) delete env[k];
+		Object.assign(env, next.set);
+		bypassProxyForLoopback(env);
+		const now = next.set.HTTPS_PROXY ?? "";
+		if (!current || (current.set.HTTPS_PROXY ?? "") !== now) log(`net: proxy ${now || "direct"} (mls net)`);
+		current = next;
+	};
+	const script = () => { const f = o.script === false ? undefined : o.script ?? netScript(env.HOME); return f && existsSync(f) ? f : undefined; };
+	const once = async () => {
+		const f = script();
+		if (!f) { if (!missingLogged) log("net: no mls net script; keeping the inherited proxy env"); missingLogged = true; return; }
+		try { apply(parseNetEnv(await run(f))); } catch (e) { log(`net: ${f} env failed: ${(e as Error)?.message ?? e}`); }
+	};
+	const refresh = () => running ??= once().finally(() => { running = undefined; });
+	await refresh();
+	const t = setInterval(quietly(() => void quiet(() => refresh())), o.everyMs ?? 180_000); t.unref?.();
+	/** The proxy env a new session gets: what mls net set, and empty values for what it unset (tmux -e cannot unset). */
+	const sessionEnv = (): Record<string, string> => {
+		if (!current) return {};
+		const out: Record<string, string> = {};
+		for (const k of current.unset) out[k] = "";
+		// The hub's own value wins (NO_PROXY gained loopback there).
+		for (const [k, v] of Object.entries(current.set)) out[k] = env[k] ?? v;
+		return out;
+	};
+	return { refresh, sessionEnv, stop: () => clearInterval(t) };
+}
+
+/** host:port of a proxy URL, or undefined for none / not a URL. */
+function proxyAddress(url: string | undefined): { host: string; port: number } | undefined {
+	if (!url) return undefined;
+	try { const u = new URL(url); const port = Number(u.port) || (u.protocol === "https:" ? 443 : 80); return u.hostname ? { host: u.hostname.replace(/^\[|\]$/g, ""), port } : undefined; } catch { return undefined; }
+}
+
+const tcpOpen = (host: string, port: number, ms = 3_000) => new Promise<boolean>(ok => {
+	const s = connect({ host, port }); const done = (v: boolean) => { s.destroy(); ok(v); };
+	s.setTimeout(ms, quietly(() => done(false))); s.once("connect", quietly(() => done(true))); s.once("error", quietly(() => done(false)));
+});
+
+export interface ProxyWatchOptions {
+	proxy: () => string | undefined;
+	notify: (m: { title: string; body: string; session: string; tag: string }) => void;
+	/** Called on each failed check (the hub rereads mls net then). */
+	onFail?: () => void;
+	everyMs?: number; failsBeforeAlert?: number; log?: (line: string) => void; now?: () => number;
+}
+
+/** Every 30 s: TCP connect to the proxy. After 2 failures in a row one "Proxy down" push, one "Proxy back" when it answers again. */
+export function startProxyWatch(o: ProxyWatchOptions) {
+	const log = o.log ?? (() => {}), now = o.now ?? Date.now, need = o.failsBeforeAlert ?? 2;
+	let fails = 0, since = 0, down = false, checks = 0, busy = false;
+	const at = (ms: number) => new Date(ms).toTimeString().slice(0, 5);
+	const check = async () => {
+		if (busy) return; busy = true;
+		try {
+			const url = o.proxy(), addr = proxyAddress(url);
+			if (!addr) { fails = 0; return; }
+			const where = `${addr.host}:${addr.port}`;
+			if (await tcpOpen(addr.host, addr.port)) {
+				if (down) { down = false; log(`net: proxy ${where} back`); o.notify({ title: "Proxy back", body: `${where} answers again (down since ${at(since)})`, session: "", tag: "phi-proxy" }); }
+				fails = 0;
+			} else {
+				if (fails++ === 0) since = now();
+				o.onFail?.();
+				if (fails >= need && !down) { down = true; log(`net: proxy ${where} down since ${at(since)}`); o.notify({ title: "Proxy down", body: `${where} not answering since ${at(since)}; sessions cannot reach the models`, session: "", tag: "phi-proxy" }); }
+			}
+		} finally { checks++; busy = false; }
+	};
+	const t = setInterval(quietly(() => void quiet(() => check())), o.everyMs ?? 30_000); t.unref?.();
+	return { stop: () => clearInterval(t), get checks() { return checks; } };
+}

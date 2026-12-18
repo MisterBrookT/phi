@@ -63,7 +63,7 @@ export default function (pi) {
 `);
 	const env = { HOME: home, PI_CODING_AGENT_DIR: agent, PHI_HOME: join(home, ".phi"), PHI_RELEASE_HOME: scratch, PHI_PROACTIVE_DIR: join(home, "proactive"),
 		PHI_CHAT_OFF: "1", PHI_REMOTE_AUTOSTART: "1", PHI_REMOTE_PORT: String(port), PI_OFFLINE: "1",
-		// tmux hands pi the caller's env (launchd: http_proxy=127.0.0.1:7897); the fake model and hub are local, never proxied.
+		// tmux hands pi the caller's env (launchd: http_proxy from mls net); the fake model and hub are local, never proxied.
 		NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", PATH: process.env.PATH ?? "", TERM: "xterm-256color",
 		PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(process.env.HOME ?? "", "Library/Caches/ms-playwright") };
 	const cli = existsSync(piCli(from)) ? piCli(from) : piCli(repo);
