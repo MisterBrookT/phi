@@ -6,7 +6,7 @@
 	"skips": [
 		{
 			"test": "a pi started in an Otty tab survives the terminal being killed: it lives in tmux on the phi socket",
-			"file": "tests/core/session-survive.test.mjs",
+			"file": "tests/core/flow-session-survive.test.mjs",
 			"reason": "needs a real tmux; skipped only where tmux is not installed (CI runners without it)"
 		},
 		{
