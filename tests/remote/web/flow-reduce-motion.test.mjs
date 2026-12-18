@@ -1,4 +1,4 @@
-// @area ui-phone @speed commit @real
+// @area ui-phone @speed pr @real
 // brook 12-18 (otty top 5, item 5a): "reduce-motion audit: every CSS transition/animation in plugins/remote/web honours
 // prefers-reduced-motion (one rule, plus a test that lists any animation not covered)".
 // Rule: with reduced motion on, no element of the phone page (v1 and v2) has a running transition or animation longer than 1ms.
