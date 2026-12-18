@@ -27,7 +27,7 @@ import { readRemoteToken, startRemoteHub, type RemoteHub } from "./remote-hub.ts
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "../../core/hub-paths.ts";
 import { enabledTransports, startTransports, type Transport } from "../transports/index.ts";
 import { startPrivacyCover } from "../mac/privacy-cover.ts";
-import { startNetEnv, startProxyWatch } from "./net-env.ts";
+import { continueStopped, startNetEnv, startProxyWatch } from "./net-env.ts";
 import type { HubContext } from "../../core/hub-plugin.ts";
 
 /** Newest supervisor wins: stop the recorded older one (SIGTERM, then SIGKILL after 5 s) and record this pid. */
@@ -123,7 +123,7 @@ export interface HubServiceOptions {
 	loadDelayMs?: number;
 	/** mls net (net-env.ts): the script (default ~/.mlschedule or ~/.mlkit net.sh; false = keep the inherited env), how often
 	 *  to reread it, and the proxy watch period (false = off). */
-	net?: { script?: string | false; everyMs?: number; watchMs?: number | false };
+	net?: { script?: string | false; everyMs?: number; watchMs?: number | false; sessionsDir?: string };
 	log?: (line: string) => void;
 }
 
@@ -159,7 +159,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	const hub: RemoteHub = await listen();
 	log(`hub up on ${remoteHost}:${hub.port} plugins=${loaded.join(",")}`);
 	const stops: (() => void)[] = [() => net.stop()];
-	if (o.net?.watchMs !== false) { const w = startProxyWatch({ proxy: () => process.env.HTTPS_PROXY || process.env.https_proxy, notify: m => hubCtx?.notify(m), onFail: () => void quiet(() => net.refresh()), everyMs: o.net?.watchMs, log }); stops.push(w.stop); }
+	if (o.net?.watchMs !== false) { const w = startProxyWatch({ proxy: () => process.env.HTTPS_PROXY || process.env.https_proxy, notify: m => hubCtx?.notify(m), onFail: () => void quiet(() => net.refresh()), onBack: () => void quiet(() => hubCtx && continueStopped(hubCtx, o.net?.sessionsDir, log)), everyMs: o.net?.watchMs, log }); stops.push(w.stop); }
 	const links = await startTransports(transports, { port: hub.port, token, log });
 	// The read-only MCP listener (mcp.ts): on only while its token file exists; its own port, /mcp only.
 	const mcpTokenFile = join(dir, "mcp-token");

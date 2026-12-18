@@ -5,6 +5,10 @@
 // (tmux -e, since the tmux server's env goes stale). A watch pushes brook once when the proxy is down and once when it is back.
 import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
+import { open } from "node:fs/promises";
+import { isRetryableAssistantError } from "@earendil-works/pi-ai";
+import type { HubContext } from "../../core/hub-plugin.ts";
+import { sessionFileById } from "../mac/remote-mac.ts";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -81,6 +85,8 @@ export interface ProxyWatchOptions {
 	notify: (m: { title: string; body: string; session: string; tag: string }) => void;
 	/** Called on each failed check (the hub rereads mls net then). */
 	onFail?: () => void;
+	/** Called once when the proxy answers again after a "down" push. */
+	onBack?: () => void;
 	everyMs?: number; failsBeforeAlert?: number; log?: (line: string) => void; now?: () => number;
 }
 
@@ -96,7 +102,7 @@ export function startProxyWatch(o: ProxyWatchOptions) {
 			if (!addr) { fails = 0; return; }
 			const where = `${addr.host}:${addr.port}`;
 			if (await tcpOpen(addr.host, addr.port)) {
-				if (down) { down = false; log(`net: proxy ${where} back`); o.notify({ title: "Proxy back", body: `${where} answers again (down since ${at(since)})`, session: "", tag: "phi-proxy" }); }
+				if (down) { down = false; log(`net: proxy ${where} back`); o.notify({ title: "Proxy back", body: `${where} answers again (down since ${at(since)})`, session: "", tag: "phi-proxy" }); o.onBack?.(); }
 				fails = 0;
 			} else {
 				if (fails++ === 0) since = now();
@@ -107,4 +113,37 @@ export function startProxyWatch(o: ProxyWatchOptions) {
 	};
 	const t = setInterval(quietly(() => void quiet(() => check())), o.everyMs ?? 30_000); t.unref?.();
 	return { stop: () => clearInterval(t), get checks() { return checks; } };
+}
+
+/** The last message entry of a Pi session file (read from its tail; the file can be large). */
+async function lastMessage(file: string): Promise<any> {
+	const f = await open(file, "r");
+	try {
+		const { size } = await f.stat(), n = Math.min(size, 512 * 1024), buf = Buffer.alloc(n);
+		await f.read(buf, 0, n, size - n);
+		const lines = buf.toString("utf8").split("\n");
+		for (let i = lines.length - 1; i >= 0; i--) { try { const e = JSON.parse(lines[i]); if (e?.type === "message") return e.message; } catch { /* a cut first line */ } }
+	} finally { await f.close(); }
+	return undefined;
+}
+
+/** True when a session's last turn ended on a network error after Pi's retries ran out, with nothing from the user since. */
+async function stoppedOnNetwork(file: string): Promise<boolean> {
+	const m = await lastMessage(file);
+	return m?.role === "assistant" && m.stopReason === "error" && (isRetryableAssistantError(m) || /fetch failed/i.test(String(m.errorMessage ?? "")));
+}
+
+/** brook 12-19: once the proxy is back, every idle live session whose last turn died on the network gets one "continue". The
+ *  caller runs this once per outage (on the "back" edge), so a session gets at most one per outage. */
+export async function continueStopped(ctx: Pick<HubContext, "liveSessions" | "queue">, sessionsDir?: string, log: (l: string) => void = () => {}): Promise<string[]> {
+	const sent: string[] = [];
+	for (const s of ctx.liveSessions()) {
+		if (s.busy) continue;
+		try {
+			const file = await sessionFileById(s.id, sessionsDir);
+			if (file && await stoppedOnNetwork(file) && ctx.queue(s.id, "continue")) sent.push(s.id);
+		} catch (e) { log(`net: continue ${s.id}: ${(e as Error)?.message ?? e}`); }
+	}
+	if (sent.length) log(`net: proxy back, continued ${sent.length} session${sent.length === 1 ? "" : "s"}: ${sent.join(", ")}`);
+	return sent;
 }

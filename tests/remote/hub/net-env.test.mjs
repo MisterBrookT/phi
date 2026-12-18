@@ -92,3 +92,43 @@ test("proxy watch: down (2 fails in a row) pushes once, back pushes once; no str
 	await after(3);
 	assert.equal(pushes.length, 2);
 });
+
+// brook 2026-12-19 (net-safety A, via tools): when the proxy is back, a session whose last turn ended on a network error after
+// Pi's retries ran out gets ONE "continue" through the hub's queue, and finishes the turn by itself.
+test("proxy back: a session stopped on a network error gets one continue and finishes its turn", async t => {
+	const { piSession, say } = await import("../../helpers/pi-session.mjs");
+	const { sessionHub } = await import("../../helpers/session-hub.mjs");
+	const { default: registerRemote } = await import("../../../plugins/remote/index.ts");
+	const { SessionManager } = await import("@earendil-works/pi-coding-agent");
+	const dir = await tmp(); t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+	const tokenPath = join(dir, "token"); await writeFile(tokenPath, token);
+	const proxyPort = await freePort();
+	let proxy = await listen(proxyPort), up = true;
+	t.after(() => closeServer(proxy));
+	const saved = { HTTPS_PROXY: process.env.HTTPS_PROXY, https_proxy: process.env.https_proxy, HTTP_PROXY: process.env.HTTP_PROXY, http_proxy: process.env.http_proxy, NO_PROXY: process.env.NO_PROXY, no_proxy: process.env.no_proxy };
+	t.after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
+	const sessionsDir = join(dir, "sessions"), port = await freePort();
+	const lines = [];
+	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], log: l => lines.push(l), net: { script: await netScript(dir, `http://127.0.0.1:${proxyPort}`), watchMs: 30, sessionsDir } });
+	t.after(() => svc.close());
+	const h = await piSession(t, ({ context }) => { if (!up) throw new Error("fetch failed"); return say(`ok after ${context.messages.filter(m => m.role === "user").length} user messages`); }, {
+		tools: [], settings: { compaction: { enabled: false }, retry: { enabled: true, maxRetries: 1, baseDelayMs: 5 } },
+		sessionManager: SessionManager.create(dir, join(sessionsDir, "proj")),
+		extensions: [pi => registerRemote(pi, { port, tokenPath, transports: [] })],
+	});
+	await h.session.prompt("/rc");
+	await h.session.prompt("hello");  // persist the session file with one good turn
+	const id = h.session.sessionManager.getSessionId(), auth = { authorization: `Bearer ${token}` };
+	await until(async () => (await (await fetch(`http://127.0.0.1:${port}/api/sessions`, { headers: auth })).json()).some(s => s.id === id), 10_000, "session joins the hub");
+	up = false; await closeServer(proxy);
+	await h.session.prompt("do the work");
+	const last = () => h.session.messages.at(-1);
+	assert.equal(last().stopReason, "error", "retries ran out");
+	assert.match(last().errorMessage, /fetch failed/);
+	await until(() => lines.some(l => /proxy .* down since/.test(l)), 10_000, "the watch saw the proxy down");
+	up = true; proxy = await listen(proxyPort);
+	await until(() => last()?.role === "assistant" && last().stopReason === "stop", 10_000, "the session continued by itself");
+	const users = h.session.messages.filter(m => m.role === "user").map(m => typeof m.content === "string" ? m.content : m.content.map(p => p.text).join(""));
+	assert.deepEqual(users, ["hello", "do the work", "continue"]);
+	assert.equal(lines.filter(l => /continued 1 session/.test(l)).length, 1, "one continue per outage");
+});
