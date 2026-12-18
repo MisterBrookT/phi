@@ -187,6 +187,7 @@ export const v2JsPieces: [string, string, string][] = [
 	["core", "term/script/07-app.ts", t07],
 	["core", "term/script/08-keys.ts", t08],
 	["settings", "features/settings/js/20-settings.ts", j24],
+	["settings", "features/settings/js/26-accounts.ts", j30],
 	["chat-tab", "features/chat-tab/script/40-chat-tab.ts", jChatTab],
 	["file-tab", "features/file-tab/script/41-file-tab.ts", jFileTab],
 	["web-tab", "features/web-tab/script/42-web-tab.ts", jWebTab],
