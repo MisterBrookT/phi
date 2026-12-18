@@ -18,5 +18,6 @@
   "page-switch": true,
   "chat-tab": true,
   "file-tab": true,
-  "web-tab": true
+  "web-tab": true,
+  "inbox": true
 }
