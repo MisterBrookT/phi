@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-18
 
+- `phi skill show` (`scripts/phi.mjs`): prints the phi skill text live from the installed Pi (every slash command and skill, via Pi's `get_commands`), so the hub skill is a stub that can't drift (Otty's `skill show` idea).
 - Pi sessions outlive the terminal app (brook 12-18: force-quitting Otty killed every pi). `launchPi` always starts pi in tmux on Phi's own server (`tmux -L phi -f /dev/null`, session = the pi's name or id, per-session env via `-e`); an Otty tab's command only attaches (`new-session -A`). The Mac app's terminal attaches through the same socket. A pi typed by hand in a plain shell still belongs to that shell.
 
 ## 2026-12-16
