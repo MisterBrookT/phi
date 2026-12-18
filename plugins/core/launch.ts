@@ -22,7 +22,11 @@ export interface PiArgs { session?: string; prompt?: string; sessionId?: string;
  *  responsible for when it quits, and a tmux server started by `new-session -A` in an Otty shell was Otty's. So only the hub
  *  (a svkit/launchd job) starts the server: it keeps it up (`ensureTmuxServer`), it creates sessions (`new-session -d`), and
  *  any other process creates with `tmux -N` (never start a server) after asking the hub to ensure it (POST /api/tmux). */
-export const PHI_TMUX = "phi";
+// "phi-hub", not "phi": the old "phi" server (12-18 17:29) was started from an Otty shell and stays Otty's until it is gone,
+// so the hub starts its own on a new socket and the live pis move over (POST /api/resume { id }).
+export const PHI_TMUX = "phi-hub";
+/** The 12-18 server on "phi" (Otty's): still listed so its pis can be found and attached until they moved. */
+export const OLD_PHI_TMUX = "phi";
 /** Where a launch runs: tmux socket (tests use their own), session name, per-session env (tmux's server env goes stale). */
 export interface TmuxPlace { socket?: string; tmuxName?: string; env?: Record<string, string> }
 

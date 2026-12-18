@@ -132,6 +132,12 @@ export async function pastSessions(sessionsDir = remoteSessionsDir, exclude: Rea
   return out;
 }
 
+/** The session file whose name ends in `_<id>.jsonl`, one folder down in the sessions dir. */
+export async function sessionFileById(id: string, sessionsDir = remoteSessionsDir): Promise<string | undefined> {
+  try { for (const sub of await readdir(sessionsDir)) { if (sub.startsWith(".")) continue; try { const f = (await readdir(join(sessionsDir, sub))).find(n => n.endsWith(`_${id}.jsonl`)); if (f) return join(sessionsDir, sub, f); } catch {} } } catch {}
+  return undefined;
+}
+
 /** The phone may reopen only a regular .jsonl directly inside a sessions subfolder, with an existing cwd. */
 export async function resumableSession(file: unknown, sessionsDir = remoteSessionsDir): Promise<{ file: string; cwd: string } | undefined> {
   if (typeof file !== "string" || !file.endsWith(".jsonl") || file.includes("\0")) return undefined;

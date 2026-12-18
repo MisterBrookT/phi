@@ -33,6 +33,7 @@ const MAC_ONLY = new Set([
 	"/api/transports", // Mac settings
 	"/api/reveal", // Finder / VS Code on the Mac: the phone hides those actions (inspector Info)
 	"/api/foryou/intake", // the 4u round writes items on the Mac
+	"/api/tmux", // Mac processes ask the hub to own Phi's tmux server (brook 12-18)
 ]);
 
 const sample = { "[^/]+": "s1", "[a-f0-9]{64}": "a".repeat(64) };
