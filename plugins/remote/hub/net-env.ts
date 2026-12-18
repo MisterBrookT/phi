@@ -116,13 +116,14 @@ export function startProxyWatch(o: ProxyWatchOptions) {
 }
 
 /** The last message entry of a Pi session file (read from its tail; the file can be large). */
-async function lastMessage(file: string): Promise<any> {
+type LastMessage = { role?: string; stopReason?: string; errorMessage?: string };
+async function lastMessage(file: string): Promise<LastMessage | undefined> {
 	const f = await open(file, "r");
 	try {
 		const { size } = await f.stat(), n = Math.min(size, 512 * 1024), buf = Buffer.alloc(n);
 		await f.read(buf, 0, n, size - n);
 		const lines = buf.toString("utf8").split("\n");
-		for (let i = lines.length - 1; i >= 0; i--) { try { const e = JSON.parse(lines[i]); if (e?.type === "message") return e.message; } catch { /* a cut first line */ } }
+		for (let i = lines.length - 1; i >= 0; i--) { try { const e = JSON.parse(lines[i]); if (e?.type === "message") return e.message as LastMessage; } catch { /* a cut first line */ } }
 	} finally { await f.close(); }
 	return undefined;
 }
@@ -130,7 +131,7 @@ async function lastMessage(file: string): Promise<any> {
 /** True when a session's last turn ended on a network error after Pi's retries ran out, with nothing from the user since. */
 async function stoppedOnNetwork(file: string): Promise<boolean> {
 	const m = await lastMessage(file);
-	return m?.role === "assistant" && m.stopReason === "error" && (isRetryableAssistantError(m) || /fetch failed/i.test(String(m.errorMessage ?? "")));
+	return m?.role === "assistant" && m.stopReason === "error" && (isRetryableAssistantError(m as Parameters<typeof isRetryableAssistantError>[0]) || /fetch failed/i.test(String(m.errorMessage ?? "")));
 }
 
 /** brook 12-19: once the proxy is back, every idle live session whose last turn died on the network gets one "continue". The
