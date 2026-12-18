@@ -82,3 +82,16 @@ test("Settings > Inspector edits the tabs and saves them (monitor 1920)", async 
 	assert.deepEqual(await page.locator("#inspector [data-insp-tab]").allTextContents(), ["Info", "Board", "Run"], "the inspector follows");
 	assert.deepEqual(errors, []);
 });
+
+// brook 2026-12-18: "remove the Files section with its New button from the Info tab; the inspector already has a Files tab".
+// His config had files in Info as well as in its own tab. files is a tab of its own: in a mixed tab it is not drawn.
+test("Info has no Files section even when the config lists files there; the Files tab still shows it (monitor 1920)", async t => {
+	const { page, errors } = await rig(t, 1920, [{ name: "Info", icon: "info", sections: ["info", "helpers", "files"] }, { name: "Files", icon: "folder", sections: ["files"] }]);
+	await page.waitForFunction(() => document.querySelectorAll("#inspector [data-insp-tab]").length === 2);
+	await page.evaluate(() => ws.toggleInspector(true)); await settle(page);
+	assert.ok(!(await shown(page)).includes("files"), "no Files section in Info");
+	assert.equal(await page.isVisible("#newFile"), false, "no New button in Info");
+	await page.click('#inspector [data-insp-tab="files"]', { force: true }).catch(() => page.evaluate(() => inspGo({ type: "tab", tab: "files" }))); await settle(page);
+	assert.deepEqual(await shown(page), ["files"], "the Files tab shows the files");
+	assert.deepEqual(errors, []);
+});
