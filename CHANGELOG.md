@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-18
+
+- Pi sessions outlive the terminal app (brook 12-18: force-quitting Otty killed every pi). `launchPi` always starts pi in tmux on Phi's own server (`tmux -L phi -f /dev/null`, session = the pi's name or id, per-session env via `-e`); an Otty tab's command only attaches (`new-session -A`). The Mac app's terminal attaches through the same socket. A pi typed by hand in a plain shell still belongs to that shell.
+
 ## 2026-12-16
 
 - The `background` tool is `job` (phi-personal #77, which also added `check` and `session`): doctor's default tools, the tool panel's Workflow group, the tool summary, the upgrade check's fake model and the relay workflow fixture use `job`; test area `background/subagents` is `job/subagents`. `tests/scripts/flow-no-background-tool.test.mjs` keeps the old name out.

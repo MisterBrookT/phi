@@ -2,7 +2,7 @@
 import { quietly } from "./stale.ts";
 import { execFile, spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { basename, delimiter, join } from "node:path";
 
 /** PHI_REMOTE_AUTOSTART for the new Pi: "1" = remote on (which transports carry it is the hub's config). */
 export type RemoteMode = "1";
@@ -14,15 +14,31 @@ export const ottyAppCli = "/Applications/Otty.app/Contents/MacOS/otty-cli";
 /** Extra Pi arguments for a launch: a fixed session to create or resume, its name, and a first prompt. */
 export interface PiArgs { session?: string; prompt?: string; sessionId?: string; name?: string; model?: string; focus?: boolean; skill?: string }
 
-/** The terminal command that starts Pi in `dir` with remote control already on. */
-export function launchCommand(dir: string, mode: RemoteMode, otty: boolean | string, pi_: string | PiArgs = {}, window?: string): Launch {
+/** The one tmux server Phi starts Pis on (brook 12-18: quitting Otty killed every pi, since each was a child of an Otty
+ *  shell). tmux owns the pi; an Otty tab or the Mac app's terminal only attaches, so quitting a terminal kills a client. */
+export const PHI_TMUX = "phi";
+/** Where a launch runs: tmux socket (tests use their own), session name, per-session env (tmux's server env goes stale). */
+export interface TmuxPlace { socket?: string; tmuxName?: string; env?: Record<string, string> }
+
+/** The terminal command that starts Pi in `dir` with remote control already on: always a tmux session on the phi socket;
+ *  in Otty the tab's command attaches to it (`new-session -A`), else it starts detached. */
+export function launchCommand(dir: string, mode: RemoteMode, otty: boolean | string, pi_: string | PiArgs = {}, window?: string, place: TmuxPlace = {}): Launch {
   const a: PiArgs = typeof pi_ === "string" ? { prompt: pi_ } : pi_;
-  const pi = `env PHI_REMOTE_AUTOSTART=${mode} pi${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
+  const pi = piCommand(mode, a);
+  const name = place.tmuxName ?? tmuxName(a);
+  const env = Object.entries(place.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
+  // -f /dev/null: no user tmux config; the server runs with SHELL=/bin/sh so PATH reaches pi unchanged (a login fish resets it).
+  const tmux = (attach: boolean) => ["-L", place.socket ?? PHI_TMUX, "-f", "/dev/null", "new-session", attach ? "-A" : "-d", "-s", name, "-c", dir, ...env, pi];
   return otty
-    // Always a tab in an existing Otty window; never a second Otty process.
-    ? { command: typeof otty === "string" ? otty : "otty", args: ["tab", "new", ...(window ? ["--window", window] : []), "--cwd", dir, "--command", pi, ...(a.focus ? [] : ["--no-focus"])] }
-    : { command: "tmux", args: ["new-session", "-d", "-c", dir, pi] };
+    // Always a tab in an existing Otty window; never a second Otty process. The tab is only a view of the tmux session.
+    ? { command: typeof otty === "string" ? otty : "otty", args: ["tab", "new", ...(window ? ["--window", window] : []), "--cwd", dir, "--command", ["env", "SHELL=/bin/sh", "tmux", ...tmux(true)].map(shellWord).join(" "), ...(a.focus ? [] : ["--no-focus"])] }
+    : { command: "tmux", args: tmux(false) };
 }
+/** `env PHI_REMOTE_AUTOSTART=1 pi ...` with the launch's arguments. */
+const piCommand = (mode: RemoteMode, a: PiArgs) => `env PHI_REMOTE_AUTOSTART=${mode} pi${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
+/** A tmux session name: the pi's name, else its id, else a fresh one. tmux forbids "." and ":" in names. */
+const tmuxName = (a: PiArgs) => (a.name || a.sessionId || (a.session ? basename(a.session).replace(/\.jsonl$/, "") : `pi-${Date.now().toString(36)}`)).replace(/[.:]/g, "_");
+const shellWord = (s: string) => /^[\w@%+=:,./-]+$/.test(s) ? s : shellQuote(s);
 
 /** The Otty CLI this process can run. A service under launchd/svkit has no `otty` on PATH (4u 11-13: the hub's sweep of
  *  dead Pi panes had closed nothing since the hub became a service; every call failed quietly), so it uses the app's own. */
@@ -31,7 +47,7 @@ const onPath = (name: string) => (process.env.PATH ?? "").split(delimiter).some(
 
 export type Spawner = (command: string, args: string[]) => Promise<void>;
 const detachedSpawn: Spawner = (command, args) => new Promise((resolve, reject) => {
-  const child = nodeSpawn(command, args, { stdio: "ignore", detached: true });
+  const child = nodeSpawn(command, args, { stdio: "ignore", detached: true, env: command === "tmux" ? { ...process.env, SHELL: "/bin/sh" } : process.env });
   child.once("error", reject);
   child.once("exit", quietly(code => code === 0 ? resolve() : reject(Error(`${command} exited with ${code}`))));
   child.unref();
@@ -82,12 +98,12 @@ export async function ottyBackgroundTab(args: string[], cli = ottyCli(), run: Ru
   if (moved && app && (await front()) !== app) { try { await run("open", ["-b", app]); } catch { /* the app quit */ } }
 }
 
-export async function launchPi(dir: string, mode: RemoteMode, options: { spawn?: Spawner; hasOtty?: boolean; session?: string; prompt?: string; sessionId?: string; name?: string; model?: string; focus?: boolean; skill?: string; run?: Run; window?: (cli: string) => Promise<string | undefined> } = {}): Promise<Launch> {
+export async function launchPi(dir: string, mode: RemoteMode, options: { spawn?: Spawner; hasOtty?: boolean; session?: string; prompt?: string; sessionId?: string; name?: string; model?: string; focus?: boolean; skill?: string; run?: Run; window?: (cli: string) => Promise<string | undefined> } & TmuxPlace = {}): Promise<Launch> {
   // Tests force the choice with hasOtty. Otherwise: Otty only if a window is already open (adds a tab), else tmux.
   const cli = options.hasOtty === false ? false : options.hasOtty === true ? "otty" : onPath("otty") ? "otty" : existsSync(ottyAppCli) ? ottyAppCli : false;
   const win = cli && (options.hasOtty === undefined || options.window) ? await (options.window ?? ottyWindow)(cli) : undefined;
   const useOtty = cli && (win !== undefined || options.hasOtty === true && !options.window) ? cli : false;
-  const launch = launchCommand(dir, mode, useOtty, { session: options.session, prompt: options.prompt, sessionId: options.sessionId, name: options.name, model: options.model, focus: options.focus, skill: options.skill }, win);
+  const launch = launchCommand(dir, mode, useOtty, { session: options.session, prompt: options.prompt, sessionId: options.sessionId, name: options.name, model: options.model, focus: options.focus, skill: options.skill }, win, options);
   // A background Otty tab goes through the one helper that gives brook's tab back (tests that pass their own spawn see the plain command).
   if (useOtty && !options.focus && (options.run || !options.spawn)) await ottyBackgroundTab(launch.args.slice(2), useOtty, options.run);
   else await (options.spawn ?? detachedSpawn)(launch.command, launch.args);
