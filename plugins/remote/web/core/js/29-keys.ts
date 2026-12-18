@@ -40,7 +40,8 @@ function readHere(){markKeyboard(true);($('fileView').hidden?$('chat'):$('fileSc
 // ↑↓ to choose, ⏎ to open. With no query the previous session is selected, so ⌘K ⏎ flips back.
 let switcherItems=[],switcherIndex=0,switcherReturn=null;
 function fuzzy(q,text){q=q.toLowerCase();text=text.toLowerCase();if(!q)return 1;const at=text.indexOf(q);if(at>=0)return 1000-at-(text.length/100);let i=0,score=0,run=0;for(const c of text){if(c===q[i]){i++;run++;score+=run}else run=0;if(i===q.length)return score}return 0}
-function renderSwitcher(){const q=$('switcherInput').value.trim();const order=orderedSessions(sessions);
+/* A switcher scope other than Sessions (features/switcher: Files, Folders, Conversations, Text) fills the list itself. */
+function renderSwitcher(){const q=$('switcherInput').value.trim();if(hooks.run('switcherRender',q))return;const order=orderedSessions(sessions);
 let list=order.map((s,i)=>({s,score:q?Math.max(fuzzy(q,s.name)*2,fuzzy(q,shortPath(s.cwd))):1,i})).filter(x=>x.score>0);
 if(q)list.sort((a,b)=>b.score-a.score||a.i-b.i);switcherItems=list.map(x=>({kind:'session',s:x.s})).slice(0,50);switcherItems.push({kind:'new'});
 if(!q){const prev=switcherItems.findIndex(x=>x.s?.id===previousSession&&previousSession!==active);switcherIndex=prev>=0?prev:Math.min(switcherItems.length-1,switcherItems.findIndex(x=>x.s?.id!==active))}else switcherIndex=0;
