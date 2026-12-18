@@ -66,6 +66,7 @@ const fromEntry = (file: string): HubPluginSpec & { relay: () => Promise<RelayRu
 };
 const remoteOwn = [
 	{ name: "mac-controls", load: async () => ({ hub: (await import("../mac/mac-controls.ts")).macControlsHub() }), relay: async () => (await import("../mac/mac-controls.ts")).macControlsRelayAllowed },
+	{ name: "open-quickly", load: async () => ({ hub: (await import("./open-quickly.ts")).openQuicklyHub() }), relay: async () => (await import("./open-quickly.ts")).openQuicklyRelayAllowed },
 	{ name: "inspector", load: async () => ({ hub: (await import("./inspector-routes.ts")).inspectorHub() }), relay: async () => (await import("./inspector-routes.ts")).inspectorRelayAllowed },
 	{ name: "groups", load: async () => ({ hub: (await import("./groups.ts")).groupsHub() }), relay: async () => (await import("./groups.ts")).groupsRelayAllowed },
 	{ name: "code", load: async () => ({ hub: (await import("./code-server.ts")).codeServerHub() }), relay: async () => (await import("./code-server.ts")).codeRelayAllowed },
