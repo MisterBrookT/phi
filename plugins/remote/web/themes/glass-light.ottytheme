@@ -34,7 +34,9 @@ material   = "glass"
 background = "none"
 
 [sidebar]
-background   = "#F7FBFD5d"
+# brook 12-18: Otty's light glass themes (Ayu Light "#f4f4f400", Floating Card "#ffffff00", strings in the Otty binary)
+# paint no sidebar tint: the light frosted material alone. A white tint washed the wallpaper out (live shot 12-18).
+background   = "#F7FBFD00"
 border-right = "none"
 material     = "glass"
 
