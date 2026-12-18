@@ -39,7 +39,7 @@ test("idle page reloads onto the new build (monitor 1920)", async t => {
 	assert.equal(await page.evaluate(() => PHI_BUILD), "A");
 	flip("B");
 	const nav = page.waitForEvent("framenavigated");
-	await page.clock.runFor(120_000);
+	await page.clock.fastForward(120_000); // jump: runFor fires every page timer for 2 min and took over 30 s
 	await nav; await page.waitForLoadState();
 	assert.equal(await page.evaluate(() => PHI_BUILD), "B");
 });

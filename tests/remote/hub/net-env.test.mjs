@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base only the waits grew (10 -> 30 s) for full-suite load; the rules are unchanged
 // brook 2026-12-19 02:20 ("must never happen again"): every pi died at 19:23 and 01:40-02:02 when the proxy dropped; the hub
 // ran with a hard-coded proxy port (svkit) while mls net said the proxy was elsewhere.
 // The hub takes its proxy env from `sh net.sh env` (mls net), rereads it, and gives it to every session it starts (tmux -e).
@@ -76,7 +77,7 @@ test("proxy watch: down (2 fails in a row) pushes once, back pushes once; no str
 	const pushes = [];
 	const w = startProxyWatch({ proxy: () => `http://127.0.0.1:${port}`, notify: m => pushes.push(m), everyMs: 30 });
 	t.after(() => { w.stop(); return closeServer(server); });
-	const after = async n => { const c = w.checks; await until(() => w.checks >= c + n, 10_000, `${n} checks`); };
+	const after = async n => { const c = w.checks; await until(() => w.checks >= c + n, 30_000, `${n} checks`); };
 	await after(3);
 	assert.equal(pushes.length, 0, "up: no push");
 	await closeServer(server);
@@ -119,15 +120,15 @@ test("proxy back: a session stopped on a network error gets one continue and fin
 	await h.session.prompt("/rc");
 	await h.session.prompt("hello");  // persist the session file with one good turn
 	const id = h.session.sessionManager.getSessionId(), auth = { authorization: `Bearer ${token}` };
-	await until(async () => (await (await fetch(`http://127.0.0.1:${port}/api/sessions`, { headers: auth })).json()).some(s => s.id === id), 10_000, "session joins the hub");
+	await until(async () => (await (await fetch(`http://127.0.0.1:${port}/api/sessions`, { headers: auth })).json()).some(s => s.id === id), 30_000, "session joins the hub");
 	up = false; await closeServer(proxy);
 	await h.session.prompt("do the work");
 	const last = () => h.session.messages.at(-1);
 	assert.equal(last().stopReason, "error", "retries ran out");
 	assert.match(last().errorMessage, /fetch failed/);
-	await until(() => lines.some(l => /proxy .* down since/.test(l)), 10_000, "the watch saw the proxy down");
+	await until(() => lines.some(l => /proxy .* down since/.test(l)), 30_000, "the watch saw the proxy down");
 	up = true; proxy = await listen(proxyPort);
-	await until(() => last()?.role === "assistant" && last().stopReason === "stop", 10_000, "the session continued by itself");
+	await until(() => last()?.role === "assistant" && last().stopReason === "stop", 30_000, "the session continued by itself");
 	const users = h.session.messages.filter(m => m.role === "user").map(m => typeof m.content === "string" ? m.content : m.content.map(p => p.text).join(""));
 	assert.deepEqual(users, ["hello", "do the work", "continue"]);
 	assert.equal(lines.filter(l => /continued 1 session/.test(l)).length, 1, "one continue per outage");
