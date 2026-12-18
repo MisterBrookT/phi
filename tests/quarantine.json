@@ -2,56 +2,68 @@
   "why": "Test files that were flaky (failed, then passed alone) in the PR gate or the nightly (scripts/quarantine.mjs). They still run in the gate, non-blocking, and in the nightly; out after 3 green nightlies in a row or with the fix PR, which removes the entry.",
   "files": [
     {
-      "file": "tests/scripts/flow-test-orphans.test.mjs",
-      "at": "2026-12-16",
-      "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 2
-    },
-    {
       "file": "tests/remote/files/flow-file-preview-formats.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 0
     },
     {
       "file": "tests/remote/hub/flow-cursor.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/hub/flow-editor.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/hub/flow-model-chain-browser.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/hub/flow-perf.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/hub/flow-soak.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 0
     },
     {
       "file": "tests/remote/hub/hub-handoff.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 0
     },
     {
       "file": "tests/remote/preview/flow-pdf-pages.test.mjs",
       "at": "2026-12-17",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 0
+    },
+    {
+      "file": "tests/remote/hub/flow-only-you-browser.test.mjs",
+      "at": "2026-12-18",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
+    },
+    {
+      "file": "tests/remote/hub/net-env.test.mjs",
+      "at": "2026-12-18",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-composer-steady.test.mjs",
+      "at": "2026-12-18",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
     }
