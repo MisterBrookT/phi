@@ -1,6 +1,6 @@
 // brook 12-13 (inspector PR 3, Otty-like): the inspector's tabs come from ~/.phi/config.json `inspector.tabs`;
 // GET /api/inspector reads them, POST saves them (Settings > Inspector). POST /api/reveal {session, how, path} runs
-// `open -R <path>` (Finder) or `code <path>` (VS Code) on the Mac, only for that session's own cwd; the relay never
+// `open -R <path>` (Finder) or `open -a "Visual Studio Code" <path>` on the Mac, only for that session's own cwd; the relay never
 // forwards it (the phone hides those actions).
 import { execFile } from "node:child_process";
 import { quietly } from "../../core/stale.ts";
@@ -30,7 +30,8 @@ export const inspectorHub = (opts: { run?: Run } = {}): HubPlugin => ctx => {
 				const b = await body(), s = ctx.liveSessions().find(x => x.id === b?.session);
 				if (!s || typeof b?.path !== "string" || b.path !== s.cwd) return { status: 403, body: { error: "only the session's own folder" } };
 				if (b.how === "finder") run("open", ["-R", s.cwd]);
-				else if (b.how === "code") run("code", [s.cwd]);
+				// brook 12-18: the `code` CLI is not on PATH (the button did nothing); the app opens by name, as /vscode does.
+				else if (b.how === "code") run("open", ["-a", "Visual Studio Code", s.cwd]);
 				else return { status: 400, body: { error: "how: finder or code" } };
 				return { status: 200, body: { ok: true } };
 			})();
