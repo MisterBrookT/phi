@@ -19,7 +19,8 @@ test("reveal and open run only for the session's own cwd", async () => {
 	const { p, runs } = rig();
 	assert.equal((await p.route("POST", "/api/reveal", async () => ({ session: "s1", how: "finder", path: "/w/proj" }))).status, 200);
 	assert.equal((await p.route("POST", "/api/reveal", async () => ({ session: "s1", how: "code", path: "/w/proj" }))).status, 200);
-	assert.deepEqual(runs, [["open", "-R", "/w/proj"], ["code", "/w/proj"]]);
+	// brook 12-18: "Open in VS Code does nothing": the `code` CLI is not installed, so it opens the app by name.
+	assert.deepEqual(runs, [["open", "-R", "/w/proj"], ["open", "-a", "Visual Studio Code", "/w/proj"]]);
 	for (const b of [{ session: "s1", how: "finder", path: "/etc" }, { session: "s1", how: "code", path: "/w/proj/../x" }, { session: "nope", how: "finder", path: "/w/proj" }])
 		assert.equal((await p.route("POST", "/api/reveal", async () => b)).status, 403, JSON.stringify(b));
 	assert.equal(runs.length, 2, "a refused path runs nothing");
