@@ -1,4 +1,4 @@
-// @area config @speed commit
+// @area ui-phone @speed commit
 // brook 2026-12-18 (inspector split): "phi's config-defaults.json owns only base parts (Info with base sections only, Board,
 // Files); a plugin's defaults add only its own parts (a tab or a section), not a repeat of inspector.tabs."
 import test from "node:test";
