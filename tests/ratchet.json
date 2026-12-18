@@ -5,6 +5,11 @@
 	"areas": {},
 	"skips": [
 		{
+			"test": "a pi started in an Otty tab survives the terminal being killed: it lives in tmux on the phi socket",
+			"file": "tests/core/session-survive.test.mjs",
+			"reason": "needs a real tmux; skipped only where tmux is not installed (CI runners without it)"
+		},
+		{
 			"test": "(superseded: fixed Do it, Later, Done, Discuss on every post) phone 4u is the timeline: person, via app, latest word, the loop's own choices as actions, Ask Pi",
 			"file": "tests/remote/web/flow-appearance.test.mjs",
 			"reason": "superseded 4u design, kept as a record of the old behaviour: every post has the same fixed actions now (brook 11-09: 'no later... do it or delete it', b0538cd)"
