@@ -60,9 +60,8 @@ shadow  = "none"
 margin  = 0
 padding = 8
 
-# phi's own section: the Mac app's glass look (docs/mac-app.md). Faint tint over the blurred desktop, chat as a card.
+# phi's own section: the Mac app's glass look (docs/mac-app.md). The side tint is [sidebar].background; chat as a card.
 [mac-app]
-side-tint   = "rgba(20,22,28,0.30)"
 card-radius = 12
 card-shadow = "0 1px 3px rgba(0,0,0,0.30), 0 12px 34px rgba(0,0,0,0.40)"
 card-margin = 8
