@@ -446,10 +446,7 @@ mod tests {
             g.effects.as_slice(),
             [Effect::UnderWindowBackground]
         ));
-        assert!(matches!(
-            g.state,
-            Some(EffectState::Active)
-        ));
+        assert!(matches!(g.state, Some(EffectState::Active)));
     }
 
     #[test]
