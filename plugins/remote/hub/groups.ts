@@ -7,6 +7,9 @@
 //   groups:   a meta session, or any session other sessions name as parent, with those sessions (subagents excluded).
 //   runs:     workflow runs from ~/.phi/runs/<id>.jsonl (phi-personal plugins/agents/engine.ts RunEvent lines), folded here.
 //   needs:    what waits on brook: a session's question, a run's `ask` state, a failed run.
+//   spaces:   brook 12-18 (Otty's Spaces): named sets of sessions brook makes; the sidebar switches between them. A session is
+//             in at most one (its `space`). POST /api/groups/space {session, space} moves it ("" = no space); {from, to}
+//             renames one. phi.db kv "session-spaces" (session id -> name); a reloaded id keeps its space (relinkParents).
 // A session with no session file gets a new id on every /reload (same process); its links move to the new id (relinkParents).
 // (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -18,13 +21,13 @@ import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
 
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
-	asks?: string; run?: string;
+	asks?: string; run?: string; space?: string;
 }
 export interface BoardRun {
 	id: string; name: string; goal: string; status: string; at: string; label: string; round?: number; max?: number;
 	slots: { queued: number; running: number; ok: number; failed: number }; asks: boolean; session?: string; agents: string[]; time: number;
 }
-export interface Board { sessions: BoardSession[]; groups: { id: string; members: string[] }[]; runs: BoardRun[]; needs: { session?: string; run?: string; text: string }[] }
+export interface Board { sessions: BoardSession[]; groups: { id: string; members: string[] }[]; runs: BoardRun[]; needs: { session?: string; run?: string; text: string }[]; spaces: { name: string; members: string[] }[] }
 
 const ID = /^[\w-]{1,100}$/;
 const str = (v: unknown, n: number) => typeof v === "string" && v ? v.slice(0, n) : undefined;
@@ -111,8 +114,11 @@ function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: 
 }
 
 /** Live sessions + runs + the parents brook set -> the board. Pure. */
-export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Record<string, string>, idOf: (id: string) => string = id => id): Board {
-	const sessions = live.map(s => boardSession(s, parents, idOf));
+export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Record<string, string>, idOf: (id: string) => string = id => id, spaceOf: Record<string, string> = {}): Board {
+	const sessions = live.map(s => boardSession(s, parents, idOf)).map(s => Object.hasOwn(spaceOf, s.id) && spaceOf[s.id] ? { ...s, space: spaceOf[s.id] } : s);
+	const spaces = new Map<string, string[]>();
+	for (const n of new Set(Object.values(spaceOf).filter(Boolean))) spaces.set(n, []);
+	for (const s of sessions) if (s.space) spaces.get(s.space)!.push(s.id);
 	const byId = new Map(sessions.map(s => [s.id, s]));
 	const views = runs.map(r => {
 		const agents = new Set(r.agents);
@@ -128,7 +134,7 @@ export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Re
 		...views.filter(r => r.asks).map(r => ({ run: r.id, ...(r.session ? { session: r.session } : {}), text: `${r.label} asks` })),
 		...views.filter(r => r.status === "failed").map(r => ({ run: r.id, ...(r.session ? { session: r.session } : {}), text: `${r.name} failed` })),
 	];
-	return { sessions, groups: [...heads].map(([id, members]) => ({ id, members })), runs: views, needs };
+	return { sessions, groups: [...heads].map(([id, members]) => ({ id, members })), runs: views, needs, spaces: [...spaces].map(([name, members]) => ({ name, members })) };
 }
 
 /** A session the hub saw: its process and where it runs, when it first and last was live, and the id it became. */
@@ -180,18 +186,39 @@ function loops(session: string, parent: string, parentOf: (id: string) => string
 	return false;
 }
 
-export const groupsRelayAllowed = (path: string, method: string) => (path === "/api/groups" && method === "GET") || (path === "/api/groups/parent" && method === "POST");
+export const groupsRelayAllowed = (path: string, method: string) => (path === "/api/groups" && method === "GET") || ((path === "/api/groups/parent" || path === "/api/groups/space") && method === "POST");
+const SPACE = /^[^\n\r]{1,40}$/;
+/** A space move or rename on the stored map -> the new map, or an error. Pure. */
+export function setSpace(all: Record<string, string>, b: { session?: unknown; space?: unknown; from?: unknown; to?: unknown }): Record<string, string> | string {
+	const out = { ...all };
+	if (typeof b.from === "string" && typeof b.to === "string") {
+		const to = b.to.trim();
+		if (!SPACE.test(to)) return "to: a name, 1-40 characters";
+		for (const [k, v] of Object.entries(out)) if (v === b.from) out[k] = to;
+		return out;
+	}
+	const space = typeof b.space === "string" ? b.space.trim() : undefined;
+	if (typeof b.session !== "string" || !ID.test(b.session) || space === undefined || (space && !SPACE.test(space))) return "session: a session id, space: a name (\"\" = none)";
+	if (space) out[b.session] = space; else delete out[b.session];
+	return out;
+}
 
 export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: number } = {}): HubPlugin => ctx => {
 	const runs = runReader(o.runsDir ?? join(o.phiHome ?? phiHome(), "runs"));
 	const parents = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-parents", {}, o.phiHome) ?? {}; } catch { return {}; } };
 	// The sessions seen live (kv "session-seen", so a hub restart still knows the old ids), for relinkParents.
 	let known: Record<string, Seen> = (() => { try { return kvGet<Record<string, Seen>>("session-seen", {}, o.phiHome) ?? {}; } catch { return {}; } })(), saved = "", savedAt = 0;
-	const board = () => buildBoard(ctx.liveSessions(), runs(), parents(), id => currentId(known, id));
+	const spaces = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-spaces", {}, o.phiHome) ?? {}; } catch { return {}; } };
+	const board = () => buildBoard(ctx.liveSessions(), runs(), parents(), id => currentId(known, id), spaces());
 	const relink = () => {
 		const r = relinkParents(known, ctx.liveSessions(), parents());
 		known = r.known;
-		if (r.moved.length) kvSet("session-parents", r.parents, o.phiHome);
+		if (r.moved.length) {
+			kvSet("session-parents", r.parents, o.phiHome);
+			const sp = spaces();
+			for (const [from, to] of r.moved) if (sp[from]) { sp[to] ??= sp[from]; delete sp[from]; }
+			kvSet("session-spaces", sp, o.phiHome);
+		}
 		// Written when the set of ids or a move changes, else once a minute (the last-live times).
 		const key = Object.entries(known).map(([id, k]) => id + (k.movedTo ?? "")).sort().join(",");
 		if (key !== saved || Date.now() - savedAt > 60_000) { saved = key; savedAt = Date.now(); kvSet("session-seen", known, o.phiHome); }
@@ -205,6 +232,12 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 		close: () => clearInterval(timer),
 		route(method, path, body) {
 			if (path === "/api/groups" && method === "GET") return { status: 200, body: board() };
+			if (path === "/api/groups/space" && method === "POST") return (async () => {
+				const r = setSpace(spaces(), (await body()) ?? {});
+				if (typeof r === "string") return { status: 400, body: { error: r } };
+				kvSet("session-spaces", r, o.phiHome);
+				return { status: 200, body: check() };
+			})();
 			if (path !== "/api/groups/parent" || method !== "POST") return undefined;
 			return (async () => {
 				const b = await body(), session = b?.session, parent = b?.parent ?? "";
