@@ -38,6 +38,9 @@ for (const width of [1920, 1180]) test(`Sign in opens the command in a front ter
 	const row = page.locator(".acct-row", { hasText: "agy" });
 	await row.waitFor();
 	assert.equal(await row.locator('svg[aria-label="Google"]').count(), 1, "a google row has the Google logo");
+	const ring = await row.locator(".acct-ring").boundingBox();
+	assert.ok(ring.width <= 24 && ring.height <= 24, `the usage ring is small on this page too (${ring.width}x${ring.height})`);
+	assert.equal(await row.locator("[data-signin-account]").isVisible(), true, "Sign in is visible");
 	assert.equal(await page.locator(".acct-row", { hasText: "claude" }).locator("[data-signin-account]").count(), 0, "a signed-in row has no Sign in");
 	const tabsBefore = await page.evaluate(() => window.__tabs.size);
 	await row.locator("[data-signin-account]").click();
