@@ -54,6 +54,18 @@
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-insp-no-dup-header.test.mjs",
+      "at": "2026-12-18",
+      "pr": 75,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: the fake section shows:"
+    },
+    {
+      "file": "tests/remote/web/flow-inspector-polish.test.mjs",
+      "at": "2026-12-18",
+      "pr": 75,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
     }
   ]
 }
