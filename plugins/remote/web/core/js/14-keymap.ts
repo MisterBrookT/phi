@@ -18,7 +18,7 @@
 // scope: global = anywhere (the dispatcher runs it); composer = only in the message box; read = a plain key when not typing;
 // list = inside the session switcher's box only; reserved = handled by a text field itself (listed so nothing else takes it).
 export default String.raw`const IPAD_KEEPS=['Meta+KeyW','Meta+KeyN','Meta+KeyT','Meta+KeyQ','Meta+KeyH','Meta+Tab','Meta+Shift+KeyT','Meta+Shift+BracketLeft','Meta+Shift+BracketRight'];
-const BROWSER_KEEPS=['Meta+KeyT','Meta+KeyW','Meta+KeyN','Meta+KeyQ','Meta+KeyH','Meta+KeyM','Meta+Shift+KeyT','Meta+Shift+KeyN','Meta+Shift+KeyW',
+const BROWSER_KEEPS=['Meta+Shift+KeyA','Meta+KeyT','Meta+KeyW','Meta+KeyN','Meta+KeyQ','Meta+KeyH','Meta+KeyM','Meta+Shift+KeyT','Meta+Shift+KeyN','Meta+Shift+KeyW',
   'Meta+Shift+BracketLeft','Meta+Shift+BracketRight',...[1,2,3,4,5,6,7,8,9].map(n=>'Meta+Digit'+n)];
 const KEY_DIGITS=[1,2,3,4,5,6,7,8,9];
 const KEYMAP=[
@@ -35,6 +35,7 @@ const KEYMAP=[
 ['tabsPanel','Tabs panel','Show / hide the sidebar','global',['Meta+Shift+KeyL','Meta+KeyB'],{g:'Tabs',at:'frame'}],
 ['inspector','Inspector','Show / hide the details panel','global',['Meta+Shift+KeyI','Meta+Shift+KeyR'],{g:'Tabs',at:'frame'}],
 ['nextUnread','Next unread','The next tab that finished or needs you','global',['Meta+Shift+KeyU'],{g:'Tabs',at:'frame'}],
+['inbox','Inbox','What every session is doing; needs you first','global',['Meta+Shift+KeyA'],{g:'Tabs',at:'frame',fb:{browser:['Ctrl+Shift+KeyA']},menu:true}],
 ['splitRight','Split right','Split the pane side by side','global',['Meta+KeyD'],{g:'Splits',at:'frame'}],
 ['splitDown','Split down','Split the pane top and bottom (today\'s page: side by side)','global',['Meta+Shift+KeyD'],{g:'Splits',at:'frame'}],
 ['zoomPane','Zoom pane','Zoom the focused pane and back','global',['Meta+Shift+Enter'],{g:'Splits',at:'frame'}],

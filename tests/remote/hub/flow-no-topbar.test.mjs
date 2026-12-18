@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base the Inbox PR adds a menu entry; the test only learns its name
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // brook 11-17: "Change a bit current ui, top line (current now, left is phi, righter is icon, drop all of them, leave the space
 // for main content.) all thing use shortcut is okay." "also drop 'resume sessions' in sidebar, i never used it."
@@ -58,7 +59,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 			await hold();
 			// 500 ms hold timer: wait for the menu itself, not a fixed 700 ms (raced under full-suite load, brook 11-20).
 			await page.locator("#sheetBody [data-sc-run] b").first().waitFor({ timeout: 5000 });
-			assert.deepEqual(await page.locator("#sheetBody [data-sc-run] b").allTextContents(), ["Files", "Crop"]);
+			assert.deepEqual(await page.locator("#sheetBody [data-sc-run] b").allTextContents(), ["Inbox", "Files", "Crop"]); // Inbox (⌘⇧A, otty top 5) joins the shortcut menu
 			await page.screenshot({ path: `.shots/longpress-menu-${layout}.png` });
 		}
 		assert.deepEqual(errors, []);
