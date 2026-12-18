@@ -24,7 +24,7 @@ import { clampWidth } from "../preview/shared.ts";
 import { webFrameHtml, webFrameHeaders } from "../web/web-frame.ts";
 import { mediaThumbnail, remoteThumbnail } from "../files/remote-thumb.ts";
 import { remoteIconPng, remoteIconSvg, remoteManifest } from "../web/remote-web.ts";
-import { pageHtml } from "./page-pick.ts"; import { autoThemes } from "../web/themes/theme-hub.ts";
+import { pageHtml, localBuild } from "./page-pick.ts"; import { autoThemes } from "../web/themes/theme-hub.ts";
 import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly, quietlyVoid } from "../../core/stale.ts";
 import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { ottySyncTick, type OttySyncDeps } from "../mac/otty-sync.ts";
@@ -385,6 +385,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       // One auth check for every route (page, API, event stream, push): the token, or a transport that vouches for the request.
       const trusted = !!await trustedBy(transports, req);
       if (req.method === "GET" && /^\/(index\.html|v[12]\/?)?$/.test(path)) return send(res, 200, pageHtml(path, req.headers.cookie, trusted), "text/html");
+      if (req.method === "GET" && path === "/version") return send(res, 200, { build: localBuild }); // no token, like the relay's; only the build id
       if (req.method === "GET" && path === "/manifest.webmanifest") return send(res, 200, remoteManifest, "application/manifest+json");
       if (req.method === "GET" && path === "/sw.js") return send(res, 200, remoteServiceWorker, "text/javascript");
       if (req.method === "GET" && path.startsWith("/term/")) return await term.route(req, res, path); if (req.method === "GET" && path === "/icon.svg") return send(res, 200, remoteIconSvg, "image/svg+xml"); if (req.method === "GET" && path === "/icon.png") { res.writeHead(200, { "content-type": "image/png" }); return res.end(remoteIconPng); }
