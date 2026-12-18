@@ -10,5 +10,5 @@ export default String.raw`.list{display:flex;flex-direction:column;width:min(340
 #sessions .row-group{font-size:var(--size-sm);font-weight:600;color:var(--muted);padding:8px 10px 2px}
 #sessions .row-wrap.child{margin-left:calc(var(--depth,0) * 14px)}#sessions .row-group.drop-in,#sessions .row-wrap.head.drop-in{color:var(--text);box-shadow:inset 0 0 0 1px var(--accent);border-radius:var(--tab-radius)}
 /* brook 12-18 (Otty's Spaces, core/js/08-sessions.ts): the space strip, quiet pills that wrap; the open space is filled. */
-#sessions .spaces{display:flex;flex-wrap:wrap;gap:4px;padding:2px 6px 8px}#sessions .space,#sessions .space-add{font-size:var(--size-sm);color:var(--muted);padding:3px 10px;border-radius:999px;min-height:28px}#sessions .space.on{color:var(--text);background:var(--hover,rgba(127,127,127,.16));font-weight:600}#sessions .space-empty{color:var(--muted);font-size:var(--size-sm);padding:8px 10px}
+#sessions .spaces{display:flex;flex-wrap:wrap;gap:4px;padding:2px 6px 8px}#sessions .space,#sessions .space-add{font-size:var(--size-sm);color:var(--muted);padding:3px 10px;border-radius:999px;min-height:28px}#sessions .space.on{color:var(--text);background:var(--tab-active-background);font-weight:600}#sessions .space-empty{color:var(--muted);font-size:var(--size-sm);padding:8px 10px}
 `;
