@@ -35,14 +35,20 @@ settingsSection({id:'insp',label:'Inspector',icon:'panel-right',card:'inspSetRow
 /* Mac: the privacy cover and keep-awake, turned on by hand only (here or ⌃⌥C / ⌃⌥W), saved on the Mac in phi.db. */
 let macData=null,macFailed=false;
 const macKnobs=[['cover','Cover the Mac screen','⌃⌥C','A sleeping-dog picture over the Mac displays. Moving the Mac mouse or typing on it lifts it.'],['awake','Keep the Mac awake','⌃⌥W','Stops idle sleep while on. Off by default.']];
-function macHtml(){if(!macData)return setRow('mac-none',macFailed?'Not available':'Loading','');return macKnobs.map(([k,l,key,help])=>setRow('mac-'+k,l+' <kbd>'+key+'</kbd>',help,setToggle('data-mac="'+k+'"','mac-'+k,macData[k]))).join('')}
-const paintMac=()=>{const el=document.getElementById('macRows');if(el)el.innerHTML=macHtml()};
+function macHtml(){if(!macData)return setRow('mac-none',macFailed?'Not available':'Loading','');return macKnobs.map(([k,l,key,help])=>setRow('mac-'+k,l+' <kbd>'+key+'</kbd>',help,setToggle('data-mac="'+k+'"','mac-'+k,macData[k]))).join('')
+  +setRow('mac-autoAwake','Keep awake while an agent works','Holds off idle sleep only while some session is working; lets the Mac sleep when none is.',setToggle('data-mac="autoAwake"','mac-autoAwake',macData.autoAwake))}
+/* Notifications (brook 12-18, Otty's per-event toggles): which agent events push to the phone; saved with the Mac controls. */
+const notifyKnobs=[['working','Agent starts working','A session starts a turn.'],['done','Task complete','A session finishes and waits for you.'],['ask','Awaiting input','A session asks you a question.']];
+function notifyHtml(){if(!macData)return setRow('ntf-none',macFailed?'Not available':'Loading','');return notifyKnobs.map(([k,l,help])=>setRow('ntf-'+k,l,help,setToggle('data-notify="'+k+'"','ntf-'+k,macData.notify?.[k]))).join('')}
+const paintMac=()=>{const el=document.getElementById('macRows');if(el)el.innerHTML=macHtml();const n=document.getElementById('notifyRows');if(n)n.innerHTML=notifyHtml()};
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-notify]');if(!b)return;const k=b.dataset.notify;api('/api/mac',{method:'POST',body:JSON.stringify({notify:{[k]:b.getAttribute('aria-checked')!=='true'}})}).then(d=>{macData=d;paintMac();document.querySelector('#notifyRows [data-notify="'+k+'"]')?.focus()}).catch(()=>loadMac())});
 async function loadMac(){try{macData=await api('/api/mac');macFailed=false}catch{macFailed=!macData}paintMac()}
 async function setMac(key,value){try{macData=await api('/api/mac',{method:'POST',body:JSON.stringify({[key]:value})});paintMac();return macData}catch{loadMac()}}
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-mac]');if(b)void setMac(b.dataset.mac,b.getAttribute('aria-checked')!=='true').then(()=>document.querySelector('#macRows [data-mac="'+b.dataset.mac+'"]')?.focus())});
 async function macToggle(k){if(!macData)await loadMac();const d=await setMac(k,!macData?.[k]);if(d)composerStatus((k==='cover'?'Mac cover ':'Keep awake ')+(d[k]?'on':'off'))}
 if(typeof keyRun!=='undefined'){keyRun.cover=()=>{void macToggle('cover')};keyRun.awake=()=>{void macToggle('awake')}}
 settingsSection({id:'mac',label:'Mac',icon:'monitor',card:'macRows',html:macHtml});
+settingsSection({id:'notify',label:'Notifications',icon:'bell',card:'notifyRows',html:notifyHtml});
 settingsSection({id:'keys',label:'Keyboard',icon:'keyboard',when:()=>typeof shortcutsHtml==='function',html:()=>'<div id="shortcutRows">'+shortcutsHtml()+'</div><button type="button" class="setting-row" id="keysRow">Keyboard shortcuts<small>⌘; settings, ? all keys</small></button>',
   mount:()=>{$('keysRow').onclick=()=>{keyHelp();soon(()=>focusIn($('sheet')))}}});
 /* This device: notifications (old page), the page build, and the rows other features give (path probe, new page, passkeys). */
