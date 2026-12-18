@@ -77,8 +77,9 @@ export type Spawner = (command: string, args: string[]) => Promise<void>;
 const detachedSpawn: Spawner = (command, args) => new Promise((resolve, reject) => {
   const child = nodeSpawn(command, args, { stdio: "ignore", detached: true, env: command === "tmux" ? { ...process.env, SHELL: "/bin/sh" } : process.env });
   child.once("error", reject);
+  // Not unref'd: the caller awaits the exit code (tmux new-session -d and otty tab new return at once), and a short-lived
+  // caller would otherwise exit before hearing it.
   child.once("exit", quietly(code => code === 0 ? resolve() : reject(Error(`${command} exited with ${code}`))));
-  child.unref();
 });
 
 /** POSIX single-quote, so a starting prompt reaches Pi as one argument. */

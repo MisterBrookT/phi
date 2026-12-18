@@ -52,14 +52,17 @@ test("folder picker lists recent session folders and visible home subfolders onl
   assert.equal(await launchableFolder("code", f.home, f.sessions), undefined, "relative paths are refused");
 });
 
-test("New session starts Pi with remote on in tmux on the phi socket; an Otty tab only attaches to it", async () => {
+// brook 2026-12-18 (#72 failed: quitting Otty killed every pi again): the tmux server an Otty tab started with
+// `new-session -A` belonged to Otty. An Otty tab now only attaches; creating is `new-session -d` by the hub.
+test("New session starts Pi with remote on in tmux on the hub's socket; an Otty tab only attaches, never creates", async () => {
   const tab = launchCommand("/Users/me/a b", "1", true, { name: "n" }).args;
   assert.deepEqual(tab.slice(0, 5), ["tab", "new", "--cwd", "/Users/me/a b", "--command"]);
-  assert.match(tab[5], /^env SHELL=\/bin\/sh tmux -L phi -f \/dev\/null new-session -A -s n -c '\/Users\/me\/a b' 'env PHI_REMOTE_AUTOSTART=1 pi --name /);
-  assert.deepEqual(launchCommand("/Users/me/a b", "1", false, { name: "n" }), { command: "tmux", args: ["-L", "phi", "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 pi --name 'n'"] });
+  assert.equal(tab[5], "tmux -L phi-hub attach -t =n");
+  assert.doesNotMatch(tab.join(" "), /new-session/);
+  assert.deepEqual(launchCommand("/Users/me/a b", "1", false, { name: "n" }), { command: "tmux", args: ["-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 pi --name 'n'"] });
   const calls = [];
   await launchPi("/x", "1", { hasOtty: false, spawn: async (command, args) => { calls.push([command, ...args]); }, sessionId: "s1", env: { PHI_AGENT: "meta" } });
-  assert.deepEqual(calls, [["tmux", "-L", "phi", "-f", "/dev/null", "new-session", "-d", "-s", "s1", "-c", "/x", "-e", "PHI_AGENT=meta", "env PHI_REMOTE_AUTOSTART=1 pi --session-id 's1'"]]);
+  assert.deepEqual(calls, [["tmux", "-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "s1", "-c", "/x", "-e", "PHI_AGENT=meta", "env PHI_REMOTE_AUTOSTART=1 pi --session-id 's1'"]]);
 });
 
 test("delete accepts only this session's .jsonl inside the sessions folder", async t => {
@@ -169,13 +172,16 @@ test("launchPi adds a tab to an open Otty window, never starts a second Otty, an
   const calls = [];
   const spawn = async (command, args) => { calls.push([command, ...args]); };
   await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, sessionId: "foryou-x", name: "4u", prompt: "go" });
-  assert.deepEqual(calls[0].slice(0, 6), ["otty", "tab", "new", "--window", "w_1", "--cwd"]);
-  assert.match(calls[0].at(-2), /^env SHELL=\/bin\/sh tmux -L phi -f \/dev\/null new-session -A -s 4u -c \/p 'env PHI_REMOTE_AUTOSTART=1 pi --session-id /);
+  assert.deepEqual(calls[0].slice(0, 6), ["tmux", "-L", "phi-hub", "-f", "/dev/null", "new-session"], "the session is created detached first");
+  assert.match(calls[0].at(-1), /^env PHI_REMOTE_AUTOSTART=1 pi --session-id 'foryou-x' --name '4u' 'go'$/);
+  assert.deepEqual(calls[1].slice(0, 6), ["otty", "tab", "new", "--window", "w_1", "--cwd"]);
+  assert.equal(calls[1].at(-2), "tmux -L phi-hub attach -t =4u");
   await launchPi("/p", "1", { hasOtty: true, window: async () => undefined, spawn });
-  assert.equal(calls[1][0], "tmux", "Otty not running: tmux, not a new Otty app");
-  assert.ok(calls[0].includes("--no-focus"), "phone taps open quietly");
+  assert.equal(calls.length, 3, "Otty not running: only the tmux session, not a new Otty app");
+  assert.equal(calls[2][0], "tmux");
+  assert.ok(calls[1].includes("--no-focus"), "phone taps open quietly");
   await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, focus: true });
-  assert.ok(!calls[2].includes("--no-focus"), "Mac taps bring the tab to the front");
+  assert.ok(!calls[4].includes("--no-focus"), "Mac taps bring the tab to the front");
 });
 
 test("ottyWindow prefers the focused window and tolerates errors", async () => {
@@ -224,12 +230,12 @@ test("Resume accepts only a real session file under the sessions folder", async 
 });
 
 test("Resume reopens the file with pi --session in its folder through the New session launcher", async t => {
-  assert.deepEqual(launchCommand("/w", "1", false, { session: "/s/a b.jsonl" }), { command: "tmux", args: ["-L", "phi", "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 pi --session '/s/a b.jsonl'"] });
+  assert.deepEqual(launchCommand("/w", "1", false, { session: "/s/a b.jsonl" }), { command: "tmux", args: ["-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 pi --session '/s/a b.jsonl'"] });
   const f = await fixture(t);
   const file = join(f.sessions, "--code--", "2026-01-01_abc.jsonl");
   await writeFile(file, JSON.stringify({ type: "session", id: "abc", cwd: join(f.home, "code") }) + "\n" + JSON.stringify({ type: "message", message: { role: "user", content: "x" } }) + "\n");
   const launched = [];
-  const hub = await startRemoteHub({ token, port: 0, sessionsDir: f.sessions, home: f.home, launch: async (dir, session) => { launched.push([dir, session]); } });
+  const hub = await startRemoteHub({ token, port: 0, sessionsDir: f.sessions, home: f.home, launch: async (dir, session, first) => { launched.push(first ? [dir, session, first] : [dir, session]); } });
   t.after(() => hub.close());
   const base = `http://127.0.0.1:${hub.port}`;
   const past = await (await fetch(base + "/api/past", { headers: auth })).json();
@@ -238,6 +244,10 @@ test("Resume reopens the file with pi --session in its folder through the New se
   assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ path: file }) })).status, 202);
   assert.deepEqual(launched, [[join(f.home, "code"), file]]);
   assert.ok(relayAllowed("/api/past", "GET") && relayAllowed("/api/resume", "POST"));
+  // brook 12-18 (tmux-owner): by id too, so the lead can move a live session into the hub's tmux server, name and parent kept.
+  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "nope" }) })).status, 400);
+  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "abc", name: "news.infra", parent: "p-1" }) })).status, 202);
+  assert.deepEqual(launched.at(-1), [join(f.home, "code"), file, { tmuxName: "news_infra", env: { PI_SESSION_ID: "p-1" } }]);
   assert.doesNotMatch(remoteAppHtml, /id="resumeSession"/, "brook 11-17: the Resume row is gone from the sidebar; the API stays");
 });
 
@@ -268,10 +278,10 @@ test("a background Otty tab ends with the previous tab active and the previous a
   assert.equal(s.tabs.find(t => t.active).id, "t_a"); assert.equal(s.front, "com.apple.Safari");
   // The hub launch and the 4u wake go through it; a launch that asks for focus keeps the new tab.
   const h = fake();
-  await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", run: h.run });
+  await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", run: h.run, spawn: async () => {} });
   assert.equal(h.tabs.find(t => t.active).id, "t_a");
   const f = fake(), spawned = [];
-  await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", run: f.run, focus: true, spawn: async (c, a) => { spawned.push(a); await f.run(c, a); } });
+  await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", run: f.run, focus: true, spawn: async (c, a) => { if (c === "tmux") return; spawned.push(a); await f.run(c, a); } });
   assert.equal(f.tabs.find(t => t.active).id, "t_new"); assert.ok(!spawned[0].includes("--no-focus")); assert.ok(!f.calls.some(c => c.includes("tab focus")));
   // Otty not answering the list: the tab still opens, nothing else is touched.
   const calls = [];
@@ -280,5 +290,6 @@ test("a background Otty tab ends with the previous tab active and the previous a
 });
 
 test("every background tab open goes through the one helper", () => {
-  for (const f of ["plugins/remote/mac/reopen.ts"]) { const src = readFileSync(f, "utf8"); assert.match(src, /ottyBackgroundTab\(/, f); assert.doesNotMatch(src, /"tab", "new"/, f); }
+  // brook 12-18: reopen goes through launchPi (the hub's tmux server, then the background tab), never a bare `pi` in an Otty tab.
+  for (const f of ["plugins/remote/mac/reopen.ts"]) { const src = readFileSync(f, "utf8"); assert.match(src, /launchPi\(/, f); assert.doesNotMatch(src, /"tab", "new"|ottyBackgroundTab\(/, f); }
 });
