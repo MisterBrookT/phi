@@ -212,6 +212,19 @@ export function listInPiSettings(names, agentDir = process.env.PI_CODING_AGENT_D
   return add;
 }
 
+/** brook 12-19 (net-safety): proxy outages last 20+ min; Pi's default retry (3 tries, ~1 min) let every session die.
+ *  ~1 h of retries on network errors, at most 2 min apart (Pi's settings.retry; pi-ai never retries auth or limit errors). */
+export const NET_RETRY = { enabled: true, maxRetries: 35, baseDelayMs: 2000, maxAgentDelayMs: 120_000 };
+/** Writes NET_RETRY into Pi's settings.json under the values already there (brook's own win). -> whether it wrote. */
+export function setPiRetry(agentDir = process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent")) {
+  const f = join(agentDir, "settings.json");
+  let s = {}; try { s = JSON.parse(readFileSync(f, "utf8")); } catch {}
+  const retry = { ...NET_RETRY, ...s.retry };
+  if (JSON.stringify(retry) === JSON.stringify(s.retry)) return false;
+  writeFileSync(f, JSON.stringify({ ...s, retry }, null, 2) + "\n");
+  return true;
+}
+
 function npmCi(dir) {
   execFileSync("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund", "--ignore-scripts"], { cwd: dir, stdio: "inherit", timeout: 600_000 });
 }
@@ -360,7 +373,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (cur) flip(prevLink, cur);
   flip(live, dir);
   kvSet("release-flipped-at", Date.now(), phiHome);
-  if (!process.env.PHI_RELEASE_HOME) for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
+  if (!process.env.PHI_RELEASE_HOME) {
+    for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
+    if (setPiRetry()) log("Pi settings: network retry budget set");
+  }
   prune([dir, cur].filter(Boolean));
   if (!process.env.PHI_RELEASE_HOME) restartLive();
   log(`live -> ${sha} in ${((Date.now() - t0) / 1000).toFixed(0)} s (rollback: node scripts/release.mjs --rollback)`);
