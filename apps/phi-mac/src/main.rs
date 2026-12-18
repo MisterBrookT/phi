@@ -47,11 +47,11 @@ const TRAFFIC_LIGHTS: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(
 const MAC_APP_SCRIPT: &str = "document.addEventListener('DOMContentLoaded',()=>document.documentElement.classList.add('is-mac-app'));";
 
 /// The glass, as Otty's Glass Dark theme (`[window] material = "vibrancy-regular"`): the desktop blurred behind the whole
-/// window (NSVisualEffectView, under-window material), dimmed when Phi is not in front. The page draws its own tints on it.
+/// window (NSVisualEffectView, under-window material), kept live when Phi is not in front, as Otty does. The page draws its own tints on it.
 fn glass() -> WindowEffectsConfig {
     WindowEffectsConfig {
         effects: vec![Effect::UnderWindowBackground],
-        state: Some(EffectState::FollowsWindowActiveState),
+        state: Some(EffectState::Active),
         ..Default::default()
     }
 }
@@ -438,17 +438,15 @@ mod tests {
         assert!(MAC_APP_SCRIPT.starts_with("document.addEventListener('DOMContentLoaded'"));
     }
 
+    // brook 12-18: "glass stays when Phi isn't the front window" (as Otty).
     #[test]
-    fn the_window_is_glass_that_follows_focus() {
+    fn the_window_stays_glass_when_not_in_front() {
         let g = glass();
         assert!(matches!(
             g.effects.as_slice(),
             [Effect::UnderWindowBackground]
         ));
-        assert!(matches!(
-            g.state,
-            Some(EffectState::FollowsWindowActiveState)
-        ));
+        assert!(matches!(g.state, Some(EffectState::Active)));
     }
 
     #[test]
