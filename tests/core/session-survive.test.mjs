@@ -1,4 +1,4 @@
-// @area core @speed pr
+// @area tools @speed pr
 // brook 2026-12-18: "pi sessions must outlive the terminal app." Otty was force-quit and every pi died (terminal_lost,
 // write EIO), since each pi was a child of an Otty shell. Now every pi launchPi starts runs in tmux on Phi's own socket;
 // the Otty tab only attaches (new-session -A), so killing the terminal kills a client, never the pi.
@@ -19,14 +19,13 @@ test("a pi started in an Otty tab survives the terminal being killed: it lives i
   execFileSync("mkdir", ["-p", bin]);
   writeFileSync(join(bin, "pi"), `#!/bin/sh\necho $$ > ${pidFile}\nexec sleep 600\n`); chmodSync(join(bin, "pi"), 0o755);
   writeFileSync(join(bin, "tmux"), `#!/bin/sh\nexec ${tmux} "$@"\n`); chmodSync(join(bin, "tmux"), 0o755);
-  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: dir };
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, HOME: dir, TERM: "xterm-256color" };
   t.after(() => { try { execFileSync(tmux, ["-L", socket, "kill-server"], { stdio: "ignore" }); } catch {} rmSync(dir, { recursive: true, force: true }); });
   const calls = [];
   await launchPi(dir, "1", { hasOtty: true, window: async () => "w_1", spawn: async (c, a) => { calls.push([c, ...a]); }, name: "survivor", socket });
   const tabCommand = calls[0][calls[0].indexOf("--command") + 1];
-  // The fake terminal: `script` gives the tab's command a pty, as Otty does.
-  const args = process.platform === "darwin" ? ["-q", "/dev/null", "/bin/sh", "-c", tabCommand] : ["-qc", tabCommand, "/dev/null"];
-  const pty = spawn("script", args, { cwd: dir, env, stdio: "ignore" });
+  // The fake terminal: a pty running the tab's command, as Otty does (python's pty works on macOS and Linux alike).
+  const pty = spawn("python3", ["-c", "import pty,sys; pty.spawn(['/bin/sh','-c',sys.argv[1]])", tabCommand], { cwd: dir, env, stdio: "ignore" });
   assert.ok(await wait(() => existsSync(pidFile) && readFileSync(pidFile, "utf8").trim()), "the tab started pi");
   const piPid = Number(readFileSync(pidFile, "utf8"));
   process.kill(pty.pid, "SIGKILL");
