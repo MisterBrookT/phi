@@ -17,7 +17,11 @@ process.env.STATE_EVENTS = join(dir, "events");
 const { emit } = await import("../../../state/index.ts");
 emit("session", "S-sw", "started", { fields: { pid: process.pid, name: "switch-pi", cwd: "/tmp" } });
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
-const { pageFor, remoteAppHtml, remoteV2Html } = await import("../../../plugins/remote/web/build.ts");
+const build = await import("../../../plugins/remote/web/build.ts");
+const { pageFor } = build;
+// The hub serves each page with its build id and idle-reload script (hub/page-pick.ts, #79).
+const { withLocalBuild } = await import("../../../plugins/remote/hub/page-pick.ts");
+const remoteAppHtml = withLocalBuild(build.remoteAppHtml), remoteV2Html = withLocalBuild(build.remoteV2Html);
 
 const token = "s".repeat(32), browser = useBrowser();
 let hub, base;
