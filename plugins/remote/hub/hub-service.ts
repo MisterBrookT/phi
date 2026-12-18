@@ -3,7 +3,7 @@
 // loopback HTTP (PUT /agent/:id, GET /agent/:id/next); a hub restart is a 404 they answer with a fresh PUT.
 // Everything the session-hosted hub did lives here: hub plugins, New session, otty sync, push, the transports, cover, reopen.
 // The token, relay key and push keys are read from their files, never argv or env (they would show in `ps`).
-import { quietAsync, quietly, quietlyVoid } from "../../core/stale.ts";
+import { quiet, quietAsync, quietly, quietlyVoid } from "../../core/stale.ts";
 import { KEEP_DAYS, prune } from "../../../state/agents.ts";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
@@ -27,6 +27,8 @@ import { readRemoteToken, startRemoteHub, type RemoteHub } from "./remote-hub.ts
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "../../core/hub-paths.ts";
 import { enabledTransports, startTransports, type Transport } from "../transports/index.ts";
 import { startPrivacyCover } from "../mac/privacy-cover.ts";
+import { startNetEnv, startProxyWatch } from "./net-env.ts";
+import type { HubContext } from "../../core/hub-plugin.ts";
 
 /** Newest supervisor wins: stop the recorded older one (SIGTERM, then SIGKILL after 5 s) and record this pid. */
 export async function takeOverSupervisor(file: string, log: (l: string) => void, pid = process.pid, alive = (p: number) => { try { process.kill(p, 0); return true; } catch { return false; } }, kill = (p: number, sig: NodeJS.Signals) => { try { process.kill(p, sig); } catch {} }, isHub = (p: number) => { try { return /hub-service\.ts/.test(execFileSync("ps", ["-o", "command=", "-p", String(p)], { encoding: "utf8" })); } catch { return false; } }): Promise<number | undefined> {
@@ -119,6 +121,9 @@ export interface HubServiceOptions {
 	tmuxSocket?: string;
 	/** Test seam: wait this long before loading plugins (a slow worker start, as under heavy load or swap). */
 	loadDelayMs?: number;
+	/** mls net (net-env.ts): the script (default ~/.mlschedule or ~/.mlkit net.sh; false = keep the inherited env), how often
+	 *  to reread it, and the proxy watch period (false = off). */
+	net?: { script?: string | false; everyMs?: number; watchMs?: number | false };
 	log?: (line: string) => void;
 }
 
@@ -137,10 +142,14 @@ export async function startHubService(o: HubServiceOptions = {}) {
 		catch (e) { log(`hub plugin ${spec.name} failed to load: ${(e as Error)?.message ?? e}`); }
 	}
 	if (!o.plugins) await relayRules();
+	// Proxy env from mls net, before any session starts; the push for a dead proxy goes through the hub's notify.
+	const net = await startNetEnv({ script: o.net?.script, everyMs: o.net?.everyMs, log });
+	let hubCtx: HubContext | undefined;
+	plugins.push(ctx => { hubCtx = ctx; return {}; });
 	// The hub owns Phi's tmux server: started here, kept (exit-empty off), re-made by a cheap check if it is gone.
 	if (o.tmuxSocket) { markHubProcess(); await ensureTmuxServer(o.tmuxSocket).catch(e => log(`tmux server did not start: ${(e as Error)?.message ?? e}`)); }
 	const launch = async (cwd: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string; tmuxName?: string; env?: Record<string, string> }) => {
-		await launchPi(cwd, "1", { spawn: o.spawn, hasOtty: o.hasOtty, session, ...first, ...(o.tmuxSocket ? { socket: o.tmuxSocket } : {}) });
+		await launchPi(cwd, "1", { spawn: o.spawn, hasOtty: o.hasOtty, session, ...first, env: { ...net.sessionEnv(), ...first?.env }, ...(o.tmuxSocket ? { socket: o.tmuxSocket } : {}) });
 	};
 	const ensureTmux = async (socket: string) => { markHubProcess(); await ensureTmuxServer(socket); };
 	// A handoff: the old worker is still closing its port; retry for up to 3 s.
@@ -149,7 +158,8 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	await o.beforeListen?.();
 	const hub: RemoteHub = await listen();
 	log(`hub up on ${remoteHost}:${hub.port} plugins=${loaded.join(",")}`);
-	const stops: (() => void)[] = [];
+	const stops: (() => void)[] = [() => net.stop()];
+	if (o.net?.watchMs !== false) { const w = startProxyWatch({ proxy: () => process.env.HTTPS_PROXY || process.env.https_proxy, notify: m => hubCtx?.notify(m), onFail: () => void quiet(() => net.refresh()), everyMs: o.net?.watchMs, log }); stops.push(w.stop); }
 	const links = await startTransports(transports, { port: hub.port, token, log });
 	// The read-only MCP listener (mcp.ts): on only while its token file exists; its own port, /mcp only.
 	const mcpTokenFile = join(dir, "mcp-token");

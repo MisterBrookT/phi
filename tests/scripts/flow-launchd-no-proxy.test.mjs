@@ -19,6 +19,18 @@ test("launchd plists: no hard-coded proxy, env comes from mk net", () => {
 	}
 });
 
+// brook 2026-12-19 02:20: svkit started the hub with a hard-coded proxy port while mls net said another; every pi died when the
+// proxy dropped. No file in plugins/ or scripts/ names a local proxy port (127.0.0.1:78xx); the hub reads mls net (hub/net-env.ts).
+test("no local proxy port literal in plugins/ or scripts/", () => {
+	const bad = [];
+	for (const top of ["plugins", "scripts"]) for (const f of readdirSync(top, { recursive: true })) {
+		if (!/\.(m?[jt]s|sh|plist|json|toml)$/.test(f)) continue;
+		const s = readFileSync(`${top}/${f}`, "utf8");
+		if (/(127\.0\.0\.1|localhost):78\d\d\b/.test(s)) bad.push(`${top}/${f}`);
+	}
+	assert.deepEqual(bad, []);
+});
+
 test("launchd plists name .mlkit only inside the fallback line", () => {
 	for (const f of plists) {
 		const s = readFileSync(`scripts/${f}`, "utf8").replace(FALLBACK, "").split("\n").filter(l => !l.trim().startsWith("<!--"));
