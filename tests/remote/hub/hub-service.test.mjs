@@ -6,16 +6,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
-import { realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join, delimiter } from "node:path";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { startHubService, serviceEnv } from "../../../plugins/remote/hub/hub-service.ts";
 import registerRemote from "../../../plugins/remote/index.ts";
 import { piSession, say } from "../../helpers/pi-session.mjs";
 
 const token = "s".repeat(40);
+const tmuxBin = ["/opt/homebrew/bin/tmux", "/usr/bin/tmux", "/usr/local/bin/tmux"].find(existsSync);
 const freePort = async () => { const p = await startRemoteHub({ token, port: 0 }); const port = p.port; await p.close(); return port; };
 const tmp = async () => realpathSync(await mkdtemp(join(tmpdir(), "phi-hubsvc-")));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -42,6 +43,25 @@ test("the service gives phone-launched sessions a full PATH with otty and pi, wh
 	assert.equal(seen.length, 1);
 	assert.ok(seen[0].PATH.split(delimiter).includes("/opt/homebrew/bin"), "pi is found");
 	assert.match(seen[0].args.join(" "), /PHI_REMOTE_AUTOSTART=1 pi/);
+});
+
+// brook 2026-12-18 (#72 failed): only the hub starts Phi's tmux server, so no terminal app is responsible for it. It starts
+// it on boot, keeps it with no sessions (exit-empty off), and other Mac processes ask for it with POST /api/tmux.
+test("the hub starts and keeps its tmux server; POST /api/tmux ensures one for callers outside the hub", { skip: !tmuxBin && "tmux is not installed" }, async t => {
+	const dir = await tmp(), socket = `phi-hubtmux-${process.pid}`, other = `${socket}-b`;
+	const kill = s => { try { execFileSync(tmuxBin, ["-L", s, "kill-server"], { stdio: "ignore" }); } catch {} };
+	t.after(() => { kill(socket); kill(other); return rm(dir, { recursive: true, force: true, maxRetries: 5 }); });
+	const tokenPath = join(dir, "token"); await writeFile(tokenPath, token);
+	const port = await freePort();
+	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], tmuxSocket: socket });
+	t.after(() => svc.close());
+	const up = s => { try { execFileSync(tmuxBin, ["-L", s, "show-options", "-g", "exit-empty"], { stdio: "pipe" }); return true; } catch { return false; } };
+	assert.ok(up(socket), "the server runs with no sessions");
+	assert.match(execFileSync(tmuxBin, ["-L", socket, "show-options", "-g", "exit-empty"], { encoding: "utf8" }), /off/);
+	const post = body => fetch(`http://127.0.0.1:${port}/api/tmux`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
+	assert.equal((await post({ socket: "../x" })).status, 400);
+	assert.equal((await post({ socket: other })).status, 200);
+	assert.ok(up(other));
 });
 
 test("the token comes from its file, and the service hosts hub plugins; one crashing plugin never kills it", async t => {

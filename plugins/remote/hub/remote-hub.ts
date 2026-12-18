@@ -16,7 +16,7 @@ import { dirname, join } from "node:path";
 import { imageRef, maxImageBase64, remoteMessagesIn, type RemoteMedia, type RemoteMessage, type RemoteTool } from "../session/remote-state.ts";
 import { validSubscription, type PushSender } from "../push/remote-push.ts";
 import { remoteServiceWorker } from "../web/remote-sw.ts";
-import { launchableFolder, listFolders, pastSessions, resumableSession, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
+import { launchableFolder, listFolders, pastSessions, resumableSession, sessionFileById, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
 import { renderRemoteMarkdown } from "../session/remote-markdown.ts";
 import { checkRemotePath, listRemoteFiles, readEditable, createEditable, saveMarkdownImage, saveUpload, saveUploadChunk, saveEditable } from "../files/remote-files.ts";
 import { servePreview } from "../preview/core.ts";
@@ -195,7 +195,9 @@ export interface RemoteHubOptions {
   /** Where files sent from the phone composer are saved (default ~/.pi/agent/phi-remote/uploads). */
   uploadsDir?: string;
   /** Start a new Pi process with remote on in this already validated folder. */
-  launch?: (dir: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string }) => Promise<void>;
+  launch?: (dir: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string; tmuxName?: string; env?: Record<string, string> }) => Promise<void>;
+  /** Start (or keep) the tmux server on a socket from the hub process, so no terminal app owns it (POST /api/tmux). */
+  ensureTmux?: (socket: string) => Promise<void>;
   /** Access log file (tests); default ~/.phi/remote/access.log. */
   accessLog?: string;
   /** Phi home for phi.db (tests pass a temp dir); default $PHI_HOME or ~/.phi. */
@@ -466,12 +468,24 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       }
       // Reopen a saved session, like `pi -r` on the Mac. Live sessions are already in the list.
       if (req.method === "GET" && path === "/api/past") return send(res, 200, await pastSessions(options.sessionsDir, new Set(sessions.keys())));
+      // brook 12-18 (tmux-owner): also by session id, so the lead can move a live session into the hub's tmux server: same
+      // file and id; its name and parent (PI_SESSION_ID) are kept when given. Body: { path } or { id, name?, parent? }.
       if (req.method === "POST" && path === "/api/resume") {
         if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
-        const target = await resumableSession((await body(req))?.path, options.sessionsDir);
+        const b = await body(req);
+        const target = await resumableSession(typeof b?.id === "string" && /^[\w-]{1,100}$/.test(b.id) ? await sessionFileById(b.id, options.sessionsDir) : b?.path, options.sessionsDir);
         if (!target) return send(res, 400, { error: "choose a saved session" });
-        try { await options.launch(target.cwd, target.file); } catch (error) { return send(res, 500, { error: `Could not start Pi: ${error instanceof Error ? error.message : String(error)}` }); }
+        const name = typeof b?.name === "string" && /^[^\0\n]{1,80}$/.test(b.name) ? b.name : undefined, parent = typeof b?.parent === "string" && /^[\w-]{1,100}$/.test(b.parent) ? b.parent : undefined;
+        try { await (name || parent ? options.launch(target.cwd, target.file, { ...(name ? { tmuxName: name.replace(/[.:]/g, "_") } : {}), ...(parent ? { env: { PI_SESSION_ID: parent } } : {}) }) : options.launch(target.cwd, target.file)); } catch (error) { return send(res, 500, { error: `Could not start Pi: ${error instanceof Error ? error.message : String(error)}` }); }
         return send(res, 202, { started: true, path: target.cwd });
+      }
+      // Callers outside the hub (a pi in Otty, a Settings tab) never start Phi's tmux server: they ask here, then run `tmux -N`.
+      if (req.method === "POST" && path === "/api/tmux") {
+        if (!options.ensureTmux) return send(res, 404, { error: "tmux is unavailable" });
+        const socket = (await body(req))?.socket ?? "phi";
+        if (typeof socket !== "string" || !/^[\w-]{1,64}$/.test(socket)) return send(res, 400, { error: "bad socket" });
+        try { await options.ensureTmux(socket); } catch (error) { return send(res, 500, { error: `Could not start tmux: ${error instanceof Error ? error.message : String(error)}` }); }
+        return send(res, 200, { socket });
       }
       if (req.method === "GET" && path === "/api/clipboard") {
         // What an agent copied on the Mac (pbcopy), so brook can take it on the phone. Text only, capped.

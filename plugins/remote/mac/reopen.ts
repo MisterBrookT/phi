@@ -1,13 +1,13 @@
 // After a reboot Otty restores no Pi tabs. Once per boot, once the hub is up, reopen every session that was
 // registered at shutdown and has no Otty pane: one at a time, ~10 s apart, waiting while load is high.
-// Each open is `pi --session <abs jsonl>` in the session's own cwd (line 1 of its JSONL).
+// Each open is `pi --session <abs jsonl>` in the session's own cwd (line 1 of its JSONL), in the hub's tmux server.
 import { quietly } from "../../core/stale.ts";
 import { execFile } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
 import { autoLaunches, bootTimeMs, recordLaunch, registeredAtShutdown, runDir } from "../../core/launch-guard.ts";
-import { ottyBackgroundTab, ottyCli } from "../../core/launch.ts";
+import { launchPi, ottyCli } from "../../core/launch.ts";
 import { parseOttyPanes } from "./otty-reconcile.ts";
 
 export interface ReopenDeps {
@@ -27,7 +27,6 @@ export interface ReopenDeps {
 }
 
 const readJson = (f: string) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return undefined; } };
-const shQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
 export async function reopenAfterBoot(d: ReopenDeps): Promise<string[]> {
   const marker = join(d.dir, "reopened.json");
@@ -73,7 +72,8 @@ export function defaultReopenDeps(sessionsDir = join(homedir(), ".pi", "agent", 
       try { for (const sub of readdirSync(sessionsDir)) for (const f of readdirSync(join(sessionsDir, sub))) if (f.endsWith(`_${id}.jsonl`)) return join(sessionsDir, sub, f); } catch {}
       return undefined;
     },
-    open: async (cwd, jsonl) => { if (!existsSync(cwd)) throw new Error(`no cwd ${cwd}`); await ottyBackgroundTab(["--cwd", cwd, "--command", `pi --session ${shQuote(jsonl)}`]); },
+    // In the hub's tmux server (launchPi from the hub), viewed in a background Otty tab: never a pi owned by Otty.
+    open: async (cwd, jsonl) => { if (!existsSync(cwd)) throw new Error(`no cwd ${cwd}`); await launchPi(cwd, "1", { session: jsonl, focus: false }); },
     log: line => { try { mkdirSync(logDir, { recursive: true }); appendFileSync(join(logDir, "reopen.log"), line + "\n"); } catch {} },
   };
 }

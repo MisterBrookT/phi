@@ -5,7 +5,7 @@
 	"areas": {},
 	"skips": [
 		{
-			"test": "a pi started in an Otty tab survives the terminal being killed: it lives in tmux on the phi socket",
+			"test": "a pi the hub starts survives its Otty tab's whole process group being killed: the hub owns the tmux server, the tab only attaches",
 			"file": "tests/core/flow-session-survive.test.mjs",
 			"reason": "needs a real tmux; skipped only where tmux is not installed (CI runners without it)"
 		},

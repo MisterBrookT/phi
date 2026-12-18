@@ -4,7 +4,7 @@
 // (~/.phi/term.sock, mode 0600); the hub (term-proxy.ts) is the one door, behind its token / passkey / relay login.
 // It exits when its code changed and no tab is open, or when idle with no tab for PHI_TERM_IDLE_MS (default 30 min);
 // it checks its hub is alive every PHI_TERM_ORPHAN_MS (default 1 s).
-import { PHI_TMUX } from "../../core/launch.ts";
+import { OLD_PHI_TMUX, PHI_TMUX } from "../../core/launch.ts";
 import { quietly, quietlyVoid } from "../../core/stale.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -112,7 +112,7 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 		const chain: number[] = []; for (let p = s.pid ? all.get(s.pid) : undefined; p && chain.length < 30; p = all.get(p.ppid)) chain.push(p.pid);
 		if (chain.some(pid => all.get(pid)?.comm === "tmux")) {
 			// Phi's own tmux server first (launchPi starts every pi there), then brook's default one.
-			for (const sock of [PHI_TMUX, undefined]) {
+			for (const sock of [PHI_TMUX, OLD_PHI_TMUX, undefined]) {
 				const args = [...(sock ? ["-L", sock] : []), "list-panes", "-a", "-F", "#{pane_pid} #{session_name}"];
 				const panes = await new Promise<string>(ok => execFile("tmux", args, { encoding: "utf8" }, quietly((_e: unknown, out: string) => ok(out ?? ""))));
 				for (const line of panes.split("\n")) { const [pid, name] = line.split(" "); if (name && chain.includes(Number(pid))) return createTab({ cwd: s.cwd ?? undefined, cmd: `tmux ${sock ? `-L ${sock} ` : ""}attach -t ${JSON.stringify(name)}` }); }

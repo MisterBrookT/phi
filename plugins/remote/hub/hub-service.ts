@@ -14,7 +14,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { HubJob, HubPlugin, HubPluginInstance, RelayRule } from "../../core/hub-plugin.ts";
 import { pluginFiles } from "../../core/installed.ts";
 import { recordRegistered } from "../../core/launch-guard.ts";
-import { launchPi, type Spawner } from "../../core/launch.ts";
+import { ensureTmuxServer, launchPi, markHubProcess, PHI_TMUX, type Spawner } from "../../core/launch.ts";
 import { defaultDeps as ottyDefaultDeps } from "../mac/otty-sync.ts";
 import { defaultReopenDeps, reopenAfterBoot } from "../mac/reopen.ts";
 import { hubCodeVersion, superviseHub } from "./hub-handoff.ts";
@@ -113,6 +113,9 @@ export interface HubServiceOptions {
 	beforeListen?: () => Promise<void>;
 	/** The MCP listener's port (default PHI_MCP_PORT or 8790); false = off. It runs only while ~/.pi/agent/phi-remote/mcp-token exists. */
 	mcpPort?: number | false;
+	/** Keep Phi's tmux server up from this process (brook 12-18: a server a terminal app started died with the app). Only the
+	 *  real hub passes it (PHI_TMUX); tests pass their own socket or leave it off. */
+	tmuxSocket?: string;
 	/** Test seam: wait this long before loading plugins (a slow worker start, as under heavy load or swap). */
 	loadDelayMs?: number;
 	log?: (line: string) => void;
@@ -133,11 +136,14 @@ export async function startHubService(o: HubServiceOptions = {}) {
 		catch (e) { log(`hub plugin ${spec.name} failed to load: ${(e as Error)?.message ?? e}`); }
 	}
 	if (!o.plugins) await relayRules();
-	const launch = async (cwd: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string }) => {
-		await launchPi(cwd, "1", { spawn: o.spawn, hasOtty: o.hasOtty, session, ...first });
+	// The hub owns Phi's tmux server: started here, kept (exit-empty off), re-made by a cheap check if it is gone.
+	if (o.tmuxSocket) { markHubProcess(); await ensureTmuxServer(o.tmuxSocket).catch(e => log(`tmux server did not start: ${(e as Error)?.message ?? e}`)); }
+	const launch = async (cwd: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string; tmuxName?: string; env?: Record<string, string> }) => {
+		await launchPi(cwd, "1", { spawn: o.spawn, hasOtty: o.hasOtty, session, ...first, ...(o.tmuxSocket ? { socket: o.tmuxSocket } : {}) });
 	};
+	const ensureTmux = async (socket: string) => { markHubProcess(); await ensureTmuxServer(socket); };
 	// A handoff: the old worker is still closing its port; retry for up to 3 s.
-	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: phiHome(), launch, plugins, transports, onRegistered: ids => recordRegistered(ids), push: createPushSender(join(dir, "push.json")),
+	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: phiHome(), launch, ensureTmux, plugins, transports, onRegistered: ids => recordRegistered(ids), push: createPushSender(join(dir, "push.json")),
 		...(o.ottySync === false ? {} : { ottySync: (p: number) => ottyDefaultDeps(p) }) }); } catch (e) { if ((e as any)?.code !== "EADDRINUSE" || i >= 60) throw e; await new Promise(r => setTimeout(r, 50)); } } };
 	await o.beforeListen?.();
 	const hub: RemoteHub = await listen();
@@ -150,6 +156,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	if (mcp) log(`mcp on ${remoteHost}:${mcp.port}`);
 	log(`transports: ${transports.map(t => t.name).join(", ") || "none"}`);
 	if (o.jobs !== false) for (const job of jobs) try { stops.push(job(log)); } catch (e) { log(`hub job failed to start: ${(e as Error)?.message ?? e}`); }
+	if (o.tmuxSocket) { const sock = o.tmuxSocket, t = setInterval(quietly(() => void ensureTmuxServer(sock).catch(() => {})), 60_000); t.unref?.(); stops.push(() => clearInterval(t)); }
 	if (o.eventCap !== false) stops.push(startEventCap(log));
 	if (o.cover !== false) stops.push(startPrivacyCover(log));
 	if (o.reopen !== false) { const t = setTimeout(quietly(() => void reopenAfterBoot(defaultReopenDeps()).catch(() => {})), 20_000); t.unref?.(); stops.push(() => clearTimeout(t)); }
@@ -207,7 +214,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === (() => { try { return 
 		let svc: Awaited<ReturnType<typeof startHubService>> | undefined;
 		const stop = () => void quietAsync(async () => { await svc?.close(); }).finally(() => process.exit(0));
 		process.on("SIGTERM", stop); process.on("SIGINT", stop); process.on("disconnect", quietly(stop));
-		const run = async (options: HubServiceOptions, beforeListen?: () => Promise<void>) => { svc = await startHubService({ port, ...options, watchCode: false, beforeListen }); await svc.linked(); process.send!({ type: "up" }); };
+		const run = async (options: HubServiceOptions, beforeListen?: () => Promise<void>) => { svc = await startHubService({ port, tmuxSocket: PHI_TMUX, ...options, watchCode: false, beforeListen }); await svc.linked(); process.send!({ type: "up" }); };
 		process.on("message", quietlyVoid(async (m: any) => {
 			try {
 				if (m?.type === "start" && !m.handoff) await run(m.options);
