@@ -5,11 +5,12 @@ import { type OttyTheme, themeFiles } from "../../themes/index.ts";
 // variables; the table is docs/themes.md. Any .ottytheme renders: a missing key comes from DEFAULTS below (one table,
 // per meta.mode). <html data-theme="<file name>"> picks one (core/js/18-theme-links.ts); Auto sets it from the system.
 //
-// Window material: Otty's glass / vibrancy blurs the desktop behind the window. A web page has nothing behind it, so a
-// material window is painted with its tint at full opacity (no backdrop-filter): the first of [window].background,
-// [mac].color, [sidebar].background that is a colour. A translucent sidebar / details-panel background in such a window is
-// part of that same veil, so they paint the window surface too: glass themes read as one surface, no divider when their
-// border-right is none. Opaque panel colours (paper, nord) keep their own colour.
+// Window material: Otty's glass / vibrancy blurs the desktop behind the window. A browser tab has nothing behind it, so
+// there a material window is painted with its tint at full opacity (no backdrop-filter): the first of [window].background,
+// [mac].color, [sidebar].background that is a colour; a translucent sidebar / details-panel background is part of that
+// same veil, so glass themes read as one surface, no divider when their border-right is none. Opaque panel colours (paper,
+// nord) keep their own colour. The Mac app does have the desktop behind it (<html class="is-mac-app">): there the sidebar
+// and inspector paint [sidebar].background as written, translucent (--mac-side-tint), as Otty does (one key, both panels).
 export const AUTO_LIGHT = "glass-light", AUTO_DARK = "glass-dark";
 
 type Mode = "light" | "dark";
@@ -94,8 +95,8 @@ const tabVars = ({ d }: Ctx, s: S, text: RGBA) => ({
 });
 // [mac-app] (phi's own section): the Mac app's glass look (docs/mac-app.md). The window is see-through (vibrancy), side panels
 // get a faint tint over it, and the chat is a floating card. Used only under <html class="is-mac-app"> on wide screens.
-const macVars = (m: Record<string, unknown>) => ({
-	"--mac-side-tint": str(m["side-tint"], "transparent"), "--mac-card-radius": px(m["card-radius"] ?? 12),
+const macVars = (m: Record<string, unknown>, sideBg: unknown) => ({
+	"--mac-side-tint": colour(sideBg) ? String(sideBg) : "transparent", "--mac-card-radius": px(m["card-radius"] ?? 12),
 	"--mac-card-shadow": str(m["card-shadow"], "0 2px 12px rgba(0,0,0,0.12)"), "--mac-card-margin": px(m["card-margin"] ?? 8),
 	// Otty's measured sidebar and inspector (docs/mac-app.md "Mac look").
 	"--otty-side-w": px(m["sidebar-width"] ?? 187), "--otty-insp-w": px(m["details-width"] ?? 188), "--otty-font": px(m["font-size"] ?? 13),
@@ -140,7 +141,7 @@ export function themeVars(t: OttyTheme): Record<string, string> {
 		"--line": str(t.divider?.color, `color-mix(in srgb,${hex(text)} 10%,transparent)`), "--bg": hex(bg),
 		"--panel-background": hex(over(colour(s.panel.background) ?? rgba(d("panel-background"))!, surface)), "--panel-surface": hex(over(colour(s.panel.surface) ?? bg, surface)),
 		"--panel-border": str(s.panel.border, d("panel-border")), "--token-radius": px(s.tok.radius ?? Number(d("radius"))), "--token-shadow": str(s.tok.shadow, "none"),
-		...tabVars(c, s, text), ...boxVars(s, card), ...macVars((t["mac-app"] ?? {}) as Record<string, unknown>),
+		...tabVars(c, s, text), ...boxVars(s, card), ...macVars((t["mac-app"] ?? {}) as Record<string, unknown>, s.side.background),
 		"--font-ui-list": fontList(s.tok["font-ui"], d("font-ui"), "sans-serif"), "--font-mono-list": fontList(s.tok["font-mono"], d("font-mono"), "monospace"), "--font-math-list": d("font-math"),
 		// token.font-size is not mapped: Otty's own config font-size overrides it, and the page has one size (14, Settings).
 		"--font-size": `${d("font-size")}px`, "--reader-min-size": d("reader-min-size"), // the reader's long-form floor (#120)
