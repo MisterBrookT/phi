@@ -1,7 +1,9 @@
-// Mac controls brook turns on by hand from the phone (Settings or a shortcut), never automatically:
+// Mac controls brook sets from the phone (Settings or a shortcut); only autoAwake acts on its own (it follows the sessions):
 // - cover: the privacy cover over the Mac's displays (privacy-cover.swift reads phi.db kv "mac-controls"; real Mac input turns it off).
 // brook 11-20: code-written, so it lives in ~/.phi/phi.db kv "mac-controls" (was mac-controls.json). `home` = the Phi home.
 // - awake: keep the Mac from idle sleep while on (a caffeinate the hub owns). Default off.
+// - autoAwake (brook 12-18, Otty's prevent-sleep): hold the same caffeinate only while any session is working; release when none is.
+// - notify: which agent events push to the phone (Otty's per-event toggles): working (a turn starts), done (a turn ends), ask (a question).
 import { quietly } from "../../core/stale.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { kvGet, kvSet } from "../../core/phidb.ts";
@@ -9,14 +11,19 @@ import { join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
 import type { HubPlugin } from "../../core/hub-plugin.ts";
 
-export interface MacControls { cover: boolean; awake: boolean }
+export interface NotifyEvents { working: boolean; done: boolean; ask: boolean }
+export interface MacControls { cover: boolean; awake: boolean; autoAwake: boolean; notify: NotifyEvents }
+const notifyDefaults: NotifyEvents = { working: false, done: true, ask: true };
 export const controlsPath = () => phiHome();
 
 export function readControls(file = controlsPath()): MacControls {
-	const j = kvGet<any>("mac-controls", {}, file) ?? {}; return { cover: j.cover === true, awake: j.awake === true };
+	const j = kvGet<any>("mac-controls", {}, file) ?? {}; const n = j.notify ?? {};
+	return { cover: j.cover === true, awake: j.awake === true, autoAwake: j.autoAwake === true,
+		notify: Object.fromEntries(Object.entries(notifyDefaults).map(([k, d]) => [k, typeof n[k] === "boolean" ? n[k] : d])) as unknown as NotifyEvents };
 }
-export function writeControls(patch: Partial<MacControls>, file = controlsPath()): MacControls {
-	const next = { ...readControls(file), ...patch };
+export type ControlsPatch = Partial<Omit<MacControls, "notify">> & { notify?: Partial<NotifyEvents> };
+export function writeControls(patch: ControlsPatch, file = controlsPath()): MacControls {
+	const now = readControls(file), next = { ...now, ...patch, notify: { ...now.notify, ...patch.notify } };
 	kvSet("mac-controls", next, file);
 	return next;
 }
@@ -31,23 +38,27 @@ const realCaffeinate: Caffeinate = () => {
 
 export const macControlsRelayAllowed = (path: string, method: string) => path === "/api/mac" && (method === "GET" || method === "POST");
 
-/** Phone: GET /api/mac reads, POST /api/mac {cover?, awake?} sets. */
-export const macControlsHub = (opts: { file?: string; caffeinate?: Caffeinate } = {}): HubPlugin => () => {
+/** Phone: GET /api/mac reads, POST /api/mac {cover?, awake?, autoAwake?, notify?: {working?, done?, ask?}} sets. */
+export const macControlsHub = (opts: { file?: string; caffeinate?: Caffeinate; followMs?: number } = {}): HubPlugin => ctx => {
 	const file = opts.file ?? controlsPath(), start = opts.caffeinate ?? realCaffeinate;
 	let held: { kill(): void } | undefined;
-	const apply = (c: MacControls) => { if (c.awake && !held) held = start(); else if (!c.awake && held) { held.kill(); held = undefined; } return c; };
+	const working = () => { try { return ctx?.liveSessions?.().some(s => s.busy) === true; } catch { return false; } };
+	const apply = (c: MacControls) => { const want = c.awake || (c.autoAwake && working()); if (want && !held) held = start(); else if (!want && held) { held.kill(); held = undefined; } return c; };
 	apply(readControls(file));
-	// /awake and /cover in any Pi write the db directly; follow it so caffeinate starts or stops within 2 s.
-	const follow = setInterval(quietly(() => apply(readControls(file))), 2000); follow.unref?.();
+	// /awake and /cover in any Pi write the db directly, and sessions start and stop working: follow both within 2 s.
+	const follow = setInterval(quietly(() => apply(readControls(file))), opts.followMs ?? 2000); follow.unref?.();
 	return {
 		route(method, path, body) {
 			if (path !== "/api/mac") return undefined;
 			if (method === "GET") return { status: 200, body: apply(readControls(file)) };
 			if (method !== "POST") return undefined;
 			return (async () => {
-				const b = await body(), patch: Partial<MacControls> = {};
+				const b = await body(), patch: ControlsPatch = {};
 				if (typeof b?.cover === "boolean") patch.cover = b.cover;
 				if (typeof b?.awake === "boolean") patch.awake = b.awake;
+				if (typeof b?.autoAwake === "boolean") patch.autoAwake = b.autoAwake;
+				const n: Partial<NotifyEvents> = Object.fromEntries(Object.keys(notifyDefaults).filter(k => typeof b?.notify?.[k] === "boolean").map(k => [k, b.notify[k]]));
+				if (Object.keys(n).length) patch.notify = n;
 				return { status: 200, body: apply(writeControls(patch, file)) };
 			})();
 		},
@@ -56,7 +67,7 @@ export const macControlsHub = (opts: { file?: string; caffeinate?: Caffeinate } 
 };
 
 /** `/awake [on|off]`, `/cover [on|off|toggle]`: no arg toggles. Returns the line to print, or an error. */
-export function macCommand(key: keyof MacControls, arg: string, file = controlsPath()): { ok: boolean; text: string } {
+export function macCommand(key: "cover" | "awake", arg: string, file = controlsPath()): { ok: boolean; text: string } {
 	const a = arg.trim().toLowerCase(), label = key === "awake" ? "Keep awake" : "Mac cover";
 	if (a && !["on", "off", "toggle", "status"].includes(a)) return { ok: false, text: `Usage: /${key} [on|off|toggle|status]` };
 	const now = readControls(file);

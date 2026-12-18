@@ -27,6 +27,8 @@ import { remoteIconPng, remoteIconSvg, remoteManifest } from "../web/remote-web.
 import { pageHtml, localBuild } from "./page-pick.ts"; import { autoThemes } from "../web/themes/theme-hub.ts";
 import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly, quietlyVoid } from "../../core/stale.ts";
 import { withWorking, workingPart } from "../../core/screen-state.ts";
+import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
+import { phiHome } from "../../core/phi-home.ts";
 import { ottySyncTick, type OttySyncDeps } from "../mac/otty-sync.ts";
 import type { OttyPiPane, PaneState } from "../mac/otty-reconcile.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
@@ -231,6 +233,15 @@ function readMacIdleMs(): number {
 export { multiQuestions };
 const previewOf = (m: RemoteMessage | undefined) => m?.role === "system" && m.background ? `Job ${m.background.id}: ${m.background.state}` : m?.text.slice(0, 140) ?? "";
 
+/** The agent events a session change raises, each gated by its toggle (Settings > Notifications, phi.db kv "mac-controls" notify). */
+function agentEvents(old: Registered, next: Registered, on: NotifyEvents) {
+  const out: { title: string; body: string; session: string; tag: string }[] = [], say = (body: string, tag: string) => out.push({ title: next.name, body, session: next.id, tag: `${tag}-${next.id}` });
+  if (on.working && !old.busy && next.busy) say("Pi is working", "turn");
+  if (on.ask && next.question && next.question.id !== old.question?.id) say("Pi has a question", "ask");
+  if (on.done && old.busy && !next.busy && !next.waiting) say("Pi finished", "turn");
+  return out;
+}
+
 export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteHub> {
   const { token, push } = options; const links = pageRoutes(); // frame check, web tabs, file tabs (page-routes.ts)
   // Notify the phone when a session finishes a turn, i.e. Pi is waiting for Brook. Background jobs
@@ -242,8 +253,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     if ((options.macIdleMs ?? readMacIdleMs)() < macAwayMs) return;
     // Like chat apps: no notification on a phone that has Phi open on screen right now.
     // Idle but background work still running: Pi resumes by itself, so Brook is not needed yet.
-    if (next.question && next.question.id !== old.question?.id) notifyPhones({ title: next.name, body: "Pi has a question", session: next.id, tag: `ask-${next.id}` });
-    if (old.busy && !next.busy && !next.waiting) notifyPhones({ title: next.name, body: "Pi finished", session: next.id, tag: `turn-${next.id}` });
+    for (const n of agentEvents(old, next, readControls(options.phiHome ?? phiHome()).notify)) notifyPhones(n);
   };
   // A phone that switches apps may be suspended before its "hidden" report arrives, so a "visible"
   // report is only trusted until it expires. A push held back for an on-screen phone is sent then if

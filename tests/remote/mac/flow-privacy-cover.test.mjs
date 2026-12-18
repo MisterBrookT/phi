@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base only the shape assertions widened for the new autoAwake / notify fields; behavior is unchanged
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from "node:fs";
@@ -32,18 +33,18 @@ test("privacy cover is manual only: shown from the cover toggle, never from phon
 
 test("mac controls: default off, saved, keep-awake starts and stops one caffeinate", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "mac-")), "mac-controls.json");
-  assert.deepEqual(readControls(file), { cover: false, awake: false }, "both off by default");
+  assert.deepEqual({ ...readControls(file), notify: undefined, autoAwake: undefined }, { cover: false, awake: false, notify: undefined, autoAwake: undefined }, "both off by default");
   let live = 0, started = 0;
   const caffeinate = () => { live++; started++; return { kill: () => { live--; } }; };
   const inst = macControlsHub({ file, caffeinate })({});
   assert.equal(live, 0, "keep-awake is off by default");
-  const post = async b => (await inst.route("POST", "/api/mac", async () => b)).body;
+  const post = async b => { const { cover, awake } = (await inst.route("POST", "/api/mac", async () => b)).body; return { cover, awake }; };
   assert.deepEqual(await post({ awake: true }), { cover: false, awake: true });
   await post({ awake: true });
   assert.equal(started, 1, "one caffeinate");
   assert.deepEqual(await post({ cover: true, awake: false }), { cover: true, awake: false });
   assert.equal(live, 0);
-  assert.deepEqual(readControls(file), { cover: true, awake: false });
+  assert.deepEqual([readControls(file).cover, readControls(file).awake], [true, false]);
   assert.equal((await post({ cover: "yes" })).cover, true, "only booleans count");
   inst.close();
   assert.ok(macControlsRelayAllowed("/api/mac", "POST") && macControlsRelayAllowed("/api/mac", "GET"));
@@ -107,7 +108,7 @@ test("/awake and /cover: on, off, no arg toggles, status prints; same file as Se
   assert.equal(macCommand("cover", "toggle", file).text, "Mac cover off");
   assert.equal(macCommand("awake", "on", file).text, "Keep awake on");
   assert.equal(macCommand("awake", "status", file).text, "Keep awake on");
-  assert.deepEqual(readControls(file), { cover: false, awake: true });
+  assert.deepEqual([readControls(file).cover, readControls(file).awake], [false, true]);
   assert.equal(macCommand("awake", "maybe", file).ok, false);
 });
 
