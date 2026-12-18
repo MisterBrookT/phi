@@ -1,6 +1,6 @@
 // @area ui-phone @speed pr
 // brook 2026-12-13 (inspector PR 3, Otty-like): "Config inspector.tabs: a list of {name, icon, sections}. Default Info
-// (info, helpers, cron, todo, foryou) and Files (files). Unknown section keys are ignored on the page. A new base section
+// (info, helpers, cron, todo; 4u adds foryou, 12-18) and Files (files). Unknown section keys are ignored on the page. A new base section
 // info: Working Directory with Copy Path, Reveal in Finder, Open in VS Code (hidden on the phone); Pi: Context and Session
 // cost, Copy Session ID. The picker lists the configured tabs with their icons; the first tab is the default."
 import test from "node:test";

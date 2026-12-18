@@ -33,7 +33,24 @@ export interface PhiConfig {
 const home = phiHome;
 export const configPath = (h = home()) => join(h, "config.json");
 /** The base defaults file with every installed config part's defaults and model roles merged in. */
-const ALL_DEFAULTS = installedConfig.reduce((d, p) => merge(d, { ...p.defaults, models: p.roles ?? {} }), DEFAULTS as unknown);
+const ALL_DEFAULTS = installedConfig.reduce((d, p) => {
+	const { inspector, ...rest } = (p.defaults ?? {}) as { inspector?: { tabs?: InspectorTab[] } };
+	const out = merge(d, { ...rest, models: p.roles ?? {} }) as { inspector: { tabs: InspectorTab[] } };
+	out.inspector.tabs = addInspectorTabs(out.inspector.tabs, inspector?.tabs ?? []);
+	return out;
+}, DEFAULTS as unknown);
+/** brook 12-18 (inspector split): a plugin's defaults add only its own inspector parts, never repeat the base tabs. A tab
+ * named like an existing one appends its sections there (4u adds `foryou` to Info); a new name adds a tab at the end
+ * (4u's Feed). config.json inspector.tabs, when set, replaces the whole list (Settings > Inspector saves it). */
+export function addInspectorTabs(base: InspectorTab[], add: InspectorTab[]): InspectorTab[] {
+	const out = structuredClone(base);
+	for (const t of add) {
+		const same = out.find(x => x.name === t.name);
+		if (same) same.sections.push(...t.sections.filter(k => !same.sections.includes(k)));
+		else out.push(structuredClone(t));
+	}
+	return out;
+}
 /** The defaults, as typed config (a copy). */
 export const configDefaults = (): PhiConfig => structuredClone(ALL_DEFAULTS) as PhiConfig;
 /** A section a plugin's config part added (a top-level key or a knob), typed by that plugin. */
