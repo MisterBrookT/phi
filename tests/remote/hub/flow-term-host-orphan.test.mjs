@@ -1,5 +1,5 @@
 // @area relay/pins @speed commit
-// @passes-on-base a speed change: the rule held before, the test now waits 50 ms per hub check instead of 1 s
+// @passes-on-base the rule held before; this change only sets PHI_TERM_ORPHAN_GRACE_MS=0 so the new 2-min hub-return wait (tested in flow-term-host-hub-restart) stays out of it
 // lead 2026-12-11: "20 term-host.ts processes from your tests are still running ... Make term-host exit when its parent
 // hub goes away, and add a test that checks no term-host is left after a hub test."
 // brook 2026-12-15 (code audit item 7): the host checks its hub every PHI_TERM_ORPHAN_MS; 50 ms here instead of 1 s.
