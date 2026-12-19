@@ -445,7 +445,10 @@ mod tests {
     fn the_window_is_liquid_glass_like_otty() {
         let g = glass();
         assert!(matches!(g.effects.as_slice(), [Effect::LiquidGlassRegular]));
-        assert!(g.color.is_none(), "no tint: the wallpaper colour shows, as in Otty");
+        assert!(
+            g.color.is_none(),
+            "no tint: the wallpaper colour shows, as in Otty"
+        );
     }
 
     #[test]
