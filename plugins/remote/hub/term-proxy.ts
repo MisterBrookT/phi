@@ -14,7 +14,7 @@ import { fileURLToPath } from "node:url";
 export const termSocketPath = (home = phiHome()) => join(home, "term.sock");
 const hostFile = fileURLToPath(new URL("./term-host.ts", import.meta.url));
 /** Relay rule: what the phone may ask through the encrypted relay. */
-export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\/(tabs|meta|home|ui|open|open-session)$/.test(path) && (method === "GET" || method === "POST")
+export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\/(tabs|meta|home|ui|open|open-session|upload)$/.test(path) && (method === "GET" || method === "POST")
 	|| /^\/api\/term\/tabs\/\d+(\/(info|git|files|close))?$/.test(path) && (method === "GET" || method === "POST");
 
 const alive = (socket: string) => new Promise<boolean>(ok => { const s = connect(socket); s.once("connect", quietly(() => { s.destroy(); ok(true); })); s.once("error", quietly(() => ok(false))); });

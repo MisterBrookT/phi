@@ -435,7 +435,9 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         req.on("close", quietly(() => phones.delete(res)));
         return;
       }
-      if (req.method === "GET" && path === "/api/sessions") return send(res, 200, summary()); if (path.startsWith("/api/term/")) return await term.route(req, res, path);
+      if (req.method === "GET" && path === "/api/sessions") return send(res, 200, summary()); // An image pasted into a terminal tab (the new page): saved like the chat page's large files; the page pastes its path.
+      if (req.method === "POST" && path === "/api/term/upload") { const { status, ...result } = saveUploadChunk(await body(req), options.uploadsDir ?? remoteUploadsDir); return send(res, status, result); }
+      if (path.startsWith("/api/term/")) return await term.route(req, res, path);
       if (req.method === "GET" && path === "/api/extras") return send(res, 200, extras()); if (req.method === "GET" && path === "/api/theme") return send(res, 200, autoThemes());
       for (const p of hubPlugins) {
         const r = await p.route?.(req.method ?? "GET", path, () => body(req));
