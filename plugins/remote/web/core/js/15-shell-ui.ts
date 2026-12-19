@@ -1,24 +1,7 @@
 // Phone page script, verbatim, in page order (split, brook 11-10).
-export default String.raw`  // One switch: tap to turn notifications on (subscribes, sends a test), tap again to turn them off on this device.
-  const show=on=>{btn.disabled=false;btn.setAttribute("role","switch");btn.setAttribute("aria-checked",String(on));btn.classList.add("notify-switch");btn.innerHTML='Notifications<span class="sw" aria-hidden="true"></span>'};
-  show(false);
-  const ready=async()=>{const sub=await reg.pushManager?.getSubscription();if(sub&&Notification.permission==="granted"){show(true);try{await api("/api/push",{method:"POST",body:JSON.stringify({subscription:sub.toJSON()})})}catch{}}};
-  if(!("PushManager" in window)){btn.textContent=standalone?"Notifications need iOS 16.4 or later":"Notifications: add phi to the Home Screen first";btn.disabled=true;return}
-  void ready();
-  // Tell the Mac when Phi is on screen, so it does not notify this phone while you are reading.
-  let endpoint="";const presence=async()=>{endpoint||=(await reg.pushManager.getSubscription())?.endpoint||"";if(!endpoint||!token)return;
-    const visible=document.visibilityState==="visible";try{await api("/api/push",{method:"POST",body:JSON.stringify({presence:visible?"visible":"hidden",endpoint})})}catch{}};
-  document.addEventListener("visibilitychange",()=>void presence());
-  // Coming back to the page: the direct event stream may have missed updates while iOS froze it, so fetch the shown session now.
-  /* Back on screen: keep the last page drawn and reconnect underneath; a dropped stream is reopened, then the hub's state replaces the stale one. */document.addEventListener("visibilitychange",()=>{if(document.hidden)return;phiTrace('Wake');/* GuardFresh (brook 11-27, spec/PhoneSync.tla Wake): reopen a stream not proven live (dead, or quiet past the watchdog), and always read the shown session fresh, aborting any read in flight, paired or not. */if(token&&(!liveOk||events?.readyState===2||Date.now()-streamHeard>quietMs()))connect();else if(active)void sync(active,false,false,true)});setInterval(()=>{if(document.visibilityState==="visible")void presence()},10000);void presence();
-  btn.onclick=async()=>{const on=btn.getAttribute("aria-checked")==="true";btn.disabled=true;
-    if(on){try{const sub=await reg.pushManager.getSubscription();if(sub){await api("/api/push",{method:"POST",body:JSON.stringify({unsubscribe:sub.endpoint})}).catch(()=>{});await sub.unsubscribe()}endpoint="";show(false)}catch(e){show(true);btn.title="Could not turn off: "+(e.message||e)}return}
-    try{if(await Notification.requestPermission()!=="granted"){show(false);btn.innerHTML='Notifications<small>Blocked in iOS Settings</small>';return}
-    const {publicKey}=await api("/api/push");const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(publicKey)});
-    await api("/api/push",{method:"POST",body:JSON.stringify({subscription:sub.toJSON(),test:true})});endpoint=sub.endpoint;show(true)}catch(e){show(false);btn.title="Could not turn on: "+(e.message||e)}}}
+export default String.raw`/* Back on screen: keep the last page drawn and reconnect underneath; a dropped stream is reopened, then the hub's state replaces the stale one. */document.addEventListener("visibilitychange",()=>{if(document.hidden)return;phiTrace('Wake');/* GuardFresh (brook 11-27, spec/PhoneSync.tla Wake): reopen a stream not proven live (dead, or quiet past the watchdog), and always read the shown session fresh, aborting any read in flight, paired or not. */if(token&&(!liveOk||events?.readyState===2||Date.now()-streamHeard>quietMs()))connect();else if(active)void sync(active,false,false,true)});
 navigator.serviceWorker?.addEventListener("message",e=>{if(e.data?.phiOpenView)return hooks.run('openView',e.data.phiOpenView);const id=e.data?.phiOpenSession;if(id)void open(id)});
 {const v=new URLSearchParams(location.search).get("view");if(v){history.replaceState(null,"",location.pathname+location.hash);setTimeout(()=>hooks.run('openView',v),800)}}{const q=new URLSearchParams(location.search).get("session");if(q){active=q;localStorage.phiRemoteSession=q;history.replaceState(null,"",location.pathname+location.hash)}}
-setTimeout(()=>void setupNotify(),0);
 function setDrawer(open){if(open){setFiles(false);soon(()=>{const l=document.querySelector('aside.list');if(document.body.classList.contains('open')&&!l.contains(document.activeElement)&&(kbd||hardwareKeyboard()))focusIn(l,'.row-wrap.on [data-id]')})}document.body.classList.toggle('open',open);$('menu')?.setAttribute('aria-expanded',String(open))}
 $('shade').onclick=()=>{setDrawer(false);setFiles(false)};
 // Esc steps back one layer at a time: stop typing, then close the top menu, sheet, file or panel.

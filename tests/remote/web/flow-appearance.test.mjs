@@ -21,7 +21,7 @@ test("composer is a two-row dock and appearance is the sidebar's top icon", () =
   assert.match(remoteAppHtml, /<div class="list-head"[^>]*><button type="button" class="head-btn" id="appearanceButton"[^>]*aria-label="Settings"[^>]*><svg/, "Settings is the sidebar's top icon");
   const list = remoteAppHtml.match(/<aside class="list">[\s\S]*?<div id="deviceSettings"/)[0];
   assert.doesNotMatch(list, />Settings</, "no visible Settings label");
-  assert.doesNotMatch(list, /id="notify"/, "device actions live in Settings, not the session list");
+  assert.doesNotMatch(list, /id="pushRow"/, "device actions live in Settings, not the session list");
   assert.doesNotMatch(remoteAppHtml.match(/function renderList[^\n]*/)[0], /class="dot/, "sessions have no status dots");
   assert.doesNotMatch(remoteAppHtml.match(/const fileIcons=[^;]*;/)[0], /[\u{1F300}-\u{1FAFF}]/u, "file icons are drawn, not emoji");
 });
@@ -50,10 +50,8 @@ test("Settings: the drawer's top icon opens it; Appearance has Theme, Light or d
   assert.equal(await sheet.getByRole("combobox", { name: "Font size" }).count(), 1, "12-13: a select pill like Otty's");
   assert.equal(await sheet.getByRole("radio", { name: "Aurora" }).count(), 0, "no palette choice");
   for (const r of await sheet.getByRole("radio").all()) assert.ok((await r.boundingBox()).height >= 44);
-  await page.evaluate(() => { document.getElementById("notify").hidden = false; document.getElementById("notify").textContent = "Turn on notifications"; });
-  await page.keyboard.press("Escape"); await sheet.waitFor({ state: "hidden" });
-  await page.getByRole("button", { name: "Settings" }).click(); await sheet.waitFor();
-  assert.equal(await sheet.getByRole("button", { name: "Turn on notifications" }).count(), 1, "notifications toggle is in Settings");
+  // 12-19: this device's push switch is a row of Settings > Notifications, on both pages (flow-push-switch.test.mjs).
+  assert.equal(await sheet.locator("#notifyRows #pushRow").count(), 1, "notifications switch is in Settings");
   await page.keyboard.press("Escape"); await sheet.waitFor({ state: "hidden" });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "dock fits narrow screens");
   await page.evaluate(() => { document.getElementById("stop").hidden = false; document.getElementById("send").hidden = true; });
