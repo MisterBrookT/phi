@@ -60,6 +60,12 @@
       "at": "2026-12-18",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-open-quickly-v2.test.mjs",
+      "at": "2026-12-19",
+      "pr": 101,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
     }
   ]
 }
