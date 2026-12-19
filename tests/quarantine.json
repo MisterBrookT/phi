@@ -60,6 +60,18 @@
       "at": "2026-12-18",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-account-signin.test.mjs",
+      "at": "2026-12-19",
+      "pr": 101,
+      "why": "flaky in the gate: ✖ iPad 1180: Sign in runs in the row: url, code with Copy, paste sends input, check.ok turns it green (1772.196966ms)"
+    },
+    {
+      "file": "tests/remote/hub/net-env.test.mjs",
+      "at": "2026-12-19",
+      "pr": 101,
+      "why": "flaky in the gate: Error: timed out waiting for the session continued by itself"
     }
   ]
 }
