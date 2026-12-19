@@ -19,5 +19,6 @@ Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendl
 - Reminders append, never rewrite history, so the request prefix stays cacheable.
 - No hidden scheduler: every wake is a job end, a message, or a check brook's agent asked for.
 - Children never get more permissions than the parent.
+- Session names say the job, not the folder: `news-infra`, `news-running`, `news-docs`, never `phi-2` or a folder plus a number (brook 10-28). Renaming keeps the session's stable id, its history, which loops it owns, its place in its line's group and its chats with other sessions.
 
 Check: `node scripts/test-run.mjs --area job/subagents`, `--area chat`.
