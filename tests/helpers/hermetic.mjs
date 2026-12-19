@@ -28,6 +28,9 @@ if (!realFile) {
   const home = process.env.HOME;
   process.env.PI_CODING_AGENT_DIR ??= `${home}/.pi/agent`; process.env.PHI_HOME ??= `${home}/.phi`;
   mkdirSync(process.env.PI_CODING_AGENT_DIR, { recursive: true }); mkdirSync(process.env.PHI_HOME, { recursive: true });
+  // brook 2026-12-19: a terminal host waits 2 min for a crashed hub to come back; a test's host left by a hub that never
+  // quit goes within 3 s instead (lead 12-11: no term-host left behind).
+  process.env.PHI_TERM_ORPHAN_GRACE_MS ??= "3000";
 }
 
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+|0\.0\.0\.0)$/i;
