@@ -21,6 +21,8 @@ test("+20% over the 7-day median is red, just under is ok, fewer than 3 points i
 	assert.equal(verdict(500, [100, 100]).verdict, "none");
 	assert.equal(verdict(500, [100, null, 100, null]).verdict, "none", "failed nights do not count as points");
 	assert.equal(verdict(null, [100, 100, 100]).verdict, "skip");
+	assert.equal(verdict(0.5, [0.2, 0.2, 0.2]).verdict, "ok", "a sub-ms timing that more than doubles is noise (rise under MIN_RISE)");
+	assert.equal(verdict(30, [20, 20, 20]).verdict, "red", "a real rise of 10 ms is red");
 });
 
 test("only the last 7 days count; the line names metric, now, median and percent", () => {
