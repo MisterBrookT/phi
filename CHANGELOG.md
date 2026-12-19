@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-19
 
+- New page: a reload keeps each terminal tab's scroll place (it came back at the bottom; v2 audit). `plugins/remote/web/term/script/04-term.ts`, `tests/remote/web/flow-term-reload-scroll.test.mjs`.
 - The hub takes its proxy env from mls net (brook 12-19: every pi died at 19:23 and 01:40-02:02 when the proxy dropped; svkit started the hub with a hard-coded proxy port). `plugins/remote/hub/net-env.ts` runs `sh net.sh env` at start, every 3 min and after a failed proxy check, overrides the inherited env and passes it to every session the hub starts (tmux `-e`). A proxy watch (TCP connect every 30 s) pushes "Proxy down" once after 2 failures in a row and "Proxy back" once. No `127.0.0.1:78xx` literal in plugins/ or scripts/ (tests/scripts/flow-launchd-no-proxy.test.mjs).
 - Proxy back = sessions continue: on the "Proxy back" edge the hub sends one `continue` (its queue path) to every idle live session whose last session-file message is an assistant error that pi-ai's `isRetryableAssistantError` (or "fetch failed") calls a network error, so a turn whose retries ran out during the outage picks up by itself; once per outage.
 
