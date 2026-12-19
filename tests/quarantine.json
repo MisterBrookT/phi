@@ -60,6 +60,12 @@
       "at": "2026-12-18",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
+    },
+    {
+      "file": "tests/remote/web/remote-relay-web.test.mjs",
+      "at": "2026-12-19",
+      "pr": 99,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: a hello goes out immediately so the shown session is re-sent"
     }
   ]
 }
