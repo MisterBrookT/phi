@@ -195,3 +195,15 @@ test("the service starts each plugin's job once and stops it on close; jobs: fal
 	await off.close();
 	assert.deepEqual(events, ["start", "stop"], "jobs: false starts none");
 });
+
+// phi-perf 12-20: the hub worker sat at ~575 MB footprint (peak 910 MB) with Node's default heap sizing. It is forked with an
+// explicit old-space limit (V8 then sizes the heap to what is live), on top of whatever node flags the supervisor has.
+test("the hub worker is forked with Phi's heap limits", async () => {
+	const { hubWorkerFork, HUB_NODE_FLAGS } = await import("../../../plugins/remote/hub/hub-service.ts");
+	assert.ok(HUB_NODE_FLAGS.some(f => /^--max-old-space-size=\d+$/.test(f)));
+	const [file, args, opts] = hubWorkerFork("/rel", { HOME: "/h" }, ["--x"]);
+	assert.equal(file, "/rel/plugins/remote/hub/hub-service.ts");
+	assert.deepEqual(args, ["--worker"]);
+	assert.deepEqual(opts.execArgv, ["--x", ...HUB_NODE_FLAGS]);
+	assert.equal(opts.env.NODE_COMPILE_CACHE, "/h/.phi/cache/node-compile");
+});

@@ -19,7 +19,7 @@ import { defaultDeps as ottyDefaultDeps } from "../mac/otty-sync.ts";
 import { defaultReopenDeps, reopenAfterBoot } from "../mac/reopen.ts";
 import { hubCodeVersion, superviseHub } from "./hub-handoff.ts";
 import { codeVersion } from "../session/remote-autoreload.ts";
-import { execFileSync, fork, spawnSync } from "node:child_process";
+import { execFileSync, fork, spawnSync, type ForkOptions } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { bypassProxyForLoopback } from "../session/remote-loopback.ts";
 import { createPushSender } from "../push/remote-push.ts";
@@ -191,6 +191,15 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	return { hub, loaded, port: hub.port, mcpPort: mcp?.port, close, release, linked };
 }
 
+/** V8 flags of the hub worker (phi-perf 12-20): with Node's default heap sizing the worker sat at ~575 MB footprint
+ *  (peak 910 MB) for a much smaller live heap; an explicit old-space limit makes V8 size the heap to what is live, as for
+ *  each Pi (launch.ts PI_NODE_FLAGS). */
+export const HUB_NODE_FLAGS = ["--max-semi-space-size=1", "--max-old-space-size=1536"];
+
+/** fork() arguments of a hub worker from the release at `root`. */
+export const hubWorkerFork = (root: string, env: NodeJS.ProcessEnv = process.env, execArgv: readonly string[] = process.execArgv): [string, string[], ForkOptions] =>
+	[join(root, "plugins/remote/hub/hub-service.ts"), ["--worker"], { stdio: "inherit", env: hubWorkerEnv(env), execArgv: [...execArgv, ...HUB_NODE_FLAGS] }];
+
 /** Hub worker env: node's module compile cache (import 470 -> 320 ms measured 12-14) unless NODE_COMPILE_CACHE is set. */
 export function hubWorkerEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
 	return env.NODE_COMPILE_CACHE ? env : { ...env, NODE_COMPILE_CACHE: join(env.PHI_HOME || join(env.HOME || homedir(), ".phi"), "cache/node-compile") };
@@ -246,7 +255,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === (() => { try { return 
 		// handoff to a worker started from the new release; edits in the working checkout never reach the hub.
 		const root = () => { const r = codeVersion(phiRoot); return r.startsWith("/") && existsSync(join(r, "plugins")) ? r : phiRoot; };
 		const self = () => { try { return createHash("sha256").update(readFileSync(join(root(), "plugins/remote/hub/hub-handoff.ts"))).digest("hex"); } catch { return ""; } };
-		const sup = superviseHub({ spawn: () => fork(join(root(), "plugins/remote/hub/hub-service.ts"), ["--worker"], { stdio: "inherit", env: hubWorkerEnv() }), version: () => root() === phiRoot ? hubCodeVersion(phiRoot) : root(), self, exit: () => setTimeout(quietly(() => process.exit(0)), 3_000), log });
+		const sup = superviseHub({ spawn: () => fork(...hubWorkerFork(root())), version: () => root() === phiRoot ? hubCodeVersion(phiRoot) : root(), self, exit: () => setTimeout(quietly(() => process.exit(0)), 3_000), log });
 		const stop = () => { sup.stop(); setTimeout(quietly(() => process.exit(0)), 3_000).unref?.(); };
 		process.on("SIGTERM", stop); process.on("SIGINT", stop);
 	}
