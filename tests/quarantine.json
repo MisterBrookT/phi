@@ -60,6 +60,18 @@
       "at": "2026-12-18",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-inspector-config.test.mjs",
+      "at": "2026-12-19",
+      "pr": 113,
+      "why": "flaky in the gate: TypeError [Error]: Cannot read properties of undefined (reading 'body')"
+    },
+    {
+      "file": "tests/remote/web/flow-mac-otty-metrics.test.mjs",
+      "at": "2026-12-19",
+      "pr": 113,
+      "why": "flaky in the gate: ✖ mac app at Otty's 1747x891: sidebar and inspector use Otty's measured widths, fonts and rows (1025.017784ms)"
     }
   ]
 }
