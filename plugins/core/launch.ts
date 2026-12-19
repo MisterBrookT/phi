@@ -68,8 +68,13 @@ function createCommand(dir: string, mode: RemoteMode, a: PiArgs, place: TmuxPlac
   const env = Object.entries(place.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
   return { command: "tmux", args: ["-L", place.socket ?? PHI_TMUX, "-f", "/dev/null", "new-session", "-d", "-s", place.tmuxName ?? tmuxName(a), "-c", dir, ...env, piCommand(mode, a)] };
 }
-/** `env PHI_REMOTE_AUTOSTART=1 pi ...` with the launch's arguments. */
-const piCommand = (mode: RemoteMode, a: PiArgs) => `env PHI_REMOTE_AUTOSTART=${mode} pi${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
+/** V8 flags every Pi the hub starts runs with (phi-perf 12-20). Node's default heap sizing let an idle Pi on a long session
+ *  grow to ~780 MB footprint for a ~135 MB live heap (14 Pis = 9 GB swap); an explicit old-space limit makes V8 size the heap
+ *  to what is live: the same 26 MB session opens at ~340 MB, same CPU. 1792 MB is over 2x the largest Pi peak seen (811 MB).
+ *  Flags on the node command line, not NODE_OPTIONS, so a `node` the Pi runs (tests, builds) keeps Node's defaults. */
+export const PI_NODE_FLAGS = ["--max-semi-space-size=1", "--max-old-space-size=1792"];
+/** `env PHI_REMOTE_AUTOSTART=1 node <PI_NODE_FLAGS> "$(command -v pi)" ...` with the launch's arguments. */
+const piCommand = (mode: RemoteMode, a: PiArgs) => `env PHI_REMOTE_AUTOSTART=${mode} node ${PI_NODE_FLAGS.join(" ")} "$(command -v pi)"${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
 /** A tmux session name: the pi's name, else its id, else a fresh one. tmux forbids "." and ":" in names. */
 const tmuxName = (a: PiArgs) => (a.name || a.sessionId || (a.session ? basename(a.session).replace(/\.jsonl$/, "") : `pi-${Date.now().toString(36)}`)).replace(/[.:]/g, "_");
 const shellWord = (s: string) => /^[\w@%+=:,./-]+$/.test(s) ? s : shellQuote(s);

@@ -93,8 +93,10 @@ export const movedRelease = (root: string) => /\/releases\/[^/]+$/.test(root) &&
 /** brook 12-06 (OOM): Node never frees an ESM module, so each in-process reload onto a new release (a new
  *  ~/.phi/releases/<sha> path) kept one more copy of pi + every plugin; the 4u pi held 46 (2.5 GB heap) and died.
  *  A fresh process (execve: same pid, terminal and Otty pane) loads the new release once. */
+/** The fresh process's argv: node's own flags (the heap limits launch.ts gives a Pi) carry over to the new process. */
+export const restartArgv = (args: string[], execPath = process.execPath, execArgv: readonly string[] = process.execArgv) => [execPath, ...execArgv, ...args];
 export function restartProcess(ctx: { shutdown(): void }, args: string[]): void {
-  process.once("exit", quietly(() => process.execve!(process.execPath, [process.execPath, ...args], process.env)));
+  process.once("exit", quietly(() => process.execve!(process.execPath, restartArgv(args), process.env)));
   ctx.shutdown();
 }
 

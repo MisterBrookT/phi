@@ -140,6 +140,13 @@ test("a reload onto a new release restarts the process; the same code reloads in
 	assert.deepEqual(restartArgs(["/bin/node", "/bin/pi", "--session", "/old.jsonl", "first prompt"], "/new.jsonl", "go on"), ["/bin/pi", "--session", "/new.jsonl", "go on"]);
 });
 
+// phi-perf 12-20: the heap limits a Pi was started with (launch.ts PI_NODE_FLAGS) must survive the execve restart, or every
+// Pi went back to Node's default sizing (~780 MB idle on a long session) after its first reload onto a new release.
+test("a restart keeps node's own flags", async () => {
+	const { restartArgv } = await import("../../../plugins/remote/session/remote-autoreload.ts");
+	assert.deepEqual(restartArgv(["/bin/pi", "--session", "/s.jsonl"], "/bin/node", ["--max-old-space-size=1792"]), ["/bin/node", "--max-old-space-size=1792", "/bin/pi", "--session", "/s.jsonl"]);
+});
+
 // brook 12-09 ("after updating, there is auto-reload, but the text on the input box is lost"): with reload.afterDeploy
 // "now" a reload runs even with a draft in the Mac input box. The draft must come back after the reload.
 test("a reload keeps the unsent draft in the Mac input box", async () => {
