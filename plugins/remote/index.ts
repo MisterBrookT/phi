@@ -16,8 +16,11 @@ import { Container, Image, Text } from "@earendil-works/pi-tui";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { kindInjector } from "../core/inject.ts";
 import { messageKindOf } from "../core/message-kinds.ts";
-import { multiQuestions, fitRemoteSnapshot, readRemoteToken, type RemoteAbort, type RemoteAction, type RemoteCommand, type RemotePrompt, type RemoteSnapshot } from "./hub/remote-hub.ts";
-import { remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
+import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteSnapshot } from "./hub/remote-hub.ts";
+// Not from hub/remote-hub.ts: that loads the hub server and phone page into every Pi (tests/remote/flow-startup-imports.test.mjs).
+import { multiQuestions } from "./hub/hub-input.ts";
+import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
+import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";

@@ -7,7 +7,12 @@
  * (xl0/lovely-mermaid#7): an HTML entity's `;` must not end a statement.
  */
 
-import { render as lovelyRender, toAnsi } from "lovely-mermaid";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+// lovely-mermaid loads on the first diagram, not with every Pi that imports this module (tests/remote/flow-startup-imports.test.mjs).
+let lovely: typeof import("lovely-mermaid") | undefined;
+const lovelyMermaid = () => lovely ??= createRequire(import.meta.url)(fileURLToPath(import.meta.resolve("lovely-mermaid"))) as typeof import("lovely-mermaid");
 
 /** Longest entity body kept intact, e.g. `&thinsp;`. */
 const ENTITY_MAX = 10;
@@ -407,7 +412,7 @@ function compactSequence(src: string, width: number): MermaidArt | null {
 
 export function renderMermaid(src: string): MermaidArt {
   const { src: prepared, swaps } = preprocessEntities(stylesToClassDefs(src));
-  const art = lovelyRender(prepared) as MermaidArt;
+  const art = lovelyMermaid().render(prepared) as MermaidArt;
   return {
     plain: art.plain.map((line) => restore(line, swaps)),
     styled: art.styled.map((row) => row.map((span) => ({ ...span, text: restore(span.text, swaps) }))),
@@ -431,7 +436,7 @@ export function colorize(art: MermaidArt): string[] {
   // inherits the surrounding text style.
   if (Object.keys(art.classDefs ?? {}).length === 0) return art.plain;
   try {
-    const lines = toAnsi(art as never, {}) as string[];
+    const lines = lovelyMermaid().toAnsi(art as never, {}) as string[];
     return lines.length === art.plain.length ? lines : art.plain;
   } catch {
     return art.plain;

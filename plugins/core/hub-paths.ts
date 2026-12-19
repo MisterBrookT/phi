@@ -1,7 +1,8 @@
 // Where the local hub lives and how to reach it: shared by every plugin that talks to the hub.
-import { readFile } from "node:fs/promises";
+import { randomBytes } from "node:crypto";
+import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 export const remoteHost = "127.0.0.1";
 export const remoteDefaultPort = 8787;
@@ -19,3 +20,15 @@ export async function readRemoteLinks(path = remoteLinksPath): Promise<{ label: 
   } catch { return []; }
 }
 
+/** The hub token: read it, or make one (owner-only) on first use. */
+export async function readRemoteToken(path = remoteTokenPath): Promise<string> {
+  try {
+    const token = (await readFile(path, "utf8")).trim();
+    if (token.length >= 32) return token;
+  } catch {}
+  const token = randomBytes(24).toString("base64url");
+  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  await writeFile(path, `${token}\n`, { mode: 0o600 });
+  await chmod(path, 0o600);
+  return token;
+}
