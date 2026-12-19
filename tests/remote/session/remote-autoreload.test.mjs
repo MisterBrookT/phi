@@ -142,9 +142,13 @@ test("a reload onto a new release restarts the process; the same code reloads in
 
 // phi-perf 12-20: the heap limits a Pi was started with (launch.ts PI_NODE_FLAGS) must survive the execve restart, or every
 // Pi went back to Node's default sizing (~780 MB idle on a long session) after its first reload onto a new release.
-test("a restart keeps node's own flags", async () => {
+test("a restart keeps node's own flags and adds Phi's heap limits a Pi lacks", async () => {
 	const { restartArgv } = await import("../../../plugins/remote/session/remote-autoreload.ts");
-	assert.deepEqual(restartArgv(["/bin/pi", "--session", "/s.jsonl"], "/bin/node", ["--max-old-space-size=1792"]), ["/bin/node", "--max-old-space-size=1792", "/bin/pi", "--session", "/s.jsonl"]);
+	const { PI_NODE_FLAGS } = await import("../../../plugins/core/launch.ts");
+	assert.deepEqual(restartArgv(["/bin/pi", "--session", "/s.jsonl"], "/bin/node", PI_NODE_FLAGS), ["/bin/node", ...PI_NODE_FLAGS, "/bin/pi", "--session", "/s.jsonl"]);
+	// A Pi started before the limits (plain `pi`) gets them at its next restart; one with its own limit keeps it.
+	assert.deepEqual(restartArgv(["/bin/pi"], "/bin/node", []), ["/bin/node", ...PI_NODE_FLAGS, "/bin/pi"]);
+	assert.deepEqual(restartArgv(["/bin/pi"], "/bin/node", ["--max-old-space-size=4096"]), ["/bin/node", "--max-old-space-size=4096", ...PI_NODE_FLAGS.filter(f => !f.startsWith("--max-old-space-size")), "/bin/pi"]);
 });
 
 // brook 12-09 ("after updating, there is auto-reload, but the text on the input box is lost"): with reload.afterDeploy

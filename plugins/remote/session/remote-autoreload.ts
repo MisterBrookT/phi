@@ -1,6 +1,7 @@
 import { quietly } from "../../core/stale.ts";
 import { markTurnResume, TURN_RESUME_TEXT } from "../../core/turn-resume.ts";
 import { readConfig } from "../../core/config.ts";
+import { PI_NODE_FLAGS } from "../../core/launch.ts";
 // Detects that Phi code on disk changed since this Pi session loaded it, so a remote session can reload itself.
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -93,8 +94,12 @@ export const movedRelease = (root: string) => /\/releases\/[^/]+$/.test(root) &&
 /** brook 12-06 (OOM): Node never frees an ESM module, so each in-process reload onto a new release (a new
  *  ~/.phi/releases/<sha> path) kept one more copy of pi + every plugin; the 4u pi held 46 (2.5 GB heap) and died.
  *  A fresh process (execve: same pid, terminal and Otty pane) loads the new release once. */
-/** The fresh process's argv: node's own flags (the heap limits launch.ts gives a Pi) carry over to the new process. */
-export const restartArgv = (args: string[], execPath = process.execPath, execArgv: readonly string[] = process.execArgv) => [execPath, ...execArgv, ...args];
+/** The fresh process's argv: node's own flags carry over, plus Phi's heap limits (launch.ts PI_NODE_FLAGS) a Pi started
+ *  before them lacks, so every live Pi gets the lean heap at its next reload onto a new release. */
+export const restartArgv = (args: string[], execPath = process.execPath, execArgv: readonly string[] = process.execArgv) => {
+  const has = (flag: string) => execArgv.some(a => a.startsWith(flag.split("=")[0] + "="));
+  return [execPath, ...execArgv, ...PI_NODE_FLAGS.filter(f => !has(f)), ...args];
+};
 export function restartProcess(ctx: { shutdown(): void }, args: string[]): void {
   process.once("exit", quietly(() => process.execve!(process.execPath, restartArgv(args), process.env)));
   ctx.shutdown();
