@@ -3,7 +3,8 @@
 // Its own process (like a tmux server), so tabs outlive hub handoffs and restarts. It listens only on a unix socket
 // (~/.phi/term.sock, mode 0600); the hub (term-proxy.ts) is the one door, behind its token / passkey / relay login.
 // It exits when its code changed and no tab is open, or when idle with no tab for PHI_TERM_IDLE_MS (default 30 min);
-// it checks its hub is alive every PHI_TERM_ORPHAN_MS (default 1 s).
+// it checks its hub is alive every PHI_TERM_ORPHAN_MS (default 1 s) and exits once no hub has been alive for
+// PHI_TERM_ORPHAN_GRACE_MS (default 2 min: a crashed hub's supervisor starts a new one in seconds, and it finds the tabs).
 import { OLD_PHI_TMUX, PHI_TMUX } from "../../core/launch.ts";
 import { quietly, quietlyVoid } from "../../core/stale.ts";
 import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
@@ -37,7 +38,7 @@ function loadPty() {
 	return pty;
 }
 
-export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: number; codeHash?: () => string; parent?: number } = {}) {
+export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: number; orphanGraceMs?: number; codeHash?: () => string; parent?: number } = {}) {
 	const pty = loadPty();
 	const socket = o.socket ?? termSocketPath();
 	const tabs = new Map<string, Tab>();
@@ -211,7 +212,16 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 	const idleMs = o.idleMs ?? Number(process.env.PHI_TERM_IDLE_MS ?? 30 * 60_000);
 	// How often it checks that a hub is still alive (default 1 s; the orphan test uses a short one).
 	const orphanMs = o.orphanMs ?? Number(process.env.PHI_TERM_ORPHAN_MS ?? 1000);
-	const orphan = setInterval(quietly(() => { for (const p of hubs) if (!isAlive(p)) hubs.delete(p); if (o.parent && !hubs.size) stop(); }), orphanMs);
+	// brook 12-19 (v2 audit): a hub that dies without a handoff (crash, kill) is started again by its supervisor within
+	// seconds; the tabs wait PHI_TERM_ORPHAN_GRACE_MS (default 2 min) for it, then go with the host.
+	const graceMs = o.orphanGraceMs ?? Number(process.env.PHI_TERM_ORPHAN_GRACE_MS ?? 120_000);
+	let lonelySince = 0;
+	const orphan = setInterval(quietly(() => {
+		for (const p of hubs) if (!isAlive(p)) hubs.delete(p);
+		if (!o.parent || hubs.size) { lonelySince = 0; return; }
+		lonelySince ||= Date.now();
+		if (Date.now() - lonelySince >= graceMs) stop();
+	}), orphanMs);
 	const watch = setInterval(quietly(() => {
 		if (tabs.size) return;
 		if ((start0 && o.codeHash?.() !== start0) || Date.now() - lastUse > idleMs) stop();
