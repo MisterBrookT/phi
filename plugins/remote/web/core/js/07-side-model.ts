@@ -50,6 +50,18 @@ function sideModel(items,cfg,ctx={}){
       out.push({kind:'header',level:i,id:g,key,collapsed:!!col[key],...(typeof h==='object'&&h?h:{label:String(h)})});if(!col[key])level(sub,i+1,path?path+'/'+g:String(g))}};
   level(list.filter(t=>!parentOf(t)),0,'');return out}
 /* A data part as both pages draw it: a small quiet span (role, run state, needs you). */
+/* brook 12-20 (the running ring jittered): a list redraw keeps every node that did not change, so a busy row's spinner is
+   never rebuilt and its rotation never restarts. Rows match by data-key, else by position; a changed element stays, takes the
+   new attributes and click handlers, and does the same for its children. Both pages draw their lists through it. */
+function sideKeep(box,next){const old=[...box.childNodes],byKey=new Map(),used=new Set();for(const o of old)if(o.nodeType===1&&o.dataset.key)byKey.set(o.dataset.key,o);
+  next.forEach((n,i)=>{const key=n.nodeType===1&&n.dataset.key,c=key?byKey.get(key):old[i]&&!(old[i].nodeType===1&&old[i].dataset.key)?old[i]:null;
+    const pick=c&&!used.has(c)&&c.nodeName===n.nodeName?sideKeepNode(c,n):n;used.add(pick);const at=box.childNodes[i];if(at!==pick)box.insertBefore(pick,at||null)});
+  while(box.childNodes.length>next.length)box.lastChild.remove();
+  /* A spinner that is new anyway (a new busy row, a row that moved) turns in the one phase of the page clock: no jump. */
+  for(const a of box.getAnimations?.({subtree:true})||[])if(a.animationName==='spin'&&a.startTime!==0)a.startTime=0}
+function sideKeepNode(o,n){if(o.nodeType!==1){if(o.data!==n.data)o.data=n.data;return o}o.onclick=n.onclick;o.oncontextmenu=n.oncontextmenu;if(o.outerHTML===n.outerHTML)return o;
+  for(const a of [...o.attributes])if(!n.hasAttribute(a.name))o.removeAttribute(a.name);for(const a of n.attributes)if(o.getAttribute(a.name)!==a.value)o.setAttribute(a.name,a.value);
+  sideKeep(o,[...n.childNodes]);return o}
 const sidePartHtml=p=>p.text?'<span class="part part-'+esc(p.k)+'">'+esc(p.text)+'</span>':'';
 /* Drag a session row ([data-session]) onto a group header ([data-group]): POST /api/groups/parent, then draw with the answer. */
 function sideGroupDrop(box,redraw){let from='';
