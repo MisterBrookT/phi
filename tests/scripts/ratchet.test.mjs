@@ -13,7 +13,7 @@ import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
-import { check, coverageFromV8, coverageOf, isSource, isTestPath, lastRunLine, lowered, measure, parseJunit, pathMatches, raised, sourceLines, TEST_GLOBS } from "../../scripts/ratchet.mjs";
+import { check, coverageFromV8, errorHead, coverageOf, isSource, isTestPath, lastRunLine, lowered, measure, parseJunit, pathMatches, raised, sourceLines, TEST_GLOBS } from "../../scripts/ratchet.mjs";
 import { tests as doctorTests } from "../../scripts/doctor.mjs";
 
 const root = new URL("../..", import.meta.url).pathname;
@@ -289,4 +289,18 @@ test("the stall message names the test file still running", async () => {
 	const f = join(dir, "hang.test.mjs"); writeFileSync(f, "setInterval(() => {}, 1000)");
 	const r = await runSuite(dir, { cmd: [f], stallMs: 400 });
 	assert.match(r.stalled, /still running: .*hang\.test\.mjs/);
+});
+
+// brook 12-20 (via tools): a nightly failure kept only its first line ("Expected values to be strictly equal:"), so it could
+// not be matched to its cause (account-signin, 12-19). Rule: a failed test keeps the first lines of its error (empty lines
+// dropped, at most 6 lines and 600 chars), and the ratchet's "failed:" line prints them indented under the test.
+test("a failure keeps the head of its error, capped, and the failed: line shows it", () => {
+	const msg = "Expected values to be strictly equal:\n\n+ actual - expected\n\n+ 'list: 2016 px'\n- ''\nline 7\nline 8";
+	const xml = `<testsuites><testcase name="t" file="/repo/tests/a.test.mjs"><failure message="${msg.replace(/'/g, "&apos;")}"/></testcase></testsuites>`;
+	const [t] = parseJunit(xml, "/repo");
+	assert.equal(t.error, "Expected values to be strictly equal:\n+ actual - expected\n+ 'list: 2016 px'\n- ''\nline 7\nline 8");
+	assert.equal(errorHead("x".repeat(2000)).length, 600);
+	assert.equal(errorHead("a\nb\nc\nd\ne\nf\ng\nh").split("\n").length, 6);
+	const p = check(green, [...run(), t], base()).problems.find(x => x.startsWith("failed:"));
+	assert.equal(p, "failed: tests/a.test.mjs: t\n    Expected values to be strictly equal:\n    + actual - expected\n    + 'list: 2016 px'\n    - ''\n    line 7\n    line 8");
 });
