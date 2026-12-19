@@ -7,7 +7,7 @@ use std::{env, fs, path::PathBuf, thread, time::Duration};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     utils::config::WindowEffectsConfig,
-    window::{Effect, EffectState},
+    window::Effect,
     AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::ShortcutState;
@@ -46,12 +46,12 @@ const TRAFFIC_LIGHTS: tauri::LogicalPosition<f64> = tauri::LogicalPosition::new(
 
 const MAC_APP_SCRIPT: &str = "document.addEventListener('DOMContentLoaded',()=>document.documentElement.classList.add('is-mac-app'));";
 
-/// The glass, as Otty's Glass Dark theme (`[window] material = "vibrancy-regular"`): the desktop blurred behind the whole
-/// window (NSVisualEffectView, Otty's sidebar material), kept live when Phi is not in front, as Otty does. The page draws its own tints on it.
+/// The glass, as Otty's glass themes (`[window] material = "glass"`): Liquid Glass (NSGlassEffectView, macOS 26) behind
+/// the whole window, untinted, so the wallpaper's colour shows through the sidebar and inspector. It stays live when Phi
+/// is not in front. The page draws its own tints on it.
 fn glass() -> WindowEffectsConfig {
     WindowEffectsConfig {
-        effects: vec![Effect::Sidebar],
-        state: Some(EffectState::Active),
+        effects: vec![Effect::LiquidGlassRegular],
         ..Default::default()
     }
 }
@@ -438,13 +438,14 @@ mod tests {
         assert!(MAC_APP_SCRIPT.starts_with("document.addEventListener('DOMContentLoaded'"));
     }
 
-    // brook 12-18: "glass stays when Phi isn't the front window" (as Otty).
+    // brook 12-19 (live shots, light mode on his green wallpaper): "Otty's sidebar and inspector are clearly lime green
+    // from the desktop; Phi's are flat grey-beige". Otty's glass themes use `material = "glass"`, which its binary draws
+    // with NSGlassEffectView (Liquid Glass, macOS 26); the NSVisualEffectView Sidebar material greys the wallpaper out.
     #[test]
-    // brook 12-18: "Otty's sidebar material": Otty's binary names the `sidebar` material; picked by side-by-side shots.
-    fn the_window_stays_sidebar_glass_when_not_in_front() {
+    fn the_window_is_liquid_glass_like_otty() {
         let g = glass();
-        assert!(matches!(g.effects.as_slice(), [Effect::Sidebar]));
-        assert!(matches!(g.state, Some(EffectState::Active)));
+        assert!(matches!(g.effects.as_slice(), [Effect::LiquidGlassRegular]));
+        assert!(g.color.is_none(), "no tint: the wallpaper colour shows, as in Otty");
     }
 
     #[test]
