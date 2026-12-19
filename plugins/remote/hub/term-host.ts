@@ -75,6 +75,15 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 	const isPi = (p: Proc) => p.comm === "pi" || /(^|\/)pi(\s|$)/.test(p.args.split(/\s+/).slice(0, 2).join(" "));
 	const fgOf = (procs: Proc[]) => [...procs].reverse().find(p => !SHELLS.has(p.comm) && !p.args.startsWith("(")) ?? procs[0];
 	const programOf = (fg: Proc | undefined, pi: Proc | undefined) => pi ? "pi" : fg && !SHELLS.has(fg.comm) ? fg.comm : null;
+	/** A tab running `tmux [-L sock] attach -t name` shows a session that lives in tmux's server, not under the tab (brook 12-20:
+	 *  opening a session row attaches its tmux): the processes in that tmux session's panes, so Info finds its Pi. */
+	async function attachedPanes(procs: Proc[], all: Map<number, Proc>): Promise<Proc[]> {
+		const c = procs.find(p => p.comm === "tmux" && /\battach(-session)?\b/.test(p.args)), m = c && /\s-t\s+"?([^"]+?)"?\s*$/.exec(c.args);
+		if (!c || !m) return [];
+		const sock = /\s-L\s+(\S+)/.exec(c.args)?.[1];
+		const out = await new Promise<string>(ok => execFile("tmux", [...(sock ? ["-L", sock] : []), "list-panes", "-s", "-t", m[1], "-F", "#{pane_pid}"], { encoding: "utf8", timeout: 3000 }, quietly((_e: unknown, o: string) => ok(o ?? ""))));
+		return out.split("\n").map(Number).filter(Boolean).flatMap(pid => tree(pid, all));
+	}
 	const sessionOf = (procs: Proc[]) => {
 		const all = piSessions(), byPid = new Map(all.filter(s => s.pid && !s.ended).map(s => [s.pid, s]));
 		const sess = procs.map(p => byPid.get(p.pid)).find(Boolean);
@@ -162,7 +171,10 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 		const m = /^\/tabs\/(\d+)(?:\/(info|git|files|close))?$/.exec(path), t = m ? tabs.get(m[1]) : undefined;
 		if (m?.[2] === "close") { t?.pty.kill(); return ok({ ok: true }); }
 		if (!m || !t) return [404, { error: "not found" }];
-		const procs = tree(t.pty.pid, await procTable()), where = await cwds([(procs.find(isPi) ?? fgOf(procs))?.pid ?? t.pty.pid]);
+		const all = await procTable(), own = tree(t.pty.pid, all);
+		// A tmux attach shows the attached session's panes too, so its Pi (Pi section, Outputs) is found.
+		const procs = sessionOf(own) ? own : [...own, ...await attachedPanes(own, all)];
+		const where = await cwds([(procs.find(isPi) ?? fgOf(procs))?.pid ?? t.pty.pid]);
 		const d = describe(t, procs, where);
 		if (!m[2]) return ok({ id: t.id, cwd: d.cwd });
 		if (m[2] === "info") return ok({ ...d, ports: await ports(procs.map(p => p.pid)) });
