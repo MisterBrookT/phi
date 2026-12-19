@@ -20,6 +20,7 @@ import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteSnap
 // Not from hub/remote-hub.ts: that loads the hub server and phone page into every Pi (tests/remote/flow-startup-imports.test.mjs).
 import { multiQuestions } from "./hub/hub-input.ts";
 import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
+import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
@@ -226,7 +227,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const pending = streamingToolRow(streamingCalls, messages); if (pending) messages.push(pending);
     const visibleStream = streaming.slice(-12_000);
     const named = pi.getSessionName?.() || manager.getSessionName(), parent = sessionParent(manager.getSessionFile?.(), sessionId);
-    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, delivered: Object.fromEntries(delivered), got: deliveredCids.slice(-60), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
+    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, delivered: Object.fromEntries(delivered), got: deliveredCids.slice(-60), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), outputs: sessionOutputs(branch, ctx.cwd), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
   };
 
   // The same / list Pi shows on the Mac: built-ins the phone can run, plus extension commands, prompts and skills.

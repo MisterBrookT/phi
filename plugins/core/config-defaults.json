@@ -68,7 +68,8 @@
           "info",
           "helpers",
           "cron",
-          "todo"
+          "todo",
+          "outputs"
         ]
       },
       {
