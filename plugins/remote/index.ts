@@ -432,14 +432,16 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     }
   };
 
-  const disconnect = async () => {
+  // keep: a /reload, the same Pi process comes right back; the hub keeps its row (and its children's group) instead of
+  // dropping it for a moment (brook 12-19, hub-stability). Quitting still unregisters.
+  const disconnect = async (keep = false) => {
     if (!connected) return;
     connected = false;
     polling?.abort();
     clearInterval(heartbeat); clearInterval(liveWatch); onScreenChange("remote-push", undefined);
     clearTimeout(pushTimer);
     pushTimer = undefined;
-    try { await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal: AbortSignal.timeout(1_000) }); } catch {}
+    if (!keep) try { await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal: AbortSignal.timeout(1_000) }); } catch {}
     ctx?.ui.setStatus("phi-remote", undefined);
     await cleanupPairing?.();
     cleanupPairing = undefined;
@@ -548,7 +550,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   pi.on("session_shutdown", async (event) => {
     if (event.reason !== "reload") removePidFile();
     if (event.reason === "reload" && connected && sessionId) reloadResume.set(sessionId, true);
-    await disconnect();
+    await disconnect(event.reason === "reload");
     if (deleteOnShutdown !== undefined) {
       const file = await deletableSessionFile(deleteOnShutdown, sessionId, options.sessionsDir ?? remoteSessionsDir);
       deleteOnShutdown = undefined;

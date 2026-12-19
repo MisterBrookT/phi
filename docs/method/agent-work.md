@@ -14,7 +14,7 @@ How a session keeps working without brook babysitting it.
 | btw | `/btw` | Side chat forked from the running session |
 | resume | — | Resume a turn cut by reload/restart |
 
-Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendly; the todo plan after compaction), talk mode (queue reports while brook talks), the shared check clock (30, then 60 min, then the agent picks) for every open job, subagent and session, background-state events.
+Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendly; the todo plan after compaction), talk mode (queue reports while brook talks), the shared check clock (15, then 30, then 60 min, then every 60 min) for every open job, subagent and session, background-state events.
 
 ## Rules that matter
 

@@ -1,0 +1,61 @@
+// brook 12-19 (hub-stability): "never drop live sessions; keep the parent tree and order across stalls, /reload and hub
+// restarts". The hub's session list as a tree that outlives stalls and hub processes:
+//   - a session is dropped only when its Pi pid is dead (or it unregisters); one quiet past staleMs with its pid alive stays,
+//     `stale: true`, in place. A session that never sent a pid keeps the old rule (dropped after staleMs).
+//   - the tree (id, name, parent, role, run, cwd, pid, createdAt) lives in phi.db kv "hub-sessions", written when it changes;
+//     a restarted hub starts with the rows whose pid lives, stale until their Pi PUTs.
+//   - a /reload under a new id in the same pid takes the old row's place and createdAt (the list's order).
+// Tests: tests/remote/hub/flow-hub-churn.test.mjs.
+import { kvGet, kvSet } from "../../core/phidb.ts";
+import { quiet } from "../../core/stale.ts";
+
+/** A Pi process still runs. EPERM is a live process of another user. */
+export const pidAlive = (pid: unknown): boolean => {
+	if (!Number.isInteger(pid) || (pid as number) <= 0) return false;
+	try { process.kill(pid as number, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException)?.code === "EPERM"; }
+};
+
+/** What the tree needs of a hub row. */
+export interface TreeRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; createdAt: number; seenAt: number; stale?: boolean; restored?: boolean; waiter?: unknown }
+type Saved = { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid: number; createdAt: number };
+const KEY = "hub-sessions";
+/** A restored row whose Pi never PUTs again within this long is dropped (after a reboot its pid may be another process). */
+const RESTORE_GRACE_MS = 10 * 60_000;
+
+const savedRow = (s: TreeRow): Saved => ({ id: s.id, name: s.name, ...(s.named ? { named: true } : {}), ...(s.parent ? { parent: s.parent } : {}), ...(s.role ? { role: s.role } : {}), ...(s.run ? { run: s.run } : {}), cwd: s.cwd, pid: s.pid!, createdAt: s.createdAt });
+
+export function sessionTree<R extends TreeRow>(sessions: Map<string, R>, phiHome: string | undefined, staleMs: number) {
+	let saved = "";
+	return {
+		/** Save the tree when it changed (no phiHome: a test hub, memory only). */
+		persist() {
+			if (!phiHome) return;
+			const rows = [...sessions.values()].filter(s => pidAlive(s.pid)).map(savedRow), json = JSON.stringify(rows);
+			if (json !== saved) { saved = json; quiet(() => kvSet(KEY, rows, phiHome)); }
+		},
+		/** The rows an earlier hub saved whose pid still lives, made into hub rows by `make`. */
+		restore(make: (r: Saved, now: number) => R) {
+			const rows = phiHome ? quiet(() => kvGet<Saved[]>(KEY, [], phiHome)) ?? [] : [];
+			const now = Date.now();
+			for (const r of Array.isArray(rows) ? rows : []) if (r && typeof r.id === "string" && !sessions.has(r.id) && pidAlive(r.pid)) sessions.set(r.id, { ...make(r, now), stale: true, restored: true });
+		},
+		/** One sweep: "drop" a gone session, "stale" a quiet live one (newly), else nothing. */
+		check(s: R, now = Date.now()): "drop" | "stale" | undefined {
+			const quietFor = now - s.seenAt;
+			if (s.pid ? !pidAlive(s.pid) || (s.restored && quietFor > RESTORE_GRACE_MS) : quietFor > staleMs) return "drop";
+			if (quietFor > staleMs && !s.stale) { s.stale = true; return "stale"; }
+			return undefined;
+		},
+		/** The live row a new id in the same pid continues (a /reload of a Pi with no session file). */
+		reloadOf(id: string, pid: unknown): R | undefined {
+			const n = Number(pid);
+			return Number.isInteger(n) && n > 0 && !sessions.has(id) ? [...sessions.values()].find(s => s.pid === n && s.id !== id) : undefined;
+		},
+		/** Put `next` where `was` sat (the Map's order is the board's order); the caller forgets `was` first. */
+		replace(was: string, next: R) {
+			const rows = [...sessions.entries()].map(([k, v]): [string, R] => k === was ? [next.id, next] : [k, v]);
+			sessions.clear();
+			for (const [k, v] of rows) sessions.set(k, v);
+		},
+	};
+}

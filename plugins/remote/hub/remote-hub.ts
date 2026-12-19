@@ -27,6 +27,7 @@ import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly,
 import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
+import { pidAlive, sessionTree } from "./session-tree.ts";
 import { ottySyncTick, type OttySyncDeps } from "../mac/otty-sync.ts";
 import type { OttyPiPane, PaneState } from "../mac/otty-reconcile.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
@@ -99,6 +100,8 @@ export interface RemoteQuestion { id: string; question: string; context?: string
 interface Registered extends RemoteSnapshot {
   seenAt: number;
   updatedAt: number;
+  /** brook 12-19 (hub-stability, session-tree.ts): first registered (the list's order); quiet with its pid alive; restored from phi.db. */
+  createdAt: number; stale?: boolean; restored?: boolean;
   prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[];
   waiter?: (prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[]) => void;
   /** Phone-sent message ids already queued (idempotent send); they outlive snapshots. */
@@ -265,7 +268,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   // Otty reconcile results: a label per session, and live Pi panes the hub has no entry for.
   let paneStates: Record<string, PaneState> = {}, unregistered: OttyPiPane[] = [], missing: Record<string, number> = {};
   const summary = () => { return [...sessions.values()]
-    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .sort((a, b) => b.createdAt - a.createdAt) // newest first, fixed: a stall or a heartbeat never moves a row
     .map((entry) => {
       const { id, name, named, cwd, busy, waiting, nextLook, progress, updatedAt, messages, todos, question } = entry;
       // The same text as this session's spinner row (core/live-line.ts), for every session list (brook 11-09).
@@ -274,7 +277,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const preview = previewOf(last);
       // The step it is on now: 4u uses this to see what brook is working on.
       const todo = todos?.find(t => t.status === "active")?.text.slice(0, 160);
-      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}) };
+      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}), ...(entry.stale ? { stale: true } : {}) };
     }).concat(unregistered.map(p => ({ id: p.sessionId, name: p.name || "Pi session", named: true, cwd: p.cwd, busy: p.state === "processing", waiting: 0, nextLook: undefined, updatedAt: 0, preview: "", pane: p.state, unregistered: true } as any))); };
   let lastIds = "";
   const publish = (event: string, data: unknown) => {
@@ -286,7 +289,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const ctx: HubContext = {
     publish: (event, data) => publish(event, data),
     notify: message => { if (push) notifyPhones(message); },
-    liveSessions: () => [...sessions.values()].map(({ id, name, cwd, busy, pid, parent, waiting, question, todos, role, run }) => ({ id, name, cwd, busy, ...(Number.isInteger(pid) && pid! > 0 ? { pid } : {}), parent, waiting, todos, asks: question?.question, role, run })),
+    liveSessions: () => [...sessions.values()].map(({ id, name, cwd, busy, pid, parent, waiting, question, todos, role, run, stale }) => ({ id, name, cwd, busy, ...(Number.isInteger(pid) && pid! > 0 ? { pid } : {}), parent, waiting, todos, asks: question?.question, role, run, ...(stale ? { stale } : {}) })),
     queue: (sid, text) => {
       const live = sessions.get(sid);
       if (!live) return false;
@@ -348,7 +351,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     t.at.forEach((c, i) => { if (c > after) changed.push([i, messages[i]]); });
     return { cursor: t.cursor, n: messages.length, ...(t.metaAt > after ? { meta } : {}), changed: lightSession({ messages: changed.map(x => x[1]) as RemoteMessage[] }).messages.map((m, k) => [changed[k][0], m]) };
   };
-  const publicSession = ({ prompts: _p, waiter: _w, seenAt: _s, cids: _c, ...s }: Registered) => ({ ...s, queued: queuedCids(_p), helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
+  const publicSession = ({ prompts: _p, waiter: _w, seenAt: _s, cids: _c, restored: _r, createdAt: _ca, ...s }: Registered) => ({ ...s, queued: queuedCids(_p), helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
   // brook 12-19 (v2 audit, lost sends): a phone message waits in its session's queue until the session's poll takes it;
   // the queue outlives a stale drop (Pi reconnecting) and the hub process (send-queue.ts).
   type Prompt = string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand;
@@ -357,19 +360,35 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     if (session.waiter && session.prompts.length) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
     queue.save(session.id, session.prompts);
   };
-  const drop = (id: string) => {
-    const session = sessions.get(id);
+  const forget = (id: string, session = sessions.get(id)) => {
     if (!session) return;
     session.waiter?.([]);
     queue.hold(id, session.prompts);
     sessions.delete(id);
     mediaBySession.delete(id);
     tracks.delete(id);
+  };
+  const drop = (id: string) => {
+    if (!sessions.has(id)) return;
+    forget(id);
+    tree.persist();
     publish("sessions", summary());
   };
-  const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, sweep = setInterval(quietly(() => {
-    // A session holding an open /next poll is alive even when its heartbeat sent nothing new (idle sessions skip identical PUTs).
-    for (const [id, session] of sessions) { if (session.waiter) session.seenAt = Date.now(); else if (Date.now() - session.seenAt > timing.staleMs) drop(id); }
+  /** A PUT or poll: the session is live again. */
+  const seen = (session: Registered) => { session.seenAt = Date.now(); if (session.stale) { session.stale = false; if (advance(session.id)) publish("sessions", summary()); } return undefined; };
+  // brook 12-19 (hub-stability, session-tree.ts): a restarted hub starts with the last tree, stale until each Pi PUTs.
+  const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, tree = sessionTree(sessions, options.phiHome, timing.staleMs);
+  tree.restore((r, now) => ({ ...r, named: !!r.named, busy: false, messages: [], seenAt: now, updatedAt: r.createdAt, prompts: queue.restore(r.id) }));
+  [...sessions.keys()].forEach(advance);
+  const sweep = setInterval(quietly(() => {
+    // Dropped only when its Pi is gone; a quiet live one stays, stale. An open /next poll counts as alive (idle sessions skip identical PUTs).
+    let changed = false;
+    for (const [id, session] of sessions) {
+      const r = session.waiter ? seen(session) : tree.check(session);
+      if (r === "drop") forget(id); else if (r === "stale") advance(id);
+      changed ||= !!r;
+    }
+    if (changed) { tree.persist(); publish("sessions", summary()); }
     queue.sweep();
   }), timing.sweepMs);
   sweep.unref();
@@ -627,7 +646,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         const input = await body(req);
         session.streaming = typeof input.streaming === "string" && input.streaming ? input.streaming.slice(-12_000) : undefined;
         session.streamingHtml = session.streaming && typeof input.streamingHtml === "string" ? input.streamingHtml.slice(0, 200_000) : undefined;
-        session.busy = session.busy || !!session.streaming; session.seenAt = Date.now();
+        session.busy = session.busy || !!session.streaming; seen(session);
         publish("stream", { id: session.id, streaming: session.streaming ?? "", streamingHtml: session.streamingHtml ?? "" });
         return send(res, 200, { ok: true });
       }
@@ -637,7 +656,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (req.method === "PUT" && !agentMatch[2]) {
           const snapshot = (await body(req)) as Partial<RemoteSnapshot> & Body;
           const old = sessions.get(id);
-          const { prompts: _p, waiter: _w, seenAt: _s, updatedAt: _u, cids: _c, ...extra } = snapshot;
+          const { prompts: _p, waiter: _w, seenAt: _s, updatedAt: _u, cids: _c, stale: _st, restored: _re, createdAt: _ca, ...extra } = snapshot as typeof snapshot & Partial<Registered>;
+          const was = tree.reloadOf(id, snapshot.pid); // a /reload under a new id in the same pid takes the old row's place
           const next: Registered = {
             ...extra,
             id, name: String(snapshot.name || "Pi session"), named: snapshot.named === true, cwd: String(snapshot.cwd || ""), busy: Boolean(snapshot.busy), question: validQuestion(snapshot.question), waiting: Math.max(validQuestion(snapshot.question) ? 1 : 0, Number(snapshot.waiting) || 0) /* an open question is something waiting for brook (brook 11-17) */, nextLook: Number.isFinite(Number(snapshot.nextLook)) && Number(snapshot.nextLook) > 0 ? Number(snapshot.nextLook) : undefined, progress: typeof snapshot.progress === "string" && snapshot.progress ? snapshot.progress.slice(0, 40) : undefined,
@@ -645,7 +665,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
             rewinds: Array.isArray(snapshot.rewinds) ? (snapshot.rewinds as { id?: unknown; text?: unknown }[]).slice(-40).map(r => ({ id: String(r?.id ?? "").slice(0, 100), text: String(r?.text ?? "").slice(0, 300) })) : undefined,
             messages: remoteMessagesIn(snapshot.messages), streaming: snapshot.streaming || undefined, streamingHtml: snapshot.streamingHtml || undefined,
             helpers: cleanHelpers(snapshot.helpers), jobList: cleanJobs(snapshot.jobList),
-            seenAt: Date.now(), updatedAt: Date.now(), prompts: queue.restore(id, old?.prompts), waiter: old?.waiter,
+            seenAt: Date.now(), updatedAt: Date.now(), createdAt: old?.createdAt ?? was?.createdAt ?? Date.now(), prompts: queue.restore(id, old?.prompts), waiter: old?.waiter,
             // Sent-message ids outlive snapshots, or a phone retry after any update is queued twice.
             ...(old?.cids ? { cids: old.cids } : {}),
           };
@@ -653,12 +673,14 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           // as `live` in /api/sessions; a snapshot that came without it (an older Mac plugin, a test fixture) gets it here, still on the Mac.
           const screen = Array.isArray(next.screen) ? next.screen : [];
           if (!screen.some(r => r?.kind === "working")) next.screen = withWorking(screen, workingPart(next));
-          sessions.set(id, next);
-          notifyChanges(old, next);
+          if (was) { tree.replace(was.id, next); forget(was.id, was); } else sessions.set(id, next);
+          tree.persist();
+          const joined = !old || old.restored;
+          notifyChanges(joined ? undefined : old, next);
           // A session joining can add a "Send to" button to the card.
-          if (!old) for (const p of hubPlugins) p.sessionJoined?.(id);
+          if (joined) for (const p of hubPlugins) p.sessionJoined?.(id);
           // Phones get a "now at cursor M" nudge and ask for what changed; a heartbeat with nothing new moves nothing.
-          if (advance(id) || !old) publish("sessions", summary());
+          if (advance(id) || joined || was) publish("sessions", summary());
           // "fresh": this hub has no images from this session (it restarted, or the session is new here), so the session
           // must upload them again; otherwise the phone shows "Image unavailable" after a reconnect.
           return send(res, 200, { ok: true, fresh: !mediaBySession.has(id) });
@@ -667,7 +689,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (req.method === "GET" && agentMatch[2]) {
           const session = sessions.get(id);
           if (!session) return send(res, 404, { error: "not registered" });
-          session.seenAt = Date.now();
+          if (session.restored) return send(res, 404, { error: "not registered" }); // restored (hub restart): its Pi must PUT first
+          seen(session);
           if (session.prompts.length) { const prompts = session.prompts.splice(0); queue.save(id, []); return send(res, 200, { prompts }); }
           if (url.searchParams.get("wait") === "0") return send(res, 200, { prompts: [] }); // a peek: answer now (tests)
           session.waiter?.([]);
@@ -720,7 +743,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       missing = r.missingSince;
       const before = JSON.stringify([paneStates, unregistered]);
       paneStates = r.states; unregistered = r.unregistered;
-      for (const id of r.drop) drop(id);
+      // An Otty pane gone is not a gone Pi: a session whose pid lives stays (brook 12-19, hub-stability).
+      for (const id of r.drop) if (!pidAlive(sessions.get(id)?.pid)) drop(id);
       if (JSON.stringify([paneStates, unregistered]) !== before) publish("sessions", summary());
     } catch {} finally { syncing = false; }
   }), 30_000);
