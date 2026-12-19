@@ -22,6 +22,9 @@ import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
 	asks?: string; run?: string; space?: string;
+	/** brook 12-19 (hub-stability): its Pi is alive but quiet (a stall, a hub restart): kept in place, drawn dim. A stale
+	 * parent keeps its children; only a gone parent (its pid dead, it quit) orphans them. */
+	stale?: true;
 }
 export interface BoardRun {
 	id: string; name: string; goal: string; status: string; at: string; label: string; round?: number; max?: number;
@@ -110,7 +113,7 @@ function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: 
 	const set = Object.hasOwn(parents, s.id) ? parents[s.id] : undefined, named = str(s.parent, 100);
 	const parent = set === undefined ? named && idOf(named) : set || undefined, run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160);
 	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(role ? { role } : {}), ...(parent && parent !== s.id ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
-		...(asks ? { asks } : {}), ...(run ? { run } : {}) };
+		...(asks ? { asks } : {}), ...(run ? { run } : {}), ...((s as { stale?: boolean }).stale ? { stale: true as const } : {}) };
 }
 
 /** Live sessions + runs + the parents brook set -> the board. Pure. */
@@ -228,10 +231,11 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 	const timer = setInterval(quietly(check), o.tickMs ?? 1000);
 	timer.unref?.();
 	return {
-		initial: () => [["groups", board()]],
+		initial: () => { relink(); return [["groups", board()]]; },
 		close: () => clearInterval(timer),
 		route(method, path, body) {
-			if (path === "/api/groups" && method === "GET") return { status: 200, body: board() };
+			// Relink first: a session that just came back under a new id (a /reload) keeps its children in this answer too.
+			if (path === "/api/groups" && method === "GET") { relink(); return { status: 200, body: board() }; }
 			if (path === "/api/groups/space" && method === "POST") return (async () => {
 				const r = setSpace(spaces(), (await body()) ?? {});
 				if (typeof r === "string") return { status: 400, body: { error: r } };
