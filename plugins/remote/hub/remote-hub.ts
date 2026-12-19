@@ -66,6 +66,8 @@ export interface RemoteSnapshot {
   /** Context window use, and the latest Phi todo plan. */
   context?: { tokens: number | null; window: number; percent: number | null };
   todos?: { id: string; text: string; status: string; parentId?: string }[];
+  /** What the session made: files it wrote or edited and PR/doc links (session/outputs.ts), newest first. */
+  outputs?: import("../session/outputs.ts").SessionOutput[];
   /** The slash commands this Pi offers (name, one-line description), for the phone's / menu. */
   commands?: { name: string; description?: string; source?: string }[];
   /** This session's helpers (subagent rows) and background jobs, for the phone inspector (brook 11-25 workspace). Mac paths and log text stay in the hub. */
@@ -581,6 +583,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (away) { const r = queue.add({ id: decodeURIComponent(sessionMatch[1]), prompts: away.prompts }, await body(req), false); if (r[0] < 300) away.at = Date.now(); return send(res, ...r); }
         if (!session) return send(res, 404, { error: "session is no longer connected" });
         if (req.method === "GET" && !sessionMatch[2]) {
+          // Field selector: ?outputs=1 is only what the session made (v2's Info, brook 12-20).
+          if (url.searchParams.get("outputs") === "1") return send(res, 200, { outputs: session.outputs ?? [] });
           // Field selector: ?tool=<id> is one tool row's full input and output (the read shows Pi's short preview).
           const toolId = url.searchParams.get("tool");
           if (toolId) {

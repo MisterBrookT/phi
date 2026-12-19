@@ -33,6 +33,12 @@ async function infoView(id){const d=await api('/api/term/tabs/'+id+'/info'),out=
   if(d.session){const s=section('Pi');s.insertAdjacentHTML('beforeend','<div class="kv"><span>Session</span><span>'+esc(d.session.name||d.session.id.slice(0,8))+'</span></div>'
     +(d.session.parent?'<div class="kv"><span>Started by</span><span>'+esc(d.session.parentName||d.session.parent.slice(0,8))+'</span></div>':''));
     s.append(action('copy','Copy Session ID',()=>navigator.clipboard?.writeText(d.session.id)));out.push(s)}
+  /* brook 12-20 (outputs): what the session made (session/outputs.ts, from the hub's snapshot); hidden when empty. A file opens in
+     the file tab (hooks 'openPath'), a link through the page's link path (termLink: the web tab). */
+  const outs=d.session?(await api('/api/sessions/'+encodeURIComponent(d.session.id)+'?outputs=1').catch(()=>null))?.outputs||[]:[];
+  if(outs.length){const o=section('Outputs');o.dataset.sec='outputs';for(const x of outs){const r=document.createElement('div');r.className='frow out';r.dataset.kind=x.kind;r.title=x.url||x.path||'';
+    r.innerHTML='<span class="chev"></span>'+svg(x.url?'globe':'file',13)+'<span>'+esc(x.title)+'</span>';
+    r.onclick=e=>x.url?termLink(x.url,e):hooks.run('openPath',x.path);o.append(r)}out.push(o)}
   const pr=section('Process');for(const x of d.procs)pr.insertAdjacentHTML('beforeend','<div class="proc"><i></i><b>'+esc(x.comm)+'</b><span>'+x.pid+'</span><span>'+esc(x.etime)+'</span></div>');
   const po=section('Ports');po.insertAdjacentHTML('beforeend',d.ports.length?d.ports.map(x=>'<div class="kv"><span>'+esc(x)+'</span></div>').join(''):'<div class="muted">No listening ports</div>');
   out.push(pr,po);return out}
