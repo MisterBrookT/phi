@@ -60,6 +60,9 @@ body.hide-side.hide-details #app{grid-template-columns:0 0 1fr 0 0}body.hide-sid
 #side-edge{grid-area:sedge}#details-edge{grid-area:dedge}
 #side{grid-area:side;grid-row:1 / 4;display:flex;flex-direction:column;min-width:0;padding:0 8px 8px;overflow:hidden;background:var(--sidebar-background);border-right:var(--sidebar-border)}
 /* The sidebar's top strip: the window's traffic lights sit at its left (Mac app), the group and + buttons at its right. */
+/* Spaces (brook 12-19, today's page's look): quiet pills that wrap; the open space is filled. */
+#spaces{display:flex;flex-wrap:wrap;gap:4px;padding:2px 2px 8px;flex:none}#spaces:empty{display:none}#spaces .space,#spaces .space-add{border:0;background:transparent;font:inherit;font-size:var(--ui-header);color:var(--faint);padding:3px 10px;border-radius:999px;min-height:28px;cursor:pointer}
+#spaces .space.on{color:var(--text);background:var(--tab-active-background);font-weight:600}#side .space-empty{color:var(--faint);font-size:var(--ui-header);padding:8px 10px}
 .side-top{display:flex;justify-content:flex-end;gap:2px;height:var(--title-h);flex:none;align-items:center;padding-left:72px;-webkit-app-region:drag}.side-top button{-webkit-app-region:no-drag}
 .rows{flex:1;overflow-y:auto;overflow-x:hidden;padding-top:4px}
 /* Rows measured on otty-beautiful.png: 36 px rows 38 apart, text 18 px from the window edge, a plain name (no icon). */

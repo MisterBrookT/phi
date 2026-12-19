@@ -34,6 +34,8 @@ A config's fields (`levels`, `nest`, `parts`, `sort`, `filter`, ...) are documen
 Date headers with workers nested (`SIDE_PHI`, `term/script/02-model.ts`), today's page one flat list with project headers in the
 Mac app (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). Dragging a session row (`data-session`) onto a group header or a head row (`data-group`) sets
 its parent: `POST /api/groups/parent {session, parent}` (`sideGroupDrop`).
+Spaces (the board's `spaces`): one strip on both pages (`spaceStripHtml`, `sideSpaceEvents`); a space lists only its sessions,
+a session moves through `POST /api/groups/space {session, space}` (today's page: its ⋯ menu; the new page: right-click).
 
 ## Board tab
 
