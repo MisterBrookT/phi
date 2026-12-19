@@ -27,7 +27,7 @@ const SHELL = process.env.SHELL || "/bin/zsh";
 const SHELLS = new Set(["zsh", "bash", "fish", "sh", "-zsh", "-bash", "login"]);
 const UI_KEY = "term-ui";
 
-interface Tab { id: string; pty: IPty; chunks: string[]; size: number; total: number; clients: Set<Client>; cwd: string; created: number; lastOut: number; view: boolean; osc?: string; wasRunning?: boolean; doneAt?: number }
+interface Tab { id: string; pty: IPty; chunks: string[]; size: number; total: number; clients: Set<Client>; cwd: string; created: number; lastOut: number; view: boolean; cmd?: string; osc?: string; wasRunning?: boolean; doneAt?: number }
 type Client = WebSocket;
 
 const require = createRequire(import.meta.url);
@@ -54,7 +54,7 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 		const cwd = a.cwd && existsSync(a.cwd) ? a.cwd : homedir();
 		const p = pty.spawn(SHELL, a.cmd ? ["-lc", a.cmd] : ["-l"], { name: "xterm-256color", cols: 100, rows: 30, cwd,
 			env: { ...process.env, TERM: "xterm-256color", COLORTERM: "truecolor", TERM_PROGRAM: "phi" } });
-		const tab: Tab = { id, pty: p, chunks: [], size: 0, total: 0, clients: new Set(), cwd, created: Date.now(), lastOut: Date.now(), view: !!a.view };
+		const tab: Tab = { id, pty: p, chunks: [], size: 0, total: 0, clients: new Set(), cwd, created: Date.now(), lastOut: Date.now(), view: !!a.view, cmd: a.cmd };
 		p.onData((d: string) => {
 			tab.chunks.push(d); tab.size += d.length; tab.total += d.length; tab.lastOut = Date.now();
 			// OSC 0/1/2 title (pi sets "π - name - cwd").
@@ -75,6 +75,15 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 	const isPi = (p: Proc) => p.comm === "pi" || /(^|\/)pi(\s|$)/.test(p.args.split(/\s+/).slice(0, 2).join(" "));
 	const fgOf = (procs: Proc[]) => [...procs].reverse().find(p => !SHELLS.has(p.comm) && !p.args.startsWith("(")) ?? procs[0];
 	const programOf = (fg: Proc | undefined, pi: Proc | undefined) => pi ? "pi" : fg && !SHELLS.has(fg.comm) ? fg.comm : null;
+	/** A tab running `tmux [-L sock] attach -t name` shows a session that lives in tmux's server, not under the tab (brook 12-20:
+	 *  opening a session row attaches its tmux): the processes in that tmux session's panes, so Info finds its Pi. */
+	async function attachedPanes(tab: Tab, all: Map<number, Proc>): Promise<Proc[]> {
+		// From the tab's own command: on Linux the tmux client renames itself ("tmux: client"), so its ps args are gone.
+		const m = tab.cmd && /^tmux\s+(?:-L\s+(\S+)\s+)?attach(?:-session)?\s+-t\s+"?([^"]+?)"?\s*$/.exec(tab.cmd.trim());
+		if (!m) return [];
+		const out = await new Promise<string>(ok => execFile("tmux", [...(m[1] ? ["-L", m[1]] : []), "list-panes", "-s", "-t", m[2], "-F", "#{pane_pid}"], { encoding: "utf8", timeout: 3000 }, quietly((_e: unknown, o: string) => ok(o ?? ""))));
+		return out.split("\n").map(Number).filter(Boolean).flatMap(pid => tree(pid, all));
+	}
 	const sessionOf = (procs: Proc[]) => {
 		const all = piSessions(), byPid = new Map(all.filter(s => s.pid && !s.ended).map(s => [s.pid, s]));
 		const sess = procs.map(p => byPid.get(p.pid)).find(Boolean);
@@ -162,7 +171,10 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 		const m = /^\/tabs\/(\d+)(?:\/(info|git|files|close))?$/.exec(path), t = m ? tabs.get(m[1]) : undefined;
 		if (m?.[2] === "close") { t?.pty.kill(); return ok({ ok: true }); }
 		if (!m || !t) return [404, { error: "not found" }];
-		const procs = tree(t.pty.pid, await procTable()), where = await cwds([(procs.find(isPi) ?? fgOf(procs))?.pid ?? t.pty.pid]);
+		const all = await procTable(), own = tree(t.pty.pid, all);
+		// A tmux attach shows the attached session's panes too, so its Pi (Pi section, Outputs) is found.
+		const procs = sessionOf(own) ? own : [...own, ...await attachedPanes(t, all)];
+		const where = await cwds([(procs.find(isPi) ?? fgOf(procs))?.pid ?? t.pty.pid]);
 		const d = describe(t, procs, where);
 		if (!m[2]) return ok({ id: t.id, cwd: d.cwd });
 		if (m[2] === "info") return ok({ ...d, ports: await ports(procs.map(p => p.pid)) });
