@@ -35,7 +35,11 @@ export interface TmuxPlace { socket?: string; tmuxName?: string; env?: Record<st
 let hubProcess = false;
 export const markHubProcess = () => { hubProcess = true; };
 /** The command that keeps a socket's server up even with no sessions; run only by the hub. */
-export const ensureServerArgs = (socket = PHI_TMUX) => ["-L", socket, "-f", "/dev/null", "start-server", ";", "set-option", "-g", "exit-empty", "off"];
+// Extended keys (brook 12-19, Pi docs/tmux.md): without them tmux sends Shift/Alt/Ctrl+Enter as plain Enter and Pi warns. Server
+// options, so setting them on a running server applies too (the hub runs this at start and every minute).
+export const ensureServerArgs = (socket = PHI_TMUX) => ["-L", socket, "-f", "/dev/null", "start-server", ";", "set-option", "-g", "exit-empty", "off",
+  ";", "set-option", "-s", "extended-keys", "on", ";", "set-option", "-s", "extended-keys-format", "csi-u",
+  ";", "set-option", "-s", "terminal-features[9]", "xterm*:extkeys"]; // a fixed index: re-running never grows the list
 /** Start the server on `socket` if it is not running (idempotent). Hub only: the server's responsible process is then the hub's.
  *  cwd $HOME: a server keeps its start cwd for life, and one started in a release folder kept that release from pruning (12-19). */
 export const ensureTmuxServer = (socket = PHI_TMUX) => new Promise<void>((ok, bad) =>

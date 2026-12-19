@@ -4,6 +4,7 @@
 // The phone hub runs as its own always-on service (plugins/remote/hub/hub-service.ts, svkit `phi-hub`). Sessions only connect to it;
 // they never host it.
 import test from "node:test";
+import { killTmux } from "../../helpers/tmux-socket.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
@@ -49,20 +50,26 @@ test("the service gives phone-launched sessions a full PATH with otty and pi, wh
 // it on boot, keeps it with no sessions (exit-empty off), and other Mac processes ask for it with POST /api/tmux.
 test("the hub starts and keeps its tmux server; POST /api/tmux ensures one for callers outside the hub", { skip: !tmuxBin && "tmux is not installed" }, async t => {
 	const dir = await tmp(), socket = `phi-hubtmux-${process.pid}`, other = `${socket}-b`;
-	const kill = s => { try { execFileSync(tmuxBin, ["-L", s, "kill-server"], { stdio: "ignore" }); } catch {} };
+	const kill = s => killTmux(s, tmuxBin);
 	t.after(() => { kill(socket); kill(other); return rm(dir, { recursive: true, force: true, maxRetries: 5 }); });
 	const tokenPath = join(dir, "token"); await writeFile(tokenPath, token);
 	const port = await freePort();
 	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], tmuxSocket: socket });
 	t.after(() => svc.close());
+	const post = body => fetch(`http://127.0.0.1:${port}/api/tmux`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
 	const up = s => { try { execFileSync(tmuxBin, ["-L", s, "show-options", "-g", "exit-empty"], { stdio: "pipe" }); return true; } catch { return false; } };
 	assert.ok(up(socket), "the server runs with no sessions");
 	assert.match(execFileSync(tmuxBin, ["-L", socket, "show-options", "-g", "exit-empty"], { encoding: "utf8" }), /off/);
+	// brook 12-19: extended keys on (Pi docs/tmux.md), so Shift/Alt+Enter reach Pi; ensuring again never grows terminal-features.
+	const opt = (...a) => execFileSync(tmuxBin, ["-L", socket, "show-options", "-s", ...a], { encoding: "utf8" });
+	assert.match(opt("extended-keys"), /extended-keys on/);
+	assert.match(opt("extended-keys-format"), /csi-u/);
+	assert.equal((await post({ socket })).status, 200, "ensuring a running server again is fine");
+	assert.equal(opt("terminal-features").split("\n").filter(l => l.includes("extkeys")).length, 1);
 	// 12-19: a server keeps its start cwd for life; started in a release folder, it kept that release from pruning. It starts in $HOME.
 	const pid = execFileSync(tmuxBin, ["-L", socket, "display-message", "-p", "#{pid}"], { encoding: "utf8" }).trim();
 	const cwd = execFileSync("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"], { encoding: "utf8" }).split("\n").find(l => l.startsWith("n"))?.slice(1);
 	assert.equal(realpathSync(cwd), realpathSync(homedir()), "the tmux server runs in $HOME, not a release folder");
-	const post = body => fetch(`http://127.0.0.1:${port}/api/tmux`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
 	assert.equal((await post({ socket: "../x" })).status, 400);
 	assert.equal((await post({ socket: other })).status, 200);
 	assert.ok(up(other));
