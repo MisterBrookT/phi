@@ -63,7 +63,8 @@ async function mountViewTerm(el,cmd,cwd){const {id}=await api('/api/term/tabs',{
 async function detailsRefresh(){const id=active;if(!id||!detailsView)return $('#dbody').replaceChildren();
   const my=++detailsSeq,v=allViews().find(x=>x.id===detailsView),p=pluginViews().find(x=>x.id===v.id);
   let nodes;try{nodes=p?[await p.render(id)]:v.cmd?await customView(v,id):await{info:infoView,board:boardView,git:gitView,files:filesView}[v.id](id)}catch{return}
-  if(my===detailsSeq){$('#dbody').dataset.view=v.id;$('#dbody').replaceChildren(...nodes)}}
+  /* The same nodes again (a plugin view that keeps its own): leave them, so a textarea in it keeps focus (12-19). */
+  if(my===detailsSeq){const b=$('#dbody');b.dataset.view=v.id;if(nodes.length===b.childNodes.length&&nodes.every((n,i)=>b.childNodes[i]===n))return;b.replaceChildren(...nodes)}}
 function mountDetails(){const el=$('#details');el.innerHTML='<div class="dtabs" id="dtabs" data-axis="x" data-tauri-drag-region="deep"></div><div class="dbody" id="dbody"></div>';detailsView=ui.view||'info';
   draggable($('#dtabs'),'.dtab[draggable]',(from,before)=>{const v=ui.views.find(x=>x.id===from),rest=ui.views.filter(x=>x!==v),at=before?rest.findIndex(x=>x.id===before):rest.length;
     rest.splice(at<0?rest.length:at,0,v);ui.views=rest;saveUi(['views']);renderDetailTabs()});renderDetailTabs()}
