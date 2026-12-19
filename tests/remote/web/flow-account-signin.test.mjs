@@ -62,6 +62,11 @@ for (const [layout, width, height, pg] of [["iPhone", 402, 874, "v1"], ["iPad", 
 	await row.locator("a.acct-url").waitFor({ timeout: 8000 });
 	assert.equal(await row.locator(".acct-tail").count(), 0, "the tail hides once a url is there");
 	assert.equal(await row.locator(".acct-code").textContent(), "99XC-KFROE");
+	// quarantine-3 (12-20, "take 3 quarantined tests out"): flaky in the nightly. Each 2 s poll rewrote the same html, so the
+	// link and Copy were swapped for new nodes under a tap (lost clicks under load). An unchanged poll keeps the nodes.
+	await page.evaluate(() => { window.__link = document.querySelector("a.acct-url"); });
+	const polled = flow.polls; while (flow.polls < polled + 2) await new Promise(r => setTimeout(r, 100));
+	assert.equal(await page.evaluate(() => window.__link === document.querySelector("a.acct-url")), true, "an unchanged poll does not replace the link");
 	await row.locator("a.acct-url").click();
 	assert.deepEqual(await page.evaluate(() => window.__opened), ["https://auth.example.test/device"], "the url opens in a new tab");
 	await row.locator("[data-signin-copy]").click();
