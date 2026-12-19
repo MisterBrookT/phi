@@ -9,7 +9,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, devices } from "playwright";
 import registerRemote from "../plugins/remote/index.ts";
-import { readRemoteToken, startRemoteHub } from "../plugins/remote/hub/remote-hub.ts";
+import { startRemoteHub } from "../plugins/remote/hub/remote-hub.ts";
+import { readRemoteToken } from "../plugins/core/hub-paths.ts";
 import { readRelayKey, startRemoteRelayAgent } from "../plugins/remote/transports/cloudflare/relay-agent.ts";
 
 import { piSession, say, call } from "../tests/helpers/pi-session.mjs";
