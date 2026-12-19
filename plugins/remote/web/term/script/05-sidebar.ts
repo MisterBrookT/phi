@@ -11,7 +11,7 @@ function sideRender(){
   const strip=$('#spaces');if(strip)strip.innerHTML=spaceStripHtml().replace(/^<div class="spaces"[^>]*>|<\/div>$/g,'');
   const shown=sideItems.filter(t=>!sideSpace||(t.session&&inSpace(t.session)));
   if(sideSpace&&!shown.length){const p=document.createElement('p');p.className='space-empty';p.textContent='No sessions in '+sideSpace+'. Move one here from its right-click menu.';list.replaceChildren(p);$('#wtitle').textContent=titleOf(act);document.title=titleOf(act)||'phi';return}
-  list.replaceChildren(...sideRows(shown,ui).map(r=>{
+  sideKeep(list,sideRows(shown,ui).map(r=>{
     const d=document.createElement('div');d.dataset.key=r.key;
     if(r.kind==='header'){d.className='ghead'+(r.collapsed?' collapsed':'');d.dataset.group=r.id;d.innerHTML='<span class="chev">'+svg('chevron-right',10)+'</span><span>'+esc(r.label)+'</span>'+(r.parts||[]).map(sidePartHtml).join('');d.onclick=()=>sideToggle(r.key);return d}
     const t=r.item,attention=!t.running&&t.id!==act&&t.doneAt>(ui.seen[t.id]||0);
