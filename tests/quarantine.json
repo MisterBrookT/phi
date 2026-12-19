@@ -44,12 +44,6 @@
       "green": 2
     },
     {
-      "file": "tests/remote/hub/flow-images-many.test.mjs",
-      "at": "2026-12-19",
-      "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
-    },
-    {
       "file": "tests/remote/web/flow-account-signin.test.mjs",
       "at": "2026-12-19",
       "why": "flaky in the nightly (failed, then passed alone)",

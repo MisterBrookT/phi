@@ -1,5 +1,5 @@
 // @area ui-phone @speed pr
-// @passes-on-base only how the test types changed: after the [Image #N] labels instead of replacing them (brook 12-12); the rule is unchanged
+// @passes-on-base a flake fix: fails on base only under load (reproduced with staleMs 1500); the rule is unchanged
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -9,6 +9,9 @@ import { chromium, devices } from "playwright";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 
 const token = "images-many-token-1234567890";
+// quarantine-3 (12-20, "take 3 quarantined tests out"): flaky in the nightly. The session PUT once with no pid and no poll
+// while 9 photos were drawn; a loaded run passed the 20 s stale clock and the hub dropped it, so the send never landed.
+// A real Pi sends its pid (phi#119: kept, only marked stale, while it lives); so does this one.
 // Noisy photos (incompressible, like real camera shots), drawn in the page.
 const photo = (page, w, h, seed) => page.evaluate(async ([w, h, seed]) => { const c = document.createElement("canvas"); c.width = w; c.height = h; const x = c.getContext("2d"); const d = x.createImageData(w, h); let s = seed; for (let i = 0; i < d.data.length; i++) { s = (s * 1103515245 + 12345) & 0x7fffffff; d.data[i] = i % 4 === 3 ? 255 : s & 255; } x.putImageData(d, 0, 0); return c.toDataURL("image/png").split(",")[1]; }, [w, h, seed]);
 
@@ -16,7 +19,7 @@ for (const n of [1, 2, 3, 5, 9]) test(`phone: ${n} large photo(s) arrive in one 
   const home = await mkdtemp(join(tmpdir(), "phi-imgn-")); t.after(() => rm(home, { recursive: true, force: true, maxRetries: 5 }));
   const hub = await startRemoteHub({ token, port: 0, home }); t.after(() => hub.close());
   const base = `http://127.0.0.1:${hub.port}`, auth = { authorization: `Bearer ${token}` };
-  await fetch(`${base}/agent/s1`, { method: "PUT", headers: auth, body: JSON.stringify({ name: "work", named: true, cwd: home, busy: false, messages: [] }) });
+  await fetch(`${base}/agent/s1`, { method: "PUT", headers: auth, body: JSON.stringify({ name: "work", named: true, pid: process.pid, cwd: home, busy: false, messages: [] }) });
   const browser = await chromium.launch(); t.after(() => browser.close());
   const page = await browser.newPage({ ...devices["iPhone 13"] });
   await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
