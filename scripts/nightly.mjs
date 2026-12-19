@@ -107,11 +107,15 @@ export async function runNightly(d) {
 	if (mutation != null) d.log(`mutation score ${mutation}% (stryker, pure modules; no gate)`);
 	// brook 12-05: files over 500 code lines that shrank get a lower number in tests/file-size-baseline.json.
 	if (code === 0) d.fileSize?.();
+	// brook 12-19 (perf-bench): scripts/perf.mjs measures each part, appends to ~/.phi/perf.jsonl; a metric >= +20% over its
+	// 7-day median is a red line here and in kv nightly `perf` (scripts/perf-rule.mjs).
+	let perfRed = [];
+	try { const lines = await d.perf?.() ?? []; for (const l of lines) d.log(l); perfRed = lines.filter(l => l.startsWith("red: perf:")).map(l => l.slice(5)); } catch (e) { d.log(`perf: did not run: ${String(e.message ?? e).split("\n")[0]}`); }
 	const card = d.card?.();
 	if (card) d.log(card);
 	// brook 12-11: finished worktrees of phi and phi-personal are removed here, not by a prose rule (scripts/worktree-cleanup.mjs).
 	try { const l = d.cleanWorktrees?.(); if (l) d.log(l); } catch (e) { d.log(`worktree cleanup failed: ${String(e.message ?? e).split("\n")[0]}`); }
-	d.kvSet("nightly", { head, fails, ok: code === 0, at: new Date().toISOString(), ...(lastGreen ? { lastGreen } : {}), ...(text ? { text } : {}), ...(failures?.length ? { failures, culprit } : {}), ...(flaky.length ? { flaky } : {}), ...(quarantined.length ? { quarantined } : {}), ...(bump ? { bump } : {}) });
+	d.kvSet("nightly", { head, fails, ok: code === 0, at: new Date().toISOString(), ...(lastGreen ? { lastGreen } : {}), ...(text ? { text } : {}), ...(failures?.length ? { failures, culprit } : {}), ...(flaky.length ? { flaky } : {}), ...(quarantined.length ? { quarantined } : {}), ...(bump ? { bump } : {}), ...(perfRed.length ? { perf: perfRed } : {}) });
 	return code;
 }
 
@@ -204,6 +208,10 @@ const realDeps = async () => {
 		flaky: () => { try { return JSON.parse(readFileSync(join(dir, ".ratchet/last.json"), "utf8")).flaky ?? []; } catch { return []; } },
 		cleanWorktrees: () => cleanWorktrees(repoList(root)),
 		card: () => tierCardText(tierStats(timings())),
+		perf: async () => {
+			const r = spawnSync("nice", ["-n", "10", process.execPath, "scripts/perf.mjs", "--append"], { cwd: dir, encoding: "utf8", timeout: 900_000 });
+			return (r.stdout ?? "").split("\n").filter(l => /^(red: )?perf:/.test(l));
+		},
 		quarantine: (flaky, failed) => {
 			const at = new Date().toISOString().slice(0, 10);
 			const added = addQuarantine(flaky.map(file => ({ file, at, why: "flaky in the nightly (failed, then passed alone)" })), dir);
