@@ -8,34 +8,16 @@
       "green": 0
     },
     {
-      "file": "tests/remote/hub/flow-cursor.test.mjs",
-      "at": "2026-12-17",
-      "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 2
-    },
-    {
-      "file": "tests/remote/hub/flow-editor.test.mjs",
-      "at": "2026-12-17",
-      "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 2
-    },
-    {
-      "file": "tests/remote/hub/flow-model-chain-browser.test.mjs",
-      "at": "2026-12-17",
-      "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 2
-    },
-    {
       "file": "tests/remote/hub/flow-perf.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 2
+      "green": 0
     },
     {
       "file": "tests/remote/hub/flow-soak.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 0
+      "green": 1
     },
     {
       "file": "tests/remote/hub/hub-handoff.test.mjs",
@@ -53,11 +35,29 @@
       "file": "tests/remote/hub/flow-only-you-browser.test.mjs",
       "at": "2026-12-18",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/web/flow-composer-steady.test.mjs",
       "at": "2026-12-18",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 2
+    },
+    {
+      "file": "tests/remote/hub/flow-idle-heartbeat.test.mjs",
+      "at": "2026-12-19",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
+    },
+    {
+      "file": "tests/remote/hub/flow-images-many.test.mjs",
+      "at": "2026-12-19",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-account-signin.test.mjs",
+      "at": "2026-12-19",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
     }
