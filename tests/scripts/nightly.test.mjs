@@ -314,3 +314,18 @@ test("pinned: reads and moves the base sha of a git dependency on phi", async ()
 	assert.equal(JSON.parse(pinned(pkg).to("bbb222")).dependencies["@brooktang/pi-x"], "git+ssh://git@github.com/MisterBrookT/phi.git#bbb222");
 	assert.equal(pinned("{}").sha, undefined);
 });
+
+// brook 2026-12-19 (perf-bench): the night runs the perf step; a metric +20% over its 7-day median is a red log line
+// ("perf: <metric> <now> vs 7d median <m> (+x%)") and lands in kv nightly `perf`; a crashed step is one line, not a red night.
+test("runNightly: perf red lines go to the log and kv nightly; a perf crash only logs", async () => {
+	const kv = new Map(), logs = [];
+	const deps = perf => ({ ratchet: async () => 0, results: () => [{ file: "tests/ok.test.mjs", name: "ok", status: "pass" }], problems: () => [], head: () => "aaaaaaa111", commits: () => [],
+		kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: l => logs.push(l), perf });
+	assert.equal(await runNightly(deps(async () => ["red: perf: hub.startMs 60 vs 7d median 40 (+50%)", "perf: 2/2 metrics measured, 1 red"])), 0);
+	assert.ok(logs.includes("red: perf: hub.startMs 60 vs 7d median 40 (+50%)"));
+	assert.deepEqual(kv.get("nightly").perf, ["perf: hub.startMs 60 vs 7d median 40 (+50%)"]);
+	logs.length = 0;
+	assert.equal(await runNightly(deps(async () => { throw new Error("chromium missing"); })), 0);
+	assert.ok(logs.includes("perf: did not run: chromium missing"));
+	assert.equal(kv.get("nightly").perf, undefined);
+});

@@ -19,6 +19,7 @@
   },
   "scripts": {
     "bench": "node scripts/bench.mjs",
+    "perf": "node scripts/perf.mjs",
     "doctor": "node scripts/doctor.mjs",
     "usage": "node scripts/usage.mjs",
     "deploy:relay": "node scripts/deploy-relay.mjs",
