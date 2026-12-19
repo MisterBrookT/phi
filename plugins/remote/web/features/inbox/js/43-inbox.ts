@@ -15,11 +15,15 @@ function inboxRows(board,list){const ss=board?.sessions||[],by=new Map(ss.map(s=
     const g=need.length?'needs':s.busy?'working':kids.length||runs.length?'waiting':jobs.length?'background':'idle';
     return {s,g,lines:[...need,...(s.busy?['Working']:[]),...kids,...runs,...jobs]}})}
 const INBOX_GROUPS=[['needs','Needs you'],['working','Working'],['waiting','Waiting'],['background','Background'],['idle','Idle']];
-function inboxHtml(){const rows=inboxRows(sideBoard,typeof sessions==='object'?sessions:[]),mark=t=>typeof needsMark==='function'?needsMark(esc(t)):'';
+/* Plugin rows (hook 'inboxRows' -> [{id, g, name, lines[], open()}], brook 12-19: 4u's items) join the same groups; open() runs on pick. */
+const inboxPlugin=()=>(typeof hooks==='object'?(hooks.l.inboxRows||[]).flatMap(f=>{try{return f()||[]}catch{return[]}}):[]).filter(r=>r&&r.id&&INBOX_GROUPS.some(([g])=>g===r.g)).map(r=>({s:{id:'plugin:'+r.id,name:r.name},g:r.g,lines:r.lines||[],open:r.open}));
+let inboxShown=[];
+function inboxHtml(){const rows=[...inboxRows(sideBoard,typeof sessions==='object'?sessions:[]),...inboxPlugin()],mark=t=>typeof needsMark==='function'?needsMark(esc(t)):'';inboxShown=rows;
   const row=r=>'<button type="button" class="inbox-row" data-inbox="'+esc(r.s.id)+'"><span class="inbox-main"><b>'+esc(r.s.name)+'</b>'+r.lines.map(l=>'<small>'+esc(l)+'</small>').join('')+'</span>'+(r.g==='needs'?mark(r.lines[0]):'')+'</button>';
   return (rows.some(r=>r.g==='needs')?'':'<p class="inbox-none">Nothing needs you right now.</p>')
     +INBOX_GROUPS.map(([g,label])=>{const in_=rows.filter(r=>r.g===g);return in_.length?'<p class="inbox-h">'+label+'</p>'+in_.map(row).join(''):''}).join('')}
 function inboxGo(id){showInbox(false);
+  if(id.startsWith('plugin:')){inboxShown.find(r=>r.s.id===id)?.open?.();return}
   if(typeof sideItems!=='undefined'){const t=sideItems.find(x=>x.session?.id===id||x.id===id);if(t)void(t.outside?openOutside(t):activate(t.id));return}
   if(typeof open==='function'&&id!==active)void open(id)}
 function inboxPaint(){if(inboxEl&&!inboxEl.hidden)inboxEl.querySelector('.inbox-list').innerHTML=inboxHtml()}
