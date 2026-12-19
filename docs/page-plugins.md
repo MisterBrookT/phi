@@ -54,7 +54,8 @@ every group.
 | web | a link clicked in a terminal (OSC 8 or plain URL; ⌘-click is the system browser) | Mac app: a Tauri child webview over the pane (`apps/phi-mac/src/web.rs`). Browser: `GET /api/web-open` picks the pin proxy (`/pin/<port>/`) for a Mac localhost link, the reader (with Open in Safari) for a site that forbids framing or a PDF, else an iframe | layout `webs` | all |
 | file | a path clicked in a terminal, a file in the details panel's Files tab | the Mac's previews (`plugins/remote/preview/kinds`) through `GET /api/preview`, drawn by `pvView` (`features/file-tab/`) | layout `files` | all |
 
-A pi session opens as a terminal by default (pi's own screen); right-click offers "Open as Chat".
+A pi session opens as a terminal by default (pi's own screen); right-click offers "Open as Chat". An image pasted into a terminal is saved on the Mac
+(`POST /api/term/upload`) and its path pasted.
 
 Two page hooks join a kind to the terminal: `termLink(uri, e)` (a plain click on a URL) and `termLinkKinds` (`[{re, open}]`, more link
 patterns, e.g. file paths). The details panel's Files tab calls `openPath`.

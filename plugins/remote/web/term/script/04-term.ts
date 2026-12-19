@@ -82,12 +82,21 @@ function connectTab(tab){let first=true;
 /* Keys typed while the tab's stream is down (Mac away, relay swap) wait here and go out once it reopens. */
 const sendInput=(tab,d)=>{if(!tab)return;const f=JSON.stringify({t:'i',d});if(tab.up)tab.sock?.send(f);else(tab.pend||=[]).push(f)};
 function sendSize(tab){if(!tab?.t)return;try{tab.fit.fit()}catch{}tab.sock?.send(JSON.stringify({t:'r',cols:tab.t.cols,rows:tab.t.rows}))}
+/* brook 12-19: an image pasted into a terminal (the engines read only text) is saved on the Mac (POST /api/term/upload, 1 MB
+   pieces) and its path pasted, as a Mac terminal does with a dropped file, so pi reads it. */
+async function termUpload(file){const size=800000,parts=Math.max(1,Math.ceil(file.size/size)),upload=Date.now().toString(36)+Math.random().toString(36).slice(2,10);let r;
+  for(let i=0;i<parts;i++){const data=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]||'');fr.onerror=()=>no(fr.error);fr.readAsDataURL(file.slice(i*size,(i+1)*size))});
+    r=await api('/api/term/upload',{method:'POST',body:{upload,index:i,last:i===parts-1,name:file.name||'image.png',size:file.size,data}})}return r.path}
+function termPasteImage(e,tab){const files=[...(e.clipboardData?.files||[])].filter(f=>/^image\//.test(f.type));if(!files.length)return;e.preventDefault();e.stopImmediatePropagation();
+  composerStatus('Pasting image…');void(async()=>{try{const paths=[];for(const f of files)paths.push((await termUpload(f)).replace(/([ '"()\\&;$\x60])/g,'\\$1'));
+    const text=paths.join(' ');try{tab.t.paste(text)}catch{sendInput(tab,text)}composerStatus('')}catch(err){composerStatus('Could not paste the image: '+(err?.message||err))}})()}
 /* The terminal tab kind: tabs live in the terminal host (it saves them; a reload gets them back with their scrollback). */
 tabKind({id:'terminal',label:'Terminal',list:()=>api('/api/term/tabs'),open:body=>api('/api/term/tabs',{method:'POST',body}),
   async mount(info,el){const {t,fit}=await makeTerm(),tab={id:info.id,el,t,fit};t.open(el);if(ENGINE==='ghostty')ottyCells(t);termLinks(t);
     t.onData(d=>{window.phiLastKey=Date.now();sendInput(tab,mods.ctrl?ctrlify(d):d)});
     if(ENGINE==='ghostty')t.onSelectionChange?.(()=>{const s=t.getSelection();if(s)navigator.clipboard?.writeText(s).catch(()=>{})});
     t.onTitleChange?.(()=>poll());
+    el.addEventListener('paste',e=>termPasteImage(e,tab),true);
     Object.assign(tab,{focus:()=>t.focus(),resize:()=>sendSize(tab),dispose:()=>{clearTimeout(tab.retry);tab.sock?.close();t.dispose()},
       close:()=>api('/api/term/tabs/'+tab.id+'/close',{method:'POST'}).catch(()=>{})});
     connectTab(tab);return tab}});
