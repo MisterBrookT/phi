@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base a wait added after the scope keys (CI flake); the rule is unchanged
 // brook 2026-12-19 (v2 audit round 2, tools decision): "Quick open scopes (#86) in v2's Open quickly: add Files, Folders,
 // Conversations, Text using the hub's existing open-quickly routes and the same client code as the switcher (shared
 // parts in one module both pages load); no second copy."
@@ -70,6 +71,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		assert.ok(fits, "the tab row fits");
 		// Files: Tab; the front tab's folder; fuzzy; Enter opens a file tab.
 		await page.keyboard.press("Tab");
+		await page.waitForFunction(() => document.querySelector("ninja-keys .palette-scopes [data-scope][aria-selected=true]")?.textContent === "Files", null, { timeout: 5000 });
 		assert.deepEqual((await scopes(page))[1], "*Files");
 		await page.keyboard.type("setup");
 		await until(page, r => r[0]?.[1].startsWith("setup.md"), "setup.md first");
@@ -86,6 +88,8 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.keyboard.press("Escape");
 		await page.evaluate(() => keyRun.openQuickly()); await page.waitForFunction(() => paletteOpenNow());
 		await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Shift+Tab");
+		// The scope row redraws after the key: wait for it, not a fixed read (CI flake 12-19, #113).
+		await page.waitForFunction(() => document.querySelector("ninja-keys .palette-scopes [data-scope][aria-selected=true]")?.textContent === "Conversations", null, { timeout: 5000 });
 		assert.deepEqual((await scopes(page))[3], "*Conversations");
 		await page.keyboard.type("budget");
 		await until(page, r => r[0]?.[1].startsWith("budget review"), "budget review");
