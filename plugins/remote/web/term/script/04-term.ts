@@ -66,11 +66,18 @@ window.relayTermFrame=msg=>{const h=relayTerms.get(msg.sid);if(!h)return;if(msg.
 window.relayTermsDrop=()=>{const all=[...relayTerms.values()];relayTerms.clear();for(const h of all)h.close(1006)};
 
 const tabs=new Map();let active=null;window.__tabs=tabs;window.__engine=ENGINE;
+/* brook 12-19: a reload keeps each tab's scroll place: lines from the bottom, saved for this browser tab when the page goes
+   away, scrolled back once the replay has settled (no output for 250 ms). */
+const termUp=t=>ENGINE==='xterm'?t.buffer.active.baseY-t.buffer.active.viewportY:(t.viewportY|0);
+const termScrollSaved=(()=>{try{return JSON.parse(sessionStorage.phiTermScroll||'{}')}catch{return{}}})();
+addEventListener('pagehide',()=>{const o={};for(const tab of tabs.values())if(tab.t&&!tab.view){const up=termUp(tab.t);if(up>0)o[tab.id]=up}try{sessionStorage.phiTermScroll=JSON.stringify(o)}catch{}});
+function termRestoreScroll(tab){const up=termScrollSaved[tab.id];if(!up)return;clearTimeout(tab.restoreT);
+  tab.restoreT=setTimeout(()=>{delete termScrollSaved[tab.id];try{tab.t.scrollToBottom?.();tab.t.scrollLines(-up)}catch{}},250)}
 function connectTab(tab){let first=true;
   tab.sock=termSocket(tab.id,tab.pos??-1,{
     open:()=>{tab.up=true;sendSize(tab);const q=tab.pend||[];tab.pend=[];for(const d of q)tab.sock.send(d)},
     msg:d=>{if(first){first=false;try{const m=JSON.parse(d);if(m.reset){tab.t.reset?.();tab.t.clear?.()}tab.pos=m.start;return}catch{}}
-      tab.t.write(d);tab.pos=(tab.pos||0)+d.length},
+      tab.t.write(d);tab.pos=(tab.pos||0)+d.length;termRestoreScroll(tab)},
     close:code=>{tab.up=false;if(code===4000)return closeTab(tab.id,false);if(tabs.has(tab.id))tab.retry=setTimeout(()=>tabs.has(tab.id)&&connectTab(tab),document.hidden?3000:800)}})}
 /* Keys typed while the tab's stream is down (Mac away, relay swap) wait here and go out once it reopens. */
 const sendInput=(tab,d)=>{if(!tab)return;const f=JSON.stringify({t:'i',d});if(tab.up)tab.sock?.send(f);else(tab.pend||=[]).push(f)};
