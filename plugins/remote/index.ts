@@ -226,7 +226,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const pending = streamingToolRow(streamingCalls, messages); if (pending) messages.push(pending);
     const visibleStream = streaming.slice(-12_000);
     const named = pi.getSessionName?.() || manager.getSessionName(), parent = sessionParent(manager.getSessionFile?.(), sessionId);
-    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, delivered: Object.fromEntries(delivered), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
+    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, delivered: Object.fromEntries(delivered), got: deliveredCids.slice(-60), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
   };
 
   // The same / list Pi shows on the Mac: built-ins the phone can run, plus extension commands, prompts and skills.
@@ -359,7 +359,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     }
     // Exactly once: a phone retry whose first try did arrive (reply lost while the hub moved to a new process) is dropped here.
     const cid = typeof prompt === "object" && "cid" in prompt && typeof prompt.cid === "string" ? prompt.cid : "";
-    if (cid) { if (deliveredCids.includes(cid)) return; deliveredCids.push(cid); if (deliveredCids.length > 200) deliveredCids.shift(); }
+    if (cid) { if (deliveredCids.includes(cid)) return; deliveredCids.push(cid); if (deliveredCids.length > 200) deliveredCids.shift(); schedulePush(); }
     // One row per phone message (brook 11-09: "the message i sent happened twice"): the page drops its own copy when the
     // Mac says what that cid became, never by guessing. A chat message gets its timestamp at message_end; anything else
     // (a command such as /talk, an action, a quiet note) is settled at once with "".
