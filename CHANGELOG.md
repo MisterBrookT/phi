@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-20
+
+- Leaner idle Pis (phi-perf 12-20: 9.1 GB swap; 14 idle Pis at 400-800 MB footprint). Node's default heap sizing let a Pi on a long session (26-36 MB session file) keep ~780 MB for a ~135 MB live heap. Every Pi the hub starts now runs as `node --max-semi-space-size=1 --max-old-space-size=1792 "$(command -v pi)"` (`plugins/core/launch.ts` `PI_NODE_FLAGS`); an explicit old-space limit makes V8 size the heap to what is live: the same session opens at ~340 MB (778 -> 336 MB on the 36 MB yibao session), same CPU. The flags are on node's command line, not NODE_OPTIONS, so a `node` a Pi runs keeps Node's defaults, and the execve reload onto a new release keeps them (`restartArgv`). Tests: `tests/remote/mac/remote-mac.test.mjs`, `tests/remote/session/remote-autoreload.test.mjs`.
+
 ## 2026-12-19
 
 - New page: Open quickly has the scopes Tabs, Files, Folders, Conversations, Text (v2 audit round 2). The scopes' data and ranking moved to `core/js/16b-open-quickly.ts`, loaded by both pages (the switcher only draws them); the palette gained a scope row; `GET /api/open/folder/<folder>` lists a terminal tab's folder. `tests/remote/web/flow-open-quickly-v2.test.mjs`.

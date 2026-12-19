@@ -43,7 +43,7 @@ test("the service gives phone-launched sessions a full PATH with otty and pi, wh
 	assert.equal(r.status, 202, await r.text());
 	assert.equal(seen.length, 1);
 	assert.ok(seen[0].PATH.split(delimiter).includes("/opt/homebrew/bin"), "pi is found");
-	assert.match(seen[0].args.join(" "), /PHI_REMOTE_AUTOSTART=1 pi/);
+	assert.match(seen[0].args.join(" "), /PHI_REMOTE_AUTOSTART=1 node .*"\$\(command -v pi\)"/);
 });
 
 // brook 2026-12-18 (#72 failed): only the hub starts Phi's tmux server, so no terminal app is responsible for it. It starts

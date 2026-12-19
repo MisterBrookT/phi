@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base the fake pi became a Node script (the hub runs pi through node with heap flags); the rule is unchanged
 // brook 2026-12-18: "pi sessions must outlive the terminal app." Otty was force-quit and every pi died (terminal_lost,
 // write EIO), since each pi was a child of an Otty shell. Then (#72 failed, 17:27) quitting Otty killed every pi again: the
 // tmux server itself had been started by an Otty tab's `new-session -A`, so macOS held Otty responsible for it and tore it
@@ -22,7 +23,8 @@ const launchTs = new URL("../../plugins/core/launch.ts", import.meta.url).pathna
 test("a pi the hub starts survives its Otty tab's whole process group being killed: the hub owns the tmux server, the tab only attaches", { skip: !tmux && "tmux is not installed" }, async t => {
   const dir = mkdtempSync(join(tmpdir(), "phi-survive-")), bin = join(dir, "bin"), pidFile = join(dir, "pi.pid"), socket = `phi-test-${process.pid}`;
   execFileSync("mkdir", ["-p", bin]);
-  writeFileSync(join(bin, "pi"), `#!/bin/sh\necho $$ > ${pidFile}\nexec sleep 600\n`); chmodSync(join(bin, "pi"), 0o755);
+  // A Node script like the real pi: the hub runs it through node with Phi's heap flags (launch.ts PI_NODE_FLAGS).
+  writeFileSync(join(bin, "pi"), `#!/usr/bin/env node\nrequire("node:fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setTimeout(() => {}, 600_000);\n`); chmodSync(join(bin, "pi"), 0o755);
   writeFileSync(join(bin, "tmux"), `#!/bin/sh\nexec ${tmux} "$@"\n`); chmodSync(join(bin, "tmux"), 0o755);
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TERM: "xterm-256color" };
   let hubPid = 0;

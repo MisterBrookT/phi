@@ -59,10 +59,10 @@ test("New session starts Pi with remote on in tmux on the hub's socket; an Otty 
   assert.deepEqual(tab.slice(0, 5), ["tab", "new", "--cwd", "/Users/me/a b", "--command"]);
   assert.equal(tab[5], "tmux -L phi-hub attach -t =n");
   assert.doesNotMatch(tab.join(" "), /new-session/);
-  assert.deepEqual(launchCommand("/Users/me/a b", "1", false, { name: "n" }), { command: "tmux", args: ["-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 pi --name 'n'"] });
+  assert.deepEqual(launchCommand("/Users/me/a b", "1", false, { name: "n" }), { command: "tmux", args: ["-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --name 'n'"] });
   const calls = [];
   await launchPi("/x", "1", { hasOtty: false, spawn: async (command, args) => { calls.push([command, ...args]); }, sessionId: "s1", env: { PHI_AGENT: "meta" } });
-  assert.deepEqual(calls, [["tmux", "-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "s1", "-c", "/x", "-e", "PHI_AGENT=meta", "env PHI_REMOTE_AUTOSTART=1 pi --session-id 's1'"]]);
+  assert.deepEqual(calls, [["tmux", "-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "s1", "-c", "/x", "-e", "PHI_AGENT=meta", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session-id 's1'"]]);
 });
 
 test("delete accepts only this session's .jsonl inside the sessions folder", async t => {
@@ -173,7 +173,7 @@ test("launchPi adds a tab to an open Otty window, never starts a second Otty, an
   const spawn = async (command, args) => { calls.push([command, ...args]); };
   await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, sessionId: "foryou-x", name: "4u", prompt: "go" });
   assert.deepEqual(calls[0].slice(0, 6), ["tmux", "-L", "phi-hub", "-f", "/dev/null", "new-session"], "the session is created detached first");
-  assert.match(calls[0].at(-1), /^env PHI_REMOTE_AUTOSTART=1 pi --session-id 'foryou-x' --name '4u' 'go'$/);
+  assert.match(calls[0].at(-1), /^env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 "\$\(command -v pi\)" --session-id 'foryou-x' --name '4u' 'go'$/);
   assert.deepEqual(calls[1].slice(0, 6), ["otty", "tab", "new", "--window", "w_1", "--cwd"]);
   assert.equal(calls[1].at(-2), "tmux -L phi-hub attach -t =4u");
   await launchPi("/p", "1", { hasOtty: true, window: async () => undefined, spawn });
@@ -230,7 +230,7 @@ test("Resume accepts only a real session file under the sessions folder", async 
 });
 
 test("Resume reopens the file with pi --session in its folder through the New session launcher", async t => {
-  assert.deepEqual(launchCommand("/w", "1", false, { session: "/s/a b.jsonl" }), { command: "tmux", args: ["-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 pi --session '/s/a b.jsonl'"] });
+  assert.deepEqual(launchCommand("/w", "1", false, { session: "/s/a b.jsonl" }), { command: "tmux", args: ["-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session '/s/a b.jsonl'"] });
   const f = await fixture(t);
   const file = join(f.sessions, "--code--", "2026-01-01_abc.jsonl");
   await writeFile(file, JSON.stringify({ type: "session", id: "abc", cwd: join(f.home, "code") }) + "\n" + JSON.stringify({ type: "message", message: { role: "user", content: "x" } }) + "\n");
@@ -292,4 +292,15 @@ test("a background Otty tab ends with the previous tab active and the previous a
 test("every background tab open goes through the one helper", () => {
   // brook 12-18: reopen goes through launchPi (the hub's tmux server, then the background tab), never a bare `pi` in an Otty tab.
   for (const f of ["plugins/remote/mac/reopen.ts"]) { const src = readFileSync(f, "utf8"); assert.match(src, /launchPi\(/, f); assert.doesNotMatch(src, /"tab", "new"|ottyBackgroundTab\(/, f); }
+});
+
+// phi-perf 12-20 (9.1 GB swap, 14 idle Pis at 400-800 MB): Node's default heap sizing let an idle Pi on a long session keep
+// ~780 MB for a ~135 MB live heap. Every Pi the hub starts gets an explicit old-space limit (V8 then sizes the heap to what is
+// live: ~340 MB), set on node's command line so a `node` the Pi runs keeps Node's defaults (NODE_OPTIONS would leak to it).
+test("a Pi the hub starts runs with Phi's heap limits on node's command line, not in NODE_OPTIONS", async () => {
+  const { PI_NODE_FLAGS } = await import("../../../plugins/core/launch.ts");
+  assert.ok(PI_NODE_FLAGS.some(f => /^--max-old-space-size=\d+$/.test(f)));
+  const cmd = launchCommand("/w", "1", false, {}).args.at(-1);
+  assert.ok(cmd.includes(`node ${PI_NODE_FLAGS.join(" ")} "$(command -v pi)"`));
+  assert.doesNotMatch(cmd, /NODE_OPTIONS/);
 });
