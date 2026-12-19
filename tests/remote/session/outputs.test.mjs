@@ -1,4 +1,4 @@
-// @area remote @speed pr
+// @area ui-phone @speed commit
 // brook 12-20 (outputs, overnight via desk): "an Outputs section in the inspector, like ChatGPT's Summary > Outputs: what the
 // session made, filled in automatically from its activity, zero manual steps." sessionOutputs reads the transcript: files
 // written or edited (absolute, deduped, latest first, kind image/doc/file) and deliverable links (PRs, Feishu/Lark docs, gists).
