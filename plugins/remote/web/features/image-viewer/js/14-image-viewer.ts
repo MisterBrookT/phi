@@ -10,9 +10,4 @@ document.addEventListener('click',e=>{const r=e.target.closest('#fileList .file-
 document.addEventListener('click',e=>{const b=e.target.closest('.album [data-album-i]');if(!b)return;e.preventDefault();e.stopPropagation();openAlbum(JSON.parse(b.closest('.album').dataset.album),+b.dataset.albumI)},true);
 $('closeImage').onclick=()=>{$('imageViewer').hidden=true;album=null;for(const id of ['ivPrev','ivNext','ivCount'])$(id).hidden=true;$('fullImage').removeAttribute('src')};$('imageViewer').onclick=e=>{if(e.target===$('imageViewer'))$('closeImage').click()};
 $("save").onclick=()=>{const value=paired?pairingKey($("token").value):$("token").value.trim();if(!value){$("loginHelp").textContent="That is not a phi pairing link.";return}token=value;$("token").value="";localStorage[storageKey]=token;connect()};
-// Notifications: iOS allows web push only in a Home Screen app (iOS 16.4+).
-const b64u=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
-async function setupNotify(){const btn=$("notify");if(!("serviceWorker" in navigator))return;
-  const reg=await navigator.serviceWorker.register("/sw.js").catch(()=>null);if(!reg)return;btn.hidden=false;
-  const standalone=matchMedia("(display-mode: standalone)").matches||navigator.standalone;
 `;

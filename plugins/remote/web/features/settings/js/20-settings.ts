@@ -39,7 +39,32 @@ function macHtml(){if(!macData)return setRow('mac-none',macFailed?'Not available
   +setRow('mac-autoAwake','Keep awake while an agent works','Holds off idle sleep only while some session is working; lets the Mac sleep when none is.',setToggle('data-mac="autoAwake"','mac-autoAwake',macData.autoAwake))}
 /* Notifications (brook 12-18, Otty's per-event toggles): which agent events push to the phone; saved with the Mac controls. */
 const notifyKnobs=[['working','Agent starts working','A session starts a turn.'],['done','Task complete','A session finishes and waits for you.'],['ask','Awaiting input','A session asks you a question.']];
-function notifyHtml(){if(!macData)return setRow('ntf-none',macFailed?'Not available':'Loading','');return notifyKnobs.map(([k,l,help])=>setRow('ntf-'+k,l,help,setToggle('data-notify="'+k+'"','ntf-'+k,macData.notify?.[k]))).join('')}
+/* This device (brook 12-19, one copy for both pages): web push for this browser. On subscribes through the service worker
+   with the Mac's key (GET /api/push) and sends a test; off unsubscribes. While on, the page tells the Mac when it is on
+   screen (presence) so the Mac does not notify a phone that is being read. iOS allows web push only in a Home Screen app. */
+const b64u=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
+const pushSt={reg:null,on:false,busy:false,why:'',note:''};
+function pushHtml(){const help=pushSt.note||'Push to this '+(innerWidth<700?'phone':'device')+' when an event below happens.';
+  if(pushSt.why)return '<div class="set-row" id="pushRow">'+setLbl('push-l','This device',esc(pushSt.why))+'</div>';
+  return '<div class="set-row" id="pushRow">'+setLbl('push-l','This device',esc(help))+(pushSt.reg?setToggle('data-push="1"'+(pushSt.busy?' disabled':''),'push-l',pushSt.on):'')+'</div>'}
+const paintPush=()=>{const r=document.getElementById('pushRow');if(r)r.outerHTML=pushHtml()};
+async function pushPresence(){if(!pushSt.on||!token)return;try{const sub=await pushSt.reg.pushManager.getSubscription();if(sub)await api('/api/push',{method:'POST',body:JSON.stringify({presence:document.visibilityState==='visible'?'visible':'hidden',endpoint:sub.endpoint})})}catch{}}
+async function pushInit(){const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)){pushSt.why=standalone?'Notifications need iOS 16.4 or later':'Add phi to the Home Screen first to get notifications here';return paintPush()}
+  pushSt.reg=await navigator.serviceWorker.register('/sw.js').catch(()=>null);if(!pushSt.reg){pushSt.why='Not available in this browser';return paintPush()}
+  const sub=await pushSt.reg.pushManager.getSubscription().catch(()=>null);pushSt.on=!!sub&&Notification.permission==='granted';paintPush();
+  if(pushSt.on){try{await api('/api/push',{method:'POST',body:JSON.stringify({subscription:sub.toJSON()})})}catch{}void pushPresence()}}
+async function pushToggle(){if(!pushSt.reg||pushSt.busy)return;pushSt.busy=true;pushSt.note='';paintPush();const reg=pushSt.reg;
+  try{if(pushSt.on){const sub=await reg.pushManager.getSubscription();if(sub){await api('/api/push',{method:'POST',body:JSON.stringify({unsubscribe:sub.endpoint})}).catch(()=>{});await sub.unsubscribe()}pushSt.on=false}
+    else if(await Notification.requestPermission()!=='granted')pushSt.note='Blocked in the system settings';
+    else{const {publicKey}=await api('/api/push');const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(publicKey)});
+      await api('/api/push',{method:'POST',body:JSON.stringify({subscription:sub.toJSON(),test:true})});pushSt.on=true;void pushPresence()}}
+  catch(e){pushSt.note='Could not turn '+(pushSt.on?'off':'on')+': '+(e.message||e)}
+  pushSt.busy=false;paintPush();document.querySelector('#pushRow [data-push]')?.focus()}
+document.addEventListener('click',e=>{if(e.target.closest?.('[data-push]'))void pushToggle()});
+document.addEventListener('visibilitychange',()=>void pushPresence());setInterval(()=>{if(document.visibilityState==='visible')void pushPresence()},10000);
+setTimeout(()=>void pushInit(),0);
+function notifyHtml(){if(!macData)return pushHtml()+setRow('ntf-none',macFailed?'Not available':'Loading','');return pushHtml()+notifyKnobs.map(([k,l,help])=>setRow('ntf-'+k,l,help,setToggle('data-notify="'+k+'"','ntf-'+k,macData.notify?.[k]))).join('')}
 const paintMac=()=>{const el=document.getElementById('macRows');if(el)el.innerHTML=macHtml();const n=document.getElementById('notifyRows');if(n)n.innerHTML=notifyHtml()};
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-notify]');if(!b)return;const k=b.dataset.notify;api('/api/mac',{method:'POST',body:JSON.stringify({notify:{[k]:b.getAttribute('aria-checked')!=='true'}})}).then(d=>{macData=d;paintMac();document.querySelector('#notifyRows [data-notify="'+k+'"]')?.focus()}).catch(()=>loadMac())});
 async function loadMac(){try{macData=await api('/api/mac');macFailed=false}catch{macFailed=!macData}paintMac()}
@@ -51,9 +76,9 @@ settingsSection({id:'mac',label:'Mac',icon:'monitor',card:'macRows',html:macHtml
 settingsSection({id:'notify',label:'Notifications',icon:'bell',card:'notifyRows',html:notifyHtml});
 settingsSection({id:'keys',label:'Keyboard',icon:'keyboard',when:()=>typeof shortcutsHtml==='function',html:()=>'<div id="shortcutRows">'+shortcutsHtml()+'</div><button type="button" class="setting-row" id="keysRow">Keyboard shortcuts<small>⌘; settings, ? all keys</small></button>',
   mount:()=>{$('keysRow').onclick=()=>{keyHelp();soon(()=>focusIn($('sheet')))}}});
-/* This device: notifications (old page), the page build, and the rows other features give (path probe, new page, passkeys). */
+/* This device: the page build, and the rows other features give (path probe, new page, passkeys). */
 settingsSection({id:'device',label:'This device',icon:'smartphone',card:'deviceRows',html:()=>'<div class="set-row" id="buildRow">'+setLbl('build-l','Page build ','')+'<span class="set-val">'+esc(typeof PHI_BUILD==='string'?PHI_BUILD:'local (served by the Mac)')+'</span></div>',
-  mount:card=>{const n=document.getElementById('notify');if(n&&document.getElementById('deviceSettings'))card.prepend(n);if(typeof probeRow==='function')card.append(probeRow());if(typeof pageRow==='function')card.append(pageRow());if(typeof passkeyOk==='function'&&passkeyOk()&&typeof passkeyRows==='function')card.append(passkeyRows())}});
+  mount:card=>{if(typeof probeRow==='function')card.append(probeRow());if(typeof pageRow==='function')card.append(pageRow());if(typeof passkeyOk==='function'&&passkeyOk()&&typeof passkeyRows==='function')card.append(passkeyRows())}});
 /* Wide Settings is paged like Otty: the left column shows one section at a time. Narrow (phone) is one scrolling list. */
 let setCur='look';
 const setRoot=()=>document.querySelector('.set-root');
