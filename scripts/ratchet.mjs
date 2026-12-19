@@ -124,9 +124,9 @@ export function parseJunit(xml, cwd = root) {
 			const skip = /<skipped\b(?:[^>"]|"[^"]*")*>/.exec(body);
 			if (skip) { t.status = "skip"; t.reason = attr(skip[0], "message"); }
 			else if (/<failure\b|<error\b/.test(body)) {
-				t.status = "fail"; // brook 12-06: the first error line goes into the nightly's failure list
+				t.status = "fail"; // brook 12-06: the error goes into the nightly's failure list
 				const f = /<(?:failure|error)\b(?:[^>"]|"[^"]*")*>/.exec(body), msg = f && attr(f[0], "message");
-				if (msg) t.error = msg.split("\n")[0];
+				if (msg) t.error = errorHead(msg);
 			}
 			if (end >= 0) re.lastIndex = end;
 		}
@@ -137,6 +137,10 @@ export function parseJunit(xml, cwd = root) {
 
 /** brook 2026-11-22: failures in a file that passed when rerun alone are 'flaky', not 'fail' (they never turn the
  * ratchet red; last.json lists the files). */
+/** The head of a failure message (brook 12-20 via tools: a nightly failure must be matchable to its cause; one line,
+ *  "Expected values to be strictly equal:", left out the diff): its first ERROR_LINES non-empty lines, at most ERROR_CHARS. */
+export const ERROR_LINES = 6, ERROR_CHARS = 600;
+export const errorHead = (msg) => msg.split("\n").map(l => l.trimEnd()).filter(l => l.trim()).slice(0, ERROR_LINES).join("\n").slice(0, ERROR_CHARS);
 export const applyFlaky = (tests, flakyFiles) => tests.map(t => t.status === "fail" && flakyFiles.includes(t.file) ? { ...t, status: "flaky" } : t);
 
 /** Rerun each file with a failure once, alone. -> the files that passed (flaky). */
@@ -181,7 +185,7 @@ export function check(measured, tests, cfg) {
 	for (const e of [...(cfg.skips ?? []), ...(cfg.known_failures ?? [])]) if (!String(e.reason ?? "").trim()) problems.push(`list entry "${e.test}" has no reason`);
 	for (const t of tests) {
 		if (t.status === "skip" && !listed(cfg.skips, t)) problems.push(`skipped test not on the allow-list: ${t.file}: ${t.name}`);
-		if (t.status === "fail" && !listed(cfg.known_failures, t)) problems.push(`failed: ${t.file}: ${t.name}`);
+		if (t.status === "fail" && !listed(cfg.known_failures, t)) problems.push(`failed: ${t.file}: ${t.name}${t.error ? `\n    ${t.error.split("\n").join("\n    ")}` : ""}`);
 	}
 	for (const e of cfg.known_failures ?? []) {
 		const hits = tests.filter(t => t.name === e.test && (!e.file || e.file === t.file));
