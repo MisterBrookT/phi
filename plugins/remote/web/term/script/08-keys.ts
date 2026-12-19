@@ -12,7 +12,16 @@ for(const x of keyEntries())if(x.at==='chat'&&!keyRun[x.id])keyRun[x.id]=e=>keyT
 /* Palette and Open quickly: the vendored ninja-keys (core/js/16-palette.ts) with the page's tabs. */
 const keyTabItems=()=>sideRows(sideItems,ui).filter(r=>r.kind==='row').map((r,i)=>({id:'tab:'+r.item.id,title:tabTitle(r.item,ui),section:r.item.outside?'Sessions':'Tabs',hotkey:i<9?'⌘'+(i+1):undefined,
   handler:()=>r.item.outside?openOutside(r.item):activate(r.item.id)}));
-keyRun.openQuickly=()=>{if(typeof paletteOpen!=='function')return false;void paletteOpen(keyTabItems())};
+/* Open quickly (brook 12-19, v2 audit): the tabs, then the scopes of core/js/16b-open-quickly.ts (Files and Folders of the
+   front tab's folder, Conversations, Text), the same data as today's switcher. */
+/* The folder: the front tab's when it is a terminal, else the terminal tab used last. */
+let keyLastTerm=null;hooks.on('activated',id=>{if(tabs.get(id)?.kind==='terminal')keyLastTerm=id});
+const keyFolder=()=>sideItems.find(x=>x.id===(tabs.get(active)?.kind==='terminal'?active:keyLastTerm))?.cwd||'';
+const keyOqCtx=()=>{const cwd=keyFolder();return{files:cwd?'/api/open/folder/'+encodeURIComponent(cwd):'',noFolder:'Open a terminal tab first',
+  live:sideItems.filter(x=>x.session).map(x=>({id:x.session.id,name:tabTitle(x,ui),cwd:x.cwd,open:()=>void(x.outside?openOutside(x):activate(x.id))})),
+  openFile:p=>void hooks.run('openPath',p),resume:f=>oqResume(f).then(()=>composerStatus('Resuming…'),err=>composerStatus(err.message||'Could not resume'))}};
+keyRun.openQuickly=()=>{if(typeof paletteOpen!=='function')return false;oqReset();
+  void paletteOpen(keyTabItems(),{scopes:[['tabs','Tabs','Jump to a tab or session…'],...OQ_SCOPES],query:(scope,q,again)=>oqQuery(scope,q,keyOqCtx(),again)})};
 keyRun.jumpTo=()=>{const tab=tabs.get(active);if(!tab?.t||typeof paletteOpen!=='function')return false;const b=tab.t.buffer.active,seen=new Set(),out=[];
   for(let y=b.length-1;y>=0&&out.length<50;y--)for(const m of (b.getLine(y)?.translateToString(true)||'').matchAll(/https?:\/\/[^\s'"<>]+|(?:~\/|\/)[\w.@+-]+(?:\/[\w.@+-]+)+/g))
     if(!seen.has(m[0])){seen.add(m[0]);out.push({id:'jump:'+out.length,title:m[0],section:/^http/.test(m[0])?'Links':'Paths',handler:()=>/^http/.test(m[0])?termLink(m[0],{}):hooks.run('openPath',m[0])})}

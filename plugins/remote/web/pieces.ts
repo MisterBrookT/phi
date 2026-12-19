@@ -21,6 +21,7 @@ import c25 from "./features/switcher/css/20-controls-switcher.ts";
 import j01 from "./core/js/01-core-api.ts";
 import jKeys from "./core/js/14-keymap.ts";
 import jPalette from "./core/js/16-palette.ts";
+import jOpenQuickly from "./core/js/16b-open-quickly.ts";
 import j02 from "./core/js/02-stream.ts";
 import j03 from "./features/status-row/js/03-status-row.ts";
 import j04 from "./features/exp-doodle/js/04a-doodle.ts";
@@ -119,6 +120,7 @@ export const jsPieces: [string, string, string][] = [
 	["core", "core/js/01b-lucide.ts", jLucide],
 	["core", "core/js/14-keymap.ts", jKeys],
 	["core", "core/js/16-palette.ts", jPalette],
+	["core", "core/js/16b-open-quickly.ts", jOpenQuickly],
 	["core", "core/js/02-stream.ts", j02],
 	["status-row", "features/status-row/js/03-status-row.ts", j03],
 	["exp-doodle", "features/exp-doodle/js/04a-doodle.ts", j04],
@@ -184,6 +186,7 @@ export const v2JsPieces: [string, string, string][] = [
 	["core", "core/js/07b-board-tree.ts", jTree],
 	["core", "core/js/14-keymap.ts", jKeys],
 	["core", "core/js/16-palette.ts", jPalette],
+	["core", "core/js/16b-open-quickly.ts", jOpenQuickly],
 	["core", "term/script/02-model.ts", t02],
 	["core", "term/script/03-ui.ts", t03],
 	["core", "term/script/04-term.ts", t04],

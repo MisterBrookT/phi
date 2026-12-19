@@ -2,6 +2,7 @@
 // Conversations need nothing new (the session list, GET /api/past, POST /api/resume).
 // GET /api/open/files/<session>: every file and folder under the session's folder, through listRemoteFiles (the Files
 // panel's own path rules), skipping dot names and build/dependency folders; capped, cached 20 s per folder.
+// GET /api/open/folder/<folder, URL-encoded>: the same for a folder (the new page's terminal tab has a folder, not a session).
 // POST /api/open/text {q}: conversation text from ~/.phi/history.db, read-only. The history plugin (phi-personal) owns and
 // writes that index (user and assistant text, compaction summaries, redacted); without it the scope finds nothing.
 import { existsSync } from "node:fs";
@@ -63,19 +64,24 @@ function snippet(text: string, words: string[], width = 140): string {
 }
 
 export const openQuicklyRelayAllowed = (path: string, method: string) =>
-	method === "GET" && /^\/api\/open\/files\/[a-zA-Z0-9_-]+$/.test(path) || method === "POST" && path === "/api/open/text";
+	method === "GET" && (/^\/api\/open\/files\/[a-zA-Z0-9_-]+$/.test(path) || /^\/api\/open\/folder\/[^/]+$/.test(path)) || method === "POST" && path === "/api/open/text";
 
 export const openQuicklyHub = (opts: { home?: string; historyDb?: string } = {}): HubPlugin => ctx => {
 	const trees = new Map<string, { at: number; entries: OpenEntry[] }>();
 	const historyDb = () => opts.historyDb ?? process.env.PHI_HISTORY_DB ?? join(phiHome(), "history.db");
 	return {
 		route(method, path, body) {
-			const m = method === "GET" ? path.match(/^\/api\/open\/files\/([^/]+)$/) : null;
+			const m = method === "GET" ? path.match(/^\/api\/open\/(files|folder)\/([^/]+)$/) : null;
 			if (m) {
-				const s = ctx.liveSessions().find(x => x.id === decodeURIComponent(m[1]));
-				if (!s) return { status: 404, body: { error: "session is no longer connected" } };
-				const root = checkRemotePath(s.cwd, { home: opts.home });
-				if (!root?.dir) return { status: 200, body: { root: s.cwd, entries: [] } };
+				let cwd: string;
+				try { cwd = decodeURIComponent(m[2]); } catch { return { status: 400, body: { error: "bad folder" } }; }
+				if (m[1] === "files") {
+					const s = ctx.liveSessions().find(x => x.id === cwd);
+					if (!s) return { status: 404, body: { error: "session is no longer connected" } };
+					cwd = s.cwd;
+				}
+				const root = checkRemotePath(cwd, { home: opts.home });
+				if (!root?.dir) return { status: 200, body: { root: cwd, entries: [] } };
 				let t = trees.get(root.path);
 				if (!t || Date.now() - t.at > CACHE_MS) trees.set(root.path, t = { at: Date.now(), entries: folderTree(root.path, opts.home) });
 				return { status: 200, body: { root: root.path, entries: t.entries } };
