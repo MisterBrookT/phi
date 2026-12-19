@@ -11,7 +11,7 @@ import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { logAccess } from "./access-log.ts";
-import { imageRef, maxImageBase64, remoteMessagesIn, type RemoteMedia, type RemoteMessage, type RemoteTool } from "../session/remote-state.ts";
+import { imageRef, remoteMessagesIn, type RemoteMedia, type RemoteMessage, type RemoteTool } from "../session/remote-state.ts";
 import { validSubscription, type PushSender } from "../push/remote-push.ts";
 import { remoteServiceWorker } from "../web/remote-sw.ts";
 import { launchableFolder, listFolders, pastSessions, resumableSession, sessionFileById, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
@@ -32,7 +32,7 @@ import type { OttyPiPane, PaneState } from "../mac/otty-reconcile.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
-import { loadSentIds, saveSentIds } from "./sent-ids.ts";
+import { queuedCids, sendQueue } from "./send-queue.ts";
 import { remoteHost, remoteDefaultPort, remoteUploadsDir, readRemoteLinks } from "../../core/hub-paths.ts";
 
 import { cleanHelpers, cleanJobs, helperTranscript, jobLog, publicHelpers, publicJobs, type HubHelper, type HubJob } from "./workspace-routes.ts";
@@ -40,6 +40,8 @@ export interface RemoteSnapshot {
   id: string;
   /** What each phone-sent id became: the chat message's timestamp, or "" when it was a command (brook 11-09: one row per message). */
   delivered?: Record<string, number | "">;
+  /** The phone-sent ids this Pi took from the hub (newest last): the page shows such a message as delivered (brook 12-19). */
+  got?: string[];
   name: string;
   /** True when the name is a Pi session name, not the fallback folder name. */
   /** parent: the session that started this one (core/session-parent.ts); the page nests it there (brook 12-11). */
@@ -289,14 +291,14 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const live = sessions.get(sid);
       if (!live) return false;
       live.prompts.push(live.busy ? { text, images: [], mode: "followUp" } : text);
-      if (live.waiter) { const w = live.waiter; live.waiter = undefined; w(live.prompts.splice(0)); }
+      wake(live)
       return true;
     },
     note: (sid, text) => {
       const live = sessions.get(sid);
       if (!live) return false;
       live.prompts.push({ text, images: [], mode: "quiet" });
-      if (live.waiter) { const w = live.waiter; live.waiter = undefined; w(live.prompts.splice(0)); }
+      wake(live)
       return true;
     },
     refreshSession: id => { advance(id); publish("sessions", summary()); },
@@ -346,11 +348,20 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     t.at.forEach((c, i) => { if (c > after) changed.push([i, messages[i]]); });
     return { cursor: t.cursor, n: messages.length, ...(t.metaAt > after ? { meta } : {}), changed: lightSession({ messages: changed.map(x => x[1]) as RemoteMessage[] }).messages.map((m, k) => [changed[k][0], m]) };
   };
-  const publicSession = ({ prompts: _p, waiter: _w, seenAt: _s, ...s }: Registered) => ({ ...s, helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
+  const publicSession = ({ prompts: _p, waiter: _w, seenAt: _s, cids: _c, ...s }: Registered) => ({ ...s, queued: queuedCids(_p), helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
+  // brook 12-19 (v2 audit, lost sends): a phone message waits in its session's queue until the session's poll takes it;
+  // the queue outlives a stale drop (Pi reconnecting) and the hub process (send-queue.ts).
+  type Prompt = string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand;
+  const queue = sendQueue<Prompt>(options.phiHome);
+  const wake = (session: Registered) => {
+    if (session.waiter && session.prompts.length) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
+    queue.save(session.id, session.prompts);
+  };
   const drop = (id: string) => {
     const session = sessions.get(id);
     if (!session) return;
     session.waiter?.([]);
+    queue.hold(id, session.prompts);
     sessions.delete(id);
     mediaBySession.delete(id);
     tracks.delete(id);
@@ -359,6 +370,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, sweep = setInterval(quietly(() => {
     // A session holding an open /next poll is alive even when its heartbeat sent nothing new (idle sessions skip identical PUTs).
     for (const [id, session] of sessions) { if (session.waiter) session.seenAt = Date.now(); else if (Date.now() - session.seenAt > timing.staleMs) drop(id); }
+    queue.sweep();
   }), timing.sweepMs);
   sweep.unref();
   // GuardWatchdog (brook 11-27, spec/PhoneSync.tla): a data-only "ping" block every 5 s. EventSource drops ": comments", so the page's
@@ -545,6 +557,9 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const sessionMatch = path.match(/^\/api\/sessions\/([^/]+)(\/prompt|\/abort|\/action|\/command)?$/);
       if (sessionMatch) {
         const session = sessions.get(decodeURIComponent(sessionMatch[1]));
+        // A session that went quiet a moment ago (Pi reconnecting, reloading) still takes a message: it waits for its return.
+        const away = !session && req.method === "POST" && sessionMatch[2] === "/prompt" ? queue.away(decodeURIComponent(sessionMatch[1])) : undefined;
+        if (away) { const r = queue.add({ id: decodeURIComponent(sessionMatch[1]), prompts: away.prompts }, await body(req), false); if (r[0] < 300) away.at = Date.now(); return send(res, ...r); }
         if (!session) return send(res, 404, { error: "session is no longer connected" });
         if (req.method === "GET" && !sessionMatch[2]) {
           // Field selector: ?tool=<id> is one tool row's full input and output (the read shows Pi's short preview).
@@ -559,7 +574,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (req.method === "POST" && sessionMatch[2] === "/abort") {
           await body(req);
           session.prompts.push({ abort: true });
-          if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
+          wake(session)
           return send(res, 202, { queued: true });
         }
         if (req.method === "POST" && sessionMatch[2] === "/command") {
@@ -568,7 +583,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           const name = /^\/(\S+)/.exec(text)?.[1];
           if (!name || !session.commands?.some(c => c.name === name)) return send(res, 400, { error: `Unknown command /${name ?? ""}` });
           session.prompts.push({ command: text });
-          if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
+          wake(session)
           return send(res, 202, { queued: true });
         }
         if (req.method === "POST" && sessionMatch[2] === "/action") {
@@ -582,27 +597,13 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           // A question arrives mid-turn, so answering is the one action allowed while Pi works.
           if (session.busy && action !== "answer") return send(res, 409, { error: "Pi is working. Stop it or wait, then try again." });
           session.prompts.push(value ? { action, value } : { action });
-          if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
+          wake(session)
           return send(res, 202, { queued: true });
         }
         if (req.method === "POST" && sessionMatch[2] === "/prompt") {
-          const input = await body(req);
-          const text = String(input.text ?? "").trim();
-          const imagesIn = input.images ?? [];
-          if (!Array.isArray(imagesIn) || imagesIn.length > 9 || (imagesIn as object[]).some(image => !imageRef({ type: "image", ...image }))) return send(res, 400, { error: "invalid or oversized image" });
-          // imageRef passed: each is an object with a supported mimeType and base64 data.
-          const images = imagesIn as RemotePrompt["images"];
-          if (images.reduce((sum, image) => sum + image.data.length, 0) > maxImageBase64) return send(res, 400, { error: "invalid or oversized image" });
-          if (!text && !images.length) return send(res, 400, { error: "empty prompt" });
-          // Idempotent send: the phone tags each message with an id and retries with the same id until it gets an answer,
-          // so a retry after a lost reply (timeout, reconnect) is acknowledged without queueing the message twice.
-          const cid = typeof input.cid === "string" && /^[\w-]{8,64}$/.test(input.cid) ? input.cid : "";
-          if (cid) { const seen: string[] = session.cids ??= loadSentIds(session.id, options.phiHome); if (seen.includes(cid)) return send(res, 202, { queued: true, duplicate: true }); seen.push(cid); saveSentIds(session.id, seen, options.phiHome); }
-          const mode = input.mode === "followUp" ? "followUp" : input.mode === "steer" ? "steer" : undefined;
-          // The id travels on to Pi too: the hub's memory of ids is lost when it hands over to a newer process, Pi's is not.
-          session.prompts.push({ text: text.slice(0, 100_000), images, ...(mode ? { mode } : {}), ...(cid ? { cid } : {}), brook: true });
-          if (session.waiter) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
-          return send(res, 202, { queued: true });
+          const r = queue.add(session, await body(req), true);
+          if (r[0] < 300) { wake(session); if (advance(session.id)) publish("sessions", summary()); }
+          return send(res, ...r);
         }
       }
 
@@ -644,7 +645,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
             rewinds: Array.isArray(snapshot.rewinds) ? (snapshot.rewinds as { id?: unknown; text?: unknown }[]).slice(-40).map(r => ({ id: String(r?.id ?? "").slice(0, 100), text: String(r?.text ?? "").slice(0, 300) })) : undefined,
             messages: remoteMessagesIn(snapshot.messages), streaming: snapshot.streaming || undefined, streamingHtml: snapshot.streamingHtml || undefined,
             helpers: cleanHelpers(snapshot.helpers), jobList: cleanJobs(snapshot.jobList),
-            seenAt: Date.now(), updatedAt: Date.now(), prompts: old?.prompts ?? [], waiter: old?.waiter,
+            seenAt: Date.now(), updatedAt: Date.now(), prompts: queue.restore(id, old?.prompts), waiter: old?.waiter,
             // Sent-message ids outlive snapshots, or a phone retry after any update is queued twice.
             ...(old?.cids ? { cids: old.cids } : {}),
           };
@@ -667,7 +668,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           const session = sessions.get(id);
           if (!session) return send(res, 404, { error: "not registered" });
           session.seenAt = Date.now();
-          if (session.prompts.length) return send(res, 200, { prompts: session.prompts.splice(0) });
+          if (session.prompts.length) { const prompts = session.prompts.splice(0); queue.save(id, []); return send(res, 200, { prompts }); }
           if (url.searchParams.get("wait") === "0") return send(res, 200, { prompts: [] }); // a peek: answer now (tests)
           session.waiter?.([]);
           let finished = false;
@@ -679,7 +680,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
             if (session.waiter === finish) session.waiter = undefined;
             // The Mac's poll went away (sleep, network change): keep its prompts for the next poll instead of dropping them.
             if (!res.destroyed && !res.writableEnded) send(res, 200, { prompts });
-            else if (prompts.length) session.prompts.unshift(...prompts);
+            else if (prompts.length) { session.prompts.unshift(...prompts); queue.save(id, session.prompts); }
           };
           timer = setTimeout(quietly(() => finish([])), pollMs);
           session.waiter = finish;

@@ -121,7 +121,9 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const s = await setup(t, viewport);
 		await s.page.evaluate(() => { window.__phiLostMs = 600; });
 		await s.send(); assert.equal(await count(s.page), 1, "while sending");
-		// The Mac reloads: newer turns arrive, the message never does, and the session goes idle.
+		// The Mac takes it, then reloads before it lands: newer turns arrive, the message never does, and the session goes idle.
+		// (12-19: a message still in the hub's queue is not lost; it shows "Sent" until Pi takes it, flow-send-status.)
+		await s.poll();
 		await s.put({ busy: false, messages: [...s.msgs, { id: "8000-30", role: "assistant", text: "Newer turn." }] });
 		await s.page.getByText("Newer turn.").waitFor();
 		await s.page.waitForFunction(() => /cannot see it in status line/.test(document.getElementById("input").value), null, { timeout: 5000 });

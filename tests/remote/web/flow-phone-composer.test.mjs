@@ -15,8 +15,8 @@ test('phone status lines stay muted', () => {
 });
 
 test('optimistic prompts appear immediately and reconcile once, without losing failures', () => {
-    const code = [line('const esc='), line('function reconcilePrompts('), line('function promptRows(')].join('\n');
-  const app = runInNewContext(`let pendingPrompts=[];const acknowledgedPrompts=new Set();const $=()=>({value:''});${code};({add:p=>pendingPrompts.push(p),reconcilePrompts,promptRows})`);
+    const code = [line('const esc='), line('function reconcilePrompts('), line('function sendState('), line('function sendLost('), line('const sendTag='), line('function promptRows(')].join('\n');
+  const app = runInNewContext(`let pendingPrompts=[];const acknowledgedPrompts=new Set();const outboxRead=()=>[];const $=()=>({value:''});${code};({add:p=>pendingPrompts.push(p),reconcilePrompts,promptRows})`);
   const p = { id: 1, session: 'a', text: '<steer>', known: new Set(['old']), failed: false };
   app.add(p);
   assert.match(app.promptRows({ id: 'a', messages: [] }), /&lt;steer&gt;/);
@@ -30,8 +30,8 @@ test('optimistic prompts appear immediately and reconcile once, without losing f
 });
 
 test('regression: a prompt the Mac rewrites (an @foryou mention expands into the job) shows once, not twice', () => {
-  const code = [line('const esc='), line('function reconcilePrompts('), line('function promptRows(')].join('\n');
-  const app = runInNewContext(`let pendingPrompts=[];const acknowledgedPrompts=new Set();${code};({add:p=>pendingPrompts.push(p),promptRows})`);
+  const code = [line('const esc='), line('function reconcilePrompts('), line('function sendState('), line('function sendLost('), line('const sendTag='), line('function promptRows(')].join('\n');
+  const app = runInNewContext(`let pendingPrompts=[];const acknowledgedPrompts=new Set();const outboxRead=()=>[];${code};({add:p=>pendingPrompts.push(p),promptRows})`);
   app.add({ id: 1, session: 'a', text: '@foryou:07470c9d See what we missed', known: new Set(['old']), failed: false });
   const expanded = { id: 'a', messages: [{ id: 'old', role: 'user', text: 'earlier' }, { id: 'new', role: 'user', text: 'A proactive loop from 新闻…\nSee what we missed' }] };
   assert.equal(app.promptRows(expanded), '', 'the expanded message stands in for the typed one');
