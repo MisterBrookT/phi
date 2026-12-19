@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { phiHome } from "../../../core/phi-home.ts";
 import { homedir } from "node:os";
 import { createRequire } from "node:module";
-import { readRemoteToken } from "../../hub/remote-hub.ts";
+import { readRemoteToken } from "../../../core/hub-paths.ts";
 import { pluginRelayAllowed } from "../../../core/hub-plugin.ts";
 import { termRelayAllowed } from "../../hub/term-proxy.ts";
 

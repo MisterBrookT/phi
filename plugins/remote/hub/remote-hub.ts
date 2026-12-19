@@ -5,14 +5,12 @@ import { enabledTransports, probeCors, probePaths, trustedBy, type Transport } f
 import { recordProbes } from "./path-probe.ts"; import { countUse } from "../../core/usage.ts";
 import { pageRoutes } from "./page-routes.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
 import { pinProxy, sessionPorts } from "./pin-proxy.ts"; import { termProxy } from "./term-proxy.ts"; import { parentField } from "../../core/session-parent.ts";
-import { randomBytes, timingSafeEqual } from "node:crypto";
-import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
+import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { logAccess } from "./access-log.ts";
-import { dirname, join } from "node:path";
 import { imageRef, maxImageBase64, remoteMessagesIn, type RemoteMedia, type RemoteMessage, type RemoteTool } from "../session/remote-state.ts";
 import { validSubscription, type PushSender } from "../push/remote-push.ts";
 import { remoteServiceWorker } from "../web/remote-sw.ts";
@@ -35,7 +33,7 @@ import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../cor
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
 import { loadSentIds, saveSentIds } from "./sent-ids.ts";
-import { remoteHost, remoteDefaultPort, remoteTokenPath, remoteUploadsDir, readRemoteLinks } from "../../core/hub-paths.ts";
+import { remoteHost, remoteDefaultPort, remoteUploadsDir, readRemoteLinks } from "../../core/hub-paths.ts";
 
 import { cleanHelpers, cleanJobs, helperTranscript, jobLog, publicHelpers, publicJobs, type HubHelper, type HubJob } from "./workspace-routes.ts";
 export interface RemoteSnapshot {
@@ -135,29 +133,9 @@ function lightSession<T extends { messages: RemoteMessage[] }>(session: T, chars
   });
   return changed ? { ...session, messages } : session;
 }
-export function fitRemoteSnapshot(snapshot: RemoteSnapshot, maxBytes = 1_300_000): RemoteSnapshot {
-  if (Buffer.byteLength(JSON.stringify(snapshot)) <= maxBytes) return snapshot;
-  let low = 0, high = snapshot.messages.length;
-  while (low < high) {
-    const middle = Math.floor((low + high) / 2);
-    const candidate = { ...snapshot, messages: snapshot.messages.slice(middle) };
-    if (Buffer.byteLength(JSON.stringify(candidate)) <= maxBytes) high = middle;
-    else low = middle + 1;
-  }
-  return { ...snapshot, messages: snapshot.messages.slice(low) };
-}
-
-export async function readRemoteToken(path = remoteTokenPath): Promise<string> {
-  try {
-    const token = (await readFile(path, "utf8")).trim();
-    if (token.length >= 32) return token;
-  } catch {}
-  const token = randomBytes(24).toString("base64url");
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  await writeFile(path, `${token}\n`, { mode: 0o600 });
-  await chmod(path, 0o600);
-  return token;
-}
+// Callers outside the extension (hub service, relay agent, tests) keep importing these from the hub.
+export { fitRemoteSnapshot } from "../session/fit-snapshot.ts";
+export { readRemoteToken } from "../../core/hub-paths.ts";
 
 function sameToken(given: string | null | undefined, token: string): boolean {
   if (!given) return false;

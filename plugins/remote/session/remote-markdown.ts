@@ -1,12 +1,21 @@
-import { Marked } from "marked";
+import type { Marked as MarkedParser } from "marked";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
-import katex from "katex";
-import { renderMermaidSVG } from "beautiful-mermaid";
+import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 import { replaceMath } from "../../core/math-spans.ts";
 import { renderFitted } from "../../core/mermaid.ts";
 import { formatSize, mentionedFolders, resolveMention, type MentionContext } from "../files/remote-files.ts";
+
+/* Every Pi loads this module (index.ts, session/remote-state.ts), but only a phone render needs marked, KaTeX and
+   beautiful-mermaid (ELK, ~2 MB): they load on the first render, synchronously, so Pi starts without them
+   (tests/remote/flow-startup-imports.test.mjs). */
+const load = createRequire(import.meta.url);
+const lazy = <T>(spec: string): (() => T) => { let m: T | undefined; return () => m ??= load(fileURLToPath(import.meta.resolve(spec))) as T; };
+const marked = lazy<typeof import("marked")>("marked");
+const katex = lazy<typeof import("katex")>("katex");
+const mermaidSvgLib = lazy<typeof import("beautiful-mermaid")>("beautiful-mermaid");
 
 // Phone column width in monospace cells for the text fallback; wider art scrolls horizontally.
 const phoneColumns = 44;
@@ -20,7 +29,7 @@ const MIN_SCALE = 0.7, WIDE_SCALE = 0.8;
 const svgCache = new Map<string, string | null>();
 function drawSvg(src: string, tag: string): { svg: string; width: number } | undefined {
   let svg: string;
-  try { svg = renderMermaidSVG(src, { transparent: true, padding: 8 }); } catch { return undefined; }
+  try { svg = mermaidSvgLib().renderMermaidSVG(src, { transparent: true, padding: 8 }); } catch { return undefined; }
   // Own output is escaped text; refuse anything active anyway (a style value is copied into attributes).
   if (/<(script|foreignObject|image|use|a|iframe)\b|\son\w+\s*=\s*"|href\s*=/i.test(svg)) return undefined;
   const box = /viewBox="0 0 ([\d.]+) ([\d.]+)"/.exec(svg);
@@ -112,7 +121,8 @@ function fileChip(raw: string): string | undefined {
 // The rendered HTML is inserted into the phone UI. Never let Markdown supply raw HTML,
 // arbitrary protocols, image fetches, or attributes. Conversation images use the
 // separate encrypted media path, not Markdown's network-addressable image syntax.
-const parser = new Marked({ renderer: {
+let parser: MarkedParser | undefined;
+const makeParser = () => new (marked().Marked)({ renderer: {
   html({ text }) { return escapeHtml(text); },
   link(token) {
     const label = this.parser.parseInline(token.tokens);
@@ -169,7 +179,7 @@ function protectMath(text: string): { text: string; spans: string[] } {
   const spans: string[] = [];
   const out = replaceMath(text, (tex, display, source) => {
     let html: string;
-    try { html = katex.renderToString(tex, { displayMode: display, output: "mathml", throwOnError: true, strict: "ignore" }); }
+    try { html = katex().default.renderToString(tex, { displayMode: display, output: "mathml", throwOnError: true, strict: "ignore" }); }
     catch { html = display ? `<pre class="math-raw"><code>${escapeHtml(source.trim())}</code></pre>` : `<code>${escapeHtml(source)}</code>`; }
     spans.push(display ? `<div class="math-display">${html}</div>` : html);
     const tag = `${MATH_TAG}${spans.length - 1}x`;
@@ -191,5 +201,5 @@ export function renderRemoteMarkdown(text: string, files?: MentionContext, o: { 
   inlineMode = !!o.inline;
   mentionContext = files ? { ...files, dirs: [...(files.dirs ?? []), ...mentionedFolders(text, files)] } : undefined;
   const math = text.includes("$") && !text.includes(MATH_TAG) ? protectMath(text) : { text, spans: [] };
-  try { return restoreMath(parser.parse(math.text, { async: false }) as string, math.spans); } finally { mentionContext = undefined; inlineMode = false; }
+  try { return restoreMath((parser ??= makeParser()).parse(math.text, { async: false }) as string, math.spans); } finally { mentionContext = undefined; inlineMode = false; }
 }
