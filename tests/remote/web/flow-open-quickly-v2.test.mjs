@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base a wait added after the scope keys (CI flake); the rule is unchanged
 // brook 2026-12-19 (v2 audit round 2, tools decision): "Quick open scopes (#86) in v2's Open quickly: add Files, Folders,
 // Conversations, Text using the hub's existing open-quickly routes and the same client code as the switcher (shared
 // parts in one module both pages load); no second copy."
@@ -52,6 +53,8 @@ test("hub: a folder's files by path, under home only; relay allows it", async ()
 
 // The palette's rows, in its shadow DOM: [section, title].
 const rows = page => page.evaluate(() => [...document.querySelector("ninja-keys").shadowRoot.querySelectorAll("ninja-action")].map(a => [a.action.section, a.action.title]));
+// Open it and wait until keys reach it: it is visible a frame before its search box has the focus (CI flake 12-19).
+const openQ = async page => { await page.evaluate(() => keyRun.openQuickly()); await page.waitForFunction(() => paletteOpenNow() && document.activeElement?.tagName === "NINJA-KEYS", null, { timeout: 5000 }); };
 const scopes = page => page.evaluate(() => [...document.querySelectorAll("ninja-keys .palette-scopes [data-scope]")].map(b => (b.getAttribute("aria-selected") === "true" ? "*" : "") + b.textContent));
 const until = async (page, f, what) => { const end = Date.now() + 15000; while (Date.now() < end) { const r = await rows(page); if (f(r)) return r; await page.waitForTimeout(100); } assert.fail(`${what}: ${JSON.stringify(await rows(page))}`); };
 
@@ -63,20 +66,20 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 });
 		await page.evaluate(p => window.__newTab({ cwd: p }), proj);
 		await page.waitForFunction(p => sideItems.find(x => x.id === active)?.cwd === p, proj, { timeout: 15000 });
-		await page.evaluate(() => keyRun.openQuickly());
-		await page.waitForFunction(() => paletteOpenNow(), null, { timeout: 15000 });
+		await openQ(page);
 		assert.deepEqual(await scopes(page), ["*Tabs", "Files", "Folders", "Conversations", "Text"]);
 		const fits = await page.evaluate(() => { const r = document.querySelector("ninja-keys .palette-scopes").getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth + 1; });
 		assert.ok(fits, "the tab row fits");
 		// Files: Tab; the front tab's folder; fuzzy; Enter opens a file tab.
 		await page.keyboard.press("Tab");
+		await page.waitForFunction(() => document.querySelector("ninja-keys .palette-scopes [data-scope][aria-selected=true]")?.textContent === "Files", null, { timeout: 5000 });
 		assert.deepEqual((await scopes(page))[1], "*Files");
 		await page.keyboard.type("setup");
 		await until(page, r => r[0]?.[1].startsWith("setup.md"), "setup.md first");
 		await page.keyboard.press("Enter");
 		await page.waitForFunction(() => tabs.get(active)?.kind === "file" && /setup\.md$/.test(tabs.get(active).path), null, { timeout: 15000 });
 		// Folders: folders only.
-		await page.evaluate(() => keyRun.openQuickly()); await page.waitForFunction(() => paletteOpenNow());
+		await openQ(page);
 		assert.deepEqual((await scopes(page))[0], "*Tabs", "each open starts on Tabs");
 		await page.locator('ninja-keys .palette-scopes [data-scope="folders"]').click();
 		await page.keyboard.type("guides");
@@ -84,8 +87,10 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		assert.ok(f.every(([, t]) => !/main\.ts|setup\.md/.test(t)), "folders only");
 		// Conversations: the saved one resumes in its own folder (⇧Tab from Text wraps back).
 		await page.keyboard.press("Escape");
-		await page.evaluate(() => keyRun.openQuickly()); await page.waitForFunction(() => paletteOpenNow());
+		await openQ(page);
 		await page.keyboard.press("Shift+Tab"); await page.keyboard.press("Shift+Tab");
+		// The scope row redraws after the key: wait for it, not a fixed read (CI flake 12-19, #113).
+		await page.waitForFunction(() => document.querySelector("ninja-keys .palette-scopes [data-scope][aria-selected=true]")?.textContent === "Conversations", null, { timeout: 5000 });
 		assert.deepEqual((await scopes(page))[3], "*Conversations");
 		await page.keyboard.type("budget");
 		await until(page, r => r[0]?.[1].startsWith("budget review"), "budget review");
@@ -94,7 +99,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const end = Date.now() + 10000; while (launched.length === l0 && Date.now() < end) await page.waitForTimeout(50);
 		assert.deepEqual(launched.at(-1), [old, past], "resumed in its own folder");
 		// Text: what was said; the snippet shows where.
-		await page.evaluate(() => keyRun.openQuickly()); await page.waitForFunction(() => paletteOpenNow());
+		await openQ(page);
 		await page.locator('ninja-keys .palette-scopes [data-scope="text"]').click();
 		await page.keyboard.type("second quarter");
 		const tx = await until(page, r => /budget review/.test(r[0]?.[1] || ""), "text hit");
