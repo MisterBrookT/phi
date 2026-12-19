@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 12-20: only its imports moved (remote-hub.ts lost its re-export stubs); the rules are unchanged
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // @passes-on-base move the poll recovery case into its own file; the remaining cases are unchanged
@@ -11,7 +12,7 @@ import test from "node:test";
 import { Script } from "node:vm";
 import registerRemote, { shouldShowRemotePairing } from "../../plugins/remote/index.ts";
 import { cloudflare } from "../../plugins/remote/transports/cloudflare/index.ts";
-import { fitRemoteSnapshot, readRemoteToken, startRemoteHub } from "../../plugins/remote/hub/remote-hub.ts";
+import { startRemoteHub } from "../../plugins/remote/hub/remote-hub.ts"; import { readRemoteToken } from "../../plugins/core/hub-paths.ts"; import { fitRemoteSnapshot } from "../../plugins/remote/session/fit-snapshot.ts";
 import { privateServeUrl, serveUrl } from "../../plugins/remote/transports/tailscale/cli.ts";
 import { openPairingQR } from "../../plugins/remote/transports/pair.ts";
 import { branchMessages, remoteMessages, remoteMedia } from "../../plugins/remote/session/remote-state.ts";

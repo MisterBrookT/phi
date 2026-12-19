@@ -23,7 +23,8 @@ import { execFileSync, fork, spawnSync, type ForkOptions } from "node:child_proc
 import { readFileSync } from "node:fs";
 import { bypassProxyForLoopback } from "../session/remote-loopback.ts";
 import { createPushSender } from "../push/remote-push.ts";
-import { readRemoteToken, startRemoteHub, type RemoteHub } from "./remote-hub.ts";
+import { startRemoteHub, type RemoteHub } from "./remote-hub.ts";
+import { readRemoteToken } from "../../core/hub-paths.ts";
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "../../core/hub-paths.ts";
 import { enabledTransports, startTransports, type Transport } from "../transports/index.ts";
 import { startPrivacyCover } from "../mac/privacy-cover.ts";

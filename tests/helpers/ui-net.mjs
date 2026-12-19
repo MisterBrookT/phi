@@ -74,7 +74,7 @@ export async function settle(page, ms = 0) {
 
 /** The key views of the base page (brook 12-11: the 4u timeline is phi-personal's, not the base's). Each sets up one screen from a fresh page; storage is applied before the page script runs. */
 export const VIEWS = {
-	list: { session: "work", go: async (page, vp) => { if (vp === "iphone") { await page.evaluate(() => setDrawer(true)); await page.waitForTimeout(150); await page.evaluate(() => document.activeElement?.blur()); /* brook 11-17: no top bar, no #menu; blur = as after a tap */ } } },
+	list: { session: "work", go: async (page, vp) => { if (vp === "iphone") { await page.evaluate(() => setDrawer(true)); await page.evaluate(() => new Promise(r => setTimeout(r, 150))); await page.evaluate(() => document.activeElement?.blur()); /* brook 11-17: no top bar, no #menu; blur = as after a tap. 12-20 (nightly): setDrawer focuses the row in a 60 ms timer; waiting on the page's own clock means that timer has run before the blur (a Node-side wait raced it under load and left the focus ring in 1 of 3 runs) */ } } },
 	chat: { session: "work" },
 	doodle: { session: "empty" },
 	strip: { session: "phi-foryou", storage: { phiLiveFold: "0" } },

@@ -141,8 +141,6 @@ function lightSession<T extends { messages: RemoteMessage[] }>(session: T, chars
   return changed ? { ...session, messages } : session;
 }
 // Callers outside the extension (hub service, relay agent, tests) keep importing these from the hub.
-export { fitRemoteSnapshot } from "../session/fit-snapshot.ts";
-export { readRemoteToken } from "../../core/hub-paths.ts";
 
 function sameToken(given: string | null | undefined, token: string): boolean {
   if (!given) return false;
