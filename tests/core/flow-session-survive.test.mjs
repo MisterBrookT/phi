@@ -10,6 +10,7 @@ import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { killTmux } from "../helpers/tmux-socket.mjs";
 import { launchCommand } from "../../plugins/core/launch.ts";
 import { darwin, responsiblePid, spawnDisclaimed } from "../helpers/responsible.mjs";
 
@@ -25,7 +26,7 @@ test("a pi the hub starts survives its Otty tab's whole process group being kill
   writeFileSync(join(bin, "tmux"), `#!/bin/sh\nexec ${tmux} "$@"\n`); chmodSync(join(bin, "tmux"), 0o755);
   const env = { ...process.env, PATH: `${bin}:${process.env.PATH}`, TERM: "xterm-256color" };
   let hubPid = 0;
-  t.after(() => { try { execFileSync(tmux, ["-L", socket, "kill-server"], { stdio: "ignore" }); } catch {} try { if (hubPid) process.kill(hubPid, "SIGKILL"); } catch {} rmSync(dir, { recursive: true, force: true }); });
+  t.after(() => { killTmux(socket, tmux); try { if (hubPid) process.kill(hubPid, "SIGKILL"); } catch {} rmSync(dir, { recursive: true, force: true }); });
 
   // The fake hub: its own process (on macOS responsible for itself, as a launchd job is), running the hub's launch path.
   const hubJs = join(dir, "hub.mjs"), upFile = join(dir, "hub.up");
