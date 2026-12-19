@@ -2,6 +2,7 @@
 import { quietly } from "./stale.ts";
 import { execFile, spawn as nodeSpawn } from "node:child_process";
 import { existsSync } from "node:fs";
+import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
 import { basename, delimiter, join } from "node:path";
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "./hub-paths.ts";
@@ -35,9 +36,10 @@ let hubProcess = false;
 export const markHubProcess = () => { hubProcess = true; };
 /** The command that keeps a socket's server up even with no sessions; run only by the hub. */
 export const ensureServerArgs = (socket = PHI_TMUX) => ["-L", socket, "-f", "/dev/null", "start-server", ";", "set-option", "-g", "exit-empty", "off"];
-/** Start the server on `socket` if it is not running (idempotent). Hub only: the server's responsible process is then the hub's. */
+/** Start the server on `socket` if it is not running (idempotent). Hub only: the server's responsible process is then the hub's.
+ *  cwd $HOME: a server keeps its start cwd for life, and one started in a release folder kept that release from pruning (12-19). */
 export const ensureTmuxServer = (socket = PHI_TMUX) => new Promise<void>((ok, bad) =>
-  execFile("tmux", ensureServerArgs(socket), { env: { ...process.env, SHELL: "/bin/sh" }, timeout: 10_000 }, quietly(e => (e ? bad(e) : ok()))));
+  execFile("tmux", ensureServerArgs(socket), { cwd: homedir(), env: { ...process.env, SHELL: "/bin/sh" }, timeout: 10_000 }, quietly(e => (e ? bad(e) : ok()))));
 /** Outside the hub: ask the hub to ensure the server (POST /api/tmux on loopback with the hub token). */
 async function askHubForServer(socket: string): Promise<void> {
   const token = (await readFile(remoteTokenPath, "utf8")).trim();

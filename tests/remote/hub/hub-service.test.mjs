@@ -58,6 +58,10 @@ test("the hub starts and keeps its tmux server; POST /api/tmux ensures one for c
 	const up = s => { try { execFileSync(tmuxBin, ["-L", s, "show-options", "-g", "exit-empty"], { stdio: "pipe" }); return true; } catch { return false; } };
 	assert.ok(up(socket), "the server runs with no sessions");
 	assert.match(execFileSync(tmuxBin, ["-L", socket, "show-options", "-g", "exit-empty"], { encoding: "utf8" }), /off/);
+	// 12-19: a server keeps its start cwd for life; started in a release folder, it kept that release from pruning. It starts in $HOME.
+	const pid = execFileSync(tmuxBin, ["-L", socket, "display-message", "-p", "#{pid}"], { encoding: "utf8" }).trim();
+	const cwd = execFileSync("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"], { encoding: "utf8" }).split("\n").find(l => l.startsWith("n"))?.slice(1);
+	assert.equal(realpathSync(cwd), realpathSync(homedir()), "the tmux server runs in $HOME, not a release folder");
 	const post = body => fetch(`http://127.0.0.1:${port}/api/tmux`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
 	assert.equal((await post({ socket: "../x" })).status, 400);
 	assert.equal((await post({ socket: other })).status, 200);
