@@ -93,7 +93,7 @@ async function page(t, viewport) {
 	await p.goto(`${r.base()}/#token=${token}`);
 	await p.getByText("msg 5").waitFor();
 	const send = async text => { await p.fill("#input", text); await p.evaluate(() => document.getElementById("form").requestSubmit()); };
-	const state = text => p.evaluate(t => [...document.querySelectorAll("#messages .msg.user.pending, #steers .msg")].find(e => e.textContent.includes(t))?.querySelector(".send-state")?.textContent ?? "", text);
+	const state = text => p.evaluate(t => [...document.querySelectorAll("#messages .msg.user.pending")].find(e => e.textContent.includes(t))?.querySelector(".send-state")?.textContent ?? "", text);
 	return { r, p, ctx, send, state };
 }
 
