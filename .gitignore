@@ -21,3 +21,4 @@ plugins/remote/*-mock.html
 # npm run ratchet: the last result (doctor reads it) and its log
 .ratchet/
 .stryker-tmp/
+.metadata_never_index
