@@ -37,8 +37,10 @@ function acctFlowInfo(id){const s=signins.get(id);if(!s)return '';const st=s.st|
 function acctFlowHtml(id){const s=signins.get(id);return '<div class="acct-flow" data-signin-flow="'+esc(id)+'"><div class="acct-flow-info">'+acctFlowInfo(id)+'</div>'
   +(s.ok?'':'<form class="acct-paste" data-signin-form="'+esc(id)+'"><input type="text" enterkeyhint="send" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Paste the code" aria-label="Code from the browser" value="'+esc(s.draft||'')+'"><button type="submit">Send</button></form>')+'</div>'}
 /* Repaint the rows, keeping a half-typed code and its focus. */
-function paintAccounts(){const r=document.getElementById('accountsRows');if(!r)return;const f=document.activeElement?.closest?.('[data-signin-form]')?.dataset.signinForm;r.innerHTML=accountRowsHtml();if(f)r.querySelector(acctSel('data-signin-form',f)+' input')?.focus()}
-function paintFlow(id){const el=document.querySelector(acctSel('data-signin-flow',id)+' .acct-flow-info');if(el)el.innerHTML=acctFlowInfo(id)}
+function paintAccounts(){const r=document.getElementById('accountsRows');if(!r)return;const h=accountRowsHtml();if(r.dataset.h===h&&r.innerHTML)return;r.dataset.h=h;const f=document.activeElement?.closest?.('[data-signin-form]')?.dataset.signinForm;r.innerHTML=h;if(f)r.querySelector(acctSel('data-signin-form',f)+' input')?.focus()}
+/* quarantine-3 (12-20): the 2 s poll and each accounts load repainted the same html, swapping rows, the link and Copy under a
+   tap or scroll (lost clicks under load); repaint only a change. */
+function paintFlow(id){const el=document.querySelector(acctSel('data-signin-flow',id)+' .acct-flow-info'),h=acctFlowInfo(id);if(el&&el.dataset.h!==h){el.dataset.h=h;el.innerHTML=h}}
 function signinStop(id){const s=signins.get(id);if(s){clearInterval(s.timer);s.timer=null}}
 async function signinPoll(id){const s=signins.get(id);if(!s||s.ok)return;
   if(!document.querySelector(acctSel('data-signin-flow',id))){signinStop(id);signins.delete(id);return}
