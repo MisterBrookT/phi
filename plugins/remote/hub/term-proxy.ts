@@ -6,13 +6,20 @@ import { spawn } from "node:child_process";
 import { request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { termAsset } from "../web/term/assets.ts";
 import { connect } from "node:net";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import type { Duplex } from "node:stream";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
 import { fileURLToPath } from "node:url";
 
 export const termSocketPath = (home = phiHome()) => join(home, "term.sock");
 const hostFile = fileURLToPath(new URL("./term-host.ts", import.meta.url));
+/** Hash of the terminal host's code in one folder. Each release is its own folder, so a host can't see a new release by
+ *  re-reading its own files: the hub sends the hash of the code it would start (x-phi-host-code), and the host swaps itself
+ *  out at the next moment no tab is open (brook 12-20: the host stayed on 01:28's build for half an hour after a release). */
+export const termCodeHash = (dir: string) => { const h = createHash("sha256"); for (const f of ["term-host.ts", "term-procs.ts"]) try { h.update(readFileSync(join(dir, f))); } catch {} return h.digest("hex"); };
+const hostCode = termCodeHash(dirname(hostFile));
 /** Relay rule: what the phone may ask through the encrypted relay. */
 export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\/(tabs|meta|home|ui|open|open-session|upload)$/.test(path) && (method === "GET" || method === "POST")
 	|| /^\/api\/term\/tabs\/\d+(\/(info|git|files|close))?$/.test(path) && (method === "GET" || method === "POST");
@@ -30,13 +37,13 @@ export function termProxy(o: { socket?: string; start?: boolean } = {}) {
 	})().finally(() => { starting = undefined; });
 
 	// A hub that finds a host already running (after a handoff) tells it it is alive, so its tabs stay.
-	void alive(socket).then(up => { if (up) request({ socketPath: socket, path: "/hello", method: "POST", headers: { "x-phi-hub": String(process.pid) } }).on("error", quietly(() => {})).end(); }).catch(() => {});
+	void alive(socket).then(up => { if (up) request({ socketPath: socket, path: "/hello", method: "POST", headers: { "x-phi-hub": String(process.pid), "x-phi-host-code": hostCode } }).on("error", quietly(() => {})).end(); }).catch(() => {});
 	/** Forward one /api/term request (already authorised). */
 	async function http(req: IncomingMessage, res: ServerResponse, raw?: string) {
 		await ensure();
 		const body = raw ?? await new Promise<string>(ok => { let b = ""; req.on("data", quietly((c: Buffer) => { b += c; })); req.on("end", quietly(() => ok(b))); });
 		await new Promise<void>(done => {
-			const r = request({ socketPath: socket, path: req.url, method: req.method, headers: { "content-type": "application/json", "x-phi-hub": String(process.pid) } }, quietly((up: IncomingMessage) => {
+			const r = request({ socketPath: socket, path: req.url, method: req.method, headers: { "content-type": "application/json", "x-phi-hub": String(process.pid), "x-phi-host-code": hostCode } }, quietly((up: IncomingMessage) => {
 				res.writeHead(up.statusCode ?? 502, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
 				up.pipe(res); up.on("end", quietly(done));
 			}));
@@ -51,7 +58,7 @@ export function termProxy(o: { socket?: string; start?: boolean } = {}) {
 		up.on("error", quietly(() => client.destroy()));
 		client.on("error", quietly(() => up.destroy()));
 		up.on("connect", quietly(() => {
-			const lines = [`${req.method} ${req.url} HTTP/1.1`, `x-phi-hub: ${process.pid}`];
+			const lines = [`${req.method} ${req.url} HTTP/1.1`, `x-phi-hub: ${process.pid}`, `x-phi-host-code: ${hostCode}`];
 			for (let i = 0; i < req.rawHeaders.length; i += 2) if (!/^authorization$/i.test(req.rawHeaders[i])) lines.push(`${req.rawHeaders[i]}: ${req.rawHeaders[i + 1]}`);
 			up.write(lines.join("\r\n") + "\r\n\r\n");
 			if (head?.length) up.write(head);

@@ -7,9 +7,8 @@
 // PHI_TERM_ORPHAN_GRACE_MS (default 2 min: a crashed hub's supervisor starts a new one in seconds, and it finds the tabs).
 import { OLD_PHI_TMUX, PHI_TMUX } from "../../core/launch.ts";
 import { quietly, quietlyVoid } from "../../core/stale.ts";
-import { chmodSync, existsSync, mkdirSync, readFileSync, statSync, unlinkSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, statSync, unlinkSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createHash } from "node:crypto";
 import { execFile } from "node:child_process";
 import { createRequire } from "node:module";
 import type { Duplex } from "node:stream";
@@ -18,7 +17,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { kvGet, kvSet } from "../../core/phidb.ts";
-import { termSocketPath } from "./term-proxy.ts";
+import { termCodeHash, termSocketPath } from "./term-proxy.ts";
 import { cwds, files, git, gitRoot, liveSessions, piSessions, ports, procTable, tree, type Proc } from "./term-procs.ts";
 import { WebSocketServer, type WebSocket } from "ws";
 
@@ -38,7 +37,7 @@ function loadPty() {
 	return pty;
 }
 
-export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: number; orphanGraceMs?: number; codeHash?: () => string; parent?: number } = {}) {
+export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: number; orphanGraceMs?: number; codeHash?: () => string; parent?: number; watchMs?: number } = {}) {
 	const pty = loadPty();
 	const socket = o.socket ?? termSocketPath();
 	const tabs = new Map<string, Tab>();
@@ -46,7 +45,9 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 	// The hubs this host serves: the one that started it and any that talked to it since. When none is alive the host
 	// exits with its tabs (lead 12-11: a test's hub must not leave a host behind); a handoff's new hub says hello first.
 	const hubs = new Set<number>(o.parent ? [o.parent] : []);
-	const heard = (req: IncomingMessage) => { const p = Number(req.headers["x-phi-hub"]); if (p > 0) hubs.add(p); };
+	// wanted: the host code the latest hub would start (x-phi-host-code); differing from this host's own means a new release.
+	let wanted = "";
+	const heard = (req: IncomingMessage) => { const p = Number(req.headers["x-phi-hub"]); if (p > 0) hubs.add(p); const c = req.headers["x-phi-host-code"]; if (typeof c === "string" && c) wanted = c; };
 	const isAlive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code === "EPERM"; } };
 
 	function createTab(a: { cwd?: string; cmd?: string; view?: boolean; type?: string } = {}): Tab {
@@ -236,15 +237,15 @@ export function startTermHost(o: { socket?: string; idleMs?: number; orphanMs?: 
 	}), orphanMs);
 	const watch = setInterval(quietly(() => {
 		if (tabs.size) return;
-		if ((start0 && o.codeHash?.() !== start0) || Date.now() - lastUse > idleMs) stop();
-	}), Math.min(30_000, Math.max(200, idleMs / 4)));
+		if ((start0 && wanted && wanted !== start0) || Date.now() - lastUse > idleMs) stop();
+	}), o.watchMs ?? Math.min(30_000, Math.max(200, idleMs / 4)));
 	function stop() { clearInterval(watch); clearInterval(orphan); for (const t of tabs.values()) try { t.pty.kill(); } catch {} server.close(); try { unlinkSync(socket); } catch {} if (import.meta.url === `file://${process.argv[1]}`) setTimeout(quietly(() => process.exit(0)), 50); }
 	return { ready, stop, tabs };
 }
 
-/** Hash of the host's own files: a new release takes over once no tab is open. */
+/** This host's own code, compared with what the hub would start (x-phi-host-code): a new release takes over once no tab is open. */
 const here = dirname(fileURLToPath(import.meta.url));
-const codeHash = () => { const h = createHash("sha256"); for (const f of ["term-host.ts", "term-procs.ts"]) try { h.update(readFileSync(join(here, f))); } catch {} return h.digest("hex"); };
+const codeHash = () => termCodeHash(here);
 
 if (import.meta.url === `file://${process.argv[1]}`) {
 	const arg = (k: string) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
