@@ -278,6 +278,10 @@ test("worker count from `jobs` on macOS; --tier pr and nightly are refused on th
 	const dir = mkdtempSync(join(tmpdir(), "jobs-")), bin = join(dir, "jobs"), log = join(dir, "log");
 	writeFileSync(bin, `#!/bin/sh\necho "$@" >> ${log}\necho 7\n`); chmodSync(bin, 0o755);
 	assert.equal(jobsFor("phi-test", { platform: "darwin", bin, cores: 10 }), 7);
+	// brook 2026-12-21 (dev-loop): `jobs` answered 1 on a loaded Mac and a 68-file run went serial (282 s wall, 28 s CPU).
+	const one = join(dir, "one"); writeFileSync(one, "#!/bin/sh\necho 1\n"); chmodSync(one, 0o755);
+	assert.equal(jobsFor("phi-test", { platform: "darwin", bin: one, cores: 10 }), 4, "a floor of 4 on the Mac");
+	assert.equal(jobsFor("phi-test", { platform: "darwin", bin: one, cores: 2 }), 2, "never above the cores");
 	assert.equal(jobsFor("phi-test", { platform: "linux", bin, cores: 2 }), 6, "off the Mac (CI): 3 files per core, files wait ~70% of their time");
 	assert.equal(jobsFor("phi-test", { platform: "darwin", bin: null, cores: 10 }), 9);
 	recordPeak("phi-test", [{ rssMb: 120 }, { rssMb: 300 }, {}], 7, { platform: "darwin", bin });
