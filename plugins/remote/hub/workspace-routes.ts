@@ -4,7 +4,7 @@
 import { open, stat } from "node:fs/promises";
 import { remoteMessages, type RemoteMessage } from "../session/remote-state.ts";
 
-export interface HubHelper { id: string; agent: string; task: string; line: string; running: boolean; state?: string; startedAt?: number; endedAt?: number; transcript?: string }
+export interface HubHelper { id: string; agent: string; task: string; line: string; running: boolean; state?: string; startedAt?: number; endedAt?: number; transcript?: string; session?: string }
 export interface HubJob { id: string; command: string; label: string; state: string; started: number; ended?: number; exit?: number; last?: string; fullOutputPath?: string; tail?: string }
 
 const str = (v: unknown, n: number) => typeof v === "string" ? v.slice(0, n) : "";
@@ -17,6 +17,7 @@ export function cleanHelpers(v: unknown): HubHelper[] | undefined {
     id: str(h.id, 100), agent: str(h.agent, 60) || "helper", task: str(h.task, 200), line: str(h.line, 300), running: h.running !== false,
     ...(h.state ? { state: str(h.state, 30) } : {}), ...(num(h.startedAt) ? { startedAt: num(h.startedAt) } : {}), ...(num(h.endedAt) ? { endedAt: num(h.endedAt) } : {}),
     ...(typeof h.transcript === "string" && h.transcript.endsWith("_transcript.jsonl") ? { transcript: h.transcript } : {}),
+    ...(typeof h.session === "string" && /^[\w-]{1,100}$/.test(h.session) ? { session: h.session } : {}),
   }));
 }
 export function cleanJobs(v: unknown): HubJob[] | undefined {

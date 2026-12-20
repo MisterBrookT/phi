@@ -21,7 +21,7 @@ import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
 
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
-	asks?: string; run?: string; space?: string;
+	asks?: string; run?: string; space?: string; workers?: number;
 	/** brook 12-19 (hub-stability): its Pi is alive but quiet (a stall, a hub restart): kept in place, drawn dim. A stale
 	 * parent keeps its children; only a gone parent (its pid dead, it quit) orphans them. */
 	stale?: true;
@@ -30,7 +30,7 @@ export interface BoardRun {
 	id: string; name: string; goal: string; status: string; at: string; label: string; round?: number; max?: number;
 	slots: { queued: number; running: number; ok: number; failed: number }; asks: boolean; session?: string; agents: string[]; time: number;
 }
-export interface Board { sessions: BoardSession[]; groups: { id: string; members: string[] }[]; runs: BoardRun[]; needs: { session?: string; run?: string; text: string }[]; spaces: { name: string; members: string[] }[] }
+export interface Board { sessions: BoardSession[]; labels: Record<string, string>; groups: { id: string; members: string[] }[]; runs: BoardRun[]; needs: { session?: string; run?: string; text: string }[]; spaces: { name: string; members: string[] }[] }
 
 const ID = /^[\w-]{1,100}$/;
 const str = (v: unknown, n: number) => typeof v === "string" && v ? v.slice(0, n) : undefined;
@@ -116,9 +116,34 @@ function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: 
 		...(asks ? { asks } : {}), ...(run ? { run } : {}), ...((s as { stale?: boolean }).stale ? { stale: true as const } : {}) };
 }
 
+/** brook 12-21 (a dead session drawn as a phantom lead): a parent that is not live is dropped. */
+const dropParent = ({ parent: _gone, ...s }: BoardSession): BoardSession => s;
+const LEAD = new Set(["desk", "meta"]);
+/** brook 12-21 ("phi-perf leads" drawn as its own group): only a desk or meta lead makes a group; a plain session's
+ * children stay out of the groups and it carries their count (`workers`, the chat board's "+2 workers"). */
+function boardGroups(sessions: BoardSession[], byId: Map<string, BoardSession>): Map<string, string[]> {
+	const heads = new Map<string, string[]>();
+	for (const s of sessions) if (LEAD.has(s.role ?? "") && !heads.has(s.id)) heads.set(s.id, []);
+	for (const s of sessions) {
+		const lead = s.kind === "session" && s.parent ? byId.get(s.parent) : undefined;
+		if (!lead) continue;
+		if (LEAD.has(lead.role ?? "")) heads.get(lead.id)!.push(s.id);
+		else lead.workers = (lead.workers ?? 0) + 1;
+	}
+	return heads;
+}
+/** brook 12-20: a helper's task, by the pi session id it runs as (its parent's snapshot links them): the sidebar names an
+ * unnamed worker row by it (core/js/07-side-model.ts sideName). A session brook named keeps its name. */
+function helperLabels(live: HubLiveSession[]): Record<string, string> {
+	const labels: Record<string, string> = {}, named = new Set(live.filter(x => x.named).map(x => x.id));
+	for (const s of live) for (const h of s.helpers ?? []) if (h.session && h.task && !named.has(h.session)) labels[h.session] = h.task.slice(0, 120);
+	return labels;
+}
+
 /** Live sessions + runs + the parents brook set -> the board. Pure. */
 export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Record<string, string>, idOf: (id: string) => string = id => id, spaceOf: Record<string, string> = {}): Board {
-	const sessions = live.map(s => boardSession(s, parents, idOf)).map(s => Object.hasOwn(spaceOf, s.id) && spaceOf[s.id] ? { ...s, space: spaceOf[s.id] } : s);
+	const liveIds = new Set(live.map(s => s.id));
+	const sessions = live.map(s => boardSession(s, parents, idOf)).map(s => s.parent && !liveIds.has(s.parent) ? dropParent(s) : s).map(s => Object.hasOwn(spaceOf, s.id) && spaceOf[s.id] ? { ...s, space: spaceOf[s.id] } : s);
 	const spaces = new Map<string, string[]>();
 	for (const n of new Set(Object.values(spaceOf).filter(Boolean))) spaces.set(n, []);
 	for (const s of sessions) if (s.space) spaces.get(s.space)!.push(s.id);
@@ -129,15 +154,13 @@ export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Re
 		const session = r.session ?? [...agents].map(a => byId.get(a)?.parent).find(Boolean);
 		return { ...r, agents: [...agents], ...(session ? { session } : {}) };
 	});
-	const heads = new Map<string, string[]>();
-	for (const s of sessions) if (s.role === "meta" && !heads.has(s.id)) heads.set(s.id, []);
-	for (const s of sessions) if (s.kind === "session" && s.parent && byId.has(s.parent)) (heads.get(s.parent) ?? heads.set(s.parent, []).get(s.parent)!).push(s.id);
+	const heads = boardGroups(sessions, byId);
 	const needs = [
 		...sessions.filter(s => s.asks).map(s => ({ session: s.id, text: s.asks! })),
 		...views.filter(r => r.asks).map(r => ({ run: r.id, ...(r.session ? { session: r.session } : {}), text: `${r.label} asks` })),
 		...views.filter(r => r.status === "failed").map(r => ({ run: r.id, ...(r.session ? { session: r.session } : {}), text: `${r.name} failed` })),
 	];
-	return { sessions, groups: [...heads].map(([id, members]) => ({ id, members })), runs: views, needs, spaces: [...spaces].map(([name, members]) => ({ name, members })) };
+	return { sessions, labels: helperLabels(live), groups: [...heads].map(([id, members]) => ({ id, members })), runs: views, needs, spaces: [...spaces].map(([name, members]) => ({ name, members })) };
 }
 
 /** A session the hub saw: its process and where it runs, when it first and last was live, and the id it became. */
