@@ -21,9 +21,10 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 
 test("a new tab's program gets its DA1 answer within 1 s with no page attached, and a page later sees no query", async t => {
 	const socket = join(mkdtempSync(join(tmpdir(), "phi-da1-")), "term.sock");
-	const host = await startHost(socket, { env: { SHELL: "/bin/sh" } });
+	// The timed, delimiter-based read needs Bash; Linux /bin/sh can be dash.
+	const host = await startHost(socket, { env: { SHELL: "/bin/bash" } });
 	t.after(() => host.stop());
-	const tab = await call(socket, "/api/term/tabs", { cwd: "/tmp", cmd: `printf 'Q\\033[cQ'; if read -t 1 -r -d c r; then echo DA1-GOT; else echo DA1-NONE; fi; sleep 5` });
+	const tab = await call(socket, "/api/term/tabs", { cwd: "/tmp", cmd: `printf 'Q\\033[cQ'; if read -t 1 -r -d c r && [[ $r == $'\\033[?62;22' ]]; then echo DA1-GOT; else echo DA1-NONE; fi; sleep 5` });
 	await wait(1500);
 	const ws = new WebSocket(`ws+unix://${socket}:/api/term/ws/${tab.id}?from=-1`);
 	let out = ""; ws.on("message", m => { out += m; });
