@@ -191,13 +191,28 @@ export const releasePackages = async () => {
   return raw.packages ?? [];
 };
 export const releaseId = (sha, pkgs = []) => [sha, ...pkgs.map(p => `${p.name}-${p.sha.slice(0, 8)}`)].join("+");
+const packageBasePin = (text) => {
+  try {
+    const deps = { ...JSON.parse(text).dependencies, ...JSON.parse(text).devDependencies };
+    return Object.values(deps).find(v => typeof v === "string" && /\.git#[0-9a-f]{7,40}$/i.test(v))?.split("#").pop();
+  } catch { return undefined; }
+};
+
 export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `${name}.git`), git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] }) } = {}) {
   return pkgs.map(({ name, repo: url }) => {
     const m = mirror(name);
     if (!existsSync(m)) { mkdirSync(dirname(m), { recursive: true }); git(["clone", "-q", "--bare", url, m]); }
     git(["fetch", "-q", "origin", "+refs/heads/main:refs/heads/main"], m);
-    return { name, mirror: m, sha: git(["rev-parse", "--short=12", "main"], m).trim() };
+    const sha = git(["rev-parse", "--short=12", "main"], m).trim();
+    let basePin; try { basePin = packageBasePin(git(["show", "main:package.json"], m)); } catch {}
+    return { name, mirror: m, sha, ...(basePin ? { basePin } : {}) };
   });
+}
+
+export function pinnedBaseSha(requested, pkgs) {
+  const pins = [...new Set(pkgs.map(p => p.basePin).filter(Boolean).map(p => p.slice(0, 12)))];
+  if (pins.length > 1) throw Error(`overlay packages pin different base commits: ${pins.join(", ")}`);
+  return pins[0] ?? requested;
 }
 export function addPackages(dir, pkgs, { install = npmAdd } = {}) {
   for (const p of pkgs) {
@@ -359,10 +374,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     process.exit(r.status ?? 1);
   }
   const ref = follow ? "origin/main" : process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : "HEAD";
-  const baseSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
+  const requestedSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
   let pkgs = [];
   let pkgRepos = {};
   try { const list = await releasePackages(); pkgRepos = Object.fromEntries(list.map(p => [p.name, p.repo])); pkgs = packageShas(list); } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
+  const baseSha = pinnedBaseSha(requestedSha, pkgs);
+  if (baseSha !== requestedSha) log(`overlay pin selects base ${baseSha} instead of ${requestedSha}`);
   const sha = releaseId(baseSha, pkgs);
   const cur = target(live);
   const { kvGet, kvSet, kvDel } = await import("../plugins/core/phidb.ts");
