@@ -13,6 +13,7 @@ Adapted from hub [skills/code/testing.md](https://github.com/MisterBrookT/my-age
 | One writer per data file | the 4u inbox had two writers; migrateFlat rewrote it (384da714) | `tests/flow-one-owner.test.mjs` + `tests/one-owner.json` |
 | Every plugin loads alone | a plugin switched off in `pi config` broke another (158ec69a) | `tests/flow-plugins-standalone.test.mjs` |
 | No patches on node_modules | patched upstream packages broke on upgrade; now owned in the plugin that uses it (209abd02) | `tests/core/flow-no-patches.test.mjs` |
+| Launch live checks with `node ~/.phi/live/tests/helpers/check-home.mjs pi` (fresh HOME, PHI_HOME and Pi agent dir); checks cannot claim roles, reparent or write real kv | a scratch desk demoted the live desk | `tests/flow-check-home.test.mjs` |
 | Tests are hermetic: no network but loopback, no real Keychain | a test read the real Claude keychain (#60) | `tests/scripts/flow-hermetic.test.mjs` (`tests/helpers/hermetic.mjs`) |
 | A test process never outlives its caller: it dies when its runner or the runner's caller is gone, or past `PHI_TEST_MAX_MS` (30 min), even with a starved event loop; test-run kills its test process groups when it ends | 4 orphaned runs of a spinning test lived 14 h at ~50% CPU (12-14) | `tests/scripts/flow-test-orphans.test.mjs` (`tests/helpers/hermetic.mjs`, `scripts/test-run.mjs`) |
 | Tests run without the caller's `PI_SUBAGENT_*` env | a subagent parent id made routing count every test request as that seat (a830a14f, 3b9c7156) | `tests/scripts/test-run.test.mjs` |

@@ -4,7 +4,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { phiHome } from "./phi-home.ts";
+import { homeRefusal, phiHome } from "./phi-home.ts";
 
 export const LOG_KEEP_MS = 90 * 86400_000;
 const home = phiHome;
@@ -45,10 +45,15 @@ export function closePhiDb() { for (const d of dbs.values()) try { d.close(); } 
 export function kvGet<T = any>(key: string, fallback?: T, h = home()): T {
 	try { const r = open(h).prepare("SELECT value FROM kv WHERE key=?").get(key) as any; return r ? JSON.parse(r.value) : fallback as T; } catch { return fallback as T; }
 }
-export function kvSet(key: string, value: unknown, h = home()): void {
-	open(h).prepare("INSERT INTO kv(key,value,updated) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated=excluded.updated").run(key, JSON.stringify(value), Date.now());
+function writable(h: string) {
+	const reason = homeRefusal(undefined, h);
+	if (reason) throw new Error(reason);
+	return open(h);
 }
-export function kvDel(key: string, h = home()): void { open(h).prepare("DELETE FROM kv WHERE key=?").run(key); }
+export function kvSet(key: string, value: unknown, h = home()): void {
+	writable(h).prepare("INSERT INTO kv(key,value,updated) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated=excluded.updated").run(key, JSON.stringify(value), Date.now());
+}
+export function kvDel(key: string, h = home()): void { writable(h).prepare("DELETE FROM kv WHERE key=?").run(key); }
 export function logAdd(kind: string, data: unknown, at = Date.now(), h?: string): void {
 	open(h).prepare("INSERT INTO log(at,kind,data) VALUES(?,?,?)").run(at, kind, JSON.stringify(data));
 }
