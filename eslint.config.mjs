@@ -58,6 +58,23 @@ export default [
 		},
 	},
 	{
+		files: ["plugins/**/*.{ts,mjs,js}"],
+		ignores: [
+			"**/*.test.*", "plugins/subagents/backend/**", "plugins/**/web/**", "plugins/core/single-timer.ts",
+			// Dedicated hub service and personal daemon do not load Pi extensions.
+			"plugins/remote/hub/hub-service.ts", "plugins/foryou/daemon.ts",
+			// Migration list: remove each path with its sweep. agy-idle #163 and groups have concurrent owners.
+			"plugins/core/agy-idle.ts", "plugins/remote/hub/{groups,hub-handoff,remote-hub,net-env}.ts",
+			"plugins/remote/mac/mac-controls.ts", "plugins/remote/transports/cloudflare/{relay-agent,share-links}.ts",
+			"plugins/account/{claude-renew,codex-renew,hub}.ts", "plugins/agents/runner.ts", "plugins/chat/chat.ts",
+			"plugins/foryou/{docs-watch,hub}.ts", "plugins/health/index.ts", "plugins/job/memory.ts", "plugins/shared/subagent-spinner.ts",
+		],
+		rules: { "no-restricted-syntax": ["error", ...MIDDOT, RAW_TIMER, ...ARMED, {
+			selector: "CallExpression[callee.name=/^(setInterval|watch)$/], CallExpression[callee.object.name=/^(fs|globalThis)$/][callee.property.name=/^(watch|setInterval)$/], CallExpression[callee.object.name=process][callee.property.name=on]",
+			message: "Use core/single-timer.ts so /reload removes the previous interval, watcher or listener.",
+		}] },
+	},
+	{
 		// Browser code (phone pages) runs no Pi: its timers cannot crash a session.
 		files: ["plugins/**/web/**/*.{ts,mjs,js}"],
 		rules: { "no-restricted-syntax": ["error", ...MIDDOT] },
