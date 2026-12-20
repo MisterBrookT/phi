@@ -23,7 +23,7 @@ import { webFrameHtml, webFrameHeaders } from "../web/web-frame.ts";
 import { mediaThumbnail, remoteThumbnail } from "../files/remote-thumb.ts";
 import { remoteIconPng, remoteIconSvg, remoteManifest } from "../web/remote-web.ts";
 import { pageHtml, localBuild } from "./page-pick.ts"; import { autoThemes } from "../web/themes/theme-hub.ts";
-import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly, quietlyVoid } from "../../core/stale.ts";
+import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly, quietlyVoid } from "../../core/stale.ts"; import { singleInterval } from "../../core/single-timer.ts";
 import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
@@ -380,7 +380,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, tree = sessionTree(sessions, options.phiHome, timing.staleMs);
   tree.restore((r, now) => ({ ...r, named: !!r.named, busy: false, messages: [], seenAt: now, updatedAt: r.createdAt, prompts: queue.restore(r.id) }));
   [...sessions.keys()].forEach(advance);
-  const sweep = setInterval(quietly(() => {
+  const sweep = singleInterval(`hub-sweep:${options.port}`, quietly(() => {
     // Dropped only when its Pi is gone; a quiet live one stays, stale. An open /next poll counts as alive (idle sessions skip identical PUTs).
     let changed = false;
     for (const [id, session] of sessions) {
@@ -394,7 +394,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   sweep.unref();
   // GuardWatchdog (brook 11-27, spec/PhoneSync.tla): a data-only "ping" block every 5 s. EventSource drops ": comments", so the page's
   // watchdog sees this as a "message" event; the relay agent forwards only typed events, so it adds no relay traffic.
-  const pinger = setInterval(quietly(() => { for (const phone of phones) phone.write("data: ping\n\n"); }), options.eventPingMs ?? 5_000);
+  const pinger = singleInterval(`hub-ping:${options.port}`, quietly(() => { for (const phone of phones) phone.write("data: ping\n\n"); }), options.eventPingMs ?? 5_000);
   pinger.unref();
 
   const server = createServer(quietlyVoid(async (req: IncomingMessage, res: ServerResponse) => {
@@ -737,7 +737,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   let syncing = false;
   // One line per hub start, so ~/.phi/logs/orphan-pi.log shows the sync is running even before any kill.
   ottyDeps?.log(`${new Date().toISOString()} otty sync started hub pid=${process.pid}`);
-  const ottyTimer = ottyDeps && setInterval(quietlyVoid(async () => {
+  const ottyTimer = ottyDeps && singleInterval(`hub-otty:${port}`, quietlyVoid(async () => {
     if (syncing) return; syncing = true;
     try {
       // A session with no Otty pane (4u daemon, a chat started from the phone) lives while it talks to the hub.
