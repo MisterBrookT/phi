@@ -1,6 +1,7 @@
 // @area tools @speed pr
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base the hook list drops pre-push (deleted); the rule itself is unchanged.
+// @passes-on-base 12-21: an example path changed to one no file has (naming plugins/remote/index.ts made this test run on every remote change); the rule is unchanged.
 // brook 11-13: "i remembered we have some tests on doctor? like some test coverage... i mean this" and "yes, pls do it
 // parallely": Phi is measured like mlkit (`make doctor` = tests + coverage, fails under the floors in
 // tests/ratchet.json, fails on skipped tests, the floor only goes up). Agreed 11-11: "phi doctor shows two numbers,
@@ -51,7 +52,7 @@ test("coverage noise: up to COVERAGE_NOISE under a floor is a note, more is a pr
 // (vendored pi-subagents + pi-computer-use, ~110k lines, owned 11-22) was counted as source; it is upstream code, not ours.
 test("coverage counts our source only: vendored packages/<name>/ code is left out", () => {
 	assert.ok(!isSource("plugins/subagents/backend/src/runs/foreground/subagent-executor.js"), "a package's vendored backend, run from a release");
-	assert.ok(isSource("plugins/remote/index.ts"), "Phi's own code counts");
+	assert.ok(isSource("plugins/remote/not-a-file.ts"), "Phi's own code counts (a path no file has: naming a real one makes this test depend on it)");
 });
 
 test("skips: a skipped test off the allow-list fails by name; a list entry without a reason fails", () => {

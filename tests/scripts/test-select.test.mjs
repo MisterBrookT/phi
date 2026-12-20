@@ -38,6 +38,8 @@ test("a source change selects the tests that import it through a chain, name it,
 	const r = affected(["plugins/a/x.ts"], tests, { root, smoke: ["tests/smoke.test.mjs"] });
 	assert.equal(r.all, false);
 	assert.deepEqual(r.files.sort(), ["tests/a/near.test.mjs", "tests/a/y.test.mjs", "tests/a/z.test.mjs", "tests/scripts/reads.test.mjs", "tests/smoke.test.mjs"]);
+	// brook 2026-12-21 (desk: a 1-file local npm test ran 68 files, 39 of them only folder neighbours): local runs skip them.
+	assert.deepEqual(affected(["plugins/a/x.ts"], tests, { root, smoke: ["tests/smoke.test.mjs"], near: false }).files.sort(), ["tests/a/y.test.mjs", "tests/a/z.test.mjs", "tests/scripts/reads.test.mjs", "tests/smoke.test.mjs"]);
 	assert.match(r.why.get("tests/a/y.test.mjs"), /imports plugins\/a\/x\.ts/);
 	assert.deepEqual(affected(["tests/b/w.test.mjs"], tests, { root, smoke: [] }).files, ["tests/b/w.test.mjs"], "a changed test runs itself");
 	assert.deepEqual(affected(["docs/a.md"], tests, { root, smoke: [] }).files, [], "a docs change runs no tests but the smoke set");

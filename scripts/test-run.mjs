@@ -445,7 +445,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const { affected, SMOKE } = await import("./test-select.mjs");
     // brook 2026-12-21 (dev-loop): locally the repo-wide pr-tier checks (eslint-typed, types, knip, depcruise, standalone:
     // ~4 of 6 min of a 1-file run at load 20) are left to CI's shard 1; the commit-tier smoke files still run.
-    const smoke = ci ? SMOKE : localSmoke(SMOKE), a = affected(changed, files, { smoke });
+    // brook 2026-12-21 (desk: 1-file npm test 114 s, target < 60 s): locally also no folder neighbours, only the tests that
+    // import or name a changed file; CI runs the neighbours.
+    const smoke = ci ? SMOKE : localSmoke(SMOKE), a = affected(changed, files, { smoke, near: ci });
     console.log(`affected: ${a.files.length} of ${files.length} files${a.all ? ` (whole tier: ${a.why.values().next().value})` : ""}${smoke.length < SMOKE.length ? `; ${SMOKE.length - smoke.length} repo-wide pr checks left to CI` : ""}`);
     files = a.files;
   }
