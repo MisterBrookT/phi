@@ -1,6 +1,6 @@
 // A real Pi TUI run with every listed phi plugin, over a recording terminal replayed in a VirtualScreen
 // (tests/core/flow-tui-jitter.test.mjs). A faux model answers prompts; `probe` captures the extension context and API.
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -13,6 +13,12 @@ export const FULL_CLEAR = /\x1b\[2J|\x1b\[3J/;
 export async function startRecordedPi({ columns = 120, rows = 40, history = 0, beforeStart, tools = [], env = {} } = {}) {
 	const home = mkdtempSync(join(tmpdir(), "phi-jitter-"));
 	const saved = { ...process.env };
+	try { return await startIn(home, saved, { columns, rows, history, beforeStart, tools, env }); }
+	// scripts/release-check.mjs retries a failed start: a throw must not leave the scratch HOME in process.env or on disk.
+	catch (e) { process.env = saved; rmSync(home, { recursive: true, force: true }); throw e; }
+}
+
+async function startIn(home, saved, { columns, rows, history, beforeStart, tools, env }) {
 	// A scratch home: no relay key (remote stays off), no Otty, no 4u state, no chat room.
 	Object.assign(process.env, { HOME: home, PI_CODING_AGENT_DIR: join(home, "agent"), PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_CHAT_OFF: "1", PHI_REMOTE_AUTOSTART: "0", PI_OFFLINE: "1", ...env });
 	for (const k of ["TERM_PROGRAM", "TMUX", "SSH_CONNECTION"]) delete process.env[k];
