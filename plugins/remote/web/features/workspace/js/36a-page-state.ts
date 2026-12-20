@@ -2,7 +2,7 @@
 // brook 11-25 (CHANGELOG 11-25 workspace): page state for the workspace: open tabs and the focused tab per session, inspector open.
 // Per device (localStorage phiWs). The inspector and the tabs never call each other: both read this state and send it the
 // four events open, focus, close, toggleInspector; every change repaints all watchers (wsWatch).
-export default String.raw`/* brook 12-08: no saved choice = inspector open where it docks beside the chat (>760px); iPhone keeps it a swipe-in panel. */const wsWide=()=>matchMedia('(min-width:761px)').matches;let wsState=(()=>{try{const v=JSON.parse(localStorage.phiWs||'{}');return {tabs:v.tabs||{},focus:v.focus||{},insp:'insp' in v?!!v.insp:wsWide(),inspTab:v.inspTab||'',split:v.split||null}}catch{return {tabs:{},focus:{},insp:wsWide(),inspTab:'',split:null}}})();const wsWatchers=[];
+export default String.raw`/* brook 12-20: the one rule for "inspector is an overlay": viewport under 1000 px (iPhone and iPad portrait); 1000 px and up it docks as a column. */const inspOverlay=()=>matchMedia('(max-width:999px)').matches;/* brook 12-08: no saved choice = inspector open where it docks beside the chat; as an overlay a fresh page never opens it by itself (a saved open from the wide layout must not cover the chat). */const wsWide=()=>!inspOverlay();let wsState=(()=>{try{const v=JSON.parse(localStorage.phiWs||'{}');return {tabs:v.tabs||{},focus:v.focus||{},insp:wsWide()&&('insp' in v?!!v.insp:true),inspTab:v.inspTab||'',split:v.split||null}}catch{return {tabs:{},focus:{},insp:wsWide(),inspTab:'',split:null}}})();const wsWatchers=[];
 function wsWatch(f){wsWatchers.push(f)}
 function wsSave(){try{localStorage.phiWs=JSON.stringify(wsState)}catch{}}
 function wsChanged(){wsSave();for(const f of wsWatchers)try{f()}catch(e){console.warn(e)}}
@@ -12,7 +12,7 @@ const wsKey=(kind,id)=>kind+':'+id;
 function wsFocused(sid=current?.id,sk=wsSk(sid)){const k=wsState.focus[sk],l=wsTabs(sid,sk);return l.find(t=>t.key===k)||l[0]}
 const ws={
 /* Opening something already open focuses its tab; no duplicates. */
-open(kind,id,title){const sid=current?.id;if(!sid)return;const sk=wsSk(sid),list=wsState.tabs[sk]||(wsState.tabs[sk]=[]);if(!list.some(t=>t.kind===kind&&t.id===id))list.push({kind,id,title:String(title||id).slice(0,60)});wsState.focus[sk]=wsKey(kind,id);if(matchMedia('(max-width:760px)').matches)wsState.insp=false;wsChanged()},
+open(kind,id,title){const sid=current?.id;if(!sid)return;const sk=wsSk(sid),list=wsState.tabs[sk]||(wsState.tabs[sk]=[]);if(!list.some(t=>t.kind===kind&&t.id===id))list.push({kind,id,title:String(title||id).slice(0,60)});wsState.focus[sk]=wsKey(kind,id);if(inspOverlay())wsState.insp=false;wsChanged()},
 focus(key){const sid=current?.id;if(!sid)return;wsState.focus[wsSk(sid)]=key;wsChanged()},
 close(key){const sid=current?.id;if(!sid||key==='chat')return;const sk=wsSk(sid);wsState.tabs[sk]=(wsState.tabs[sk]||[]).filter(t=>wsKey(t.kind,t.id)!==key);if(!wsState.tabs[sk].length)delete wsState.tabs[sk];if(wsState.focus[sk]===key)delete wsState.focus[sk];wsChanged()},
 toggleInspector(on){inspGo(on===undefined?{type:'inspector'}:on?{type:'open'}:{type:'close'})}};
@@ -25,5 +25,6 @@ switch(ev.type){case 'inspector':return s.open?{open:false,tab:last}:{open:true,
 case 'toggle':return s.open&&last===t?{open:false,tab:last}:{open:true,tab:t};
 case 'tab':case 'open':return {open:true,tab:t};
 case 'close':return {open:false,tab:last};default:return {open:!!s.open,tab:last}}}
+/* Rotating column -> overlay closes it (it would cover the chat). */matchMedia('(max-width:999px)').addEventListener?.('change',e=>{if(e.matches&&wsState.insp){wsState.insp=false;wsChanged()}});
 function inspGo(ev){const n=inspStep({open:wsState.insp,tab:wsState.inspTab},ev);wsState.insp=n.open;wsState.inspTab=n.tab;wsChanged()}
 `;

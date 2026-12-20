@@ -4,8 +4,8 @@ export default String.raw`.inspector{position:fixed;top:0;right:0;height:100%;wi
 .insp-row{display:grid;width:100%;text-align:left;gap:1px;padding:5px 8px;border-radius:8px;font-size:var(--size-sm);color:var(--text);background:none;border:0;min-height:32px}@media(pointer:coarse){.insp-row{min-height:44px}}
 .insp-row b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.insp-row span{color:var(--text)}.insp-row small{color:var(--muted);font-size:var(--size-sm);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .insp-row:hover,.insp-row:focus-visible{background:var(--card)}.insp-row.done b{color:var(--muted)}.insp-empty{color:var(--muted);margin:2px 8px;font-size:var(--size-sm)}.inspector section.insp-blank{display:none}
-@media(max-width:760px){body.insp-open .shade{opacity:1;pointer-events:auto}.dragging .inspector{transition:none!important}}
-@media(min-width:761px){.inspector{box-shadow:none;width:var(--insp-w,280px)}body.insp-open .main{margin-right:var(--insp-w,280px)}}
+/* brook 12-20: below 1000 px (iPhone, iPad portrait) the inspector is an overlay over the chat with the shade; 1000 px and up it is a column. Same breakpoint as inspOverlay() in 36a. */@media(max-width:999px){body.insp-open .shade{opacity:1;pointer-events:auto}.dragging .inspector{transition:none!important}}
+@media(min-width:761px){.inspector{width:var(--insp-w,280px)}}@media(min-width:1000px){.inspector{box-shadow:none}body.insp-open .main{margin-right:var(--insp-w,280px)}}
 .ws-tabs{display:flex;gap:2px;padding:6px 10px 0;overflow-x:auto;border-bottom:1px solid var(--line);flex:none;padding-top:calc(var(--safe-top) + 6px)}
 .ws-tab{display:flex;align-items:center;gap:4px;padding:6px 10px;border-radius:8px 8px 0 0;font-size:var(--size);color:var(--muted);white-space:nowrap;max-width:200px;background:none;border:0;min-height:36px}
 .ws-tab.on{color:var(--text);background:var(--card);font-weight:600}.ws-tab .ws-t{overflow:hidden;text-overflow:ellipsis}.ws-tab .ws-x{color:var(--muted);padding:0 2px;font-weight:400}
