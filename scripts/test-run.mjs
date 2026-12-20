@@ -91,6 +91,7 @@ export function yieldToHub(pid = process.pid) {
 // or when the helper is missing, cores - 1 (the memory gate in runFiles still holds files back when memory runs short).
 export const JOBS_BIN = [join(homedir(), ".local/bin/jobs"), join(homedir(), "workspace/hub/bin/jobs")];
 const jobsBin = () => JOBS_BIN.find(p => existsSync(p));
+export const MAC_FLOOR = 4;
 export function jobsFor(key, { platform = process.platform, bin = jobsBin(), cores = availableParallelism() } = {}) {
   const fallback = Math.max(2, cores - 1);
   // brook 2026-12-08: CI (Linux, a runner pinned to 3 cores) ran 2 files at once while files used CPU half their wall
@@ -99,7 +100,10 @@ export function jobsFor(key, { platform = process.platform, bin = jobsBin(), cor
   // (files wait ~70% of their time), so 3 per core.
   if (platform !== "darwin") return Math.max(2, cores * 3);
   if (!bin) return fallback;
-  try { const n = +execFileSync(bin, [key], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); return n >= 1 ? n : fallback; } catch { return fallback; }
+  // brook 2026-12-21 (dev-loop): `jobs` counts idle cores, and the Mac sits at load 10-30, so it answered 1 and a 68-file
+  // local run took 282 s wall for 28 s CPU (test files wait ~90% of their time). Files run at nice 15 behind the memory
+  // gate (runFiles), so a floor of MAC_FLOOR workers costs other work little.
+  try { const n = +execFileSync(bin, [key], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim(); return n >= 1 ? Math.max(n, Math.min(MAC_FLOOR, cores)) : fallback; } catch { return fallback; }
 }
 /** After a run: the biggest file's peak RSS is the memory one worker needs; `jobs record` keeps it for the next run. */
 export function recordPeak(key, rows, workers, { platform = process.platform, bin = jobsBin() } = {}) {
