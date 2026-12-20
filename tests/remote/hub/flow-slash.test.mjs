@@ -74,3 +74,36 @@ for (const [layout, width, height] of [["Mac", 1747, 891], ["iPhone", 402, 874],
 		assert.deepEqual(await names(), ["discuss"], "a new chat offers the same commands");
 	});
 }
+
+// brook 2026-12-20 (iPad, via tools): "on the iPad, typing / in the composer pops up nothing."
+// Cause: a new chat took its / list only from commands the page had copied while / was typed in a session, so a new chat
+// opened before any / showed nothing. It now uses the commands of any session the page has seen (or cached).
+// iPad WebKit with touch, both orientations.
+for (const [layout, width, height] of [["iPad landscape", 1180, 820], ["iPad portrait", 820, 1180]]) {
+	test(`slash menu (${layout}, WebKit touch): a new chat opened before any / still lists the commands`, async t => {
+		const { webkit } = await import("playwright");
+		const hub = await startRemoteHub({ token: tk, port: 0 });
+		const browser = await webkit.launch();
+		t.after(async () => { await browser.close(); await hub.close(); });
+		const base = `http://127.0.0.1:${hub.port}`, headers = { authorization: `Bearer ${tk}`, "content-type": "application/json" };
+		const commands = [{ name: "new" }, { name: "compact" }, { name: "discuss", source: "prompt" }];
+		await fetch(`${base}/agent/s1`, { method: "PUT", headers, body: JSON.stringify({ name: "phi", cwd: "/tmp", pid: process.pid, busy: false, commands, messages: [{ id: "a", role: "user", text: "hi" }] }) });
+		const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: true, serviceWorkers: "block" });
+		const page = await ctx.newPage();
+		await page.goto(`${base}/#token=${tk}`);
+		await page.waitForSelector("#messages .msg");
+		await page.evaluate(() => newSession());
+		await page.tap("#input");
+		await page.keyboard.insertText("/");
+		await page.waitForSelector("#mentionList.slash:not([hidden]) [data-slash]", { timeout: 3000 });
+		assert.equal(await page.locator("#mentionList [data-slash]").count(), 3, "every command of the session the page saw");
+		// A reload straight into a new chat (nothing typed yet): the cached sessions still give the list.
+		await page.reload();
+		await page.waitForSelector("#messages .msg");
+		await page.evaluate(() => newSession());
+		await page.tap("#input");
+		await page.keyboard.insertText("/d");
+		await page.waitForSelector("#mentionList.slash:not([hidden]) [data-slash]", { timeout: 3000 });
+		assert.deepEqual(await page.$$eval("#mentionList [data-slash]", bs => bs.map(b => b.dataset.slash)), ["discuss"]);
+	});
+}
