@@ -62,7 +62,7 @@ export default [
 		ignores: [
 			"**/*.test.*", "plugins/subagents/backend/**", "plugins/**/web/**", "plugins/core/single-timer.ts",
 			// Dedicated hub service and personal daemon do not load Pi extensions.
-			"plugins/remote/hub/hub-service.ts", "plugins/foryou/daemon.ts",
+			"plugins/remote/hub/{hub-service,remote-hub}.ts", "plugins/foryou/daemon.ts",
 			// Migration list: remove each path with its sweep. agy-idle #163 and groups have concurrent owners.
 			"plugins/core/agy-idle.ts", "plugins/remote/hub/groups.ts",
 			"plugins/remote/mac/mac-controls.ts",

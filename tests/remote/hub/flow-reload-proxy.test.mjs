@@ -1,4 +1,4 @@
-// @area remote @speed commit
+// @area relay/pins @speed commit
 // 2026-12-20: "nothing survives a reload". A replacement proxy watch owns the poll.
 import assert from "node:assert/strict";
 import test from "node:test";
