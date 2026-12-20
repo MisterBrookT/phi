@@ -56,6 +56,19 @@ test("a run log as phi-personal's store writes it: owner from the `run` line, su
 });
 
 // brook 12-14: the session role `orchestrator` is now `meta` (an area session leading its long-lived sessions).
+test("board groups sessions by desk, area folder and repo, with workers under repos", () => {
+	const b = buildBoard([
+		{ id: "desk", name: "desk", cwd: "/Users/brook/workspace", busy: false, role: "meta" },
+		{ id: "repo-a", name: "phi", cwd: "/Users/brook/workspace/tools/phi", busy: false, parent: "desk" },
+		{ id: "repo-b", name: "phi-2", cwd: "/Users/brook/workspace/tools/phi", busy: false, parent: "desk" },
+		{ id: "worker", name: "worker", cwd: "/Users/brook/workspace/tools/phi", busy: true, parent: "repo-a", role: "worker", run: "r:work" },
+	], [], {});
+	assert.deepEqual(b.groups, [{ id: "desk", members: ["repo-a", "repo-b"] }]);
+	assert.equal(b.sessions.find(s => s.id === "repo-a").repo, "phi");
+	assert.equal(b.sessions.find(s => s.id === "repo-a").area, "tools");
+	assert.equal(b.sessions.find(s => s.id === "worker").parent, "repo-a");
+});
+
 test("groups: a meta session and its sessions; subagents stay out; needs-you lists questions, asks and failures", () => {
 	const live = [
 		{ id: "orch", name: "tools", cwd: "/t", busy: true, role: "meta" },
