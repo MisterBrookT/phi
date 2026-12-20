@@ -247,7 +247,8 @@ fn create_tab(
                 let gone = t.chunks.pop_front().unwrap();
                 t.size -= u16len(&gone);
             }
-            t.clients.retain(|_, c| c.send(Out::Text(d.clone())).is_ok());
+            t.clients
+                .retain(|_, c| c.send(Out::Text(d.clone())).is_ok());
         }
     });
     // Exit: close the tab's sockets with 4000 "exit" and drop the tab.
@@ -1052,7 +1053,10 @@ mod tests {
     #[test]
     fn da1_queries_are_found_and_dropped() {
         assert_eq!(strip_da1("a\x1b[cb\x1b[0c"), (2, "ab".into()));
-        assert_eq!(strip_da1("\x1b[?62;22c\x1b[>c"), (0, "\x1b[?62;22c\x1b[>c".into()));
+        assert_eq!(
+            strip_da1("\x1b[?62;22c\x1b[>c"),
+            (0, "\x1b[?62;22c\x1b[>c".into())
+        );
     }
     #[test]
     fn query_and_paths() {
