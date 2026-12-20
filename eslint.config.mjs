@@ -65,7 +65,6 @@ export default [
 			"plugins/remote/hub/{hub-service,remote-hub}.ts", "plugins/foryou/daemon.ts",
 			// Migration list: remove each path with its sweep. agy-idle #163 and groups have concurrent owners.
 			"plugins/core/agy-idle.ts", "plugins/remote/hub/groups.ts",
-			"plugins/remote/mac/mac-controls.ts",
 			"plugins/account/{claude-renew,codex-renew,hub}.ts", "plugins/agents/runner.ts", "plugins/chat/chat.ts",
 			"plugins/foryou/{docs-watch,hub}.ts", "plugins/health/index.ts", "plugins/job/memory.ts", "plugins/shared/subagent-spinner.ts",
 		],
