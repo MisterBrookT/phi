@@ -121,7 +121,12 @@ const CHECKS = {
 };
 
 /** Run the named checks on dir. `changed` = local mode (see the head). -> list of failures (empty = ok). */
-export async function runChecks(dir, names = ["eslint", "file-size", "knip", "types"], { changed = false } = {}) {
+/** brook 2026-12-21 (via tools): "npm run check under the same bar (<= 10 s)". knip and types read the whole repo (6 + 9 s
+ *  on phi-personal even cached), so `--changed` (the local check) leaves them to CI, as phi's own check does; name them to
+ *  run them here (`checks.mjs --changed knip types`). */
+export const LOCAL = ["eslint", "file-size"];
+export async function runChecks(dir, names = undefined, { changed = false } = {}) {
+	names ??= changed ? LOCAL : ["eslint", "file-size", "knip", "types"];
 	const bad = [], files = changed ? changedFiles(dir) : undefined, cache = { cache: changed, incremental: changed };
 	for (const n of names) {
 		if (!CHECKS[n]) throw new Error(`unknown check ${n}`);
@@ -136,6 +141,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 	if (ci >= 0) a.splice(ci, 1);
 	const t0 = Date.now(), bad = await runChecks(dir, a.length ? a : undefined, { changed: ci >= 0 });
 	for (const b of bad) console.error(b);
-	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir} (${((Date.now() - t0) / 1000).toFixed(1)} s${ci >= 0 ? ", changed files" : ""})`);
+	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir} (${((Date.now() - t0) / 1000).toFixed(1)} s${ci >= 0 ? ", changed files" : ""})${ci >= 0 && !a.length ? "; knip and types left to CI (name them to run here)" : ""}`);
 	process.exit(bad.length ? 1 : 0);
 }

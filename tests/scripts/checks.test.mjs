@@ -9,6 +9,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { changedFiles } from "../../scripts/checks.mjs";
+import { readFileSync } from "node:fs";
 
 test("changedFiles: the repo's JS/TS files changed since the merge base, uncommitted and untracked included", t => {
 	const d = mkdtempSync(join(tmpdir(), "checks-changed-")); t.after(() => rmSync(d, { recursive: true, force: true }));
@@ -20,4 +21,12 @@ test("changedFiles: the repo's JS/TS files changed since the merge base, uncommi
 	writeFileSync(join(d, "b.mjs"), "export const b = 1;\n");
 	mkdirSync(join(d, "p")); writeFileSync(join(d, "p/new.ts"), "export {};\n"); writeFileSync(join(d, "notes.md"), "x\n");
 	assert.deepEqual(changedFiles(d).sort(), ["a.ts", "b.mjs", "p/new.ts"]);
+});
+
+// brook 2026-12-21 (via tools): "npm run check under the same bar (<= 10 s)": phi-personal's check took 19 s at load 11-18,
+// 15 s of it knip and tsc over the whole repo. Rule: --changed runs the per-file checks only; CI (no --changed) runs all four.
+test("--changed runs eslint and file-size; knip and types stay CI's unless named", async () => {
+	const { LOCAL } = await import("../../scripts/checks.mjs");
+	assert.deepEqual(LOCAL, ["eslint", "file-size"]);
+	assert.match(readFileSync(new URL("../../scripts/checks.mjs", import.meta.url), "utf8"), /names \?\?= changed \? LOCAL : \["eslint", "file-size", "knip", "types"\]/);
 });
