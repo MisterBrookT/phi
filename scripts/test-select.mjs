@@ -92,7 +92,9 @@ function nextTo(p, tests, add) {
 }
 
 /** -> {all, files, why: Map(test -> reason)}. `tests` = the candidate test files (a tier); `changed` = paths changed vs the base. */
-export function affected(changed, tests, { root = here, smoke = SMOKE, rev } = {}) {
+/** `near: false` (local runs) skips the folder rule: a test there that depends on the file is reached through imports or
+ *  by naming it; the rest (39 of 68 files for one plugins/core file, brook 2026-12-21) stays CI's. */
+export function affected(changed, tests, { root = here, smoke = SMOKE, rev, near = true } = {}) {
 	const found = changed.find(p => FOUNDATIONS.test(p));
 	if (found) return { all: true, files: [...tests], why: new Map(tests.map(t => [t, `foundation ${found} changed`])) };
 	const why = new Map(), add = (t, r) => { if (tests.includes(t) && !why.has(t)) why.set(t, r); };
@@ -102,7 +104,7 @@ export function affected(changed, tests, { root = here, smoke = SMOKE, rev } = {
 	rev ??= importers(root);
 	for (const p of src) reached(p, rev, add);
 	naming(src.filter(p => !CODE.test(p) && !/\.(md|json)$/.test(p)), tests, root, why, add);
-	for (const p of src) nextTo(p, tests, add);
+	if (near) for (const p of src) nextTo(p, tests, add);
 	return { all: false, files: tests.filter(t => why.has(t)), why };
 }
 
