@@ -13,9 +13,12 @@ function activate(id){
 function closeTab(id,kill=true){const tab=tabs.get(id);if(!tab)return;hooks.run('closing',id,kill);
   if(kill)tab.close?.();
   tabs.delete(id);tab.dispose?.();tab.el.remove();void poll();
-  if(active===id){const next=[...tabs.keys()].pop();next?activate(next):void newTab()}}
+  if(active===id){const next=[...tabs.keys()].pop();next?activate(next):emptyShow()}}
+/* brook 12-20: no tab means no shell is spawned; the pane shows a "New terminal" button instead (boot and last close). */
+function emptyShow(){active=null;if($('#empty'))return;const d=document.createElement('div');d.id='empty';
+  const b=document.createElement('button');b.textContent='New terminal';b.onclick=()=>void newTab();d.append(b);$('#terms').append(d);sideRender();void detailsRefresh()}
 const defaultKind=()=>kindsHere()[0]?.id;
-async function newTab(body={},kind=defaultKind()){const tab=await attach(await tabKinds.get(kind).open({from:active,...body}),kind);activate(tab.id);void poll();return tab}
+async function newTab(body={},kind=defaultKind()){$('#empty')?.remove();const tab=await attach(await tabKinds.get(kind).open({from:active,...body}),kind);activate(tab.id);void poll();return tab}
 window.__newTab=newTab;
 /* A pi session running outside the page: the hub attaches to its tmux session if it has one, else opens a shell in its
    folder with "pi --session <id>" typed (not run: the session is still open elsewhere). */
@@ -72,6 +75,6 @@ async function boot(){
   /* brook 11-25 (never a blank pane): a tab list that fails (the Mac slow over the relay) is read again until it answers. */
   const existing=[];for(const k of kindsHere())for(;;){try{for(const t of await k.list())existing.push([t,k.id]);break}catch(e){if(!token)throw e;composerStatus(String(e?.message||e));await new Promise(r=>setTimeout(r,1500))}}
   const want=new URLSearchParams(location.search).get('tab');
-  if(!existing.length)await newTab();else{for(const [t,k] of existing)await attach(t,k);activate(existing.some(([t])=>t.id===want)?want:existing[0][0].id)}
+  if(!existing.length)emptyShow();else{for(const [t,k] of existing)await attach(t,k);activate(existing.some(([t])=>t.id===want)?want:existing[0][0].id)}
   await poll();document.body.dataset.ready='1'}
 `;

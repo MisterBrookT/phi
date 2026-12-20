@@ -51,6 +51,7 @@ body.hide-side.hide-details #app{grid-template-columns:0 0 1fr 0 0}body.hide-sid
 .icon-btn:hover{background:var(--tab-hover-background);color:var(--text)}
 /* Otty shows the window's buttons only while the pointer is over the top bar. */
 @media (hover:hover) and (min-width:701px){#titlebar .icon-btn,.side-top .icon-btn{opacity:0;transition:opacity .15s}#titlebar:hover .icon-btn,.side-top:hover .icon-btn,.icon-btn:focus-visible{opacity:1}}
+#empty{position:absolute;inset:0;display:grid;place-items:center}
 #terms{grid-area:terms;position:relative;background:var(--bg);min-height:0;min-width:0;margin:var(--card-margin);border-radius:var(--card-radius);box-shadow:var(--card-shadow);border:var(--card-border);overflow:hidden}
 /* Otty's [container] padding 8 around the terminal grid; the grid's own background is "none" (the window shows through). */
 .term{position:absolute;inset:0 var(--container-pad) var(--container-pad);visibility:hidden}.term.on{visibility:visible}
