@@ -36,4 +36,6 @@ export function watchAgyIdle(pi: Pick<ExtensionAPI, "on">, d: AgyIdleDeps = {}):
 	return () => clearInterval(timer);
 }
 
-export default function agyIdle(pi: ExtensionAPI) { watchAgyIdle(pi); }
+// tools 12-20: off. Each /reload left the old watcher's timer running with stale state (its turn handlers gone), so it
+// killed this Pi's agy mid-turn every minute. Back on only with one timer per process and a turn guard (follow-up).
+export default function agyIdle(_pi: ExtensionAPI) { /* off */ }
