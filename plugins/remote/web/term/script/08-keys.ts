@@ -38,7 +38,7 @@ keyRun.nextUnread=()=>{const ids=keyRowIds(),i=ids.indexOf(active),order=[...ids
   const id=order.find(id=>{const t=sideItems.find(x=>x.id===id);return t&&!t.running&&t.doneAt>(ui.seen[id]||0)});if(!id)return false;activate(id)};
 /* ⌘⇧L ⌘⇧I: the sidebar and the details panel (the title-bar buttons). */
 keyRun.tabsPanel=()=>{$('#btn-side').click()};keyRun.inspector=()=>{$('#btn-details').click()};
-keyRun.files=()=>{if(!allViews().some(v=>v.id==='files'))return false;const open=!document.body.classList.contains(innerWidth<=700?'show-details':'hide-details');
+keyRun.files=()=>{if(!allViews().some(v=>v.id==='files'))return false;const open=!document.body.classList.contains(panelOverlay()?'show-details':'hide-details');
   if(detailsView==='files'&&open)return void $('#btn-details').click();detailsView='files';ui.view='files';renderDetailTabs();if(!open)$('#btn-details').click();void detailsRefresh()};
 /* Splits: pane a (left or top) and pane b; the focused pane shows the tab in front (activate puts a tab there). */
 const keySplit=()=>{const sp=ui.split;return sp&&tabs.has(sp.a)&&tabs.has(sp.b)&&sp.a!==sp.b?sp:null};

@@ -142,16 +142,22 @@ body.hide-side.hide-details #app{grid-template-columns:0 0 1fr 0 0}body.hide-sid
    page shows the blurred desktop, as Otty does; the sidebar keeps its #2528325d veil, the details panel and the terminal none.
    The browser page keeps the solid measured tint (no desktop to blur). */
 @media (min-width:701px){html.is-mac-app,html.is-mac-app body,html.is-mac-app #terms{background:transparent}}
-/* iPhone: terminal only; panels slide in from title-bar buttons, plus a key bar. */
-@media (max-width:700px){
-  #app,body.hide-side #app,body.hide-details #app{grid-template-columns:1fr;grid-template-rows:40px 1fr auto;grid-template-areas:"title" "terms" "bar";padding-top:env(safe-area-inset-top)}
+/* brook 12-20: under 1000 px (iPhone, iPad portrait) the sidebar and details panel slide in over the terminal from the
+   title-bar buttons with the scrim (panelOverlay() in 01-core); 1000 px and up they dock as columns. */
+@media (max-width:999px){
+  #app,body.hide-side #app,body.hide-details #app{grid-template-columns:1fr;grid-template-areas:"title" "terms" "bar"}
   body.hide-side #side,body.hide-details #details{visibility:visible}
-  #titlebar{padding:0 6px}#wtitle{line-height:40px;height:40px}.edge{display:none}#keybar{display:flex}.term{inset:0 4px 4px}.term.kind-chat{inset:0;border-radius:0;border:0;box-shadow:none}
-  .side-top{padding-left:0;height:40px}.dtabs{height:40px}
-  #terms{margin:0 6px;border-radius:var(--card-radius)}
+  .edge{display:none}
   #side,#details{position:fixed;top:0;bottom:0;z-index:10;width:min(300px,82vw);background:linear-gradient(var(--glass-veil),var(--glass-veil)),var(--window-surface);box-shadow:var(--token-shadow);padding-top:env(safe-area-inset-top);transition:transform .18s}
   #side{left:0;transform:translateX(-100%)}#details{right:0;transform:translateX(100%)}
   body.show-side #side,body.show-details #details{transform:none}
   body.show-side #scrim,body.show-details #scrim{display:block;position:fixed;inset:0;z-index:9;background:var(--palette-scrim)}
+  #titlebar .icon-btn{opacity:1}}
+/* iPhone: terminal only, plus a key bar. */
+@media (max-width:700px){
+  #app,body.hide-side #app,body.hide-details #app{grid-template-rows:40px 1fr auto;padding-top:env(safe-area-inset-top)}
+  #titlebar{padding:0 6px}#wtitle{line-height:40px;height:40px}#keybar{display:flex}.term{inset:0 4px 4px}.term.kind-chat{inset:0;border-radius:0;border:0;box-shadow:none}
+  .side-top{padding-left:0;height:40px}.dtabs{height:40px}
+  #terms{margin:0 6px;border-radius:var(--card-radius)}
   .row{height:40px}}
 `;

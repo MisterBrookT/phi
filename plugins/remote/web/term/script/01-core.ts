@@ -8,6 +8,7 @@ const hooks={l:{},on(n,f){(this.l[n]||(this.l[n]=[])).push(f)},run(n,...a){let r
 /* Tab kinds (docs/page-plugins.md): a kind is {id, label, devices?, plus?, list(), open(opts), mount(info, el)}; plus (a label) puts it in the + menu. list() gives the saved tabs
    at boot, open() makes a new one, mount() draws it into el and returns {focus, resize, dispose, close}. The frame names no kind. */
 const tabKinds=new Map();function tabKind(k){tabKinds.set(k.id,k)}
+/* brook 12-20: under 1000 px (iPhone, iPad portrait) the sidebar and details panel open over the terminal with the scrim, never docked; 1000 px and up they are columns. Same breakpoint as v1's inspOverlay(). */const panelOverlay=()=>matchMedia('(max-width:999px)').matches;
 const deviceOf=()=>innerWidth<700?'iphone':innerWidth<1400?'ipad':'mac';
 const kindsHere=()=>[...tabKinds.values()].filter(k=>!k.devices||k.devices.includes(deviceOf()));
 /* brook 12-07: a phone paired before the rename keeps its old-prefix keys; move them to the phi names once. */
