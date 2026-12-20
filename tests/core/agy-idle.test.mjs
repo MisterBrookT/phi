@@ -40,3 +40,13 @@ test("the agy process ends after 5 idle minutes, never during a turn", async () 
 	t += 1; await run();
 	assert.deepEqual(killed, [200]);
 });
+
+// tools 12-20 (desk's Neon turns killed mid-turn): every /reload left the old watcher's timer running with stale state,
+// so 5 min after a reload it killed this Pi's agy every minute, turn or not. Rule until the fix lands: loading the plugin
+// starts no watcher.
+test("the plugin entry starts no idle watcher (off until reload-safe)", async () => {
+	const { default: agyIdle } = await import("../../plugins/core/agy-idle.ts");
+	const on = [];
+	agyIdle({ on: (e) => on.push(e) });
+	assert.deepEqual(on, []);
+});
