@@ -91,7 +91,8 @@
     "extensions": [
       "./plugins/core/capabilities.ts",
       "./plugins/remote/index.ts",
-      "./plugins/core/tool.ts"
+      "./plugins/core/tool.ts",
+      "./plugins/core/agy-idle.ts"
     ]
   },
   "engines": {

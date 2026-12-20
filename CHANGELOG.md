@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-21
+
+- An idle Pi ends its own Antigravity process (phi-perf 12-20). pi-agy-acp keeps `antigravity acp` and its `--worker` (~150-230 MB) up 30 min after the last turn (hard-coded TTL, a package that is not ours); `plugins/core/agy-idle.ts` ends this Pi's agy process once no turn ran for 5 min. pi-agy-acp treats it as an idle crash: the next agy turn starts a fresh process (checked live: replies before and after the stop). Test: `tests/core/agy-idle.test.mjs`.
+
 ## 2026-12-20
 
 - Leaner hub worker (phi-perf 12-20): the supervisor forks the hub worker with `HUB_NODE_FLAGS` (`--max-semi-space-size=1 --max-old-space-size=1536`, `plugins/remote/hub/hub-service.ts` `hubWorkerFork`). Live it sat at ~575 MB footprint (peak 910 MB); a real worker under a 17-session snapshot load went 352 -> 262 MB (peak 432 -> 303), idle 155 -> 103 MB. Test: `tests/remote/hub/hub-service.test.mjs`.
