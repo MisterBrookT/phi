@@ -57,11 +57,12 @@ async function boot(){
   resizer($('#details-edge'),'right',()=>ui.widths.details,v=>setW('details',v),()=>saveUi(['widths']));
   $('#btn-side').innerHTML=svg('panel-left');$('#btn-details').innerHTML=svg('panel-right');$('#btn-settings').innerHTML=svg('settings');
   /* Phone: the panels slide in over the terminal; wide: they dock and the buttons hide or show them (Otty's toggles). */
-  const phone=()=>innerWidth<=700;
+  const phone=panelOverlay;
   $('#btn-side').onclick=()=>{if(!phone())return void document.body.classList.toggle('hide-side');document.body.classList.toggle('show-side');document.body.classList.remove('show-details')};
   $('#btn-details').onclick=()=>{if(!phone())document.body.classList.toggle('hide-details');else{document.body.classList.toggle('show-details');document.body.classList.remove('show-side')}void detailsRefresh()};
   $('#btn-settings').onclick=()=>showSettings();
   $('#scrim').onclick=()=>document.body.classList.remove('show-side','show-details');
+  /* An overlay panel closes on a swipe toward its edge. */for(const [el,dir] of [[$('#side'),-1],[$('#details'),1]]){let x0=null;el.addEventListener('touchstart',e=>{x0=panelOverlay()&&e.touches.length===1?e.touches[0].clientX:null},{passive:true});el.addEventListener('touchend',e=>{if(x0==null)return;const dx=e.changedTouches[0].clientX-x0;x0=null;if(dx*dir>60)document.body.classList.remove('show-side','show-details')},{passive:true})}
   setInterval(()=>{if(!document.hidden)void poll()},1500);setInterval(()=>{if(!document.hidden)void detailsRefresh()},5000);
   for(const b of document.querySelectorAll('#keybar button')){b.addEventListener('pointerdown',e=>e.preventDefault());
     b.onclick=()=>{const tab=tabs.get(active);if(b.dataset.k==='ctrl'){mods.ctrl=!mods.ctrl;b.classList.toggle('on',mods.ctrl)}else sendInput(tab,barKeys[b.dataset.k]);tab?.focus?.()}}
