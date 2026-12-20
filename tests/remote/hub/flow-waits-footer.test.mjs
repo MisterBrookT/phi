@@ -73,7 +73,10 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.goto(`${base}/#token=${token}`);
 		await page.getByText("go", { exact: true }).waitFor();
 		const text = await page.locator("#piFooter").textContent();
-		assert.ok(text.includes("CH 97.3%") && text.includes("44.5%/200k"), `Mac metrics shown: ${text}`);
+		// brook 12-20 (one-line footer, #135): narrow widths drop stats in the TUI's order (context stays longest); the whole
+		// metrics text shows where there is room.
+		if (layout === "monitor") assert.ok(text.includes("CH 97.3%") && text.includes("44.5%/200k"), `Mac metrics shown: ${text}`);
+		else assert.ok(!text.includes("CH 97.3%") || text.includes("44.5%/200k"), `stats drop before the context: ${text}`);
 		assert.ok(text.includes(right), "Mac model text shown");
 		assert.ok(!/89k tokens|\b45%/.test(text), "no phone-computed substitutes");
 	});
