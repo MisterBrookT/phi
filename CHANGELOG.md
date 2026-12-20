@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-21
 
+- agy idle stop back on, reload-safe (tools 12-20, after #159): one timer per process (single-timer.ts, a reload replaces it), the turn state per process on globalThis, no kill during a turn or within 60 s after one, and a load starts from "a turn just ended" (a turn spanning a reload is safe). Live on a scratch Neon Pi: two reloads, then a 60+ s turn kept its agy; idle ended it; the next turn answered.
 - agy idle stop off (tools 12-20): each /reload left the old watcher's timer running with stale state, so 5 min after a reload it SIGTERMed the Pi's agy every minute, mid-turn included (desk's Neon turns). Back on only when reload-safe.
 - Local `npm test` <= 10 s (brook via tools): only tests that import or name a changed file directly, minus those that start a browser, hub, Pi or tmux (detected from the test and the helpers it imports: `scripts/test-fast.mjs`) or ran > 2 s; it prints what it left to CI. `npm run test:slow` runs those here under one machine-wide lock (`scripts/heavy-lock.mjs`, shared with phi-personal; `test:page` takes it too). CI unchanged.
 - Local `npm test` runs only the tests that import or name a changed file (plus the commit-tier smoke files); the folder-neighbour rule stays CI's (desk 12-21: a 1-file change in plugins/core ran 68 files, 39 of them only neighbours, 114 s; target < 60 s). ratchet.test.mjs no longer names plugins/remote/index.ts, which pulled it into every remote change.

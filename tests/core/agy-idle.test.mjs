@@ -21,32 +21,62 @@ test("only this Pi's agy acp parent is picked, not its worker, another Pi's, or 
 	assert.deepEqual(agyChildren(PS, 42), []);
 });
 
-test("the agy process ends after 5 idle minutes, never during a turn", async () => {
-	const handlers = {}, pi = { on: (e, f) => { handlers[e] = f; } };
-	let t = 0, ticks = 0;
-	const killed = [];
-	const realSetInterval = globalThis.setInterval;
-	let tick;
-	globalThis.setInterval = (f) => { tick = f; return { unref() {} }; };
-	try {
-		watchAgyIdle(pi, { now: () => t, ps: async () => (ticks++, PS), kill: p => killed.push(p), pid: 100 });
-	} finally { globalThis.setInterval = realSetInterval; }
-	const run = async () => { tick(); await new Promise(r => setImmediate(r)); await new Promise(r => setImmediate(r)); };
-	handlers.agent_start(); t = AGY_IDLE_MS * 3; await run();
+// A fake Pi plugin host: `load()` is one plugin load (a /reload loads again; the old copy's handlers stop being called,
+// as Pi does). Timers go through the real single-timer table with setInterval captured, so a reload's timer replaces the
+// old one exactly as in a live Pi.
+function host() {
+	const ticks = new Map(); let gen = 0, handlers = {};
+	const real = { set: globalThis.setInterval, clear: globalThis.clearInterval };
+	globalThis.setInterval = f => { const h = { id: Symbol(), unref() {} }; ticks.set(h.id, f); return h; };
+	globalThis.clearInterval = h => { if (h?.id) ticks.delete(h.id); };
+	return {
+		load(watch, deps) { gen++; handlers = {}; const mine = gen; watch({ on: (e, f) => { handlers[e] = (...a) => mine === gen && f(...a); } }, deps); },
+		emit: e => handlers[e]?.(),
+		tick: async () => { for (const f of [...ticks.values()]) f(); for (let i = 0; i < 4; i++) await new Promise(r => setImmediate(r)); },
+		timers: () => ticks.size,
+		done: () => { globalThis.setInterval = real.set; globalThis.clearInterval = real.clear; delete globalThis.__phiTimers; },
+	};
+}
+
+test("the agy process ends after 5 idle minutes, never during a turn", async t0 => {
+	const h = host(); t0.after(h.done);
+	let t = 0, ps = 0; const killed = [], state = { turns: 0, lastTurn: 0 };
+	h.load(watchAgyIdle, { now: () => t, ps: async () => (ps++, PS), kill: p => killed.push(p), pid: 100, state });
+	h.emit("agent_start"); t = AGY_IDLE_MS * 3; await h.tick();
 	assert.deepEqual(killed, [], "a turn in progress keeps it");
-	handlers.agent_settled(); t += AGY_IDLE_MS - 1; await run();
+	h.emit("agent_settled"); t += AGY_IDLE_MS - 1; await h.tick();
 	assert.deepEqual(killed, [], "4:59 after the turn it stays");
-	assert.equal(ticks, 0, "no ps call while not due");
-	t += 1; await run();
+	assert.equal(ps, 0, "no ps call while not due");
+	t += 1; await h.tick();
 	assert.deepEqual(killed, [200]);
 });
 
-// tools 12-20 (desk's Neon turns killed mid-turn): every /reload left the old watcher's timer running with stale state,
-// so 5 min after a reload it killed this Pi's agy every minute, turn or not. Rule until the fix lands: loading the plugin
-// starts no watcher.
-test("the plugin entry starts no idle watcher (off until reload-safe)", async () => {
-	const { default: agyIdle } = await import("../../plugins/core/agy-idle.ts");
-	const on = [];
-	agyIdle({ on: (e) => on.push(e) });
-	assert.deepEqual(on, []);
+// tools 12-20 (desk's Neon turns killed mid-turn): each /reload left the old watcher's timer running with its own stale
+// turn state, so 5 min after a reload it killed agy every minute, mid-turn included. Rule: after any number of reloads
+// there is one timer, a turn that runs past the idle time is never cut, and an idle Pi still gets its agy ended.
+test("two reloads leave one timer; a long turn after them is never cut; idle after it still ends agy", async t0 => {
+	const h = host(); t0.after(h.done);
+	const { turnState } = await import("../../plugins/core/agy-idle.ts");
+	let t = 0; const killed = [];
+	const deps = { now: () => t, ps: async () => PS, kill: p => killed.push(p), pid: 100 };
+	h.load(watchAgyIdle, deps); t += 1000; h.load(watchAgyIdle, deps); t += 1000; h.load(watchAgyIdle, deps);
+	assert.equal(h.timers(), 1, "a reload replaces the timer");
+	assert.ok(turnState() === globalThis.__phiAgyTurns, "one turn record per process");
+	h.emit("agent_start");
+	for (let i = 0; i < 12; i++) { t += 60_000; await h.tick(); }
+	assert.deepEqual(killed, [], "a 12-minute turn after two reloads keeps its agy");
+	h.emit("agent_settled"); t += AGY_IDLE_MS; await h.tick();
+	assert.deepEqual(killed, [200], "5 idle minutes later it goes");
+	delete globalThis.__phiAgyTurns;
+});
+
+test("a reload in the middle of a turn: no kill for the idle time after the load", async t0 => {
+	const h = host(); t0.after(h.done);
+	let t = 0; const killed = [];
+	const deps = { now: () => t, ps: async () => PS, kill: p => killed.push(p), pid: 100 };
+	h.load(watchAgyIdle, deps); h.emit("agent_start");
+	t += 10 * 60_000; h.load(watchAgyIdle, deps); // the old copy's agent_settled is never called
+	t += AGY_IDLE_MS - 1; await h.tick();
+	assert.deepEqual(killed, [], "the turn that spanned the reload may still be running");
+	delete globalThis.__phiAgyTurns;
 });
