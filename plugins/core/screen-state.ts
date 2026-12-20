@@ -62,9 +62,10 @@ export const screenFooter = (): FooterPart | undefined => parts().footer;
 export const screenStatusText = (): string | undefined => parts().statusText;
 /** What the phone footer reads: the same slots as the Mac (brook 11-11), shipped as the payload's `footer`.
  */
-export function phoneFooter(): { metrics?: string; notices?: string; right?: string; status?: string } {
+export function phoneFooter(): { path?: string; metrics?: string; notices?: string; right?: string; status?: string } {
 	const f = parts().footer, status = parts().statusText;
-	return { ...(f?.metrics ? { metrics: f.metrics } : {}), ...(f?.notices ? { notices: f.notices } : {}), ...(f?.right ? { right: f.right } : {}), ...(status ? { status } : {}) };
+	// brook 12-20: path ("cwd (branch)") too, so the page's one-line footer shows the branch like the TUI.
+	return { ...(f?.path ? { path: f.path } : {}), ...(f?.metrics ? { metrics: f.metrics } : {}), ...(f?.notices ? { notices: f.notices } : {}), ...(f?.right ? { right: f.right } : {}), ...(status ? { status } : {}) };
 }
 
 /** What the status row is about, from its text: a wait spins (quietly), jobs are still text. Jobs idle only.
