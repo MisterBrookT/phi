@@ -9,7 +9,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-rscroll-"));
 process.env.STATE_EVENTS = join(dir, "events");
@@ -23,7 +23,7 @@ const screen = page => page.evaluate(() => { const t = tabs.get(active)?.t; if (
 async function waitText(page, re, ms = 15000) { const end = Date.now() + ms; while (Date.now() < end) { if (re.test(await screen(page))) return; await page.waitForTimeout(150); } assert.match(await screen(page), re); }
 // Lines between the view and the bottom, whatever the engine counts from.
 const fromBottom = page => page.evaluate(() => { const t = tabs.get(active).t, b = t.buffer.active; return __engine === "xterm" ? b.baseY - b.viewportY : t.viewportY; });
-const ready = page => page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 });
+const ready = async page => { await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 }); await ensureTab(page); };
 
 for (const [layout, viewport, engine] of [["iPhone", { width: 402, height: 874 }, ""], ["iPad", { width: 1180, height: 820 }, ""], ["monitor", { width: 1920, height: 1080 }, ""], ["monitor xterm", { width: 1920, height: 1080 }, "?engine=xterm"]]) {
 	test(`${layout} ${viewport.width}: a reload keeps the tab's scroll position`, { timeout: 120000 }, async t => {

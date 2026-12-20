@@ -14,7 +14,7 @@ import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 // The reader and the frame check fetch the test's own loopback sites.
 process.env.PHI_FRAME_CHECK_PRIVATE = "1";
@@ -67,6 +67,7 @@ async function open(t, viewport) {
 	await page.addInitScript(() => { if (window === top) window.open = u => { (window.__opened ||= []).push(String(u)); return null; }; });
 	await page.goto(`${base}/v2/#token=${token}`);
 	await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 20000 });
+	await ensureTab(page);
 	// The test's own terminal: wait until it is the shown tab and its stream is up, so a late restore or poll does not switch away mid-test.
 	const id = await page.evaluate(async () => (await window.__newTab({ cwd: "/tmp" })).id);
 	await page.waitForFunction(id => { const t = window.__tabs.get(id); return t?.el.classList.contains("on") && t.up && t.pos !== undefined; }, id, { timeout: 20000 });
@@ -145,6 +146,7 @@ for (const [device, viewport] of [["iphone", { width: 402, height: 874 }], ["ipa
 		assert.equal(await page.evaluate(() => window.__tabs.size), tabsBefore);
 		await page.reload();
 		await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 20000 });
+		await ensureTab(page);
 		assert.ok(await page.evaluate(() => [...window.__tabs.values()].some(x => x.kind === "web")), "web tabs are saved with the layout");
 		assert.deepEqual(errors, []);
 	});

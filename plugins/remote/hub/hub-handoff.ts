@@ -3,7 +3,7 @@
 // - hubCodeVersion: only code the hub process loads counts (its import graph), not phone-page or session-only files.
 // - superviseHub: svkit runs one small supervisor; it runs the hub in a worker process and, on new code, starts the next
 //   worker, moves the port over, lets the new worker's relay sockets replace the old ones, and only then stops the old one.
-import { quiet, quietly } from "../../core/stale.ts";
+import { quiet, quietly } from "../../core/stale.ts"; import { singleInterval, singleTimeout } from "../../core/single-timer.ts";
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
@@ -92,7 +92,7 @@ export function superviseHub(o: SuperviseOptions) {
 			if (w !== current || stopped) return;
 			current = undefined;
 			o.log(`hub worker ${w.pid} exited (${code}); starting a new one`);
-			setTimeout(quietly(() => { if (!stopped && !current) void quiet(start); }), 1_000).unref?.();
+			singleTimeout("hub-restart", quietly(() => { if (!stopped && !current) void quiet(start); }), 1_000).unref?.();
 		}));
 		return w;
 	};
@@ -127,7 +127,7 @@ export function superviseHub(o: SuperviseOptions) {
 			// Otherwise it keeps serving the old code: try again later.
 			else if (!stopped) {
 				o.log(`hub handoff failed: ${(e as Error).message}; old worker keeps serving, retrying in ${Math.round(backoff / 1000)} s`);
-				retry = setTimeout(quietly(() => { retry = undefined; if (!stopped && !handing) void quiet(handoff); }), backoff);
+				retry = singleTimeout("hub-retry", quietly(() => { retry = undefined; if (!stopped && !handing) void quiet(handoff); }), backoff);
 				retry.unref?.();
 				backoff = Math.min(backoff * 2, retryMax);
 			}
@@ -151,7 +151,7 @@ export function superviseHub(o: SuperviseOptions) {
 		o.log("hub code changed, handing over to a new worker");
 		void quiet(handoff);
 	};
-	const timer = setInterval(quietly(tick), o.checkMs ?? 10_000);
+	const timer = singleInterval("hub-handoff", tick, o.checkMs ?? 10_000);
 	timer.unref?.();
 	const stop = () => { stopped = true; clearInterval(timer); clearTimeout(retry); try { current?.kill("SIGTERM"); } catch {} };
 	return { ready, worker: () => current, handoff, stop };

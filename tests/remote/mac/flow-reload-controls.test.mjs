@@ -1,4 +1,4 @@
-// @area remote @speed commit
+// @area relay/pins @speed commit
 // 2026-12-20: "nothing survives a reload". Only the new controls may start caffeinate.
 import assert from "node:assert/strict";
 import test from "node:test";

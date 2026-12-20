@@ -13,7 +13,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-hubrestart-")), sock = join(dir, "term.sock"), token = "r".repeat(32);
 const auth = { authorization: `Bearer ${token}` }, browser = useBrowser();
@@ -43,6 +43,9 @@ test("iPad 1180: a hub killed and started again: same tabs, the page reconnects 
 	page.on("pageerror", e => errors.push(e.message));
 	await page.goto(`${base()}/v2/#token=${token}`);
 	await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30_000 });
+	await ensureTab(page);
+	// brook 12-20: /v2/ spawns no shell on a visit with no tab; this test opens its own.
+	await ensureTab(page);
 	await page.evaluate(() => tabs.get(active).focus());
 	await page.keyboard.type("X=kept-shell; echo before-$((1+1))\n");
 	await waitText(page, /^before-2$/m);

@@ -12,7 +12,7 @@ import { sessionFileById } from "../mac/remote-mac.ts";
 import { connect } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { quiet, quietly } from "../../core/stale.ts";
+import { quiet, quietly } from "../../core/stale.ts"; import { singleInterval } from "../../core/single-timer.ts";
 import { bypassProxyForLoopback } from "../session/remote-loopback.ts";
 
 export interface NetEnv { set: Record<string, string>; unset: string[] }
@@ -56,7 +56,7 @@ export async function startNetEnv(o: NetEnvOptions = {}) {
 	};
 	const refresh = () => running ??= once().finally(() => { running = undefined; });
 	await refresh();
-	const t = setInterval(quietly(() => void quiet(() => refresh())), o.everyMs ?? 180_000); t.unref?.();
+	const t = singleInterval("net-refresh", () => void quiet(() => refresh()), o.everyMs ?? 180_000); t.unref?.();
 	/** The proxy env a new session gets: what mls net set, and empty values for what it unset (tmux -e cannot unset). */
 	const sessionEnv = (): Record<string, string> => {
 		if (!current) return {};
@@ -111,7 +111,7 @@ export function startProxyWatch(o: ProxyWatchOptions) {
 			}
 		} finally { checks++; busy = false; }
 	};
-	const t = setInterval(quietly(() => void quiet(() => check())), o.everyMs ?? 30_000); t.unref?.();
+	const t = singleInterval("net-check", () => void quiet(() => check()), o.everyMs ?? 30_000); t.unref?.();
 	return { stop: () => clearInterval(t), get checks() { return checks; } };
 }
 
