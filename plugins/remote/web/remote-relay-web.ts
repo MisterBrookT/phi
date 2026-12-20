@@ -38,11 +38,11 @@ let relaySocket,relayKey,relayPending=new Map(),relayReconnect,relayEvents;
 let relaySlot=typeof PHI_SLOT==="string"&&/^(blue|green)$/.test(PHI_SLOT)?PHI_SLOT:"";
 /* Phone link log (brook 11-17: "about 1h ago, my phone cannot connect"; the Mac saw nothing). A ring of link events in
    localStorage.phiLinkLog (last 200), sent to the Mac (/api/phone-link) whenever the link comes up, so ~/.phi/phone-link.log
-   holds the phone's side of an outage. */
+   holds the phone's side of an outage. Each batch names its page, v1 or v2 (brook 12-20: which page the iPad was on). */
 const phiDevice=()=>/iPad/.test(navigator.userAgent)||/Macintosh/.test(navigator.userAgent)&&navigator.maxTouchPoints>1?"iPad":/iPhone/.test(navigator.userAgent)?"iPhone":Math.min(innerWidth,innerHeight)<600?"iPhone":"iPad";
 function phiLink(e,x){try{const l=JSON.parse(localStorage.phiLinkLog||"[]");l.push({t:Date.now(),e,s:relaySlot,...(x||{})});localStorage.phiLinkLog=JSON.stringify(l.slice(-200))}catch{}}
 let phiLinkSending=false,phiLinkWatch=false;async function phiLinkFlush(){if(phiLinkSending)return;phiLinkSending=true;try{const l=JSON.parse(localStorage.phiLinkLog||"[]"),from=Number(localStorage.phiLinkSent||0),todo=l.filter(x=>x.t>from);
-  if(todo.length){await relayApi("/api/phone-link",{method:"POST",body:JSON.stringify({device:phiDevice(),build:typeof PHI_BUILD==="string"?PHI_BUILD:"",events:todo})});localStorage.phiLinkSent=String(todo.at(-1).t)}}catch{}phiLinkSending=false}
+  if(todo.length){await relayApi("/api/phone-link",{method:"POST",body:JSON.stringify({device:phiDevice(),page:document.documentElement.dataset.page==="v2"?"v2":"v1",build:typeof PHI_BUILD==="string"?PHI_BUILD:"",events:todo})});localStorage.phiLinkSent=String(todo.at(-1).t)}}catch{}phiLinkSending=false}
 /* A /slots answer from the router is JSON. A 404, or HTML (the Mac's own page or the Simulator dev server: /slots falls through to the hub's page), means no router here. */
 function relayHasRouter(r){return r.status!==404&&/json/.test(r.headers.get("content-type")||"")}
 /* The other slot, when this one's Mac socket is down. /slots lists both: the page and an old slot-less socket both qualify. */

@@ -69,3 +69,23 @@ test("Mac agent: a 'relay ok <slots>' line on a timer (10 min by default) naming
 	a.stop();
 	assert.ok(lines.some(l => /^down \(no slot socket open\)$|^ok /.test(l)), lines.join("|"));
 });
+
+// brook 12-20 (via tools): the iPad's slash bug could not be pinned to a page, because the log said nothing about which one.
+// Rule: each line names the page the events came from (v1 or v2) when the page says it; anything else is left out.
+test("Mac store: a link line names its page (v1 or v2)", () => {
+	const home = mkdtempSync(join(tmpdir(), "phi-plink-")), file = join(home, "phone-link.log"), t = Date.parse("2026-12-20T08:00:00Z");
+	writePhoneLink(JSON.stringify({ device: "iPad", page: "v2", build: "b", events: [{ t, e: "up", s: "green" }] }), file);
+	writePhoneLink(JSON.stringify({ device: "iPad", page: "<x>", build: "b", events: [{ t, e: "up", s: "green" }] }), file);
+	const rows = readFileSync(file, "utf8").trim().split("\n").map(l => JSON.parse(l));
+	assert.equal(rows[0].page, "v2"); assert.equal(rows[1].page, undefined);
+});
+
+test("page: the batch it sends names its page (v1, or v2 from <html data-page=v2>)", async () => {
+	for (const [dataset, want] of [[{ page: "v2" }, "v2"], [{}, "v1"]]) {
+		const p = phone("Mozilla (iPad; CPU OS 18)"), sent = [];
+		p.document.documentElement = { dataset };
+		vm.runInContext("relayApi=async(path,o)=>{sentTo.push(JSON.parse(o.body))};this.flush=phiLinkFlush", Object.assign(p, { sentTo: sent }));
+		p.phiLink("up"); await p.flush();
+		assert.equal(sent[0]?.page, want);
+	}
+});

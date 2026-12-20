@@ -52,13 +52,14 @@ export const openRelayFrame = (secret: string, frame: string): any => {
 /** The phone's link log (brook 11-17 outage the Mac never saw): the page sends its ring of link events when it reconnects;
  * the agent itself appends them, tagged iPhone/iPad, to ~/.phi/phone-link.log (no hub route). */
 const phoneLinkPath = () => join(phiHome(), "phone-link.log");
+const linkPage = (p: unknown) => (p === "v1" || p === "v2" ? p : undefined);
 export function writePhoneLink(body: string, file = phoneLinkPath()): number {
-  const v = JSON.parse(body || "{}"), device = v?.device === "iPad" ? "iPad" : "iPhone", build = String(v?.build ?? "").slice(0, 20);
+  const v = JSON.parse(body || "{}"), device = v?.device === "iPad" ? "iPad" : "iPhone", build = String(v?.build ?? "").slice(0, 20), page = linkPage(v?.page);
   const events = (Array.isArray(v?.events) ? v.events : []).slice(-200).filter((e: any) => Number.isFinite(e?.t) && typeof e?.e === "string");
   if (!events.length) return 0;
   mkdirSync(dirname(file), { recursive: true });
   try { if (statSync(file).size > 500_000) renameSync(file, file + ".1"); } catch {}
-  appendFileSync(file, events.map((e: any) => JSON.stringify({ at: new Date(e.t).toISOString(), device, build, ...Object.fromEntries(Object.entries(e).filter(([k]) => k !== "t").map(([k, x]) => [k, typeof x === "string" ? x.slice(0, 80) : x])) })).join("\n") + "\n");
+  appendFileSync(file, events.map((e: any) => JSON.stringify({ at: new Date(e.t).toISOString(), device, ...(page ? { page } : {}), build, ...Object.fromEntries(Object.entries(e).filter(([k]) => k !== "t").map(([k, x]) => [k, typeof x === "string" ? x.slice(0, 80) : x])) })).join("\n") + "\n");
   return events.length;
 }
 
