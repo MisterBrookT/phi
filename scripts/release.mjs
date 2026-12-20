@@ -262,8 +262,9 @@ function npmCi(dir) {
 }
 
 /** brook 12-03: launchd jobs that run from ~/.phi/live; a release going live restarts them (nightly and release run from the checkout). */
-/** The upgrade check's own budget is 90 s (scripts/upgrade-check.mjs); this kill is the backstop. A passing check takes ~15 s. */
-export const UPGRADE_CHECK_MS = 120_000;
+/** The upgrade check's steps have their own budgets (scripts/upgrade-check.mjs STEP_MS, 225 s summed); this kill is the
+ *  backstop above them. A passing check takes 15-60 s. */
+export const UPGRADE_CHECK_MS = 240_000;
 export const LIVE_SERVICES = ["dev.brook.phi-proactive"];
 export function restartLive() {
   const uid = process.getuid?.();
