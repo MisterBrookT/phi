@@ -401,7 +401,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // phi-perf 12-20: the terminal host and the hub supervisor are Rust binaries built from the release's own source (cached
   // by hash in ~/.phi/bin); built here so a crate that does not build fails the release, never the hub's start or a tab.
   log("Rust binaries: build or reuse (phi-term-host, phi-hub)");
-  const bins = spawnSync(process.execPath, ["-e", "import('./plugins/remote/hub/rust-bin.ts').then(m => m.buildAll()).then(b => console.log(b.join('\\n')))"], { cwd: dir, stdio: "inherit", timeout: 900_000 });
+  const bins = spawnSync(process.execPath, [join(dir, "scripts/rust-build.mjs")], { cwd: dir, stdio: "inherit", timeout: 900_000 });
   const refuse = why => {
     kvSet("release-failed", sha, phiHome);
     kvSet("release-refusal", { sha, why, at: Date.now() }, phiHome);

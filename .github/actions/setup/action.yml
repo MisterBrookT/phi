@@ -45,7 +45,7 @@ runs:
       shell: bash
       run: |
         for c in phi-term-host phi-hub; do (cd apps/$c && cargo fmt --check && CARGO_TARGET_DIR=~/.phi/bin/target-$c cargo clippy --release --locked -- -D warnings && CARGO_TARGET_DIR=~/.phi/bin/target-$c cargo test --release --locked) || exit 1; done
-        node -e "import('./plugins/remote/hub/rust-bin.ts').then(m => m.buildAll()).then(console.log)"
+        node scripts/rust-build.mjs
         rm -rf ~/.phi/bin/target-*
     - if: steps.rustbins.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
