@@ -54,6 +54,12 @@
       "at": "2026-12-20",
       "pr": 166,
       "why": "flaky in the gate: Error: timed out waiting for the session continued by itself"
+    },
+    {
+      "file": "tests/remote/web/flow-side-plain.test.mjs",
+      "at": "2026-12-20",
+      "pr": 177,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: rows drawn"
     }
   ]
 }
