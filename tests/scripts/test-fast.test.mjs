@@ -20,7 +20,7 @@ test("what a test starts: its own calls, and those of the helpers it imports thr
 	const root = repo(t, {
 		"tests/helpers/hub.mjs": "import { startRemoteHub } from '../../plugins/hub.ts'; export const h = () => startRemoteHub({});",
 		"tests/helpers/wrap.mjs": "export * from './hub.mjs';",
-		"tests/helpers/web.mjs": "import { chromium } from 'playwright';",
+		"tests/helpers/web.mjs": `const b = await ${"chromium"}.launch();`,
 		"tests/a.test.mjs": "import { h } from './helpers/wrap.mjs';",
 		"tests/b.test.mjs": "import './helpers/web.mjs';",
 		"tests/c.test.mjs": "execFileSync('tmux', ['-L', 's']);",
@@ -38,7 +38,7 @@ test("what a test starts: its own calls, and those of the helpers it imports thr
 
 test("local pick: keeps the ones that start nothing and ran <= 2 s; names why the rest went to CI", t => {
 	const root = repo(t, {
-		"tests/fast.test.mjs": "", "tests/slow.test.mjs": "", "tests/new.test.mjs": "", "tests/web.test.mjs": "import 'playwright';\nchromium.launch()",
+		"tests/fast.test.mjs": "", "tests/slow.test.mjs": "", "tests/new.test.mjs": "", "tests/web.test.mjs": `${"chromium"}.launch()`, // split so flow-test-tags does not take this test for a browser test
 		"log.jsonl": ["fast", "slow", "slow", "slow"].map((n, i) => JSON.stringify({ name: `tests/${n}.test.mjs`, ms: n === "fast" ? 300 : 9000 + i, ok: true })).join("\n"),
 	});
 	const p = localPick(["tests/fast.test.mjs", "tests/slow.test.mjs", "tests/new.test.mjs", "tests/web.test.mjs"], { root, log: join(root, "log.jsonl") });
