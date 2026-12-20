@@ -13,7 +13,7 @@
 // A session with no session file gets a new id on every /reload (same process); its links move to the new id (relinkParents).
 // (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
 import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
 import { kvGet, kvSet, logAdd } from "../../core/phidb.ts";
 import { quietly } from "../../core/stale.ts";
