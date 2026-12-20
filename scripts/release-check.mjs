@@ -11,6 +11,32 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// brook 12-10: "candidate Pi session starts" failed once with only "Invalid URL" and no clue where. A failed start
+// now logs its stack and any URL in it (secrets redacted), is cleaned up, and is retried once before refusing.
+export const redact = s => String(s)
+	.replace(/(#|[?&])(token|key|secret|auth|password)=[^&\s"']+/gi, "$1$2=***")
+	.replace(/(\/\/)[^/@\s"']+@/g, "$1***@")
+	.replace(/(Bearer\s+)\S+/gi, "$1***")
+	.replace(/\b[A-Za-z0-9_-]{32,}\b/g, "***");
+export function describeError(e) {
+	const urls = new Set();
+	for (let c = e, n = 0; c && n < 5; c = c.cause, n++) { if (c.input) urls.add(String(c.input)); for (const m of String(c.message ?? c).matchAll(/(?!file:)[a-z][a-z0-9+.-]*:\/\/[^\s"'),]+/gi)) urls.add(m[0]); }
+	const cause = e?.cause ? `\ncause: ${e.cause.stack ?? e.cause}` : "";
+	return redact(`${e?.stack ?? e}${cause}${urls.size ? `\nurl: ${[...urls].join(", ")}` : ""}`);
+}
+export async function startWithRetry(start, { attempts = 2, log = () => {} } = {}) {
+	for (let i = 1; ; i++) {
+		// A start that throws has nothing to stop: startRecordedPi restores env and removes its scratch home itself.
+		try { return await start(); } catch (e) {
+			log(`attempt ${i}/${attempts} failed:\n${describeError(e)}`);
+			if (i >= attempts) throw e;
+		}
+	}
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === (await import("node:fs")).realpathSync(process.argv[1])) await main();
+
+async function main() {
 // The Pi recorder swaps HOME for a scratch one; Playwright must still find this Mac's browsers.
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(process.env.HOME ?? "", "Library/Caches/ms-playwright");
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -18,7 +44,7 @@ const BUDGET_MS = 60_000, t0 = Date.now(), broke = [];
 const log = m => console.log(`[release-check] ${m}`);
 const kill = setTimeout(() => { console.error(`[release-check] FAIL: over ${BUDGET_MS / 1000} s`); process.exit(1); }, BUDGET_MS);
 const until = async (cond, ms, what) => { const end = Date.now() + ms; for (;;) { const v = await cond(); if (v) return v; if (Date.now() > end) throw Error(`timed out: ${what}`); await new Promise(r => setTimeout(r, 100)); } };
-const step = async (name, fn) => { try { const v = await fn(); log(`ok   ${name}`); return v; } catch (e) { broke.push(`${name}: ${e.message}`); log(`FAIL ${name}: ${e.message}`); } };
+const step = async (name, fn) => { try { const v = await fn(); log(`ok   ${name}`); return v; } catch (e) { const why = redact(e.message); broke.push(`${name}: ${why}`); log(`FAIL ${name}: ${why}`); } };
 
 // Scratch state for the hub; the Pi session gets its own scratch home from the recorder.
 const scratch = mkdtempSync(join(tmpdir(), "phi-release-"));
@@ -49,9 +75,9 @@ process.env.PHI_REMOTE_PORT = String(hubSvc.port);
 
 const { startRecordedPi } = await import(join(root, "tests/helpers/tui-recorder.mjs"));
 const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
-const r = await step("candidate Pi session starts", () => startRecordedPi({ tools: null, env: { PHI_REMOTE_AUTOSTART: "1" }, beforeStart: home => {
+const r = await step("candidate Pi session starts", () => startWithRetry(() => startRecordedPi({ tools: null, env: { PHI_REMOTE_AUTOSTART: "1" }, beforeStart: home => {
 	const d = join(home, ".pi/agent/phi-remote"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "token"), token, { mode: 0o600 });
-} }));
+} }), { log }));
 let id;
 if (r) {
 	r.runtime.session.agent.state.model = r.faux.getModel();
@@ -85,4 +111,5 @@ async function finish() {
 	const s = ((Date.now() - t0) / 1000).toFixed(1);
 	if (broke.length) { console.error(`[release-check] FAIL in ${s} s:\n  - ${broke.join("\n  - ")}`); process.exit(1); }
 	log(`passed in ${s} s`); process.exit(0);
+}
 }
