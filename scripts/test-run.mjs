@@ -431,6 +431,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     pre = await baseCheck(changed) && pre;
     parts.push(["base check", Date.now() - t0]);
     files = checkSelection(changed, { ci }).files;
+    // brook 2026-12-21 (via tools): the commit check under the npm test bar (<= 10 s): of the commit tests near the change,
+    // a changed test runs itself; the rest only if fast (start no browser, hub, Pi or tmux; ran <= 2 s).
+    if (!ci) { const { localPick } = await import("./test-fast.mjs"), own = new Set(changed); const p = localPick(files.filter(f => !own.has(f)), { root, log: TIMINGS }); files = [...p.fast, ...files.filter(f => own.has(f))]; }
   } else if (o.meta) {
     files = metaSelection(changedPaths());
     if (!files.length) { console.error("no test file changed: no meta tests"); process.exit(0); }
