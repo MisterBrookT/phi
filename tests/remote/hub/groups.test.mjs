@@ -55,6 +55,7 @@ test("a run log as phi-personal's store writes it: owner from the `run` line, su
 	assert.equal(r.label, "build: review 2/3", "hub lines do not move the state");
 });
 
+// User request: redo repo-sidebar with real git roots and desk > area > repo shape. 2026-12-21
 // brook 12-14: the session role `orchestrator` is now `meta` (an area session leading its long-lived sessions).
 test("groups: a meta session and its sessions; subagents stay out; needs-you lists questions, asks and failures", () => {
 	const live = [

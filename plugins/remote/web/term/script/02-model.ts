@@ -15,11 +15,12 @@ function dateLabel(ms,now=Date.now()){const day=x=>new Date(x).setHours(0,0,0,0)
 /* By project: the git root's folder, the home folder as "~", the first letter up like Otty's headers (Brook, Phi, Hub). */
 const projectOf=t=>{const p=t.root||t.cwd||'';if(!p||p===(typeof home==='string'&&home))return '~';const n=p.split('/').pop()||'~';return n[0].toUpperCase()+n.slice(1)};
 const groupOf=(t,ui)=>ui.group==='project'?projectOf(t):ui.group==='date'?dateLabel(t.created):null;
+const repoGroup=t=>t.session?.repo||projectOf(t), areaGroup=t=>t.session?.area||'Other';
 /* brook 12-11: a session started by another session sits under it (a meta session shows its workers), collapsible.
    brook 12-13: the rows come from the shared sidebar model (core/js/07-side-model.ts); this is phi's own config, today's look:
    By Project / By Date headers (the group menu), workers nested, the kind icon, the name, a spinner. A plugin's config
    (sideConfigAdd) replaces it when picked in the group menu, or when it is marked default and nothing is picked. */
-const SIDE_PHI={id:'phi',label:'Phi',levels:[{key:t=>groupOf(t,sideUi)}],nest:true,parts:['icon','name','busy']};
+const SIDE_PHI={id:'phi',label:'Phi',levels:[{key:t=>t.session?.role==='meta'?'Desk':areaGroup(t)},{key:t=>repoGroup(t),header:(key)=>key}],nest:(t,x)=>!!x.info(t)?.parent,parts:['icon','name','busy']};
 let sideUi={};
 const sideConfig=ui=>sidePick('v2',ui.side)||SIDE_PHI;
 function sideRows(items,ui){sideUi=ui;return sideModel(tabOrder(items,ui),sideConfig(ui),{collapsed:ui.collapsed,board:sideBoard})}

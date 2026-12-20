@@ -12,8 +12,9 @@
 //             renames one. phi.db kv "session-spaces" (session id -> name); a reloaded id keeps its space (relinkParents).
 // A session with no session file gets a new id on every /reload (same process); its links move to the new id (relinkParents).
 // (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { realpathSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import { execFileSync } from "node:child_process";
 import { phiHome } from "../../core/phi-home.ts";
 import { kvGet, kvSet, logAdd } from "../../core/phidb.ts";
 import { quietly } from "../../core/stale.ts";
@@ -21,7 +22,7 @@ import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
 
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
-	asks?: string; run?: string; space?: string; workers?: number;
+	asks?: string; run?: string; space?: string; workers?: number; repo?: string; area?: string;
 	/** brook 12-19 (hub-stability): its Pi is alive but quiet (a stall, a hub restart): kept in place, drawn dim. A stale
 	 * parent keeps its children; only a gone parent (its pid dead, it quit) orphans them. */
 	stale?: true;
@@ -109,10 +110,21 @@ export function runReader(dir: string) {
 	};
 }
 
+function gitRepo(cwd: string): string | undefined {
+	try {
+		const real = realpathSync(cwd);
+		const top = execFileSync("git", ["-C", real, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
+		const common = execFileSync("git", ["-C", real, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
+		const root = realpathSync(dirname(common.startsWith("/") ? common : join(real, common)));
+		return realpathSync(top) === root ? root : root;
+	} catch { return undefined; }
+}
+
 function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string): BoardSession {
-	const set = Object.hasOwn(parents, s.id) ? parents[s.id] : undefined, named = str(s.parent, 100);
-	const parent = set === undefined ? named && idOf(named) : set || undefined, run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160);
-	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(role ? { role } : {}), ...(parent && parent !== s.id ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
+	const set = Object.hasOwn(parents, s.id) ? parents[s.id] : undefined;
+	const named = str(s.parent, 100), parent = set === undefined ? named && idOf(named) : set || undefined;
+	const run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160), repo = gitRepo(s.cwd), area = repo && basename(dirname(repo));
+	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(repo ? { repo } : {}), ...(area ? { area } : {}), ...(role ? { role } : {}), ...(parent && parent !== s.id ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
 		...(asks ? { asks } : {}), ...(run ? { run } : {}), ...((s as { stale?: boolean }).stale ? { stale: true as const } : {}) };
 }
 
