@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { chromium, webkit } from "playwright";
+import { ensureTab } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-povl-"));
 process.env.STATE_EVENTS = join(dir, "events");
@@ -42,6 +43,7 @@ for (const [name, kind] of [["webkit", webkit], ["chromium", chromium]]) {
 		page.on("pageerror", e => errors.push(e.message));
 		await page.goto(`${base}/v2/#token=${token}`);
 		await page.waitForFunction(() => document.querySelector('#rows .row[data-id="S-a"]'), null, { timeout: 20000 });
+		await ensureTab(page); // /v2/ spawns no shell on a visit with no tab (brook 12-20)
 		await page.waitForFunction(() => tabs.get(active)?.t?.cols > 0, null, { timeout: 20000 });
 
 		if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/${name}-820.png` });

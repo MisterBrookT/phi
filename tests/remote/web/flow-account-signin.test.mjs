@@ -15,7 +15,7 @@ import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-signin-"));
 process.env.STATE_EVENTS = join(dir, "events");
@@ -98,6 +98,7 @@ for (const width of [1920, 1180]) test(`Mac app: Terminal opens the command in a
 	await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.documentElement.classList.add("is-mac-app")));
 	await page.goto(`${base}/v2/#token=${token}`);
 	await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 20000 });
+	await ensureTab(page);
 	const accountsTab = async () => { await page.click("#btn-settings"); await page.click('[data-set-nav="accounts"]'); };
 	await accountsTab();
 	const row = page.locator(".acct-row", { hasText: "agy" });

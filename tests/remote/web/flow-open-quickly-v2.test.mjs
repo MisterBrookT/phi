@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "phi-oq2-"))), home = join(dir, "home"), proj = join(home, "proj");
 process.env.STATE_EVENTS = join(dir, "events");
@@ -64,6 +64,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		page.on("pageerror", e => errors.push(e.message));
 		await page.goto(`${base}/v2/#token=${token}`);
 		await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 });
+		await ensureTab(page);
 		await page.evaluate(p => window.__newTab({ cwd: p }), proj);
 		await page.waitForFunction(p => sideItems.find(x => x.id === active)?.cwd === p, proj, { timeout: 15000 });
 		await openQ(page);
