@@ -189,6 +189,8 @@ export function parseArgs(argv) {
   return affectedTier(o);
 }
 
+/** The always-run smoke files a local affected run keeps: the commit-tier ones (the pr-tier ones read the whole repo). */
+export const localSmoke = smoke => smoke.filter(f => existsSync(join(root, f)) && tagsOf(f)?.speed === "commit");
 /** brook 12-09 (Goal 2): CI runs the pr files as parallel jobs. `--shard i/n` -> this job's part: the slowest first, each
  *  to the part with the least measured seconds so far (tests/tiers.json; an unlisted file counts 1 s). */
 export function shardOf(files, spec, seconds = {}) {
@@ -435,7 +437,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // brook 12-14 (testing.md, the pr row): the gate runs the files the diff can affect (scripts/test-select.mjs); the whole
   // tier only when a shared foundation changed. The quarantined files among them run non-blocking.
   const changed = o.affected ? changedPaths() : [];
-  if (o.affected) { const { affected } = await import("./test-select.mjs"); const a = affected(changed, files); console.log(`affected: ${a.files.length} of ${files.length} files${a.all ? ` (whole tier: ${a.why.values().next().value})` : ""}`); files = a.files; }
+  if (o.affected) {
+    const { affected, SMOKE } = await import("./test-select.mjs");
+    // brook 2026-12-21 (dev-loop): locally the repo-wide pr-tier checks (eslint-typed, types, knip, depcruise, standalone:
+    // ~4 of 6 min of a 1-file run at load 20) are left to CI's shard 1; the commit-tier smoke files still run.
+    const smoke = ci ? SMOKE : localSmoke(SMOKE), a = affected(changed, files, { smoke });
+    console.log(`affected: ${a.files.length} of ${files.length} files${a.all ? ` (whole tier: ${a.why.values().next().value})` : ""}${smoke.length < SMOKE.length ? `; ${SMOKE.length - smoke.length} repo-wide pr checks left to CI` : ""}`);
+    files = a.files;
+  }
   if (o.area && !o.tier) files = files.filter(f => tagsOf(f).speed !== "nightly");
   // brook 2026-12-02 (test cost): the PR gate runs the pr files that need no browser; browser files stay on dispatch
   // (`slow` input) and the nightly.
