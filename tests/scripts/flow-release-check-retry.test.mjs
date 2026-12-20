@@ -2,7 +2,7 @@
 // A failed start logs its stack and URL with secrets hidden, then is retried once.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { describeError, redact, startWithRetry } from "../scripts/release-check.mjs";
+import { describeError, redact, startWithRetry } from "../../scripts/release-check.mjs";
 
 const secret = "a".repeat(40);
 
@@ -26,7 +26,7 @@ test("the start is retried once, then refused", async () => {
 });
 
 test("a throwing Pi start restores env and removes its scratch home", async () => {
-	const { startRecordedPi } = await import("./helpers/tui-recorder.mjs");
+	const { startRecordedPi } = await import("../helpers/tui-recorder.mjs");
 	const { existsSync } = await import("node:fs");
 	const home = process.env.HOME; let scratch;
 	await assert.rejects(startRecordedPi({ beforeStart: h => { scratch = h; throw Error("boom"); } }), /boom/);
