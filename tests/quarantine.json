@@ -42,6 +42,12 @@
       "at": "2026-12-18",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 2
+    },
+    {
+      "file": "tests/scripts/benchmark.test.mjs",
+      "at": "2026-12-20",
+      "pr": 151,
+      "why": "SCRATCH: proving the quarantine PR path merges (phi#151); revert after"
     }
   ]
 }
