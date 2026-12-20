@@ -3,7 +3,13 @@
 //! and adds what a page cannot: the dock badge, a global show/hide key, and closing to the dock.
 //! Its menu is explicit (`menu`): no item takes a key the page uses (`PAGE_KEYS`), so ⌘W closes a tab, not the window.
 
-use std::{env, fs, path::PathBuf, thread, time::Duration};
+use std::{
+    env, fs,
+    path::PathBuf,
+    sync::atomic::{AtomicBool, Ordering},
+    thread,
+    time::Duration,
+};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     utils::config::WindowEffectsConfig,
@@ -11,6 +17,7 @@ use tauri::{
     AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
 };
 use tauri_plugin_global_shortcut::ShortcutState;
+use tauri_plugin_window_state::StateFlags;
 
 mod web;
 
@@ -68,7 +75,7 @@ fn waiting_sessions(sessions: &serde_json::Value) -> i64 {
 }
 
 /// The dock badge: the count of sessions that need brook, none at zero or when the hub is down.
-fn badge_loop(window: WebviewWindow, base: String, token: String) {
+fn badge_loop(app: AppHandle, base: String, token: String) {
     loop {
         let sessions = ureq::get(&format!("{base}/api/sessions"))
             .set("Authorization", &format!("Bearer {token}"))
@@ -77,7 +84,9 @@ fn badge_loop(window: WebviewWindow, base: String, token: String) {
             .ok()
             .and_then(|r| r.into_json::<serde_json::Value>().ok());
         let n = sessions.as_ref().map_or(0, waiting_sessions);
-        let _ = window.set_badge_count((n > 0).then_some(n));
+        if let Some(w) = app.get_webview_window("main") {
+            let _ = w.set_badge_count((n > 0).then_some(n));
+        }
         thread::sleep(BADGE_EVERY);
     }
 }
@@ -217,6 +226,74 @@ fn menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
     )
 }
 
+/// The main window on the hub page. `visible` is false for a recycled one (it replaces a hidden window).
+fn main_window(app: &AppHandle, url: tauri::Url, visible: bool) -> tauri::Result<WebviewWindow> {
+    let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
+        .title("Phi")
+        .inner_size(DEFAULT_SIZE.0, DEFAULT_SIZE.1)
+        .visible(visible)
+        .transparent(true)
+        .effects(glass());
+    // Otty's window: no system title bar; the page draws the title centred in its own top strip and the traffic
+    // lights float over the sidebar (brook 12-13). The page marks its top strips as drag regions. macOS only.
+    #[cfg(target_os = "macos")]
+    let builder = builder
+        .title_bar_style(TitleBarStyle::Overlay)
+        .hidden_title(true)
+        .traffic_light_position(TRAFFIC_LIGHTS);
+    builder
+        .initialization_script(MAC_APP_SCRIPT)
+        // The page puts the session name in document.title; it becomes the window title, as in Otty.
+        .on_document_title_changed(|w, t| {
+            let _ = w.set_title(&t);
+        })
+        .build()
+}
+
+/// Only a page of this hub may be reopened by `page_recycle`.
+fn recycle_url(base: &str, url: &str) -> Option<tauri::Url> {
+    let u: tauri::Url = url.parse().ok()?;
+    let b: tauri::Url = base.parse().ok()?;
+    (u.origin() == b.origin()).then_some(u)
+}
+
+static RECYCLING: AtomicBool = AtomicBool::new(false);
+
+/// Hidden recycle (brook 12-21, plugins/remote/web/page-recycle.ts): the web view's WebContent process grows over hours and
+/// a page reload keeps the same process (probe 12-21: 1.0 GB before and after reload), while a new web view starts a new
+/// process at ~120 MB. The page asks for this only after a long time hidden; the window stays hidden and is replaced by a
+/// new hidden one at `url` (same data store, so localStorage carries the page's state). Refused while the window is visible.
+#[tauri::command]
+fn page_recycle(app: AppHandle, url: String) -> Result<(), String> {
+    let w = app.get_webview_window("main").ok_or("no main window")?;
+    if w.is_visible().unwrap_or(true) {
+        return Err("window is visible".into());
+    }
+    let base = w.url().map_err(|e| e.to_string())?;
+    let url = recycle_url(base.as_str(), &url).ok_or("not a hub page")?;
+    // Destroying the only window would end the app (RunEvent::ExitRequested); on_run keeps it alive while this is set.
+    RECYCLING.store(true, Ordering::SeqCst);
+    if let Err(e) = w.destroy() {
+        RECYCLING.store(false, Ordering::SeqCst);
+        return Err(e.to_string());
+    }
+    // The label is free once the old window is gone (its Destroyed event); then build the new one on the main thread.
+    thread::spawn(move || {
+        for _ in 0..100 {
+            if app.get_webview_window("main").is_none() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        let a = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            let _ = main_window(&a, url, false);
+            RECYCLING.store(false, Ordering::SeqCst);
+        });
+    });
+    Ok(())
+}
+
 fn toggle(app: &AppHandle) {
     match app.get_webview_window("main") {
         Some(w) if w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) => {
@@ -322,34 +399,23 @@ fn main() {
         })
         .plugin(keys)
         // Remembers the window's size and position across launches, like Otty (brook 12-11).
-        .plugin(tauri_plugin_window_state::Builder::default().build())
+        // Not its visibility: a recycled window (page_recycle) must stay hidden, and a launch always shows the window.
+        .plugin(
+            tauri_plugin_window_state::Builder::default()
+                .with_state_flags(StateFlags::all() - StateFlags::VISIBLE)
+                .build(),
+        )
         // Web tabs of the new page: child browser views over the tab's pane (src/web.rs).
         .invoke_handler(tauri::generate_handler![
             web::web_show,
             web::web_hide,
-            web::web_close
+            web::web_close,
+            page_recycle
         ])
         .setup(move |app| {
-            let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
-                .title("Phi")
-                .inner_size(DEFAULT_SIZE.0, DEFAULT_SIZE.1)
-                .transparent(true)
-                .effects(glass());
-            // Otty's window: no system title bar; the page draws the title centred in its own top strip and the traffic
-            // lights float over the sidebar (brook 12-13). The page marks its top strips as drag regions. macOS only.
-            #[cfg(target_os = "macos")]
-            let builder = builder
-                .title_bar_style(TitleBarStyle::Overlay)
-                .hidden_title(true)
-                .traffic_light_position(TRAFFIC_LIGHTS);
-            let window = builder
-                .initialization_script(MAC_APP_SCRIPT)
-                // The page puts the session name in document.title; it becomes the window title, as in Otty.
-                .on_document_title_changed(|w, t| {
-                    let _ = w.set_title(&t);
-                })
-                .build()?;
-            thread::spawn(move || badge_loop(window, base, token));
+            main_window(app.handle(), url, true)?;
+            let handle = app.handle().clone();
+            thread::spawn(move || badge_loop(handle, base, token));
             Ok(())
         })
         // Closing the window keeps Phi in the dock (and the badge live); quit with Cmd+Q.
@@ -366,6 +432,15 @@ fn main() {
 
 /// A click on the dock icon brings the hidden window back (macOS only; other systems have no reopen event).
 fn on_run(app: &AppHandle, e: RunEvent) {
+    if let RunEvent::ExitRequested {
+        api, code: None, ..
+    } = &e
+    {
+        if RECYCLING.load(Ordering::SeqCst) {
+            api.prevent_exit();
+            return;
+        }
+    }
     #[cfg(target_os = "macos")]
     if let RunEvent::Reopen { .. } = e {
         show(app)
@@ -381,6 +456,16 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    // brook 12-21 (hidden recycle): the page may only reopen a page of this hub, never another site.
+    #[test]
+    fn recycle_only_reopens_this_hub() {
+        let base = "http://127.0.0.1:8787/";
+        assert!(recycle_url(base, "http://127.0.0.1:8787/v2/?tab=t1").is_some());
+        assert!(recycle_url(base, "http://127.0.0.1:9999/").is_none());
+        assert!(recycle_url(base, "https://evil.example/").is_none());
+        assert!(recycle_url(base, "not a url").is_none());
     }
 
     #[test]
