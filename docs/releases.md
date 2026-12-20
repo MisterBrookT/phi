@@ -48,6 +48,10 @@ Each flip reloads every session and hands the hub over, so `--follow` asks `scri
 
 A waiting sha is logged once (`waiting with <sha>: ...`), not every tick.
 
+## Warm before the flip
+
+Pi loads every extension through jiti, whose transpile cache (`$TMPDIR/jiti`) is keyed by each file's full path, and every release is a new folder: the first load of a release compiled about 234 of its 584 modules, and a session reloading onto it paid that (a reload took 84 s at load 30). `scripts/jiti-warm.mjs` loads the candidate's extensions once before the checks, so the checks and every session after the flip read the cache; it then drops cache files unused for a day (the warm touches the ones its release uses).
+
 ## Two safeguards for running sessions
 
 | When | What | Fail means |
