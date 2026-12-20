@@ -1,3 +1,4 @@
+// User request (2026-12-21): set PHI_RESTARTING before shutdown during process restart.
 // @area relay/pins @speed commit
 // @passes-on-base config PR 2a: fixture moved from the old accounts.json/knobs form to config.json (strict schema), behavior unchanged
 import assert from "node:assert/strict";
@@ -5,7 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createAutoReload, phiCodeVersion } from "../../../plugins/remote/session/remote-autoreload.ts";
+import { createAutoReload, phiCodeVersion, restartProcess } from "../../../plugins/remote/session/remote-autoreload.ts";
 import { setKnobs, tempKnobsHome } from "../../helpers/knobs-file.mjs";
 tempKnobsHome();
 import { BACKGROUND_STATE_QUERY, backgroundState } from "../../../plugins/core/background-state.ts";
@@ -142,6 +143,25 @@ test("a reload onto a new release restarts the process; the same code reloads in
 
 // phi-perf 12-20: the heap limits a Pi was started with (launch.ts PI_NODE_FLAGS) must survive the execve restart, or every
 // Pi went back to Node's default sizing (~780 MB idle on a long session) after its first reload onto a new release.
+test("restartProcess sets PHI_RESTARTING before shutdown", () => {
+  const original = process.env.PHI_RESTARTING;
+  const events = [];
+  const execve = process.execve;
+  process.execve = () => events.push(["execve", process.env.PHI_RESTARTING]);
+  try {
+    delete process.env.PHI_RESTARTING;
+    const beforeExitListeners = new Set(process.listeners("exit"));
+    restartProcess({ shutdown: () => events.push(["shutdown", process.env.PHI_RESTARTING]) }, ["/bin/pi"]);
+    assert.deepEqual(events, [["shutdown", "1"]]);
+    assert.equal(process.env.PHI_RESTARTING, "1");
+    for (const listener of process.listeners("exit")) if (!beforeExitListeners.has(listener)) process.removeListener("exit", listener);
+  } finally {
+    process.execve = execve;
+    if (original === undefined) delete process.env.PHI_RESTARTING;
+    else process.env.PHI_RESTARTING = original;
+  }
+});
+
 test("a restart keeps node's own flags and adds Phi's heap limits a Pi lacks", async () => {
 	const { restartArgv } = await import("../../../plugins/remote/session/remote-autoreload.ts");
 	const { PI_NODE_FLAGS } = await import("../../../plugins/core/launch.ts");

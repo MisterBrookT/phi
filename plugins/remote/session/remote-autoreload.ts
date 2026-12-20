@@ -102,6 +102,7 @@ export const restartArgv = (args: string[], execPath = process.execPath, execArg
 };
 export function restartProcess(ctx: { shutdown(): void }, args: string[]): void {
   process.once("exit", quietly(() => process.execve!(process.execPath, restartArgv(args), process.env)));
+  process.env.PHI_RESTARTING = "1";
   ctx.shutdown();
 }
 
