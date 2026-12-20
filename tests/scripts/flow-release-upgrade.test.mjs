@@ -63,7 +63,7 @@ test("the check passes under a proxy env from a release-runner copy; a check tha
 	// brook 2026-12-21 (dev-loop): phi-personal's foryou hid the job tool in every session and the check waited out its whole
 	// budget on each release (~145 s, "timed out: the job tool call"). Rule: a prompt that reaches the model without a
 	// job tool ends the check at once, saying so.
-	const t0 = Date.now(), r = await runnerCheck({ from: noTool, to: noTool, budgetMs: 60_000, log: () => {} });
+	const t0 = Date.now(), r = await runnerCheck({ from: noTool, to: noTool, log: () => {} });
 	assert.equal(r.ok, false);
 	assert.match(r.broken ?? "", /pi offered the model no job tool/);
 	assert.ok(Date.now() - t0 < 30_000, `took ${Date.now() - t0} ms, want the check to stop at the prompt`);
@@ -94,4 +94,17 @@ test("lostTools: a tool dropped by an extension that still loads is not lost; a 
 	const before = { tools: ["foryou", "loops", "generate_image", "pi_docs"], src: { foryou: "/r/from/foryou.ts", loops: "/r/from/foryou.ts", generate_image: "/r/from/image.ts", pi_docs: "/r/from/docs.ts" } };
 	const after = { tools: ["foryou"], src: { foryou: "/r/from/foryou.ts" } };
 	assert.deepEqual(lostTools(before, after, { roots: ["/r/from"], to: "/r/to", exists: f => f !== "/r/to/docs.ts" }), ["generate_image"]);
+});
+
+// brook 2026-12-21 (dev-loop, via tools): one 90 s budget for the whole check refused 890c5948 at load ~14: the reload
+// alone took 84 s and nothing said where. Rule: each step has its own budget; a failure names its step, how long it took,
+// and for the reload the time to the old session's shutdown, the extensions loading and session_start.
+test("each step has its own budget; a slow reload says where its time went", async () => {
+	const { STEP_MS, reloadPhases } = await import("../../scripts/upgrade-check.mjs");
+	assert.deepEqual(Object.keys(STEP_MS), ["start", "job", "reload", "put"]);
+	const { UPGRADE_CHECK_MS } = await import("../../scripts/release.mjs");
+	assert.ok(UPGRADE_CHECK_MS > Object.values(STEP_MS).reduce((a, b) => a + b, 0), "release.mjs kills only above the steps' sum");
+	const evs = [{ ev: "idle", t: 900 }, { ev: "shutdown", t: 1500 }, { ev: "load", t: 2000 }, { ev: "start", reason: "reload", t: 85000 }];
+	assert.equal(reloadPhases(evs, 1000), "after the keys: shutdown 0.5 s, extensions loading 1.0 s, session_start 84.0 s");
+	assert.equal(reloadPhases(evs.slice(0, 2), 1000), "after the keys: shutdown 0.5 s, extensions loading never, session_start never");
 });

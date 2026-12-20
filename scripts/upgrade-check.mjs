@@ -59,6 +59,8 @@ function scratchPi({ scratch, from, live, port, modelPort }) {
 	writeFileSync(probe, `import { appendFileSync } from "node:fs";
 export default function (pi) {
 	const w = o => appendFileSync(${JSON.stringify(probeOut)}, JSON.stringify({ t: Date.now(), ...o }) + "\\n");
+	w({ ev: "load" }); // this extension's factory ran: extensions are loading (a reload's first sign after its teardown)
+	pi.on("session_shutdown", () => w({ ev: "shutdown" }));
 	pi.on("session_start", e => { const all = pi.getAllTools(); w({ ev: "start", reason: e.reason, tools: all.map(t => t.name), src: Object.fromEntries(all.map(t => [t.name, t.sourceInfo?.path ?? ""])) }); });
 	pi.on("tool_execution_end", e => w({ ev: "tool", name: e.toolName, error: !!e.isError }));
 	pi.on("agent_end", () => w({ ev: "idle" }));
@@ -94,6 +96,13 @@ export function lostTools(before, after, { roots, to, exists = existsSync }) {
 	});
 }
 
+/** Where a reload's time went, from the probe's events after `sent` (the /rc reload keys): the old session's teardown
+ *  (session_shutdown), the extensions loading (the probe's own factory runs again), the new session_start. */
+export function reloadPhases(evs, sent) {
+	const at = ev => evs.find(e => e.ev === ev && e.t >= sent)?.t, s = t => t ? `${((t - sent) / 1000).toFixed(1)} s` : "never";
+	return `after the keys: shutdown ${s(at("shutdown"))}, extensions loading ${s(at("load"))}, session_start ${s(evs.find(e => e.ev === "start" && e.reason === "reload" && e.t >= sent)?.t)}`;
+}
+
 /** On failure: the screen, pi.err's tail, the kept scratch dir; -> why the check itself broke, if it did (else undefined). */
 function report({ tmux, scratch, served, broke, log }) {
 	const pane = tmux("capture-pane", "-p", "-t", "up").stdout?.trim().split("\n").filter(Boolean).slice(-8).join("\n    ");
@@ -120,7 +129,11 @@ export function sweepUpgradeServers({ dir = join(process.env.TMUX_TMPDIR || "/tm
 
 /** Run the check; -> { ok, broke: string[], broken?: string }. `broken` = the check itself failed (pi never reached the
  *  fake model, or the model never got the tool request): that says nothing about the candidate. */
-export async function upgradeCheck({ from, to, budgetMs = 90_000, log = m => console.log(`[upgrade-check] ${m}`) }) {
+/** brook 2026-12-21 (dev-loop, via tools): one 90 s budget for the whole check failed 890c5948 at load ~14 when the
+ *  reload alone took 84 s. Each step has its own budget, and each step's time is logged (ok or not). The kill backstop in
+ *  release.mjs (UPGRADE_CHECK_MS) is above their sum. */
+export const STEP_MS = { start: 60_000, job: 45_000, reload: 90_000, put: 30_000 };
+export async function upgradeCheck({ from, to, stepMs = STEP_MS, log = m => console.log(`[upgrade-check] ${m}`) }) {
 	const scratch = mkdtempSync(join(tmpdir(), "phi-upgrade-")), broke = [], t0 = Date.now();
 	const socket = `phi-upgrade-${process.pid}-${Date.now()}`;
 	const tmux = (...a) => spawnSync("tmux", ["-L", socket, ...a], { encoding: "utf8" });
@@ -144,33 +157,38 @@ export async function upgradeCheck({ from, to, budgetMs = 90_000, log = m => con
 		served = sv; const port = hub.address().port;
 
 		const { launcher, events } = scratchPi({ scratch, from, live, port, modelPort: model.address().port });
-		const until = async (cond, what) => {
+		const until = async (cond, what, ms, since = Date.now()) => {
 			for (;;) {
 				const v = cond(); if (v) return v;
-				if (Date.now() - t0 > budgetMs) throw Error(`timed out: ${what}`);
+				if (Date.now() - since > ms) throw Error(`timed out after ${Math.round(ms / 1000)} s: ${what}`);
 				if (tmux("has-session", "-t", "up").status !== 0) throw Error(`pi exited while waiting for ${what}`);
 				await new Promise(r => setTimeout(r, 150));
 			}
 		};
 		// A slash command opens the completion list; its first Enter may only pick the entry, so Enter goes once more.
 		const send = async text => { tmux("send-keys", "-t", "up", "-l", text); await new Promise(r => setTimeout(r, 400)); tmux("send-keys", "-t", "up", "Enter"); if (text.startsWith("/")) { await new Promise(r => setTimeout(r, 400)); tmux("send-keys", "-t", "up", "Enter"); } };
-		const step = async (name, fn) => { try { const v = await fn(); log(`ok   ${name}`); return v ?? true; } catch (e) { broke.push(`${name}: ${e.message}`); log(`FAIL ${name}: ${e.message}`); return undefined; } };
+		const step = async (name, fn) => {
+			const s0 = Date.now(), took = () => `${((Date.now() - s0) / 1000).toFixed(1)} s`;
+			try { const v = await fn(); log(`ok   ${name} (${took()})`); return v ?? true; } catch (e) { broke.push(`${name}: ${e.message} (step took ${took()})`); log(`FAIL ${name}: ${e.message} (step took ${took()})`); return undefined; }
+		};
 
 		if (tmux("new-session", "-d", "-s", "up", "-x", "160", "-y", "45", `sh ${q(launcher)}`).status !== 0) throw Error("tmux would not start");
 		tmux("set-option", "-t", "up", "remain-on-exit", "off");
-		const before = await step("pi starts on the live release", () => until(() => events().find(e => e.ev === "start" && e.tools), "session start"));
+		const before = await step("pi starts on the live release", () => until(() => events().find(e => e.ev === "start" && e.tools), "session start", stepMs.start));
 		const job = before && await step("a background job runs", async () => {
 			await new Promise(r => setTimeout(r, 500)); // the editor takes keys once the first frame is up
 			await send("start a long background job");
-			const e = await until(() => { if (served.noJobTool) throw Error(`${NO_JOB_TOOL} (it had: ${served.noJobTool.join(", ")})`); return events().find(e => e.ev === "tool" && e.name === "job"); }, "the job tool call");
+			const e = await until(() => { if (served.noJobTool) throw Error(`${NO_JOB_TOOL} (it had: ${served.noJobTool.join(", ")})`); return events().find(e => e.ev === "tool" && e.name === "job"); }, "the job tool call", stepMs.job);
 			if (e.error) throw Error("the job tool failed");
-			await until(() => events().some(e => e.ev === "idle"), "the turn to end");
+			await until(() => events().some(e => e.ev === "idle"), "the turn to end", stepMs.job);
 		});
 		const after = job && await step("the session reloads in place onto the candidate", async () => {
 			const flipTmp = `${live}.tmp`; symlinkSync(join(rel, "to"), flipTmp); renameSync(flipTmp, live);
 			await new Promise(r => setTimeout(r, 300));
 			await send("/rc reload");
-			return until(() => events().find(e => e.ev === "start" && e.reason === "reload"), "session_start after /rc reload");
+			const sent = Date.now();
+			try { return await until(() => events().find(e => e.ev === "start" && e.reason === "reload"), "session_start after /rc reload", stepMs.reload); }
+			catch (e) { throw Error(`${e.message}; ${reloadPhases(events(), sent)}`); }
 		});
 		if (after) {
 			const reloadedAt = after.t;
@@ -178,7 +196,7 @@ export async function upgradeCheck({ from, to, budgetMs = 90_000, log = m => con
 				const lost = lostTools(before, after, { roots: [live, join(rel, "from"), from], to });
 				if (lost.length) throw Error(`tools gone after the upgrade: ${lost.join(", ")}`);
 			});
-			await step("the session PUTs to the hub after the reload", () => until(() => puts.some(t => t >= reloadedAt), "a PUT after the reload"));
+			await step("the session PUTs to the hub after the reload", () => until(() => puts.some(t => t >= reloadedAt), "a PUT after the reload", stepMs.put));
 		}
 		if (broke.length) broken = report({ tmux, scratch, served, broke, log });
 	} catch (e) {
