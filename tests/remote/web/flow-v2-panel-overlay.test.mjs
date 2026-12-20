@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { chromium, webkit } from "playwright";
+import { ensureTab } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-povl-"));
 process.env.STATE_EVENTS = join(dir, "events");
