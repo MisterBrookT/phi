@@ -379,3 +379,16 @@ test("npm test is the affected pr tier, allowed on the Mac; unfiltered --tier pr
 	assert.ok(listed.length, "the branch affects something (the smoke set at least)");
 	assert.deepEqual(listed.filter(usesBrowser), [], "a local affected run leaves browser files to CI");
 });
+
+// brook 2026-12-21 (dev-loop): a 1-file local `npm test` took 367 s at load 20, ~4 min of it the repo-wide pr-tier
+// smoke checks (typed lint, types, dead code, dependency rules) that CI's shard 1 runs anyway. Rule: a local affected run keeps
+// only the commit-tier smoke files; CI keeps all of SMOKE.
+test("a local affected run leaves the repo-wide pr-tier smoke checks to CI", async () => {
+	const { localSmoke } = await import("../../scripts/test-run.mjs");
+	const { SMOKE } = await import("../../scripts/test-select.mjs");
+	const kept = localSmoke(SMOKE);
+	assert.ok(kept.length && kept.length < SMOKE.length);
+	assert.ok(kept.every(f => tagsOf(f).speed === "commit"));
+	assert.ok(!kept.includes("tests/flow-eslint-typed.test.mjs") && !kept.includes("tests/flow-types.test.mjs"));
+	assert.match(readFileSync(script, "utf8"), /const smoke = ci \? SMOKE : localSmoke\(SMOKE\)/, "CI keeps all of SMOKE");
+});
