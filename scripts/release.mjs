@@ -385,6 +385,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   log("terminal host: build or reuse the binary");
   const host = spawnSync(process.execPath, ["-e", "import('./plugins/remote/hub/term-bin.ts').then(m => m.termHostBinary()).then(b => console.log(b))"], { cwd: dir, stdio: "inherit", timeout: 600_000 });
   if (host.status !== 0) { kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha}: the terminal host did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
+  // brook 2026-12-21 (reload-cache): compile the candidate's extensions into jiti's cache now, so neither the checks
+  // nor a session reloading onto it after the flip pays it (234 of 584 modules per release; scripts/jiti-warm.mjs).
+  if (existsSync(join(dir, "scripts/jiti-warm.mjs"))) { const w = spawnSync("nice", ["-n", "10", process.execPath, join(dir, "scripts/jiti-warm.mjs"), dir], { encoding: "utf8", timeout: 180_000 }); log((w.stdout || w.stderr || `jiti warm: exit ${w.status}`).trim().split("\n").pop()); }
   log(`checking the whole chain in ${sha} (hub -> session -> prompt answered -> phone page)`);
   // PHI_PACKAGES: the candidate's packages are the ones checked (their extensions load, their parts are found), not the Mac's settings.
   const check = spawnSync(process.execPath, [join(dir, "scripts/release-check.mjs")], { cwd: dir, stdio: "inherit", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: pkgs.map(p => join(dir, p.name)).join(":") } });
