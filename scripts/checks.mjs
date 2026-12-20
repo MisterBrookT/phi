@@ -111,17 +111,25 @@ export function typesCheck(dir, opts) {
 	return bad;
 }
 
+/** The changed files that tests/file-size-baseline.json lists (none: nothing for file-size to measure). */
+export const baselined = (dir, files) => { try { const b = JSON.parse(readFileSync(join(dir, "tests/file-size-baseline.json"), "utf8")); return files.filter(f => f in b); } catch { return files; } };
 /** One check -> its failure lines. `files` = the changed files (local) or undefined (all); `cache` = local caches. */
 const CHECKS = {
 	"eslint": (dir, files) => { const r = eslintCheck(dir, files); return r.ok ? [] : [`eslint:\n${r.out.trim()}`]; },
 	"eslint-typed": dir => { const r = eslintTypedCheck(dir); return r.ok ? [] : [`eslint-typed:\n${r.out.trim()}`]; },
-	"file-size": async (dir, files) => { if (files && !files.length) return []; const { check } = await import("./file-size.mjs"); return (await check(files, dir)).map(x => `file-size: ${x}`); },
+	// Only files in the baseline (over 500 lines) are measured; when no changed file is one, skip loading a second ESLint (~3.5 s).
+	"file-size": async (dir, files) => { if (files && !baselined(dir, files).length) return []; const { check } = await import("./file-size.mjs"); return (await check(files, dir)).map(x => `file-size: ${x}`); },
 	"knip": (dir, _f, cache) => { const { added, fixed } = knipCheck(dir, cache); return [...added.length ? [`knip: new dead code (remove it, or add a real entry point to knip.json):\n${added.join("\n")}`] : [], ...fixed.length ? [`knip: fixed, delete from tests/knip-baseline.json:\n${fixed.join("\n")}`] : []]; },
 	"types": (dir, _f, cache) => typesCheck(dir, cache).map(x => `types: ${x}`),
 };
 
 /** Run the named checks on dir. `changed` = local mode (see the head). -> list of failures (empty = ok). */
-export async function runChecks(dir, names = ["eslint", "file-size", "knip", "types"], { changed = false } = {}) {
+/** brook 2026-12-21 (via tools): "npm run check under the same bar (<= 10 s)". knip and types read the whole repo (6 + 9 s
+ *  on phi-personal even cached), so `--changed` (the local check) leaves them to CI, as phi's own check does; name them to
+ *  run them here (`checks.mjs --changed knip types`). */
+export const LOCAL = ["eslint", "file-size"];
+export async function runChecks(dir, names = undefined, { changed = false } = {}) {
+	names ??= changed ? LOCAL : ["eslint", "file-size", "knip", "types"];
 	const bad = [], files = changed ? changedFiles(dir) : undefined, cache = { cache: changed, incremental: changed };
 	for (const n of names) {
 		if (!CHECKS[n]) throw new Error(`unknown check ${n}`);
@@ -136,6 +144,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 	if (ci >= 0) a.splice(ci, 1);
 	const t0 = Date.now(), bad = await runChecks(dir, a.length ? a : undefined, { changed: ci >= 0 });
 	for (const b of bad) console.error(b);
-	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir} (${((Date.now() - t0) / 1000).toFixed(1)} s${ci >= 0 ? ", changed files" : ""})`);
+	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir} (${((Date.now() - t0) / 1000).toFixed(1)} s${ci >= 0 ? ", changed files" : ""})${ci >= 0 && !a.length ? "; knip and types left to CI (name them to run here)" : ""}`);
 	process.exit(bad.length ? 1 : 0);
 }

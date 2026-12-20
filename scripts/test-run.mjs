@@ -7,9 +7,12 @@
 //                                                    the commit tests nearest the change + --base-check (the changes vs
 //                                                    the merge base with origin/main, uncommitted files included)
 //   node scripts/test-run.mjs --area chat            commit + pr tests of one area
-//   node scripts/test-run.mjs --affected             `npm test`: the commit + pr files this branch can affect (vs the merge base
-//                                                    with origin/main, uncommitted included; scripts/test-select.mjs), no
-//                                                    browser files on the Mac; the whole tier only when a foundation changed
+//   node scripts/test-run.mjs --affected             `npm test`: on the Mac the fast tests that import or name a changed file
+//                                                    (vs the merge base with origin/main, uncommitted included): no browser,
+//                                                    hub, Pi or tmux, <= 2 s (scripts/test-fast.mjs). CI: every file the
+//                                                    branch can affect (scripts/test-select.mjs)
+//   node scripts/test-run.mjs --affected --slow      `npm run test:slow`: the affected files npm test left out, under the
+//                                                    machine-wide heavy lock (scripts/heavy-lock.mjs)
 //   node scripts/test-run.mjs --tier commit          every commit test; --tier pr = commit + pr (CI, not the Mac);
 //                                                    --tier nightly = all (the nightly job only)
 //   node scripts/test-run.mjs --deploy               the deploy set (before and after the upload)
@@ -118,7 +121,7 @@ export function recordPeak(key, rows, workers, { platform = process.platform, bi
 export const hermeticArgs = (dir = root) => { const h = join(dir, "tests/helpers/hermetic.mjs"); return existsSync(h) ? ["--import", h] : []; };
 
 /** Workers for a run: the page run (all browser files) keeps BROWSER_JOBS; others take jobsFor. */
-export const runJobs = (o, jobs = () => jobsFor("phi-test")) => o.page ? BROWSER_JOBS : jobs();
+export const runJobs = (o, jobs = () => jobsFor("phi-test")) => o.page || o.slow ? BROWSER_JOBS : jobs();
 export const BROWSER_JOBS = 2; // test audit step 7: 4 only once ui-phone is green at 4 (11-29: 7 red at 4, 3 at 2)
 const BROWSER = /from ["']playwright["']|import\(["']playwright["']\)|chromium\.launch|webkit\.launch/;
 // brook 2026-12-02 (PR #74): a file that drives a browser through a helper (browser.mjs, ui-net.mjs, preview rig, newPage).
@@ -174,7 +177,7 @@ const changedPaths = () => [...new Set([...git(["diff", "--name-only", mergeBase
 
 // ---- brook 11-10: hard to misuse, timed, budgeted ----
 const HINT = "did you mean --tier commit?";
-const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--check": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--meta": 0, "--shard": 1, "--affected": 0, "--flaky-out": 1, "--base": 1 };
+const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--check": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--meta": 0, "--shard": 1, "--affected": 0, "--slow": 0, "--flaky-out": 1, "--base": 1 };
 const WHAT = ["tier", "deploy", "area", "check", "base-check", "slowest", "page", "meta", "affected"];
 /** brook 2026-12-21 (dev-loop): `--affected` alone = the pr tier the branch can affect (npm test). */
 const affectedTier = o => o.affected && !o.tier && !o.area && !o.deploy ? { ...o, tier: "pr" } : o;
@@ -193,8 +196,6 @@ export function parseArgs(argv) {
   return affectedTier(o);
 }
 
-/** The always-run smoke files a local affected run keeps: the commit-tier ones (the pr-tier ones read the whole repo). */
-export const localSmoke = smoke => smoke.filter(f => existsSync(join(root, f)) && tagsOf(f)?.speed === "commit");
 /** brook 12-09 (Goal 2): CI runs the pr files as parallel jobs. `--shard i/n` -> this job's part: the slowest first, each
  *  to the part with the least measured seconds so far (tests/tiers.json; an unlisted file counts 1 s). */
 export function shardOf(files, spec, seconds = {}) {
@@ -430,6 +431,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     pre = await baseCheck(changed) && pre;
     parts.push(["base check", Date.now() - t0]);
     files = checkSelection(changed, { ci }).files;
+    // brook 2026-12-21 (via tools): the commit check under the npm test bar (<= 10 s): of the commit tests near the change,
+    // a changed test runs itself; the rest only if fast (start no browser, hub, Pi or tmux; ran <= 2 s).
+    if (!ci) { const { localPick } = await import("./test-fast.mjs"), own = new Set(changed); const p = localPick(files.filter(f => !own.has(f)), { root, log: TIMINGS }); files = [...p.fast, ...files.filter(f => own.has(f))]; }
   } else if (o.meta) {
     files = metaSelection(changedPaths());
     if (!files.length) { console.error("no test file changed: no meta tests"); process.exit(0); }
@@ -443,24 +447,33 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const changed = o.affected ? changedPaths() : [];
   if (o.affected) {
     const { affected, SMOKE } = await import("./test-select.mjs");
-    // brook 2026-12-21 (dev-loop): locally the repo-wide pr-tier checks (eslint-typed, types, knip, depcruise, standalone:
-    // ~4 of 6 min of a 1-file run at load 20) are left to CI's shard 1; the commit-tier smoke files still run.
-    // brook 2026-12-21 (desk: 1-file npm test 114 s, target < 60 s): locally also no folder neighbours, only the tests that
-    // import or name a changed file; CI runs the neighbours.
-    const smoke = ci ? SMOKE : localSmoke(SMOKE), a = affected(changed, files, { smoke, near: ci });
-    console.log(`affected: ${a.files.length} of ${files.length} files${a.all ? ` (whole tier: ${a.why.values().next().value})` : ""}${smoke.length < SMOKE.length ? `; ${SMOKE.length - smoke.length} repo-wide pr checks left to CI` : ""}`);
+    // brook 2026-12-21 (via tools): "npm test on the Mac takes <= 10 s for a normal change. Local = fast unit tests for the
+    // changed files only; anything that starts a browser, a hub, a Pi or tmux is CI-only." Locally: no smoke set (repo-wide
+    // checks are CI's), no folder neighbours, only tests that import or name a changed file directly, and of those the ones
+    // that start nothing and ran <= 2 s (scripts/test-fast.mjs). `--slow` (npm run test:slow) runs what that leaves, browser
+    // included, under the machine-wide heavy lock.
+    const local = !ci, a = affected(changed, files, local ? { smoke: [], near: false, direct: true } : { smoke: SMOKE });
+    console.log(`affected: ${a.files.length} of ${files.length} files${a.all ? ` (whole tier: ${a.why.values().next().value})` : ""}`);
     files = a.files;
+    if (local) {
+      const { localPick, leftLine } = await import("./test-fast.mjs"), p = localPick(files, { root, log: TIMINGS });
+      files = o.slow ? [...p.left.keys()] : p.fast;
+      if (o.slow) console.log(`slow: ${files.length} files that start a browser, hub, Pi or tmux, or ran > 2 s`);
+      else if (p.left.size) console.log(leftLine(p.left));
+    }
   }
   if (o.area && !o.tier) files = files.filter(f => tagsOf(f).speed !== "nightly");
   // brook 2026-12-02 (test cost): the PR gate runs the pr files that need no browser; browser files stay on dispatch
   // (`slow` input) and the nightly.
   // brook 2026-12-21 (dev-loop): a local affected run leaves browser files to the PR's page shards (the Mac runs two
   // heavy jobs at most); `--page` runs them here when a page change needs it.
-  if (o["no-browser"] || (o.affected && !ci)) { const n = files.length; files = files.filter(f => !usesBrowser(f)); if (o.affected && !ci && n > files.length) console.log(`${n - files.length} browser files left to CI (npm run test:page runs them here)`); }
+  if (o["no-browser"] || (o.affected && !ci && !o.slow)) { const n = files.length; files = files.filter(f => !usesBrowser(f)); if (o.affected && !ci && n > files.length) console.log(`${n - files.length} browser files left to CI (npm run test:page runs them here)`); }
   if (o.shard) { const { readTiers } = await import("./tiers.mjs"); files = shardOf(files, o.shard, readTiers().seconds); }
   if (o.list) { console.log(files.join("\n")); process.exit(0); }
   if (!files.length) { console.log(o.check ? checkLine(Date.now() - tCheck, parts) : "no tests match"); process.exit(pre ? 0 : 1); }
   yieldToHub();
+  // brook 2026-12-21: heavy local runs (browser, hub, Pi, tmux) take one machine-wide lock, shared with phi-personal.
+  if (!ci && (o.slow || o.page)) { const { heavyLock } = await import("./heavy-lock.mjs"); await heavyLock(`${root} ${o.slow ? "test:slow" : "test:page"}`); }
   // brook 2026-12-08: the page run is browser files (most launch through a helper, so isBrowserTest misses them);
   // 2 files per core (#159) made them flake in CI (#162, #164): the page run keeps BROWSER_JOBS for every file.
   const t0 = Date.now(), jobs = runJobs(o);

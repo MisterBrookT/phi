@@ -380,19 +380,17 @@ test("npm test is the affected pr tier, allowed on the Mac; unfiltered --tier pr
 	const { usesBrowser } = await import("../../scripts/test-run.mjs");
 	const env = { ...process.env }; delete env.CI; delete env.NODE_TEST_CONTEXT;
 	const listed = spawnSync(process.execPath, [script, "--affected", "--list"], { encoding: "utf8", env }).stdout.split("\n").filter(f => f.startsWith("tests/"));
-	assert.ok(listed.length, "the branch affects something (the smoke set at least)");
 	assert.deepEqual(listed.filter(usesBrowser), [], "a local affected run leaves browser files to CI");
 });
 
-// brook 2026-12-21 (dev-loop): a 1-file local `npm test` took 367 s at load 20, ~4 min of it the repo-wide pr-tier
-// smoke checks (typed lint, types, dead code, dependency rules) that CI's shard 1 runs anyway. Rule: a local affected run keeps
-// only the commit-tier smoke files; CI keeps all of SMOKE.
-test("a local affected run leaves the repo-wide pr-tier smoke checks to CI", async () => {
-	const { localSmoke } = await import("../../scripts/test-run.mjs");
-	const { SMOKE } = await import("../../scripts/test-select.mjs");
-	const kept = localSmoke(SMOKE);
-	assert.ok(kept.length && kept.length < SMOKE.length);
-	assert.ok(kept.every(f => tagsOf(f).speed === "commit"));
-	assert.ok(!kept.includes("tests/flow-eslint-typed.test.mjs") && !kept.includes("tests/flow-types.test.mjs"));
-	assert.match(readFileSync(script, "utf8"), /const smoke = ci \? SMOKE : localSmoke\(SMOKE\)/, "CI keeps all of SMOKE");
+// brook 2026-12-21 (via tools): "npm test on the Mac takes <= 10 s for a normal change. Local = fast unit tests for the
+// changed files only; anything that starts a browser, a hub, a Pi or tmux is CI-only ... keep one explicit command for the
+// slow affected ones." Rule: locally no smoke set and no folder neighbours, only direct importers/namers, then
+// scripts/test-fast.mjs drops what starts something or ran > 2 s and names it; `npm run test:slow` runs those.
+test("a local affected run: direct importers only, then fast ones; CI keeps smoke, neighbours and chains", async () => {
+	const src = readFileSync(script, "utf8");
+	assert.match(src, /affected\(changed, files, local \? \{ smoke: \[\], near: false, direct: true \} : \{ smoke: SMOKE \}\)/);
+	assert.match(src, /files = o\.slow \? \[\.\.\.p\.left\.keys\(\)\] : p\.fast/);
+	assert.equal(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts["test:slow"], "node scripts/test-run.mjs --affected --slow");
+	assert.equal(parseArgs(["--affected", "--slow"]).slow, true);
 });

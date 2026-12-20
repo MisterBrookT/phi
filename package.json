@@ -26,6 +26,7 @@
     "prepare": "git config core.hooksPath scripts/git-hooks || true",
     "test": "node scripts/test-run.mjs --affected",
     "test:page": "node scripts/test-run.mjs --page",
+    "test:slow": "node scripts/test-run.mjs --affected --slow",
     "test:cost": "node scripts/test-cost.mjs --check",
     "test:slowest": "node scripts/test-run.mjs --slowest",
     "typecheck": "tsc -p .",
