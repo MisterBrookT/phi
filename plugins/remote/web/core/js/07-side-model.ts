@@ -73,7 +73,7 @@ function sideGroupDrop(box,redraw){let from='';
   box.addEventListener('dragover',e=>{const h=from&&e.target.closest?.('[data-group]');box.querySelectorAll('.drop-in').forEach(x=>x!==h&&x.classList.remove('drop-in'));if(!h||h.dataset.group===from)return;e.preventDefault();h.classList.add('drop-in')});
   box.addEventListener('drop',e=>{const h=from&&e.target.closest?.('[data-group]');if(!h)return;e.preventDefault();e.stopImmediatePropagation();const session=from;from='';h.classList.remove('drop-in');
     if(h.dataset.group!==session)void sideSetParent(session,h.dataset.group).then(redraw)})}
-async function sideSetParent(session,parent){try{sideBoard=await api('/api/groups/parent',{method:'POST',body:JSON.stringify({session,parent})})}catch(e){(typeof composerStatus==='function'?composerStatus:console.warn)(String(e?.message||e))}}
+async function sideSetParent(session,parent){try{sideBoard=await api('/api/groups/parent',{method:'POST',body:JSON.stringify({session,parent,caller:'web'})})}catch(e){(typeof composerStatus==='function'?composerStatus:console.warn)(String(e?.message||e))}}
 /* brook 12-18 (Otty's Spaces): named sets of sessions from the board (sideBoard.spaces, hub groups.ts). A strip on top
    switches the list to one space (localStorage phiSpace, '' = all); + makes a space with the open session in it; a
    double-click renames one; a session's ⋯ menu moves it. An empty space says how to bring a session in. One copy for both pages
