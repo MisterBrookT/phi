@@ -2,7 +2,7 @@
 // brook 2026-12-12 (page plan step 3): "the Otty 'Glass Dark' style across the new page: colours, glass panels, sidebar, tab
 // strip, type. Style only; no behaviour change; the old page stays as is."
 // Rule: at 402, 1180 and 1920 on /v2/ in Glass Dark, every tab kind follows the look: the sidebar shows a web tab with the web
-// icon and a file tab with the file icon (Lucide globe and file, brook 12-13), a terminal tab with none; a chat or web page (an opaque page of its own) sits in a rounded glass pane on wide
+// icon and a file tab with the file icon (Lucide globe and file, brook 12-13), a terminal tab with none; a chat or web page (an opaque page of its own) sits flush in the floating card on wide
 // screens and flush on the phone; menus and the settings sheet are frosted glass panels; file previews use the theme's text
 // and accent colours. Writes ~/.phi/shots/style-<width>.png when PHI_SHOTS=1.
 import "../../helpers/hermetic.mjs";
@@ -46,17 +46,17 @@ for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		assert.match(await rowIcon(page, ids.web), /M2 12h20/, "web tab has Lucide's globe");
 		assert.match(await rowIcon(page, ids.file), /M14 2v5a1 1 0 0 0 1 1h5/, "file tab has Lucide's file");
 		assert.equal(await page.locator(`#rows .row[data-id="${ids.term}"] svg`).count(), 0, "a terminal row is its plain name");
-		// Chat: a rounded glass pane on wide screens, flush on the phone.
+		// Chat: flush inside the floating card (brook 12-20: the card is the rounded glass pane now).
 		await show(page, ids.chat);
 		const chat = await css(page, `.term.kind-chat[data-id="${ids.chat}"]`, ["border-top-left-radius", "top"]);
-		assert.equal(chat["border-top-left-radius"], wide ? "12px" : "0px");
-		// Web: the address is a rounded field; the page box is a glass pane on wide screens.
+		assert.equal(chat["border-top-left-radius"], "0px");
+		// Web: the address is a rounded field; the page box is flush inside the card.
 		await show(page, ids.web);
 		await page.waitForSelector(`.term.kind-web[data-id="${ids.web}"].on .web-box`);
 		const url = await css(page, `.term[data-id="${ids.web}"] .web-url`, ["border-top-left-radius", "background-color"]);
 		assert.equal(url["border-top-left-radius"], "8px");
 		assert.equal(url["background-color"], "rgba(255, 255, 255, 0.08)");
-		assert.equal((await css(page, `.term[data-id="${ids.web}"] .web-box`, ["border-top-left-radius"]))["border-top-left-radius"], wide ? "12px" : "0px");
+		assert.equal((await css(page, `.term[data-id="${ids.web}"] .web-box`, ["border-top-left-radius"]))["border-top-left-radius"], "0px");
 		// File: preview text and links in the theme's colours.
 		await show(page, ids.file);
 		await page.waitForSelector(`.term[data-id="${ids.file}"] .pv-doc a`, { timeout: 10000 });

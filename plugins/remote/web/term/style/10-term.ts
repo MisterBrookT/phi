@@ -4,6 +4,9 @@
 // desktop behind it on the web, so the tint is the measured colour), the side panels a veil over it, sidebar 187 px,
 // details 188 px, 13 px UI text, rows 36 px high and 38 px apart, title bar 32 px. The theme follows the device's light or
 // dark mode (data-theme, set by 01-core from prefers-color-scheme). The rules after the blocks read only these variables.
+// brook 12-20 (/v2/ readiness, item 3: "the terminal on a card floating over a glass background"): Glass Dark draws the
+// terminal in a rounded card with a shadow over a glass backdrop (the browser has no desktop to blur; the Mac app keeps the
+// real vibrancy), so chat and web panes inside the card are flush.
 // Step 3 of the page plan (brook 12-12): the same look on every tab kind and overlay. Glass Dark has no container card, so a
 // chat or web page (its own opaque page) sits in a rounded glass pane; menus, the settings sheet and the toast are frosted
 // panels; file previews and scrollbars take the theme's colours. Floating Card already draws the card, so its panes are flush.
@@ -11,16 +14,17 @@ export default String.raw`html:root[data-theme]{color-scheme:dark;
   --side-w:187px;--details-w:188px;--title-h:33px;--container-pad:8px;--details-pad:0 20px 8px 17px;--act-h:28px;--kv-h:16.5px;--proc-h:22px;--font-term:Monaco,"JetBrains Mono",Menlo,monospace;--ui-font:13px;--ui-font-sm:12px;--ui-header:12px;--row-h:36px;--row-gap:2px;--header-h:21px;
   --font-ui:-apple-system,BlinkMacSystemFont,"SF Pro",sans-serif;
   --window-surface:#2e3721;--glass-veil:rgba(37,40,50,0.365);--sidebar-background:var(--glass-veil);--details-background:var(--glass-veil);
-  --sidebar-border:none;--details-border:none;--bg:#2e3721;--card-margin:0;--card-radius:0;--card-shadow:none;--card-border:0 solid transparent;
+  --sidebar-border:none;--details-border:none;--bg:rgba(26,31,19,0.55);--card-margin:4px 8px 8px 8px;--card-radius:12px;--card-shadow:0 8px 28px rgba(0,0,0,0.35),0 1px 3px rgba(0,0,0,0.25);--card-border:1px solid rgba(255,255,255,0.10);
+  --glass-backdrop:radial-gradient(120% 90% at 15% 10%,#4a5a32 0%,transparent 60%),radial-gradient(90% 80% at 90% 95%,#22301a 0%,transparent 65%),linear-gradient(160deg,#3a4628,#262e1a);
   --text:#F7F8FF;--muted:#C9CEDB;--faint:#8E95A8;--accent:#b4d979;--on-accent:#252A35;--line:rgba(247,248,255,0.10);
   --titlebar-foreground:#DCE0EA;--panel-surface:#40434b;--panel-border:#6B7286;--token-shadow:0 22px 60px rgba(0,0,0,0.34);
   --tab-radius:8px;--tab-foreground:#C9CEDB;--tab-font-weight:400;--tab-hover-background:rgba(255,255,255,0.10);
   --tab-active-background:rgba(255,255,255,0.16);--tab-active-foreground:#FFFFFF;--tab-active-border:1px solid rgba(255,255,255,0.18);--tab-active-shadow:none;--tab-active-font-weight:500;
   --badge-error:#FF8A8A;--spin-track:rgba(201,206,219,0.30);--spin-head:#C9CEDB;
   --glass-panel:rgba(52,57,68,0.78);--glass-blur:saturate(160%) blur(24px);--glass-edge:1px solid rgba(255,255,255,0.12);--field-background:rgba(255,255,255,0.08);
-  --pane-inset:4px 8px 8px 0;--pane-radius:12px;--pane-border:1px solid rgba(255,255,255,0.10);--pane-shadow:0 1px 3px rgba(0,0,0,0.25);--web-sep:0 solid transparent;--scroll-thumb:rgba(255,255,255,0.18)}
+  --pane-inset:0;--pane-radius:0;--pane-border:0 solid transparent;--pane-shadow:none;--web-sep:0 solid transparent;--scroll-thumb:rgba(255,255,255,0.18)}
 html:root[data-theme$="light"],html:root[data-theme="floating-card"]{color-scheme:light;
-  --window-surface:#ECECEE;--glass-veil:transparent;--bg:#FFFFFF;--card-margin:4px 16px 16px 0;--card-radius:15px;--card-shadow:0 1.5px 6px rgba(0,0,0,0.18);--card-border:1px solid #e5e5e5;
+  --window-surface:#ECECEE;--glass-backdrop:none;--glass-veil:transparent;--bg:#FFFFFF;--card-margin:4px 16px 16px 0;--card-radius:15px;--card-shadow:0 1.5px 6px rgba(0,0,0,0.18);--card-border:1px solid #e5e5e5;
   --text:#18181B;--muted:#52525B;--faint:#A1A1AA;--accent:#000000;--on-accent:#FFFFFF;--line:#E5E5E5;
   --titlebar-foreground:#52525B;--panel-surface:#FAFAFA;--panel-border:#E5E5E5;--token-shadow:0 10px 30px rgba(0,0,0,0.12);
   --tab-radius:6px;--tab-foreground:#52525B;--tab-font-weight:400;--tab-hover-background:rgba(0,0,0,0.04);
@@ -29,7 +33,7 @@ html:root[data-theme$="light"],html:root[data-theme="floating-card"]{color-schem
   --glass-panel:rgba(255,255,255,0.82);--glass-edge:1px solid rgba(0,0,0,0.08);--field-background:rgba(0,0,0,0.04);
   --pane-inset:0;--pane-radius:0;--pane-border:0 solid transparent;--pane-shadow:none;--web-sep:1px solid var(--line);--scroll-thumb:rgba(0,0,0,0.20)}
 [hidden]{display:none!important}*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--window-surface);color:var(--text);font-family:var(--font-ui);font-size:var(--ui-font);line-height:1.3}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:var(--glass-backdrop,none),var(--window-surface);color:var(--text);font-family:var(--font-ui);font-size:var(--ui-font);line-height:1.3}
 button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
 .ic{flex:none;display:block}
 /* brook 12-13: the tab's name sits centred in the window's top bar, like Otty (otty-title-center.png); no second title row.

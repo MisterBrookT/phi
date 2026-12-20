@@ -55,7 +55,8 @@ for (const [name, viewport] of [["Mac 1747", { width: 1747, height: 891 }], ["iP
 		const g = await page.evaluate(() => { const r = s => document.querySelector(s).getBoundingClientRect(); return { title: r("#wtitle"), bar: r("#titlebar"), terms: r("#terms"), rows: document.querySelectorAll("#terms h1,#terms .tab-title").length }; });
 		assert.ok(Math.abs(g.title.left + g.title.width / 2 - (g.bar.left + g.bar.width / 2)) <= 1, "title centred in the bar");
 		assert.ok(g.title.top >= g.bar.top && g.title.bottom <= g.bar.bottom, "title inside the top bar");
-		assert.ok(Math.abs(g.terms.top - g.bar.bottom) <= 1, "terminal right under the bar");
+		// brook 12-20: wide, the terminal is a floating card 4 px under the bar; the phone keeps it flush.
+		assert.ok(Math.abs(g.terms.top - g.bar.bottom - (wide ? 4 : 0)) <= 1, "terminal right under the bar");
 		if (wide) assert.equal(g.bar.top, 0, "the bar is the window's top strip");
 		// Sidebar: Otty's By Project headers; the worker under its parent; plain names; a spinner only on the busy session.
 		if (!wide) await page.click("#btn-side");
