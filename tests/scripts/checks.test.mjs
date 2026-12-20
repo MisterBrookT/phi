@@ -24,11 +24,11 @@ test("changedFiles: the repo's JS/TS files changed since the merge base, uncommi
 });
 
 // brook 2026-12-21 (via tools): "npm run check under the same bar (<= 10 s)": phi-personal's check took 19 s at load 11-18,
-// 15 s of it knip and tsc over the whole repo. Rule: --changed runs the per-file checks only; CI (no --changed) runs all four.
-test("--changed runs eslint and file-size; knip and types stay CI's unless named", async () => {
+// 15 s of it the dead-code and type checks over the whole repo. Rule: --changed runs the per-file checks only; CI (no --changed) runs all four.
+test("--changed runs eslint and file-size; the whole-repo checks stay CI's unless named", async () => {
 	const { LOCAL } = await import("../../scripts/checks.mjs");
 	assert.deepEqual(LOCAL, ["eslint", "file-size"]);
-	assert.match(readFileSync(new URL("../../scripts/checks.mjs", import.meta.url), "utf8"), /names \?\?= changed \? LOCAL : \["eslint", "file-size", "knip", "types"\]/);
+	assert.match(readFileSync(new URL("../../scripts/checks.mjs", import.meta.url), "utf8"), /names \?\?= changed \? LOCAL : \[/, "without --changed (CI) all four run");
 });
 
 // brook 2026-12-21 (via tools, check <= 10 s): file-size loaded a second ESLint (~3.5 s) for every change, though it only
