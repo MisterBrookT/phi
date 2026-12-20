@@ -16,13 +16,15 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { failedChecks, recordOwner } from './build-alert.mjs';
+export { scanBuilds } from './build-alert.mjs';
 const phiHome = process.env.PHI_HOME ?? join(homedir(), ".phi");
 const sh = (cmd, args, opt = {}) => execFileSync(cmd, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"], ...opt }).trim();
 
 /** A PR's state from gh: {state: MERGED|CLOSED|OPEN, failed: names of failed required checks}. */
 export function prState(pr, repo, run = sh) {
 	const j = JSON.parse(run("gh", ["pr", "view", String(pr), ...(repo ? ["-R", repo] : []), "--json", "state,statusCheckRollup,url"]));
-	const failed = (j.statusCheckRollup ?? []).filter(c => ["FAILURE", "TIMED_OUT", "CANCELLED", "ERROR"].includes(c.conclusion ?? c.state)).map(c => c.name ?? c.context);
+	const failed = failedChecks(j).map(c => c.name ?? c.context);
 	return { state: j.state, failed, url: j.url };
 }
 
@@ -92,4 +94,7 @@ async function main(argv) {
 function done(v) { console.log(`[wait] ${v}`); return v === "timeout" ? 2 : 1; }
 function usage(m) { if (m) console.error(m); console.error("usage: wait.mjs pr <n|url>... [--repo o/r] [--then cmd] | wait.mjs live [<pr>...] [--repo o/r]"); return 2; }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) process.exit(await main(process.argv.slice(2)));
+if (import.meta.main) {
+	if (process.argv[2] === 'owner') recordOwner(process.argv[3]);
+	else process.exit(await main(process.argv.slice(2)));
+}
