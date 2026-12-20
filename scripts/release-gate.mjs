@@ -61,13 +61,27 @@ export function lastActivity(dir = join(process.env.PI_CODING_AGENT_DIR ?? join(
 
 /** Is any change from `liveSha` (exclusive) to `sha` urgent? Commit messages first (a squash merge carries the PR title
  *  and body), then the labels of the merged PRs (gh; a failed gh call is "not urgent"). */
-export function isUrgent({ repo, liveSha, sha, gh = args => execFileSync("gh", args, { cwd: repo, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] }) }) {
+export function isUrgent({ repo, liveSha, sha, ghRepo, gh = args => execFileSync("gh", args, { cwd: repo, encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] }) }) {
 	let log = "";
 	try { log = execFileSync("git", ["-C", repo, "log", "--format=%H%n%B", liveSha ? `${liveSha}..${sha}` : `-1`, ...(liveSha ? [] : [sha])], { encoding: "utf8", timeout: 20_000 }); } catch { return false; }
 	if (URGENT.test(log)) return true;
 	const shas = log.split("\n").filter(l => /^[0-9a-f]{40}$/.test(l)).slice(0, 20);
 	for (const c of shas) {
-		try { const prs = JSON.parse(gh(["pr", "list", "--state", "merged", "--search", c, "--json", "labels,title"]) || "[]"); if (prs.some(p => URGENT.test(p.title ?? "") || (p.labels ?? []).some(l => URGENT.test(l.name ?? "")))) return true; } catch {}
+		try { const prs = JSON.parse(gh(["pr", "list", "--state", "merged", "--search", c, "--json", "labels,title", ...(ghRepo ? ["-R", ghRepo] : [])]) || "[]"); if (prs.some(p => URGENT.test(p.title ?? "") || (p.labels ?? []).some(l => URGENT.test(l.name ?? "")))) return true; } catch {}
+	}
+	return false;
+}
+
+/** Is anything in the pending release urgent: the base repo's commits, or any package's (brook 12-20 via tools: an urgent
+ *  phi-personal PR never opened the gate, since only the base was asked). A release id is `<base>+<name>-<sha8>...`; a
+ *  package new since live (no live sha) counts by its newest commit. `ask` is isUrgent (tests pass their own). */
+export function isReleaseUrgent({ repo, liveId, baseSha, pkgs = [], ask = isUrgent }) {
+	const [liveBase, ...liveParts] = String(liveId ?? "").split("+");
+	if (ask({ repo, liveSha: liveBase, sha: baseSha })) return true;
+	for (const p of pkgs) {
+		const live = liveParts.find(x => x.startsWith(`${p.name}-`))?.slice(p.name.length + 1);
+		if (live && p.sha.startsWith(live)) continue;
+		if (ask({ repo: p.mirror, liveSha: live, sha: p.sha, ghRepo: p.ghRepo })) return true;
 	}
 	return false;
 }
