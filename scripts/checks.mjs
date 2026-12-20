@@ -9,7 +9,11 @@
 //   types      the repo's tsconfig.json (a package extends the base's), tests/types-baseline.json
 // Only the repo's own files count: a package's linked base folders (symlinks into .base or a release) are skipped.
 //   eslint-typed  eslint.typed.config.mjs (PR gate only, not in the default four)
-//   node scripts/checks.mjs [--dir <repo>] [eslint|eslint-typed|file-size|knip|types ...]   default: cwd, the four
+//   node scripts/checks.mjs [--dir <repo>] [--changed] [eslint|eslint-typed|file-size|knip|types ...]   default: cwd, the four
+// brook 2026-12-21 (dev-loop): `--changed` (a package's `npm run check` and pre-commit) scopes the per-file checks (eslint,
+// file-size) to the files changed vs the merge base with origin/main (uncommitted and untracked included); knip and types
+// read the whole repo, so they stay whole but reuse a cache in node_modules/.cache (knip --cache, tsc incremental). CI runs
+// without --changed and without a cache: the same verdict, from scratch.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -25,9 +29,17 @@ export function ownFiles(dir) {
 /** A package's file from the repo's node_modules (or the nearest one above it). */
 const bin = (dir, pkg, file) => { for (let d = resolve(dir); ; d = dirname(d)) { const f = join(d, "node_modules", pkg, file); if (existsSync(f)) return f; if (d === dirname(d)) throw new Error(`${pkg} not installed in ${dir}`); } };
 
-/** ESLint over the repo's own files with its config and suppressions. -> {ok, out}. */
-export function eslintCheck(dir) {
-	const r = spawnSync(process.execPath, [bin(dir, "eslint", "bin/eslint.js"), "--no-warn-ignored", "--cache", "--cache-location", "node_modules/.cache/eslint/", ...ownFiles(dir)], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+/** The repo's own JS/TS files changed vs the merge base with origin/main, uncommitted and untracked included. */
+export function changedFiles(dir) {
+	const git = a => execFileSync("git", a, { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 }).split("\n").filter(Boolean);
+	const base = git(["merge-base", "origin/main", "HEAD"])[0], own = new Set(ownFiles(dir));
+	return [...new Set([...git(["diff", "--name-only", base]), ...git(["ls-files", "--others", "--exclude-standard"])])].filter(f => own.has(f) || (/\.(ts|mjs|js)$/.test(f) && existsSync(join(dir, f))));
+}
+
+/** ESLint over the repo's own files (or `files`) with its config and suppressions. -> {ok, out}. */
+export function eslintCheck(dir, files = ownFiles(dir)) {
+	if (!files.length) return { ok: true, out: "" };
+	const r = spawnSync(process.execPath, [bin(dir, "eslint", "bin/eslint.js"), "--no-warn-ignored", "--cache", "--cache-location", "node_modules/.cache/eslint/", ...files], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
 	return { ok: r.status === 0, out: r.stdout + r.stderr };
 }
 
@@ -49,29 +61,37 @@ export function findings(report) {
 	return [...new Set(out)].sort();
 }
 
-/** knip findings of the repo (its knip.json). */
-export function knipFindings(dir) {
-	const r = spawnSync(process.execPath, [bin(dir, "knip", "bin/knip.js"), "--reporter", "json", "--no-progress"], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+/** knip findings of the repo (its knip.json); `cache` reuses node_modules/.cache/knip (local runs). */
+export function knipFindings(dir, { cache = false } = {}) {
+	const r = spawnSync(process.execPath, [bin(dir, "knip", "bin/knip.js"), "--reporter", "json", "--no-progress", ...(cache ? ["--cache", "--cache-location", "node_modules/.cache/knip"] : [])], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
 	if (!r.stdout.trim().startsWith("{")) throw new Error(`knip: ${r.stderr || r.stdout}`);
 	return findings(JSON.parse(r.stdout));
 }
 
 /** knip vs tests/knip-baseline.json -> {added, fixed}. */
-export function knipCheck(dir) {
-	const base = JSON.parse(readFileSync(join(dir, "tests/knip-baseline.json"), "utf8")).findings, now = knipFindings(dir);
+export function knipCheck(dir, opts) {
+	const base = JSON.parse(readFileSync(join(dir, "tests/knip-baseline.json"), "utf8")).findings, now = knipFindings(dir, opts);
 	return { added: now.filter(f => !base.includes(f)), fixed: base.filter(f => !now.includes(f)) };
 }
 
-/** tsc -p <dir>: strict errors and every `any` written (AnyKeyword nodes) in the repo's own files. */
-export function typeCounts(dir) {
+/** tsc -p <dir>: strict errors and every `any` written (AnyKeyword nodes) in the repo's own files. `incremental` keeps
+ *  tsc's build info in node_modules/.cache (local runs; ~19 s -> ~11 s on phi-personal). */
+export function typeCounts(dir, { incremental = false } = {}) {
 	dir = resolve(dir);
 	const ts = createRequire(join(dir, "package.json"))("typescript");
 	const real = p => { try { return realpathSync(p); } catch { return p; } };
 	const top = real(dir) + "/";
 	const own = f => { const r = real(f); return r.startsWith(top) && !r.slice(top.length).startsWith(".base/") && !r.includes("/node_modules/"); };
 	const parsed = ts.parseJsonConfigFileContent(ts.readConfigFile(join(dir, "tsconfig.json"), ts.sys.readFile).config, ts.sys, dir);
-	const program = ts.createProgram(parsed.fileNames, parsed.options);
-	const errors = ts.getPreEmitDiagnostics(program).filter(d => d.category === ts.DiagnosticCategory.Error && (!d.file || own(d.file.fileName)));
+	let program, diags;
+	if (incremental) {
+		const options = { ...parsed.options, incremental: true, noEmit: true, tsBuildInfoFile: join(dir, "node_modules/.cache/phi-types.tsbuildinfo") };
+		const b = ts.createIncrementalProgram({ rootNames: parsed.fileNames, options, host: ts.createIncrementalCompilerHost(options) });
+		program = b.getProgram();
+		diags = [...b.getConfigFileParsingDiagnostics(), ...b.getOptionsDiagnostics(), ...b.getSyntacticDiagnostics(), ...b.getGlobalDiagnostics(), ...b.getSemanticDiagnostics()];
+		b.emit(); // noEmit: writes only the build info
+	} else { program = ts.createProgram(parsed.fileNames, parsed.options); diags = ts.getPreEmitDiagnostics(program); }
+	const errors = diags.filter(d => d.category === ts.DiagnosticCategory.Error && (!d.file || own(d.file.fileName)));
 	let anys = 0;
 	for (const sf of program.getSourceFiles()) {
 		if (sf.isDeclarationFile || !own(sf.fileName)) continue;
@@ -83,33 +103,39 @@ export function typeCounts(dir) {
 }
 
 /** typeCounts vs tests/types-baseline.json -> problem lines (more, or fewer without lowering the baseline). */
-export function typesCheck(dir) {
-	const b = JSON.parse(readFileSync(join(dir, "tests/types-baseline.json"), "utf8")), now = typeCounts(dir), bad = [];
+export function typesCheck(dir, opts) {
+	const b = JSON.parse(readFileSync(join(dir, "tests/types-baseline.json"), "utf8")), now = typeCounts(dir, opts), bad = [];
 	if (now.errors > b.errors) bad.push(`tsc --strict: ${now.errors} errors, baseline ${b.errors}:\n${now.list.join("\n")}`);
 	if (now.anys > b.anys) bad.push(`${now.anys} explicit any, baseline ${b.anys}: type the new code instead`);
 	if (!bad.length && (now.errors < b.errors || now.anys < b.anys)) bad.push(`fewer now (${now.errors} errors, ${now.anys} any): lower tests/types-baseline.json to them`);
 	return bad;
 }
 
-/** Run the named checks on dir. -> list of failures (empty = ok). */
-export async function runChecks(dir, names = ["eslint", "file-size", "knip", "types"]) {
-	const bad = [];
+/** One check -> its failure lines. `files` = the changed files (local) or undefined (all); `cache` = local caches. */
+const CHECKS = {
+	"eslint": (dir, files) => { const r = eslintCheck(dir, files); return r.ok ? [] : [`eslint:\n${r.out.trim()}`]; },
+	"eslint-typed": dir => { const r = eslintTypedCheck(dir); return r.ok ? [] : [`eslint-typed:\n${r.out.trim()}`]; },
+	"file-size": async (dir, files) => { if (files && !files.length) return []; const { check } = await import("./file-size.mjs"); return (await check(files, dir)).map(x => `file-size: ${x}`); },
+	"knip": (dir, _f, cache) => { const { added, fixed } = knipCheck(dir, cache); return [...added.length ? [`knip: new dead code (remove it, or add a real entry point to knip.json):\n${added.join("\n")}`] : [], ...fixed.length ? [`knip: fixed, delete from tests/knip-baseline.json:\n${fixed.join("\n")}`] : []]; },
+	"types": (dir, _f, cache) => typesCheck(dir, cache).map(x => `types: ${x}`),
+};
+
+/** Run the named checks on dir. `changed` = local mode (see the head). -> list of failures (empty = ok). */
+export async function runChecks(dir, names = ["eslint", "file-size", "knip", "types"], { changed = false } = {}) {
+	const bad = [], files = changed ? changedFiles(dir) : undefined, cache = { cache: changed, incremental: changed };
 	for (const n of names) {
-		if (n === "eslint") { const r = eslintCheck(dir); if (!r.ok) bad.push(`eslint:\n${r.out.trim()}`); }
-		else if (n === "eslint-typed") { const r = eslintTypedCheck(dir); if (!r.ok) bad.push(`eslint-typed:\n${r.out.trim()}`); }
-		else if (n === "file-size") { const { check } = await import("./file-size.mjs"); bad.push(...(await check(undefined, dir)).map(x => `file-size: ${x}`)); }
-		else if (n === "knip") { const { added, fixed } = knipCheck(dir); if (added.length) bad.push(`knip: new dead code (remove it, or add a real entry point to knip.json):\n${added.join("\n")}`); if (fixed.length) bad.push(`knip: fixed, delete from tests/knip-baseline.json:\n${fixed.join("\n")}`); }
-		else if (n === "types") bad.push(...typesCheck(dir).map(x => `types: ${x}`));
-		else throw new Error(`unknown check ${n}`);
+		if (!CHECKS[n]) throw new Error(`unknown check ${n}`);
+		bad.push(...await CHECKS[n](dir, files, cache));
 	}
 	return bad;
 }
 
 if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
 	const a = process.argv.slice(2), di = a.indexOf("--dir");
-	const dir = resolve(di >= 0 ? a.splice(di, 2)[1] : process.cwd());
-	const bad = await runChecks(dir, a.length ? a : undefined);
+	const dir = resolve(di >= 0 ? a.splice(di, 2)[1] : process.cwd()), ci = a.indexOf("--changed");
+	if (ci >= 0) a.splice(ci, 1);
+	const t0 = Date.now(), bad = await runChecks(dir, a.length ? a : undefined, { changed: ci >= 0 });
 	for (const b of bad) console.error(b);
-	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir}`);
+	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir} (${((Date.now() - t0) / 1000).toFixed(1)} s${ci >= 0 ? ", changed files" : ""})`);
 	process.exit(bad.length ? 1 : 0);
 }

@@ -4,7 +4,7 @@ Behavior is defined by tests/: each rule is a comment on its test. Rules a check
 
 ## Working
 
-- Run `npm run check` before a commit.
+- While working: `node --test <file>`; once before the PR: `npm test` (the files the branch can affect). The full suite is CI's and the nightly's; never run an unfiltered suite on the Mac.
 - docs/ = current state only; history goes in CHANGELOG.md. Data rule: `docs/data-model.md`.
 - Personal plugins (4u, accounts, providers, chat, computer, health, history, time, ...) live in the private repo `MisterBrookT/phi-personal`; a test of their behaviour belongs there. Open PRs with `pr` in each repo.
 - Diagnostics never open the inspector (SIGUSR1, --inspect) on a live user pi: start your own pi in tmux to profile.

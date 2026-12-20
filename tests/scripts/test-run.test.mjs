@@ -24,11 +24,6 @@ test("a positional or unknown argument is refused with a hint, never runs everyt
 	assert.match(r.stderr, /did you mean --tier commit\?/);
 });
 
-test("npm test runs the commit tier", () => {
-	const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
-	assert.equal(pkg.scripts.test, "node scripts/test-run.mjs --tier commit");
-});
-
 test("a hanging file fails with its name after the per-file timeout, and every file is timed", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "tr-")), log = join(dir, "t.jsonl");
 	writeFileSync(join(dir, "hang.test.mjs"), "import test from 'node:test'; test('hang', () => new Promise(() => setInterval(() => {}, 1000)));");
@@ -365,4 +360,22 @@ test("fails-on-base: an old @passes-on-base line does not exempt a new change", 
 	const diff = ["M\ttests/old.test.mjs", "M\ttests/new.test.mjs"];
 	const changed = { "tests/old.test.mjs": ["test('new', () => 1);"], "tests/new.test.mjs": ["// @passes-on-base stale from #120", "test('new', () => 1);"] };
 	assert.deepEqual(testsToCheck(diff, src, f => changed[f]), ["tests/old.test.mjs"]);
+});
+
+// brook 2026-12-21 (dev-loop): "local tests + checks under 10% of a worker's session time": workers ran unfiltered suites
+// on the Mac (6-11 min, 35-45% of runs). Rule: `npm test` = `--affected` = the commit + pr files the branch can affect,
+// allowed on the Mac, browser files left to CI; an unfiltered --tier pr stays refused there.
+test("npm test is the affected pr tier, allowed on the Mac; unfiltered --tier pr is not", async () => {
+	const { refused } = await import("../../scripts/test-run.mjs");
+	assert.equal(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts.test, "node scripts/test-run.mjs --affected");
+	const o = parseArgs(["--affected"]);
+	assert.equal(o.tier, "pr", "--affected alone picks the pr tier");
+	assert.equal(refused(o, { env: {}, platform: "darwin" }), false);
+	assert.equal(refused(parseArgs(["--tier", "pr"]), { env: {}, platform: "darwin" }), true);
+	assert.equal(refused(parseArgs(["--tier", "nightly", "--affected"]), { env: {}, platform: "darwin" }), true, "nightly stays nightly-only");
+	const { usesBrowser } = await import("../../scripts/test-run.mjs");
+	const env = { ...process.env }; delete env.CI; delete env.NODE_TEST_CONTEXT;
+	const listed = spawnSync(process.execPath, [script, "--affected", "--list"], { encoding: "utf8", env }).stdout.split("\n").filter(f => f.startsWith("tests/"));
+	assert.ok(listed.length, "the branch affects something (the smoke set at least)");
+	assert.deepEqual(listed.filter(usesBrowser), [], "a local affected run leaves browser files to CI");
 });

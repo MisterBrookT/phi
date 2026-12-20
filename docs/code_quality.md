@@ -42,7 +42,8 @@ The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live 
 | `node --test tests/<file>.test.mjs` | While developing |
 | `npm run check` | The pre-commit hook: ESLint on the changed files, the commit files nearest the change, `--base-check` |
 | `node scripts/test-run.mjs --area <x>` | One area's commit + pr files |
-| `npm test` | Every commit-tier test (`--tier commit`) |
+| `node scripts/test-run.mjs --tier commit` | Every commit-tier test |
+| `npm test` | Once before the PR: the commit + pr files this branch can affect (`--affected` vs the merge base; no browser files, `npm run test:page` runs those); the whole tier only when a foundation changed |
 | `npm run ratchet` | Full suite with coverage; nightly launchd job only |
 
 ## Runs
