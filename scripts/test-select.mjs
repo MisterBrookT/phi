@@ -76,7 +76,8 @@ export const mirrorDir = p => /^plugins\//.test(p) ? `tests/${dirname(p.slice("p
 
 
 /** Tests reached backwards through the import graph from a changed source file. */
-function reached(p, rev, add) {
+function reached(p, rev, add, direct) {
+	if (direct) { for (const i of rev.get(p) ?? []) if (TEST.test(i)) add(i, `imports ${p}`); return; }
 	const seen = new Set([p]), queue = [p];
 	while (queue.length) for (const i of rev.get(queue.shift()) ?? []) if (!seen.has(i)) { seen.add(i); queue.push(i); if (TEST.test(i)) add(i, `imports ${p}`); }
 }
@@ -92,9 +93,10 @@ function nextTo(p, tests, add) {
 }
 
 /** -> {all, files, why: Map(test -> reason)}. `tests` = the candidate test files (a tier); `changed` = paths changed vs the base. */
-/** `near: false` (local runs) skips the folder rule: a test there that depends on the file is reached through imports or
- *  by naming it; the rest (39 of 68 files for one plugins/core file, brook 2026-12-21) stays CI's. */
-export function affected(changed, tests, { root = here, smoke = SMOKE, rev, near = true } = {}) {
+/** Local runs (brook 2026-12-21, "fast unit tests for the changed files only") pass `near: false` (no folder rule: 39 of
+ *  68 files for one plugins/core file) and `direct: true` (only tests that import or name a changed file themselves, not
+ *  through a chain); CI keeps both. */
+export function affected(changed, tests, { root = here, smoke = SMOKE, rev, near = true, direct = false } = {}) {
 	const found = changed.find(p => FOUNDATIONS.test(p));
 	if (found) return { all: true, files: [...tests], why: new Map(tests.map(t => [t, `foundation ${found} changed`])) };
 	const why = new Map(), add = (t, r) => { if (tests.includes(t) && !why.has(t)) why.set(t, r); };
@@ -102,7 +104,7 @@ export function affected(changed, tests, { root = here, smoke = SMOKE, rev, near
 	const own = changed.filter(p => TEST.test(p)), src = changed.filter(p => !TEST.test(p));
 	for (const p of own) add(p, "changed");
 	rev ??= importers(root);
-	for (const p of src) reached(p, rev, add);
+	for (const p of src) reached(p, rev, add, direct);
 	naming(src.filter(p => !CODE.test(p) && !/\.(md|json)$/.test(p)), tests, root, why, add);
 	if (near) for (const p of src) nextTo(p, tests, add);
 	return { all: false, files: tests.filter(t => why.has(t)), why };
