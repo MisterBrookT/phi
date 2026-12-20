@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-21
 
+- Relay deploy only for page changes from a package (dev-loop 12-21): any phi-personal change counted as a page change and redeployed the Cloudflare relay (~100 s; 6 of the last 6 releases, a phi-anthropic stream fix too). `release.mjs` now diffs the package in its mirror and counts only page inputs and the files its plugins' `web.ts`/`web/` load (`packagePageChanges`); of phi-personal's last 20 commits one changed the page. Test: `tests/scripts/release.test.mjs`.
 - One way to wait (dev-loop 12-21; sessions polled `gh pr view` and release.log with `sleep 60-570`): `scripts/wait.mjs pr <n>... [--repo o/r] [--then cmd]` and `wait.mjs live [<pr>...]`, started as a background job, end when the PRs merge or ~/.phi/live holds main's release id, and at once with the reason on a closed PR, a red check or a NOT released line. Replaces the one-off after-pr.sh and release-*.sh. Test: `tests/scripts/wait.test.mjs`.
 
 - An idle Pi ends its own Antigravity process (phi-perf 12-20). pi-agy-acp keeps `antigravity acp` and its `--worker` (~150-230 MB) up 30 min after the last turn (hard-coded TTL, a package that is not ours); `plugins/core/agy-idle.ts` ends this Pi's agy process once no turn ran for 5 min. pi-agy-acp treats it as an idle crash: the next agy turn starts a fresh process (checked live: replies before and after the stop). Test: `tests/core/agy-idle.test.mjs`.

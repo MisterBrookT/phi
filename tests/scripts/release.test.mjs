@@ -248,3 +248,24 @@ test("the watch after a flip runs the new release's script", async t => {
 	writeFileSync(join(b, "scripts/release-watch.mjs"), "");
 	assert.equal(watcherFor(b, a), join(b, "scripts/release-watch.mjs"));
 });
+
+// brook 2026-12-21 (dev-loop): every phi-personal change redeployed the relay (~100 s each; a phi-anthropic stream fix
+// too). Rule: a package change redeploys only when a changed file is a page input or one the page loads (a plugin's web.ts,
+// web/ and what they import); an unreadable diff or a new package counts as a change.
+test("packagePageChanges: only a package's page files count", async t => {
+	const { packagePageChanges } = await import("../../scripts/release.mjs");
+	const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
+	const { tmpdir } = await import("node:os");
+	const { join } = await import("node:path");
+	const dir = mkdtempSync(join(tmpdir(), "rel-pkg-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+	mkdirSync(join(dir, "personal/plugins/foryou"), { recursive: true });
+	writeFileSync(join(dir, "personal/plugins/foryou/web.ts"), 'import { strip } from "./strip.ts";\n'); writeFileSync(join(dir, "personal/plugins/foryou/strip.ts"), "");
+	writeFileSync(join(dir, "personal/plugins/foryou/index.ts"), "");
+	const inputs = /^plugins\/remote\/web\//;
+	const diff = files => () => files;
+	assert.deepEqual(packagePageChanges("personal-aaaa", "personal-bbbb", dir, inputs, { diff: diff(["plugins/phi-anthropic/stream.ts", "tests/x.test.mjs"]) }), []);
+	assert.deepEqual(packagePageChanges("personal-aaaa", "personal-bbbb", dir, inputs, { diff: diff(["plugins/foryou/strip.ts", "plugins/foryou/index.ts"]) }), ["personal/plugins/foryou/strip.ts"], "web.ts imports strip.ts; index.ts is the Pi side");
+	assert.deepEqual(packagePageChanges("personal-aaaa", "personal-aaaa", dir, inputs, { diff: () => { throw Error("not asked"); } }), []);
+	assert.deepEqual(packagePageChanges("personal-aaaa", "personal-bbbb", dir, inputs, { diff: () => { throw Error("no mirror"); } }), ["personal/(diff unknown)"]);
+	assert.deepEqual(packagePageChanges("", "personal-bbbb", dir, inputs, { diff: diff([]) }), ["personal/(diff unknown)"], "a new package");
+});

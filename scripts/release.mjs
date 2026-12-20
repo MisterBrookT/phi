@@ -14,7 +14,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, dirname, join, relative } from "node:path";
+import { basename, dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // PHI_RELEASE_REPO: set by the re-exec below, so a runner copy still fetches and builds from the checkout's git.
@@ -79,6 +79,38 @@ export async function transportDeploys(dir = repo, config) {
   return enabledDeploys(config);
 }
 
+/** A package's files the phone page loads: its plugins' web.ts and web/ files and what they import, within the package. */
+function pageFiles(root) {
+  const seen = new Set(), queue = [];
+  const plugins = existsSync(join(root, "plugins")) ? readdirSync(join(root, "plugins"), { withFileTypes: true }).filter(e => e.isDirectory() && !e.isSymbolicLink()).map(e => e.name) : [];
+  for (const p of plugins) {
+    if (existsSync(join(root, "plugins", p, "web.ts"))) queue.push(`plugins/${p}/web.ts`);
+    if (existsSync(join(root, "plugins", p, "web"))) for (const f of readdirSync(join(root, "plugins", p, "web"), { recursive: true })) queue.push(`plugins/${p}/web/${f}`);
+  }
+  while (queue.length) {
+    const f = queue.shift(); if (seen.has(f)) continue; seen.add(f);
+    let text = ""; try { text = readFileSync(join(root, f), "utf8"); } catch { continue; }
+    for (const m of text.matchAll(/(?:from\s*|import\s*\(\s*)["'](\.[^"']+)["']/g)) { const t = normalize(join(dirname(f), m[1])); if (!t.startsWith("..") && !seen.has(t)) queue.push(t); }
+  }
+  return seen;
+}
+/** brook 2026-12-21 (dev-loop): every phi-personal change redeployed the relay (~100 s), a phi-anthropic fix too. A package
+ *  change counts only when one of its changed files is a page input (`inputs`) or a file the page loads (pageFiles in the
+ *  candidate `dir`). Parts are `<name>-<sha>` joined by "+"; the diff comes from the
+ *  package's mirror (~/.phi/packages/<name>.git); a diff that cannot be read counts as a change. -> page paths, else []. */
+export function packagePageChanges(oldPart, newPart, dir, inputs, { diff = (name, a, b) => execFileSync("git", ["-C", join(phiHome, "packages", `${name}.git`), "diff", "--name-only", a, b], { encoding: "utf8" }).split("\n").filter(Boolean) } = {}) {
+  const parse = part => Object.fromEntries(String(part).split("+").filter(Boolean).map(x => { const i = x.lastIndexOf("-"); return [x.slice(0, i), x.slice(i + 1)]; }));
+  const was = parse(oldPart), now = parse(newPart), out = [];
+  for (const [name, sha] of Object.entries(now)) {
+    if (was[name] === sha) continue;
+    let files; try { files = was[name] ? diff(name, was[name], sha) : undefined; } catch {}
+    if (!files) { out.push(`${name}/(diff unknown)`); continue; }
+    const page = pageFiles(join(dir, name));
+    out.push(...files.filter(f => inputs.test(f) || page.has(f)).map(f => `${name}/${f}`));
+  }
+  return out;
+}
+
 async function followDeploys(sha, dir, prevSha, kv) {
   for (const d of await transportDeploys(dir)) await followDeploy(d, sha, dir, prevSha, kv);
 }
@@ -91,7 +123,7 @@ async function followDeploy({ name, inputs, script, kv }, sha, dir, prevSha, { k
   // (its web pieces are on the page too) counts as a change.
   const baseOf = id => String(id).split("+")[0], pkgPart = id => String(id).split("+").slice(1).join("+");
   try { changed = execFileSync("git", ["-C", repo, "diff", "--name-only", deployed ? `${baseOf(deployed)}..${baseOf(sha)}` : `${prevSha || baseOf(sha) + "~1"}..${baseOf(sha)}`], { encoding: "utf8" }); } catch { changed = deployed ? "" : "unknown"; }
-  if (deployed && pkgPart(deployed) !== pkgPart(sha)) changed += "\nplugins/remote/web/(a released package changed)";
+  if (deployed && pkgPart(deployed) !== pkgPart(sha)) changed += packagePageChanges(pkgPart(deployed), pkgPart(sha), dir, inputs).map(f => `\nplugins/remote/web/(package ${f})`).join("");
   const failed = kvGet(`${kv}-deploy-failed`, "", phiHome);
   const skip = deploySkip({ sha, deployed, failed, changed: !deployed || changed.split("\n").some(f => inputs.test(f)) });
   if (skip) { if (skip.startsWith("no change")) kvSet(`${kv}-deployed`, sha, phiHome); return; }
