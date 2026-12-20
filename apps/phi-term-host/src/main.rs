@@ -102,6 +102,19 @@ struct Opts {
     ring: usize,
 }
 
+/// Primary Device Attributes queries (ESC [ c, ESC [ 0 c) in a chunk: how many, and the chunk without them.
+/// brook 12-20: fish asks at start and warns after 2 s without an answer. A tab's shell starts before a page
+/// attaches, so the host answers every one itself (as tmux does for its clients) and passes none on: a page never
+/// answers twice, nor answers a replayed old one into the shell as typed text.
+const DA1_REPLY: &str = "\x1b[?62;22c";
+fn strip_da1(d: &str) -> (usize, String) {
+    let n = d.matches("\x1b[c").count() + d.matches("\x1b[0c").count();
+    if n == 0 {
+        return (0, d.to_string());
+    }
+    (n, d.replace("\x1b[0c", "").replace("\x1b[c", ""))
+}
+
 /// OSC 0/1/2 titles in a chunk (pi sets "π - name - cwd"): the last one.
 fn osc_title(d: &str) -> Option<String> {
     let mut last = None;
@@ -213,6 +226,15 @@ fn create_tab(
             }
             let mut h = h2.lock().unwrap();
             let Some(t) = h.tabs.get_mut(&id2) else { break };
+            let (asked, kept) = strip_da1(&d);
+            if asked > 0 {
+                let _ = t.writer.write_all(DA1_REPLY.repeat(asked).as_bytes());
+                let _ = t.writer.flush();
+            }
+            let d = kept;
+            if d.is_empty() {
+                continue;
+            }
             let len = u16len(&d);
             t.size += len;
             t.total += len;
@@ -225,8 +247,7 @@ fn create_tab(
                 let gone = t.chunks.pop_front().unwrap();
                 t.size -= u16len(&gone);
             }
-            t.clients
-                .retain(|_, c| c.send(Out::Text(d.clone())).is_ok());
+            t.clients.retain(|_, c| c.send(Out::Text(d.clone())).is_ok());
         }
     });
     // Exit: close the tab's sockets with 4000 "exit" and drop the tab.
@@ -1027,6 +1048,11 @@ mod tests {
         );
         assert_eq!(osc_title("\x1b]7;file://x\x07"), None);
         assert_eq!(u16len("aπ😀"), 4);
+    }
+    #[test]
+    fn da1_queries_are_found_and_dropped() {
+        assert_eq!(strip_da1("a\x1b[cb\x1b[0c"), (2, "ab".into()));
+        assert_eq!(strip_da1("\x1b[?62;22c\x1b[>c"), (0, "\x1b[?62;22c\x1b[>c".into()));
     }
     #[test]
     fn query_and_paths() {
