@@ -384,14 +384,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // built here so a crate that does not build fails the release, never a user's first terminal tab.
   log("terminal host: build or reuse the binary");
   const host = spawnSync(process.execPath, ["-e", "import('./plugins/remote/hub/term-bin.ts').then(m => m.termHostBinary()).then(b => console.log(b))"], { cwd: dir, stdio: "inherit", timeout: 600_000 });
-  if (host.status !== 0) { kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha}: the terminal host did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
+  const refuse = why => {
+    kvSet("release-failed", sha, phiHome);
+    kvSet("release-refusal", { sha, why, at: Date.now() }, phiHome);
+  };
+  if (host.status !== 0) { refuse("terminal host build failed"); log(`NOT released: ${sha}: the terminal host did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
   // brook 2026-12-21 (reload-cache): compile the candidate's extensions into jiti's cache now, so neither the checks
   // nor a session reloading onto it after the flip pays it (234 of 584 modules per release; scripts/jiti-warm.mjs).
   if (existsSync(join(dir, "scripts/jiti-warm.mjs"))) { const w = spawnSync("nice", ["-n", "10", process.execPath, join(dir, "scripts/jiti-warm.mjs"), dir], { encoding: "utf8", timeout: 180_000 }); log((w.stdout || w.stderr || `jiti warm: exit ${w.status}`).trim().split("\n").pop()); }
   log(`checking the whole chain in ${sha} (hub -> session -> prompt answered -> phone page)`);
   // PHI_PACKAGES: the candidate's packages are the ones checked (their extensions load, their parts are found), not the Mac's settings.
-  const check = spawnSync(process.execPath, [join(dir, "scripts/release-check.mjs")], { cwd: dir, stdio: "inherit", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: pkgs.map(p => join(dir, p.name)).join(":") } });
-  if (check.status !== 0) { kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha} failed its check; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
+  const check = spawnSync(process.execPath, [join(dir, "scripts/release-check.mjs")], { cwd: dir, encoding: "utf8", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: pkgs.map(p => join(dir, p.name)).join(":") } });
+  process.stdout.write(check.stdout ?? ""); process.stderr.write(check.stderr ?? "");
+  if (check.status !== 0) { refuse(`release check: ${/\[release-check\] FAIL[: ]+(.+)/.exec(`${check.stdout}\n${check.stderr}`)?.[1] ?? check.error?.message ?? `exit ${check.status}`}`); log(`NOT released: ${sha} failed its check; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
   // brook 12-12: a release must never break running sessions. A pi on the live release with a background job reloads in
   // place onto the candidate (scripts/upgrade-check.mjs); a lost extension or no PUT after it keeps the candidate out.
   if (cur && existsSync(join(dir, "scripts/upgrade-check.mjs"))) {
@@ -407,7 +412,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       kvSet("release-upgrade-broken", { sha, why, at: Date.now() }, phiHome);
     } else if (up.status !== 0) {
       const why = /FAIL: (.*)/.exec(up.stderr ?? "")?.[1] ?? (up.error ? String(up.error.message) : `exit ${up.status}`);
-      kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha} failed its upgrade check (${why}); live stays ${basename(cur)}`);
+      refuse(`upgrade check: ${why}`); log(`NOT released: ${sha} failed its upgrade check (${why}); live stays ${basename(cur)}`);
       dropFailed(dir); process.exit(1);
     } else kvDel("release-upgrade-broken", phiHome);
   }
@@ -417,6 +422,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const before = process.env.PHI_RELEASE_HOME ? null : await sessionsSnapshot().catch(e => { log(`watch: no session snapshot (${e.message}); not watching`); return null; });
   if (cur) flip(prevLink, cur);
   flip(live, dir);
+  kvDel("release-refusal", phiHome);
   kvSet("release-flipped-at", Date.now(), phiHome);
   if (!process.env.PHI_RELEASE_HOME) {
     for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
