@@ -4,7 +4,7 @@
 // - awake: keep the Mac from idle sleep while on (a caffeinate the hub owns). Default off.
 // - autoAwake (brook 12-18, Otty's prevent-sleep): hold the same caffeinate only while any session is working; release when none is.
 // - notify: which agent events push to the phone (Otty's per-event toggles): working (a turn starts), done (a turn ends), ask (a question).
-import { quietly } from "../../core/stale.ts";
+import { quietly } from "../../core/stale.ts"; import { singleInterval } from "../../core/single-timer.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import { kvGet, kvSet } from "../../core/phidb.ts";
 import { join } from "node:path";
@@ -46,7 +46,7 @@ export const macControlsHub = (opts: { file?: string; caffeinate?: Caffeinate; f
 	const apply = (c: MacControls) => { const want = c.awake || (c.autoAwake && working()); if (want && !held) held = start(); else if (!want && held) { held.kill(); held = undefined; } return c; };
 	apply(readControls(file));
 	// /awake and /cover in any Pi write the db directly, and sessions start and stop working: follow both within 2 s.
-	const follow = setInterval(quietly(() => apply(readControls(file))), opts.followMs ?? 2000); follow.unref?.();
+	const follow = singleInterval(`mac-controls:${file}`, () => apply(readControls(file)), opts.followMs ?? 2000);
 	return {
 		route(method, path, body) {
 			if (path !== "/api/mac") return undefined;
