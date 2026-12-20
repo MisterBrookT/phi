@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base off macOS only: `footprint` is macOS, so CI (Linux) skips it; on the Mac it fails on base (5.3, 6.8, 7.2 MB)
 // phi-perf 12-20 (tools: "report the footprint with brook's real tabs"): the live check left the Rust terminal host at
 // 15-16 MB with no tab open, as system malloc kept a closed tab's ring and socket buffers. Rule: closing a tab gives its
 // memory back; after three rounds of a 3 MB tab opened and closed, the host's footprint is back under 5 MB (macOS
