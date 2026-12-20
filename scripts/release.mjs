@@ -230,6 +230,8 @@ function npmCi(dir) {
 }
 
 /** brook 12-03: launchd jobs that run from ~/.phi/live; a release going live restarts them (nightly and release run from the checkout). */
+/** The upgrade check's own budget is 90 s (scripts/upgrade-check.mjs); this kill is the backstop. A passing check takes ~15 s. */
+export const UPGRADE_CHECK_MS = 120_000;
 export const LIVE_SERVICES = ["dev.brook.phi-proactive"];
 export function restartLive() {
   const uid = process.getuid?.();
@@ -315,7 +317,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   try { const list = await releasePackages(); pkgRepos = Object.fromEntries(list.map(p => [p.name, p.repo])); pkgs = packageShas(list); } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
   const sha = releaseId(baseSha, pkgs);
   const cur = target(live);
-  const { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
+  const { kvGet, kvSet, kvDel } = await import("../plugins/core/phidb.ts");
   const failed = kvGet("release-failed", "", phiHome);
   const skip = shouldSkip({ sha, live: cur ? basename(cur) : "", failed, follow, held: kvGet("release-held", "", phiHome) });
   if (skip) {
@@ -353,19 +355,20 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // place onto the candidate (scripts/upgrade-check.mjs); a lost extension or no PUT after it keeps the candidate out.
   if (cur && existsSync(join(dir, "scripts/upgrade-check.mjs"))) {
     log(`upgrade check: a session on ${basename(cur)} with a job running reloads in place onto ${sha}`);
-    const up = spawnSync(process.execPath, [join(dir, "scripts/upgrade-check.mjs"), "--from", cur, "--to", dir], { cwd: dir, encoding: "utf8", timeout: 150_000 });
+    const up = spawnSync(process.execPath, [join(dir, "scripts/upgrade-check.mjs"), "--from", cur, "--to", dir], { cwd: dir, encoding: "utf8", timeout: UPGRADE_CHECK_MS });
     process.stdout.write(up.stdout ?? ""); process.stderr.write(up.stderr ?? "");
-    // Exit 3 = the check itself broke (pi never got its tool call): say so, alert once, and do not hold the release on it.
+    // Exit 3 = the check itself broke (pi never got its tool call): not a verdict on the candidate, so it goes live on the
+    // whole-chain check. brook 2026-12-21 (dev-loop): the 4u add was refused (4u takes only brook's asks) and 51 broken
+    // checks went unseen; kv release-upgrade-broken is read by the health runner's `release` check, which alerts phi.
     if (up.status === 3) {
       const why = /BROKEN: (.*)/.exec(up.stderr ?? "")?.[1] ?? "exit 3";
       log(`upgrade check broken (${why}); not a verdict on ${sha}, releasing on the whole-chain check alone`);
-      const { addFourU } = await import("./release-watch.mjs");
-      try { addFourU({ phiHome, key: "upgrade-check-broken", text: `Phi upgrade check is broken (${why}); ${sha} released without it` }); } catch (e) { log(`4u item not added: ${e.message}`); }
+      kvSet("release-upgrade-broken", { sha, why, at: Date.now() }, phiHome);
     } else if (up.status !== 0) {
       const why = /FAIL: (.*)/.exec(up.stderr ?? "")?.[1] ?? (up.error ? String(up.error.message) : `exit ${up.status}`);
       kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha} failed its upgrade check (${why}); live stays ${basename(cur)}`);
       dropFailed(dir); process.exit(1);
-    }
+    } else kvDel("release-upgrade-broken", phiHome);
   }
   writeFileSync(join(dir, ".release-ok"), new Date().toISOString());
   // The sessions reporting just before the flip: the watch after it (scripts/release-watch.mjs) compares against them.

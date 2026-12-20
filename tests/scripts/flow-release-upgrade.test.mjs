@@ -60,9 +60,13 @@ test("the check passes under a proxy env from a release-runner copy; a check tha
 	assert.deepEqual(await runnerCheck({ from, to, log: () => {} }), { ok: true, broke: [] });
 	const noTool = join(home, "releases/no-bg"); mkdirSync(noTool, { recursive: true });
 	writeFileSync(join(noTool, "package.json"), JSON.stringify({ name: "fixture-no-bg", type: "module", pi: { extensions: [join(repo, "plugins/remote/index.ts")] } }));
-	const r = await runnerCheck({ from: noTool, to: noTool, budgetMs: 15_000, log: () => {} });
+	// brook 2026-12-21 (dev-loop): phi-personal's foryou hid the job tool in every session and the check waited out its whole
+	// budget on each release (~145 s, "timed out: the job tool call"). Rule: a prompt that reaches the model without a
+	// job tool ends the check at once, saying so.
+	const t0 = Date.now(), r = await runnerCheck({ from: noTool, to: noTool, budgetMs: 60_000, log: () => {} });
 	assert.equal(r.ok, false);
-	assert.match(r.broken ?? "", /fake model never got the job-tool request/);
+	assert.match(r.broken ?? "", /pi offered the model no job tool/);
+	assert.ok(Date.now() - t0 < 30_000, `took ${Date.now() - t0} ms, want the check to stop at the prompt`);
 });
 
 // brook 2026-12-14: 11 pi processes but 9 sessions registered. One was the scratch pi of an upgrade check killed at its
