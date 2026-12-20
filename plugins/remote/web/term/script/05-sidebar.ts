@@ -19,7 +19,7 @@ function sideRender(){
     if(t.session)d.dataset.session=t.session.id;if(r.head){d.dataset.group=r.group;d.classList.add('head')}
     /* brook 12-19 (hub-stability): a session the hub marks stale (its Pi alive but quiet) keeps its place and its children, dim. */
     if(t.session&&sideBoard?.sessions?.some(x=>x.id===t.session.id&&x.stale)){d.classList.add('stale');d.style.opacity='.5';d.title=d.title||'Not responding: its Pi is still running'}
-    d.title=t.outside?'Running outside this page: open it here':'';
+    d.title=t.outside?'Running outside this page: open it here':tabTitle(t,ui);
     const part={icon:()=>KIND_ICONS[t.kind]?'<span class="kind-ic">'+svg(KIND_ICONS[t.kind],14)+'</span>':'',name:()=>'<span class="title">'+esc(tabTitle(t,ui))+'</span>',
       busy:()=>t.running?'<span class="badge spin" title="Running"></span>':attention?'<span class="badge dot" title="Finished"></span>':''};
     d.innerHTML=(r.children?'<span class="twisty'+(r.collapsed?' collapsed':'')+'">'+svg('chevron-right',10)+'</span>':'')+r.parts.map(p=>part[p.k]?part[p.k]():sidePartHtml(p)).join('');
