@@ -1,5 +1,5 @@
-// brook 12-10: "candidate Pi session starts failure diagnostics (stack + relevant URL with secrets redacted) and retry
-// once before refusing, ensure cleanup". A failed start logs its stack and URL with secrets hidden, then is retried once.
+// @area tools @speed pr
+// A failed start logs its stack and URL with secrets hidden, then is retried once.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { describeError, redact, startWithRetry } from "../scripts/release-check.mjs";

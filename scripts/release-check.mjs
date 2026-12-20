@@ -44,7 +44,7 @@ const BUDGET_MS = 60_000, t0 = Date.now(), broke = [];
 const log = m => console.log(`[release-check] ${m}`);
 const kill = setTimeout(() => { console.error(`[release-check] FAIL: over ${BUDGET_MS / 1000} s`); process.exit(1); }, BUDGET_MS);
 const until = async (cond, ms, what) => { const end = Date.now() + ms; for (;;) { const v = await cond(); if (v) return v; if (Date.now() > end) throw Error(`timed out: ${what}`); await new Promise(r => setTimeout(r, 100)); } };
-const step = async (name, fn) => { try { const v = await fn(); log(`ok   ${name}`); return v; } catch (e) { broke.push(`${name}: ${e.message}`); log(`FAIL ${name}: ${e.message}`); } };
+const step = async (name, fn) => { try { const v = await fn(); log(`ok   ${name}`); return v; } catch (e) { const why = redact(e.message); broke.push(`${name}: ${why}`); log(`FAIL ${name}: ${why}`); } };
 
 // Scratch state for the hub; the Pi session gets its own scratch home from the recorder.
 const scratch = mkdtempSync(join(tmpdir(), "phi-release-"));
