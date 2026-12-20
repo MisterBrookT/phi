@@ -195,7 +195,13 @@ export function relinkParents(known: Record<string, Seen>, live: HubLiveSession[
 		const to = recent(o, now) ? successor(old, o, known, live, seen) : undefined;
 		if (!to || taken.has(to.id)) continue;
 		taken.add(to.id);
-		if (Object.hasOwn(out, old)) { out[to.id] ??= out[old]; delete out[old]; }
+		if (Object.hasOwn(out, old)) {
+			// The replacement id may have been registered once before the old copy was
+			// relinked. The old id's stored parent is authoritative; keeping the stale
+			// destination value loses the parent after reload.
+			out[to.id] = out[old];
+			delete out[old];
+		}
 		for (const [k, v] of Object.entries(out)) if (v === old) out[k] = to.id;
 		seen[old] = { ...o, movedTo: to.id };
 		moved.push([old, to.id]);

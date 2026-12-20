@@ -148,6 +148,10 @@ test("a session back under a new id (same pid, or same name and cwd) keeps its l
 	// A second reload chains: tools-1 -> tools-2 -> tools-3.
 	r = relinkParents(r.known, after.map(x => x.id === "tools-2" ? s("tools-3", { name: "tools", pid: 40806, role: "meta" }) : x), r.parents, t + 20000);
 	assert.equal(currentId(r.known, "tools-1"), "tools-3"); assert.equal(r.parents.hub, "tools-3");
+	// A re-register can carry a wrong snapshot parent before relink runs. The
+	// persisted parent map must still win over that stale value.
+	r = relinkParents(r.known, [s("tools-4", { name: "tools", pid: 40806, role: "meta" })], { ...r.parents, "tools-4": "wrong" }, t + 25_000);
+	assert.equal(r.parents["tools-4"], "life", "reload relink restores the persisted parent instead of keeping the stale destination");
 	// No pid: the same name and cwd, the old id gone.
 	let n = relinkParents({}, [s("ml-1", { name: "ml" }), s("x")], { x: "ml-1" }, t);
 	n = relinkParents(n.known, [s("ml-2", { name: "ml" }), s("x")], n.parents, t + 1000);
