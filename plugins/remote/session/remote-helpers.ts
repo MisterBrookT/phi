@@ -1,5 +1,5 @@
 // Reads running pi-subagents async runs for one parent session, so the phone can show live helpers.
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { openSync, readdirSync, readFileSync, readSync, closeSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -66,12 +66,27 @@ export function runningHelpers(sessionFile: string | undefined, dir = subagentRu
 /** brook 11-25 (workspace inspector): one helper as the phone inspector lists it, from the Mac's own subagent rows
  * (core/subagent-line.ts, the rows the Mac widget draws), plus where pi-subagents keeps its transcript
  * (plugins/subagents/backend shared/artifacts.ts: <session dir>/subagent-artifacts/<runId>_<agent>_transcript.jsonl). */
-export interface InspectorHelper { id: string; agent: string; task: string; line: string; running: boolean; state?: string; startedAt?: number; endedAt?: number; transcript?: string }
+export interface InspectorHelper { id: string; agent: string; task: string; line: string; running: boolean; state?: string; startedAt?: number; endedAt?: number; transcript?: string; session?: string }
+/** brook 12-20 (/v2/ sidebar: two workers both read "phi-personal"): the pi session id a helper run is, from the first
+ * line of its session file (<parent session file minus .jsonl>/<runId>/run-0/session.jsonl, pi-subagents' layout), so the
+ * sidebar can show the helper's task as that session's name. Cached per run; undefined when the file is not there yet. */
+const runSessions = new Map<string, string>();
+export function helperSession(sessionFile: string, runId: string): string | undefined {
+  const key = sessionFile + "\0" + runId;
+  if (runSessions.has(key)) return runSessions.get(key);
+  try {
+    const fd = openSync(join(sessionFile.replace(/\.jsonl$/, ""), runId, "run-0", "session.jsonl"), "r"), buf = Buffer.alloc(600);
+    try { const n = readSync(fd, buf, 0, 600, 0), head = JSON.parse(buf.subarray(0, n).toString("utf8").split("\n")[0]);
+      if (typeof head?.id === "string" && head.id) { runSessions.set(key, head.id.slice(0, 100)); if (runSessions.size > 200) runSessions.delete(runSessions.keys().next().value!); return head.id.slice(0, 100); } } finally { closeSync(fd); }
+  } catch {}
+  return undefined;
+}
 export function inspectorHelpers(rows: readonly { runId?: string; agent: string; task: string; line?: string; running?: boolean; state?: string; startedAt?: number; endedAt?: number }[], sessionFile: string | undefined): InspectorHelper[] {
   const dir = sessionFile ? join(dirname(sessionFile), "subagent-artifacts") : undefined;
   return rows.filter(r => r.runId).map(r => ({
     id: String(r.runId), agent: r.agent, task: r.task, line: r.line || [r.agent, r.task].filter(Boolean).join("  "), running: r.running !== false,
     ...(r.state ? { state: r.state } : {}), ...(r.startedAt ? { startedAt: r.startedAt } : {}), ...(r.endedAt && r.running === false ? { endedAt: r.endedAt } : {}),
     ...(dir ? { transcript: join(dir, `${r.runId}_${r.agent.replace(/[^\w.-]/g, "_")}_transcript.jsonl`) } : {}),
+    ...(() => { const s = sessionFile && helperSession(sessionFile, String(r.runId)); return s ? { session: s } : {}; })(),
   }));
 }

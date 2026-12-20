@@ -19,6 +19,9 @@
 // (brook's drag included) wins over the item's own.
 export default String.raw`
 let sideBoard=null;const sideConfigs=new Map();
+/* brook 12-20 (two worker rows both read "phi-personal"): a session brook did not name, with a task label on the board
+   (board.labels, hub groups.ts: its helper task), shows the label; a named session keeps its name. Both pages. */
+function sideName(id,name,named,board=sideBoard){const l=!named&&id?board?.labels?.[id]:'';return l||name||''}
 /* A plugin registers a config: sideConfigAdd({id, label, default?, pages?: ['v1','v2'], board?: true, levels, nest, parts, sort?, filter?}). */
 function sideConfigAdd(c){sideConfigs.set(c.id,c)}
 /* The plugin config for this page: the one picked by id, else (nothing picked) the one marked default. null = the page's own. */

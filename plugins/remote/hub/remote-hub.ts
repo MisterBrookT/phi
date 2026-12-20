@@ -289,7 +289,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const ctx: HubContext = {
     publish: (event, data) => publish(event, data),
     notify: message => { if (push) notifyPhones(message); },
-    liveSessions: () => [...sessions.values()].map(({ id, name, cwd, busy, pid, parent, waiting, question, todos, role, run, stale }) => ({ id, name, cwd, busy, ...(Number.isInteger(pid) && pid! > 0 ? { pid } : {}), parent, waiting, todos, asks: question?.question, role, run, ...(stale ? { stale } : {}) })),
+    liveSessions: () => [...sessions.values()].map(({ id, name, named, cwd, busy, pid, parent, waiting, question, todos, role, run, stale, helpers }) => ({ id, name, named, cwd, busy, helpers: helpers?.map(h => ({ session: h.session, task: h.task })), ...(Number.isInteger(pid) && pid! > 0 ? { pid } : {}), parent, waiting, todos, asks: question?.question, role, run, ...(stale ? { stale } : {}) })),
     queue: (sid, text) => {
       const live = sessions.get(sid);
       if (!live) return false;

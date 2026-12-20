@@ -14,6 +14,8 @@ import test from "node:test";
 import { buildBoard, currentId, foldRun, groupsHub, groupsRelayAllowed, relinkParents } from "../../../plugins/remote/hub/groups.ts";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { sessionRole } from "../../../plugins/core/session-parent.ts";
+import { inspectorHelpers } from "../../../plugins/remote/session/remote-helpers.ts";
+import { cleanHelpers } from "../../../plugins/remote/hub/workspace-routes.ts";
 
 const build = { start: "research", states: { research: { agent: "researcher", next: "work" }, work: { fanout: { agent: "worker", over: "tasks" }, next: "review" },
 	review: { agent: "reviewer", choose: [{ if: "ok", go: "done" }, { else: "work", only: "redo", maxRounds: 3 }] }, done: { end: "done" } } };
@@ -132,10 +134,10 @@ test("GET /api/groups, the `groups` event, POST /api/groups/parent (kept across 
 test("a session back under a new id (same pid, or same name and cwd) keeps its links", () => {
 	const s = (id, x = {}) => ({ id, name: x.name ?? id, cwd: x.cwd ?? "/w", busy: false, ...x });
 	const t = 1_000_000;
-	let r = relinkParents({}, [s("tools-1", { name: "tools", pid: 40806 }), s("phi", { parent: "tools-1" }), s("hub"), s("life", { role: "meta" })], { hub: "tools-1", "tools-1": "life" }, t);
+	let r = relinkParents({}, [s("tools-1", { name: "tools", pid: 40806, role: "meta" }), s("phi", { parent: "tools-1" }), s("hub"), s("life", { role: "meta" })], { hub: "tools-1", "tools-1": "life" }, t);
 	assert.deepEqual(r.moved, [], "first sight: nothing to move");
 	// /reload: tools comes back as tools-2 in the same process; phi's snapshot still names tools-1 (its PI_SESSION_ID).
-	const after = [s("tools-2", { name: "tools", pid: 40806 }), s("phi", { parent: "tools-1" }), s("hub"), s("life", { role: "meta" })];
+	const after = [s("tools-2", { name: "tools", pid: 40806, role: "meta" }), s("phi", { parent: "tools-1" }), s("hub"), s("life", { role: "meta" })];
 	r = relinkParents(r.known, after, r.parents, t + 5000);
 	assert.deepEqual(r.moved, [["tools-1", "tools-2"]]);
 	assert.deepEqual(r.parents, { hub: "tools-2", "tools-2": "life" }, "brook's links move to the new id");
@@ -144,7 +146,7 @@ test("a session back under a new id (same pid, or same name and cwd) keeps its l
 	assert.deepEqual(b.groups.find(g => g.id === "tools-2")?.members.sort(), ["hub", "phi"], "phi (snapshot) and hub (brook) are under tools again");
 	assert.deepEqual(relinkParents(r.known, after, r.parents, t + 9000).moved, [], "moved once");
 	// A second reload chains: tools-1 -> tools-2 -> tools-3.
-	r = relinkParents(r.known, after.map(x => x.id === "tools-2" ? s("tools-3", { name: "tools", pid: 40806 }) : x), r.parents, t + 20000);
+	r = relinkParents(r.known, after.map(x => x.id === "tools-2" ? s("tools-3", { name: "tools", pid: 40806, role: "meta" }) : x), r.parents, t + 20000);
 	assert.equal(currentId(r.known, "tools-1"), "tools-3"); assert.equal(r.parents.hub, "tools-3");
 	// No pid: the same name and cwd, the old id gone.
 	let n = relinkParents({}, [s("ml-1", { name: "ml" }), s("x")], { x: "ml-1" }, t);
@@ -176,4 +178,47 @@ test("the hub moves the links when a session re-registers under a new id in the 
 	assert.equal(b.sessions.find(s => s.id === "phi").parent, "tools-2");
 	const { kvGet } = await import("../../../plugins/core/phidb.ts");
 	assert.equal(kvGet("session-parents", {}, home).hub, "tools-2", "brook's link is rewritten in phi.db");
+});
+
+// brook 12-20 (/v2/ readiness item 5): "under phi-personal-2 two rows both read "phi-personal": those are its subagent
+// workers (sessions whose name defaults to their cwd basename). Show the worker's task name instead."
+// Rule: a parent's snapshot links each helper run to the pi session it runs as; the board carries labels {session id: task};
+// a row brook did not name shows its label, a named session keeps its name (both pages: core/js/07-side-model.ts sideName).
+const side = (await import("../../../plugins/remote/web/core/js/07-side-model.ts")).default;
+const model = (await import("../../../plugins/remote/web/term/script/02-model.ts")).default;
+const page = new Function("esc", "api", "lucideSvg", `${side}\n${model}\nreturn { sideName, tabTitle, set: b => { sideBoard = b; } };`)(s => String(s), async () => ({}), () => "");
+
+test("two workers in the same folder with different tasks show two different names", () => {
+	const d = mkdtempSync(join(tmpdir(), "phi-wn-")), parentFile = join(d, "2026-12-20_P.jsonl");
+	for (const [run, id] of [["r1", "W1"], ["r2", "W2"]]) { mkdirSync(join(d, "2026-12-20_P", run, "run-0"), { recursive: true }); writeFileSync(join(d, "2026-12-20_P", run, "run-0", "session.jsonl"), JSON.stringify({ type: "session", id, cwd: "/w/phi-personal" }) + "\n"); }
+	const helpers = cleanHelpers(inspectorHelpers([{ runId: "r1", agent: "worker", task: "fix agy idle timer" }, { runId: "r2", agent: "worker", task: "account chain" }, { runId: "r3", agent: "worker", task: "not started" }], parentFile));
+	assert.deepEqual(helpers.map(h => h.session), ["W1", "W2", undefined]);
+	const live = [
+		{ id: "P", name: "phi-personal-2", named: true, cwd: "/w/phi-personal", busy: false, helpers },
+		{ id: "W1", name: "phi-personal", named: false, cwd: "/w/phi-personal", busy: true, parent: "P" },
+		{ id: "W2", name: "phi-personal", named: false, cwd: "/w/phi-personal", busy: true, parent: "P" },
+		{ id: "N", name: "mine", named: true, cwd: "/w/x", busy: false },
+	];
+	live[0].helpers.push({ session: "N", task: "should not rename a named session" });
+	const board = buildBoard(live, [], {});
+	assert.deepEqual(board.labels, { W1: "fix agy idle timer", W2: "account chain" });
+	page.set(board);
+	// v1 (hub /api/sessions rows: name + named)
+	assert.deepEqual(live.map(s => page.sideName(s.id, s.name, s.named)), ["phi-personal-2", "fix agy idle timer", "account chain", "mine"]);
+	// v2 (state-log rows: an unnamed worker's name is null, the folder is the fallback)
+	const row = (id, name) => ({ id, outside: true, folder: "phi-personal", program: "pi", session: { id, name } });
+	assert.deepEqual([row("W1", null), row("W2", null), row("X", null), row("N", "mine")].map(t => page.tabTitle(t, {})), ["fix agy idle timer", "account chain", "phi-personal", "mine"]);
+});
+
+// brook 12-21 (phi-personal-2: "phi-perf leads" drawn as its own group; a dead session drawn as a phantom lead):
+// Rule: only a desk or meta lead makes a group; a plain session's children are counted as its `workers`; a parent that is
+// not live is dropped.
+test("board: only desk and meta leads group; a plain lead counts workers; a dead parent is dropped", () => {
+	const s = (id, role, parent) => ({ id, name: id, cwd: "/w", busy: false, ...(role ? { role } : {}), ...(parent ? { parent } : {}) });
+	const b = buildBoard([s("D", "desk"), s("M", "meta", "D"), s("P", undefined, "M"), s("W1", undefined, "P"), s("W2", undefined, "P"), s("X", undefined, "dead-id")], [], {});
+	assert.deepEqual(b.groups, [{ id: "D", members: ["M"] }, { id: "M", members: ["P"] }]);
+	const by = Object.fromEntries(b.sessions.map(x => [x.id, x]));
+	assert.equal(by.P.workers, 2);
+	assert.equal(by.X.parent, undefined);
+	assert.ok(!JSON.stringify(b).includes("dead-id"));
 });

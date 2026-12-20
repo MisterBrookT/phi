@@ -5,7 +5,7 @@ export default String.raw`
    OSC title, else, for an unnamed pi session outside the page, its folder (Otty: title, else folder), else the program, else the folder). */
 const cleanOsc=s=>s?s.replace(/^π\s*-\s*/,'').split(' - ')[0].trim():'';
 function tabTitle(t,ui){const n=ui.names?.[t.id];if(n?.mode==='name'&&n.text)return n.text;
-  const auto=t.session?.name||(t.program&&cleanOsc(t.osc))||(t.outside&&t.folder)||t.program||t.folder||(t.outside?'pi '+String(t.id).slice(0,8):'tab '+t.id);
+  const auto=(t.session&&sideName(t.session.id,t.session.name,!!t.session.name&&t.session.named!==false))||(t.program&&cleanOsc(t.osc))||(t.outside&&t.folder)||t.program||t.folder||(t.outside?'pi '+String(t.id).slice(0,8):'tab '+t.id);
   return n?.mode==='prefix'&&n.text?n.text+': '+auto:auto}
 function tabOrder(list,ui){list=[...list];
   if(ui.sort==='manual'&&ui.order){const at=new Map(ui.order.map((id,i)=>[id,i]));return list.sort((a,b)=>(at.get(a.id)??1e9)-(at.get(b.id)??1e9)||a.created-b.created)}
