@@ -7,9 +7,10 @@
 // `build: review 2/3`; POST /api/groups/parent sets a parent that wins over the snapshot's, survives a hub restart, never loops.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { buildBoard, currentId, foldRun, groupsHub, groupsRelayAllowed, relinkParents } from "../../../plugins/remote/hub/groups.ts";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
@@ -55,7 +56,20 @@ test("a run log as phi-personal's store writes it: owner from the `run` line, su
 	assert.equal(r.label, "build: review 2/3", "hub lines do not move the state");
 });
 
-// User request: redo repo-sidebar with real git roots and desk > area > repo shape. 2026-12-21
+test("repo metadata resolves subfolders and worktrees to one real root, while no-git leads stay ungrouped", () => {
+	const root = mkdtempSync(join(tmpdir(), "groups-repo-")), repo = join(root, "repo"), subfolder = join(repo, "brook", "yibao"), worktree = join(root, "worktree"), nongit = join(root, "plain");
+	mkdirSync(subfolder, { recursive: true }); mkdirSync(nongit, { recursive: true });
+	execFileSync("git", ["init", "-q", repo]); execFileSync("git", ["-C", repo, "config", "user.email", "test@example.com"]); execFileSync("git", ["-C", repo, "config", "user.name", "Test"]);
+	writeFileSync(join(repo, "README"), "repo"); execFileSync("git", ["-C", repo, "add", "."]); execFileSync("git", ["-C", repo, "commit", "-qm", "init"]); execFileSync("git", ["-C", repo, "worktree", "add", "-q", worktree]);
+	const b = buildBoard([
+		{ id: "lead", name: "lead", cwd: nongit, busy: false, role: "meta" },
+		{ id: "sub", name: "sub", cwd: subfolder, busy: false, parent: "lead" },
+		{ id: "wt", name: "wt", cwd: worktree, busy: false, parent: "lead" },
+	], [], {}), by = Object.fromEntries(b.sessions.map(s => [s.id, s])), expected = realpathSync(repo);
+	assert.equal(by.sub.repo, expected); assert.equal(by.wt.repo, expected); assert.equal(by.sub.area, basename(dirname(expected)));
+	assert.equal(by.lead.repo, undefined); assert.equal(by.lead.area, undefined);
+});
+
 // brook 12-14: the session role `orchestrator` is now `meta` (an area session leading its long-lived sessions).
 test("groups: a meta session and its sessions; subagents stay out; needs-you lists questions, asks and failures", () => {
 	const live = [

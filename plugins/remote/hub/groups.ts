@@ -120,11 +120,16 @@ function gitRepo(cwd: string): string | undefined {
 	} catch { return undefined; }
 }
 
-function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string): BoardSession {
+function boardSessionFields(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string) {
 	const set = Object.hasOwn(parents, s.id) ? parents[s.id] : undefined;
 	const named = str(s.parent, 100), parent = set === undefined ? named && idOf(named) : set || undefined;
 	const run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160), repo = gitRepo(s.cwd), area = repo && basename(dirname(repo));
-	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(repo ? { repo } : {}), ...(area ? { area } : {}), ...(role ? { role } : {}), ...(parent && parent !== s.id ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
+	return { run, role, asks, repo, area, parent: parent && parent !== s.id ? parent : undefined };
+}
+
+function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string): BoardSession {
+	const { run, role, asks, repo, area, parent } = boardSessionFields(s, parents, idOf);
+	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(repo ? { repo } : {}), ...(area ? { area } : {}), ...(role ? { role } : {}), ...(parent ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
 		...(asks ? { asks } : {}), ...(run ? { run } : {}), ...((s as { stale?: boolean }).stale ? { stale: true as const } : {}) };
 }
 
