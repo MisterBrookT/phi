@@ -5,6 +5,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 ## 2026-12-21
 
 - An idle Pi ends its own Antigravity process (phi-perf 12-20). pi-agy-acp keeps `antigravity acp` and its `--worker` (~150-230 MB) up 30 min after the last turn (hard-coded TTL, a package that is not ours); `plugins/core/agy-idle.ts` ends this Pi's agy process once no turn ran for 5 min. pi-agy-acp treats it as an idle crash: the next agy turn starts a fresh process (checked live: replies before and after the stop). Test: `tests/core/agy-idle.test.mjs`.
+- Release upgrade check fails fast (dev-loop 12-21): the last releases each spent ~145 s on "timed out: the job tool call" and shipped anyway. Cause: phi-personal's foryou plugin removed `job` from the active tools before every turn (a leftover from when `job` was a line-session tool), so the fake model never saw a job tool. `scripts/upgrade-check.mjs` now stops the moment the prompt reaches the model without a job tool ("pi offered the model no job tool", the tools it had), and `release.mjs` records a broken check in kv `release-upgrade-broken` (cleared by a passing check) for the health runner's `release` check, instead of a 4u add that the 4u intake refuses. Kill backstop 150 -> 120 s. Test: `tests/scripts/flow-release-upgrade.test.mjs`.
 
 ## 2026-12-21
 

@@ -26,12 +26,15 @@ async function fakeServers(servers) {
 		res.writeHead(200, { "content-type": "application/json" }); res.end(req.url.startsWith("/api/sessions") ? "[]" : '{"ok":true}');
 	}); });
 	// Answer by request content, not order: other model calls (titles, summaries) may come first and must not eat the tool call.
-	const served = { requests: 0, toolCall: false };
+	const served = { requests: 0, toolCall: false, noJobTool: undefined };
 	const model = createServer((req, res) => { served.requests++; let body = ""; req.on("data", d => { body += d; }); req.on("end", () => {
 		let msgs = [], tools = [];
 		try { ({ messages: msgs = [], tools = [] } = JSON.parse(body)); } catch {}
-		const last = msgs.at(-1), wantsJob = last?.role === "user" && JSON.stringify(last.content).includes("start a long background job")
-			&& tools.some(t => t.function?.name === "job");
+		const last = msgs.at(-1), asked = last?.role === "user" && JSON.stringify(last.content).includes("start a long background job");
+		const wantsJob = asked && tools.some(t => t.function?.name === "job");
+		// brook 2026-12-21 (dev-loop): the prompt came without a job tool (phi-personal's foryou hid it in every session), and
+		// the check waited out its budget on every release. Note it so the wait below ends at once, naming the cause.
+		if (asked && !wantsJob) served.noJobTool = tools.map(t => t.function?.name).filter(Boolean);
 		res.writeHead(200, { "content-type": "text/event-stream" });
 		const chunk = (delta, finish_reason = null) => res.write(`data: ${JSON.stringify({ id: "up", object: "chat.completion.chunk", created: 0, model: "m", choices: [{ index: 0, delta, finish_reason }] })}\n\n`);
 		if (wantsJob) { served.toolCall = true; chunk({ role: "assistant", tool_calls: [{ index: 0, id: "call_bg", type: "function", function: { name: "job", arguments: JSON.stringify({ action: "start", command: "sleep 600" }) } }] }); chunk({}, "tool_calls"); }
@@ -73,6 +76,7 @@ export default function (pi) {
 	return { launcher, events };
 }
 const q = s => `'${String(s).replace(/'/g, `'\\''`)}'`;
+const NO_JOB_TOOL = "pi offered the model no job tool";
 
 /** Tools of an extension that loaded before the reload and not after it (#270). A tool is lost only when no tool comes
  *  from its source file after the reload, and that file is still in the candidate: a file gone was removed on purpose
@@ -97,6 +101,7 @@ function report({ tmux, scratch, served, broke, log }) {
 	try { const err = readFileSync(join(scratch, "pi.err"), "utf8").trim(); if (err) log(`pi.err tail:\n    ${err.slice(-1500).split("\n").join("\n    ")}`); } catch {}
 	log(`scratch kept: ${scratch}`);
 	if (!served || served.toolCall || !broke.some(b => b.startsWith("a background job runs"))) return undefined;
+	if (served.noJobTool) return `${NO_JOB_TOOL}: a session on the live release has no job tool active (see which plugin removes it from the active tools)`;
 	return served.requests ? "the fake model never got the job-tool request" : "pi never reached the fake model";
 }
 
@@ -157,7 +162,7 @@ export async function upgradeCheck({ from, to, budgetMs = 90_000, log = m => con
 		const job = before && await step("a background job runs", async () => {
 			await new Promise(r => setTimeout(r, 500)); // the editor takes keys once the first frame is up
 			await send("start a long background job");
-			const e = await until(() => events().find(e => e.ev === "tool" && e.name === "job"), "the job tool call");
+			const e = await until(() => { if (served.noJobTool) throw Error(`${NO_JOB_TOOL} (it had: ${served.noJobTool.join(", ")})`); return events().find(e => e.ev === "tool" && e.name === "job"); }, "the job tool call");
 			if (e.error) throw Error("the job tool failed");
 			await until(() => events().some(e => e.ev === "idle"), "the turn to end");
 		});
