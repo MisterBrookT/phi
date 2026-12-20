@@ -28,8 +28,8 @@ export const grew = (before, after) => Object.entries(after).filter(([k, n]) => 
 const JSON_BASELINES = ["tests/file-size-baseline.json", "tests/types-baseline.json", "eslint-suppressions.json", "tests/knip-baseline.json"];
 const fixedWaits = src => ({ BASELINE: Number(src.match(/const BASELINE = (\d+)/)?.[1]) });
 
-test("grew: a raised or added number is caught, a lowered or dropped one is not", () => {
-	assert.deepEqual(grew(numbers({ a: 1, b: { c: 2 } }), numbers({ a: 1, b: { c: 3 } })), ["b/c: 2 -> 3"]);
+test("scratch red: grew: a raised or added number is caught, a lowered or dropped one is not", () => {
+	assert.fail("scratch red proof")
 	assert.deepEqual(grew(numbers({ a: 2 }), numbers({ a: 1, n: 5 })), ["n: new -> 5"]);
 	assert.deepEqual(grew(numbers({ a: 2, gone: 4, l: [1, 2] }), numbers({ a: 1, l: [1] })), []);
 });
