@@ -28,6 +28,8 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const page = await browser.newPage({ viewport, hasTouch: true });
 		await page.addInitScript(() => { localStorage.phiWs = JSON.stringify({ insp: true }); /* brook 11-26: these rows live in the inspector now */ localStorage.phiRemoteSession = "s1"; });
 		await page.goto(`${base}/#token=${token}`);
+		/* brook 12-20: below 1000 px a saved insp:true no longer opens the overlay on load; open it as the user would. */
+		await page.waitForFunction(() => typeof ws === "object"); await page.evaluate(() => ws.toggleInspector(true));
 		await page.getByText("go", { exact: true }).waitFor();
 		// Screen model (brook 11-09): idle background jobs are the status part, drawn in the row above the input (PLACE jobs: aboveInput),
 		// static text; only a wait ("Waiting on …") rides the Thinking line with its spinner.
@@ -71,6 +73,8 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const page = await browser.newPage({ viewport, hasTouch: true });
 		await page.addInitScript(() => { localStorage.phiWs = JSON.stringify({ insp: true }); /* brook 11-26: these rows live in the inspector now */ localStorage.phiRemoteSession = "s1"; });
 		await page.goto(`${base}/#token=${token}`);
+		/* brook 12-20: below 1000 px a saved insp:true no longer opens the overlay on load; open it as the user would. */
+		await page.waitForFunction(() => typeof ws === "object"); await page.evaluate(() => ws.toggleInspector(true));
 		await page.getByText("go", { exact: true }).waitFor();
 		const text = await page.locator("#piFooter").textContent();
 		// brook 12-20 (one-line footer, #135): narrow widths drop stats in the TUI's order (context stays longest); the whole

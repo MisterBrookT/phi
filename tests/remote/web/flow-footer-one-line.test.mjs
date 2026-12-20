@@ -42,7 +42,7 @@ test("piFooterLine: an older Mac without path falls back to the session folder",
 	assert.equal(piFooterLine({ right: "m" }, "/Users/b/x", 80).path, "~/x");
 });
 
-const layouts = [["iPhone", 402, /☾.*gemini-4-neon high/], /* 820: the side panes leave the composer ~250px */ ["iPad portrait", 820, /^☾ gemini-4-neon high$/], ["iPad landscape", 1180, /phi-personal.*16\.0%\/400k.*☾.*gemini-4-neon high/], ["Mac", 1920, /pp-footer-one-line.*CH 88\.2%.*☾.*\(phi-google\) gemini-4-neon high/]];
+const layouts = [["iPhone", 402, /☾.*gemini-4-neon high/], /* 820 (brook 12-20: the inspector is an overlay below 1000 px, only the sidebar is a column): the composer is ~580px, so folder, context, moon, model */ ["iPad portrait", 820, /^…\S*phi-personal 16\.0%\/400k ☾ gemini-4-neon high$/], ["iPad landscape", 1180, /phi-personal.*16\.0%\/400k.*☾.*gemini-4-neon high/], ["Mac", 1920, /pp-footer-one-line.*CH 88\.2%.*☾.*\(phi-google\) gemini-4-neon high/]];
 for (const [layout, width, expected] of layouts) test(`page footer is one line (${layout} ${width})`, async t => {
 	const hub = await startFakeHub(remoteAppHtml);
 	hub.state.details.work.footer = footer;
