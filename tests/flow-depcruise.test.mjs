@@ -1,5 +1,5 @@
 // @area tools @speed pr
-// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; 12-11 a list entry for the new shared session-parent.ts; brook-input.ts listed as shared core; the rule is unchanged
+// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; 12-11 a list entry for the new shared session-parent.ts; brook-input.ts listed as shared core; 12-20 agy-idle.ts listed as a core extension; the rule is unchanged
 // brook 2026-12-01: "replace homegrown dev tooling with mature tools so the repo is mostly its main job" (step 2, dependency-cruiser).
 // Rule (brook 11-10, 11-20): a plugin imports only itself and core/ (.dependency-cruiser.cjs, rule plugin-imports-plugin;
 // a lazy import() is allowed, the importer still loads alone). Core holds only what 2+ plugins share: a core file that one plugin
@@ -25,7 +25,7 @@ test("plugins never import another plugin (dependency-cruiser)", () => {
 
 // Core's own extensions (package.json "pi.extensions") and the pieces only they use, plus registries tests read across plugins.
 const CORE_OWN = new Set([
-	"capabilities.ts", "tool.ts", // core's own extensions
+	"capabilities.ts", "tool.ts", "agy-idle.ts", // core's own extensions
 	"bash-timeout.ts", "tool-overrides.ts", "tool-panel.ts", "tool-panel-view.ts", "tool-settings.ts", // used by them
 	// brook 2026-12-10 (repo split): core is the plugin API of installed packages too; these are used by phi-personal's plugins.
 	"display-only.ts", "hub-paths.ts", "launch-guard.ts", "launch.ts", "loop-message.ts", "status-once.ts", "usage.ts",
