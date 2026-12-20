@@ -1,0 +1,17 @@
+[package]
+name = "phi-hub"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+# The hub supervisor (apps/README.md; ~/.phi/workers/rust-hub.md phase 2): svkit's process. It runs the hub in a Node
+# worker and hands over to a new worker on new code; the worker protocol is Node's fork IPC (JSON lines over fd 3).
+[dependencies]
+libc = "0.2.192"
+serde_json = "1.0.157"
+sha2 = "0.11.3"
+
+[profile.release]
+strip = true
+lto = true
+opt-level = "s"

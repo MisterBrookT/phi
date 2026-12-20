@@ -4,16 +4,17 @@
 // @passes-on-base path update: packages/ is gone (moved to plugins/subagents/backend)
 // brook 11-17: "my iphone now says reconnecting.. i mean switch without any feeling such as within 1 s".
 // The Mac hub restarted on any plugins/ change (68 times that day), each dropping the phone link 5-60 s.
+// phi-perf 12-20: the supervisor is apps/phi-hub (Rust); these cases drive that binary (tests/helpers/hub-supervisor.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile, cp } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fork } from "node:child_process";
 import { createServer } from "node:http";
 import { WebSocketServer } from "ws";
-import { hubCodeVersion, hubModules, superviseHub } from "../../../plugins/remote/hub/hub-handoff.ts";
+import { hubCodeVersion, hubModules } from "../../../plugins/remote/hub/hub-handoff.ts";
+import { startSupervisor } from "../../helpers/hub-supervisor.mjs";
 import { openRelayFrame, relayRoom, sealRelayFrame } from "../../../plugins/remote/transports/cloudflare/relay-agent.ts";
 
 const root = new URL("../../..", import.meta.url).pathname.replace(/\/$/, "");
@@ -76,12 +77,12 @@ async function hubWithPhone(t, sup0 = {}) {
 	await writeFile(join(home, ".pi/agent/phi-remote/relay-key"), secret);
 	const port = await new Promise(r => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 	const env = { PATH: process.env.PATH, HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_REMOTE_PORT: String(port), PHI_REMOTE_RELAY_URL: relay.origin };
-	const logs = [];
 	// Read at every worker start, so a test can make the next worker slow.
 	const options = { ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false };
-	const sup = superviseHub({ spawn: () => fork(join(root, "plugins/remote/hub/hub-service.ts"), ["--worker"], { env, stdio: "ignore" }), version: () => "v1", log: l => logs.push(l), checkMs: 3_600_000, options, ...sup0 });
+	const sup = await startSupervisor({ env, options, sup: sup0 });
 	t.after(() => sup.stop());
-	await sup.ready;
+	const setOptions = o => sup.setOptions(Object.assign(options, o));
+	const logs = sup.logs;
 	// The phone on the live slot.
 	const phone = new WebSocket(`${relay.origin.replace("http", "ws")}/socket/${relayRoom(secret)}/phone?slot=blue`);
 	await new Promise(r => phone.addEventListener("open", r));
@@ -93,7 +94,7 @@ async function hubWithPhone(t, sup0 = {}) {
 	t.after(() => clearInterval(ask));
 	await until(() => answers.length > 5);
 	const gap = from => { const d = answers.filter(a => a >= from - 1000); let g = 0; for (let i = 1; i < d.length; i++) g = Math.max(g, d[i] - d[i - 1]); return g; };
-	return { sup, logs, relay, answers, options, gap, stopAsking: () => clearInterval(ask) };
+	return { sup, logs, relay, answers, setOptions, gap, stopAsking: () => clearInterval(ask) };
 }
 
 // A hub restart hands over: the new worker listens and holds both relay slots before the old one stops. The phone, asking
@@ -108,9 +109,9 @@ test("hub handoff: the phone's relay link has no gap over 2 s across a hub resta
 	await sup.handoff();
 	const after = Date.now(); await until(() => answers.filter(a => a > after).length >= 10);
 	stopAsking();
-	assert.notEqual(sup.worker().pid, first, `a new worker serves: ${logs.join(" | ")}`);
+	assert.notEqual(sup.worker().pid, first, `a new worker serves: ${logs().join(" | ")}`);
 	const g = gap(from);
-	t.diagnostic(`max answer gap across the handoff: ${g} ms; ${logs.filter(l => /handoff/.test(l)).join(" | ")}`);
+	t.diagnostic(`max answer gap across the handoff: ${g} ms; ${logs().filter(l => /handoff/.test(l)).join(" | ")}`);
 	assert.ok(g < 2000, `max gap ${g} ms`);
 	assert.deepEqual(relay.offline.slice(offlineBefore), [], "no agent-offline during the handoff");
 });
@@ -118,17 +119,17 @@ test("hub handoff: the phone's relay link has no gap over 2 s across a hub resta
 // brook 12-14 (relay.log 07:00, load avg 30-36, swap 7.5 GB): a new worker took ~15 s to load. The old worker serves
 // until the new one has loaded, so a slow load is no gap for the phone: still none over 2 s.
 test("hub handoff: a slow worker load (3 s) still gives the phone no gap over 2 s", { timeout: 90_000 }, async t => {
-	const { sup, logs, relay, answers, options, gap, stopAsking } = await hubWithPhone(t);
+	const { sup, logs, relay, answers, setOptions, gap, stopAsking } = await hubWithPhone(t);
 	const first = sup.worker().pid;
-	options.loadDelayMs = 3_000;
+	setOptions({ loadDelayMs: 3_000 });
 	const offlineBefore = relay.offline.length, from = Date.now();
 	await sup.handoff();
 	assert.ok(Date.now() - from >= 3_000, "the load delay was applied");
 	const after = Date.now(); await until(() => answers.filter(a => a > after).length >= 10);
 	stopAsking();
-	assert.notEqual(sup.worker().pid, first, `a new worker serves: ${logs.join(" | ")}`);
+	assert.notEqual(sup.worker().pid, first, `a new worker serves: ${logs().join(" | ")}`);
 	const g = gap(from);
-	t.diagnostic(`max answer gap across a slow handoff: ${g} ms; ${logs.filter(l => /handoff/.test(l)).join(" | ")}`);
+	t.diagnostic(`max answer gap across a slow handoff: ${g} ms; ${logs().filter(l => /handoff/.test(l)).join(" | ")}`);
 	assert.ok(g < 2000, `max gap ${g} ms`);
 	assert.deepEqual(relay.offline.slice(offlineBefore), [], "no agent-offline during the handoff");
 });
@@ -137,17 +138,17 @@ test("hub handoff: a slow worker load (3 s) still gives the phone no gap over 2 
 // the next code change. A load slower than loadedMs fails the handoff, the old worker keeps answering, and the supervisor
 // retries (backoff retryMs, doubling) until the new code lands.
 test("hub handoff: a load slower than loadedMs fails, the old worker keeps serving, and a retry lands the new code", { timeout: 90_000 }, async t => {
-	let version = "v1";
-	const { sup, logs, answers, options, stopAsking } = await hubWithPhone(t, { version: () => version, checkMs: 100, quietMs: 0, loadedMs: 1_500, retryMs: 1_000 });
+	const { sup, logs, answers, setOptions, stopAsking } = await hubWithPhone(t, { loadedMs: 1_500, retryMs: 1_000 });
 	const first = sup.worker().pid;
-	options.loadDelayMs = 4_000;
-	version = "v2";
-	await until(() => logs.some(l => /hub handoff failed: no loaded within 1500 ms.*retrying/.test(l)), 15_000);
+	setOptions({ loadDelayMs: 4_000 });
+	await sup.handoff();
+	assert.ok(logs().some(l => /hub handoff failed: no loaded within 1500 ms; old worker keeps serving/.test(l)), logs().join(" | "));
 	assert.equal(sup.worker().pid, first, "the old worker still serves after the failure");
 	const failedAt = Date.now(); await until(() => answers.filter(a => a > failedAt).length >= 3, 5_000);
-	options.loadDelayMs = 0; // the load recovers
-	await until(() => sup.worker()?.pid !== first && logs.some(l => /hub handoff \d+ -> \d+/.test(l)), 20_000);
+	setOptions({ loadDelayMs: 0 }); // the load recovers
+	await until(() => logs().some(l => /hub handoff \d+ -> \d+/.test(l)), 30_000);
+	assert.notEqual(sup.worker().pid, first, "the retry landed the new worker");
 	const after = Date.now(); await until(() => answers.filter(a => a > after).length >= 3);
 	stopAsking();
-	t.diagnostic(logs.filter(l => /handoff/.test(l)).join(" | "));
+	t.diagnostic(logs().filter(l => /handoff/.test(l)).join(" | "));
 });

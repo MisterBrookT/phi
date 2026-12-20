@@ -148,22 +148,33 @@ test("a session only connects: it never hosts the hub, and it comes back by itse
 
 // brook 2026-11-23 ("the connection is flaky"): an old supervisor outlived its svkit job and kept port 8787, so the new one
 // crash-looped on EADDRINUSE every 7 s. Newest supervisor wins: it stops the recorded older one, then records itself.
-test("hub supervisor: the newest stops the recorded older one and records its own pid", async () => {
-	const { mkdtempSync, readFileSync, writeFileSync } = await import("node:fs");
+test("hub supervisor: the newest stops the recorded older one and records its own pid", { timeout: 120_000 }, async t => {
+	const { mkdtempSync, readFileSync, writeFileSync, symlinkSync } = await import("node:fs");
 	const { tmpdir } = await import("node:os");
 	const { join } = await import("node:path");
-	const { takeOverSupervisor } = await import("../../../plugins/remote/hub/hub-service.ts");
-	const file = join(mkdtempSync(join(tmpdir(), "sup-")), "hub-supervisor.pid");
-	writeFileSync(file, "111");
-	const live = new Set([111]), sent = [];
-	const stopped = await takeOverSupervisor(file, () => {}, 222, p => live.has(p), (p, sig) => { sent.push([p, sig]); live.delete(p); }, () => true);
-	assert.equal(stopped, 111);
-	assert.deepEqual(sent, [[111, "SIGTERM"]]);
-	assert.equal(readFileSync(file, "utf8"), "222");
-	// A recorded pid that is gone, or not a hub (pid reuse), is left alone.
-	writeFileSync(file, "333");
-	assert.equal(await takeOverSupervisor(file, () => {}, 444, () => true, () => { throw new Error("must not kill"); }, () => false), undefined);
-	assert.equal(readFileSync(file, "utf8"), "444");
+	const { spawn } = await import("node:child_process");
+	const { crateBinary } = await import("../../../plugins/remote/hub/rust-bin.ts");
+	const bin = await crateBinary("phi-hub");
+	const dir = mkdtempSync(join(tmpdir(), "sup-")), file = join(dir, "hub-supervisor.pid"), live = join(dir, "live");
+	symlinkSync(new URL("../../..", import.meta.url).pathname, live);
+	// The worker: a stand-in that says "up" and lives until stopped.
+	const worker = [process.execPath, "-e", "process.send({type:'up'}); process.on('message', m => m.type === 'stop' && process.exit(0)); setInterval(() => {}, 1e6)"];
+	const sup = () => spawn(bin, ["--pidfile", file, "--log", join(dir, "relay.log"), "--live", live, "--", ...worker], { stdio: "ignore" });
+	const gone = p => new Promise(r => { if (p.exitCode !== null) r(); else p.once("exit", () => r()); });
+	const until = async f => { for (let i = 0; i < 200 && !f(); i++) await new Promise(r => setTimeout(r, 50)); return f(); };
+	const a = sup(); t.after(() => a.kill("SIGKILL"));
+	assert.ok(await until(() => { try { return readFileSync(file, "utf8") === String(a.pid); } catch { return false; } }), "the first records itself");
+	const b = sup(); t.after(() => b.kill("SIGKILL"));
+	await gone(a);
+	assert.ok(await until(() => readFileSync(file, "utf8") === String(b.pid)), "the newest records itself after stopping the older one");
+	// A recorded pid that is not a hub supervisor (pid reuse) is left alone.
+	const other = spawn("sleep", ["30"]); t.after(() => other.kill());
+	b.kill("SIGTERM"); await gone(b);
+	writeFileSync(file, String(other.pid));
+	const c = sup(); t.after(() => c.kill("SIGKILL"));
+	assert.ok(await until(() => readFileSync(file, "utf8") === String(c.pid)));
+	assert.equal(other.exitCode, null, "a process that is not a hub supervisor is not stopped");
+	c.kill("SIGTERM"); await gone(c);
 });
 
 // brook 11-25 ("the hub goes first"): the hub raises its own priority; test runs lower theirs (test-run.mjs yieldToHub).
@@ -196,14 +207,15 @@ test("the service starts each plugin's job once and stops it on close; jobs: fal
 	assert.deepEqual(events, ["start", "stop"], "jobs: false starts none");
 });
 
-// phi-perf 12-20: the hub worker sat at ~575 MB footprint (peak 910 MB) with Node's default heap sizing. It is forked with an
-// explicit old-space limit (V8 then sizes the heap to what is live), on top of whatever node flags the supervisor has.
-test("the hub worker is forked with Phi's heap limits", async () => {
-	const { hubWorkerFork, HUB_NODE_FLAGS } = await import("../../../plugins/remote/hub/hub-service.ts");
+// phi-perf 12-20: the hub worker sat at ~575 MB footprint (peak 910 MB) with Node's default heap sizing. It runs with an
+// explicit old-space limit (V8 then sizes the heap to what is live), on top of whatever node flags the service has. And the
+// supervisor is the Rust binary apps/phi-hub (Node held 104 MB for it): the worker command it is given carries the flags.
+test("the hub worker runs with Phi's heap limits, under the Rust supervisor", async () => {
+	const { supervisorArgs, HUB_NODE_FLAGS, hubWorkerEnv } = await import("../../../plugins/remote/hub/hub-service.ts");
 	assert.ok(HUB_NODE_FLAGS.some(f => /^--max-old-space-size=\d+$/.test(f)));
-	const [file, args, opts] = hubWorkerFork("/rel", { HOME: "/h" }, ["--x"]);
-	assert.equal(file, "/rel/plugins/remote/hub/hub-service.ts");
-	assert.deepEqual(args, ["--worker"]);
-	assert.deepEqual(opts.execArgv, ["--x", ...HUB_NODE_FLAGS]);
-	assert.equal(opts.env.NODE_COMPILE_CACHE, "/h/.phi/cache/node-compile");
+	const args = supervisorArgs({ root: "/h/.phi/releases/r1", code: "c0de", dir: "/h/.pi/agent/phi-remote", execPath: "/bin/node", execArgv: ["--x"] });
+	assert.deepEqual(args, ["--pidfile", "/h/.pi/agent/phi-remote/hub-supervisor.pid", "--log", "/h/.pi/agent/phi-remote/relay.log", "--live", "/h/.phi/live", "--code", "c0de", "--",
+		"/bin/node", "--x", ...HUB_NODE_FLAGS, "{root}/plugins/remote/hub/hub-service.ts", "--worker"]);
+	assert.equal(hubWorkerEnv({ HOME: "/h" }).NODE_COMPILE_CACHE, "/h/.phi/cache/node-compile");
+	assert.match(await readFile(new URL("../../../plugins/remote/hub/hub-service.ts", import.meta.url), "utf8"), /process\.execve!\(bin/, "the service execs the supervisor binary: no Node stays resident");
 });
