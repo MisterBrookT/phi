@@ -101,7 +101,10 @@ export const restartArgv = (args: string[], execPath = process.execPath, execArg
   return [execPath, ...execArgv, ...PI_NODE_FLAGS.filter(f => !has(f)), ...args];
 };
 export function restartProcess(ctx: { shutdown(): void }, args: string[]): void {
-  process.once("exit", quietly(() => process.execve!(process.execPath, restartArgv(args), process.env)));
+  const env = { ...process.env };
+  delete env.PHI_RESTARTING;
+  process.once("exit", quietly(() => process.execve!(process.execPath, restartArgv(args), env)));
+  process.env.PHI_RESTARTING = "1";
   ctx.shutdown();
 }
 
