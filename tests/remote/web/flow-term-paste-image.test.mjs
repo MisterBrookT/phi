@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base a flake fix: on an idle Mac the stale line rarely wins the race, so the base passes here too
 // brook 2026-12-19 (v2 audit, before switching to the New page): "images and pasting: paste an image and text into the
 // composer/terminal". On the new page a terminal ignored a pasted image (ghostty-web reads only text/plain).
 // Rule: an image pasted into a terminal tab is saved on the Mac (POST /api/term/upload, in 1 MB pieces like the chat
@@ -42,14 +43,19 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		page.on("pageerror", e => errors.push(e.message));
 		await page.goto(`${base}/v2/#token=${token}`);
 		await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 });
+		// brook 12-20 (flaky on CI, monitor case): all three layouts share one hub, so the terminal tab still shows the earlier
+		// case's "got:<path>" line; matching it raced this case's own upload. Each case clears the screen and tags its lines.
 		await page.evaluate(() => tabs.get(active).focus());
+		await page.keyboard.type("clear"); await page.keyboard.press("Enter");
+		await waitText(page, /^(?![\s\S]*got:)[\s\S]*$/);
 		await paste(page, "text"); await page.keyboard.press("Enter");
 		await waitText(page, /^pasted-2$/m);
-		await page.keyboard.type("echo got:");
+		const tag = `${layout}-${viewport.width}`;
+		await page.keyboard.type(`echo ${tag}:`);
 		await paste(page, "image");
-		await waitText(page, /echo got:\S+shot(-\d+)?\.png/);
+		await waitText(page, new RegExp(`echo ${tag}:\\S+shot(-\\d+)?\\.png`));
 		await page.keyboard.press("Enter");
-		const m = await waitText(page, /^got:(\S+shot(?:-\d+)?\.png)\s*$/m);
+		const m = await waitText(page, new RegExp(`^${tag}:(\\S+shot(?:-\\d+)?\\.png)\\s*$`, "m"));
 		const file = m[1].replace(/\\/g, "");
 		assert.ok(file.startsWith(uploads + "/"), `saved in the uploads folder: ${file}`);
 		assert.ok(existsSync(file), "the file is on the Mac");
