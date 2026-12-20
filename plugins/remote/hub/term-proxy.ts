@@ -1,4 +1,4 @@
-// The hub's door to the terminal host (term-host.ts): /api/term/* requests and /api/term/ws/<tab> sockets, both only after
+// The hub's door to the terminal host (apps/phi-term-host, built by term-bin.ts): /api/term/* requests and /api/term/ws/<tab> sockets, both only after
 // the hub's own login check, forwarded over the host's unix socket. The host is started on first use (detached, so it
 // outlives hub handoffs) and found again by its socket.
 import { quietly, quietlyVoid } from "../../core/stale.ts";
@@ -6,20 +6,16 @@ import { spawn } from "node:child_process";
 import { request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { termAsset } from "../web/term/assets.ts";
 import { connect } from "node:net";
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
 import type { Duplex } from "node:stream";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
-import { fileURLToPath } from "node:url";
+import { termCodeHash, termHostBinary } from "./term-bin.ts";
 
-export const termSocketPath = (home = phiHome()) => join(home, "term.sock");
-const hostFile = fileURLToPath(new URL("./term-host.ts", import.meta.url));
-/** Hash of the terminal host's code in one folder. Each release is its own folder, so a host can't see a new release by
- *  re-reading its own files: the hub sends the hash of the code it would start (x-phi-host-code), and the host swaps itself
- *  out at the next moment no tab is open (brook 12-20: the host stayed on 01:28's build for half an hour after a release). */
-export const termCodeHash = (dir: string) => { const h = createHash("sha256"); for (const f of ["term-host.ts", "term-procs.ts"]) try { h.update(readFileSync(join(dir, f))); } catch {} return h.digest("hex"); };
-const hostCode = termCodeHash(dirname(hostFile));
+const termSocketPath = (home = phiHome()) => join(home, "term.sock");
+/** The code the hub would start (x-phi-host-code). Each release is its own folder, so a host can't see a new release by
+ *  re-reading its own files: a host whose --code differs swaps itself out at the next moment no tab is open (brook 12-20:
+ *  the host stayed on 01:28's build for half an hour after a release). */
+const hostCode = termCodeHash();
 /** Relay rule: what the phone may ask through the encrypted relay. */
 export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\/(tabs|meta|home|ui|open|open-session|upload)$/.test(path) && (method === "GET" || method === "POST")
 	|| /^\/api\/term\/tabs\/\d+(\/(info|git|files|close))?$/.test(path) && (method === "GET" || method === "POST");
@@ -31,7 +27,7 @@ export function termProxy(o: { socket?: string; start?: boolean } = {}) {
 	let starting: Promise<void> | undefined;
 	const ensure = () => starting ??= (async () => {
 		if (await alive(socket)) return;
-		if (o.start !== false) spawn(process.execPath, [hostFile, "--socket", socket, "--parent", String(process.pid)], { detached: true, stdio: "ignore", env: process.env }).unref();
+		if (o.start !== false) spawn(await termHostBinary(), ["--socket", socket, "--parent", String(process.pid), "--code", hostCode], { detached: true, stdio: "ignore", env: process.env }).unref();
 		for (let i = 0; i < 100; i++) { if (await alive(socket)) return; await new Promise(r => setTimeout(r, 50)); }
 		throw Error("terminal host did not start");
 	})().finally(() => { starting = undefined; });

@@ -14,7 +14,10 @@ const r = mkdtempSync(join(tmpdir(), "term-procs-"));
 process.env.STATE_EVENTS = r;
 process.env.PHI_TERM_SESSIONS_MS = "0";
 const { emit, pathOf } = await import("../../../state/index.ts");
-const { piSessions } = await import("../../../plugins/remote/hub/term-procs.ts");
+const { startHost } = await import("../../helpers/term-host.mjs");
+const socket = join(r, "term.sock"), host = await startHost(socket);
+test.after(() => host.stop());
+const meta = () => new Promise((ok, bad) => request({ socketPath: socket, path: "/meta" }, res => { let b = ""; res.on("data", d => { b += d; }); res.on("end", () => ok(JSON.parse(b))); }).on("error", bad).end());
 const old = Date.now() / 1000 - 86400 * 6;
 const age = (id, s) => utimesSync(pathOf("session", id, r), s, s);
 // 320 newer ids (ended), all touched a day ago: the old id-based window held only these.
@@ -25,23 +28,14 @@ emit("session", "01a-main", "busy", { root: r });
 emit("session", "01a-kairos", "started", { root: r, ts: old, fields: { pid: process.pid, name: "kairos" } }); age("01a-kairos", old);
 emit("session", "01c-worker", "started", { root: r, fields: { pid: process.pid, name: "worker", parent: "01a-kairos" } });
 
-test("an old-id session with fresh events is listed", () => {
-	const s = piSessions().find(x => x.id === "01a-main");
+test("an old-id session with fresh events is listed", async () => {
+	const s = (await meta()).sessions.find(x => x.id === "01a-main");
 	assert.ok(s, "picked by recent activity, not by id");
 	assert.equal(s.busy, true);
 });
 
-test("a listed worker's parent is listed even when it has been quiet for days", () => {
-	assert.ok(piSessions().some(x => x.id === "01a-kairos"));
-});
-
-test("/api/term/meta lists the child and its parent row", async t => {
-	const { startTermHost } = await import("../../../plugins/remote/hub/term-host.ts");
-	const socket = join(r, "term.sock"), host = startTermHost({ socket });
-	await host.ready;
-	t.after(() => host.stop());
-	const meta = await new Promise((ok, bad) => request({ socketPath: socket, path: "/meta" }, res => { let b = ""; res.on("data", d => { b += d; }); res.on("end", () => ok(JSON.parse(b))); }).on("error", bad).end());
-	const ids = meta.sessions.map(s => s.id);
-	assert.equal(meta.sessions.find(s => s.id === "01c-worker")?.parent, "01a-kairos");
-	assert.ok(ids.includes("01a-kairos"), "the parent row is there for the sidebar to nest under");
+test("/api/term/meta lists a worker and its parent row, even a parent quiet for days", async () => {
+	const m = await meta();
+	assert.equal(m.sessions.find(s => s.id === "01c-worker")?.parent, "01a-kairos");
+	assert.ok(m.sessions.some(s => s.id === "01a-kairos"), "the parent row is there for the sidebar to nest under");
 });

@@ -379,6 +379,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   log(`building ${sha}`);
   const dir = build(baseSha, { dir: join(releases, sha) });
   if (pkgs.length && !existsSync(join(dir, ".release-ok"))) addPackages(dir, pkgs);
+  // phi-perf 12-20: the terminal host is a Rust binary built from the release's own source (cached by hash in ~/.phi/bin);
+  // built here so a crate that does not build fails the release, never a user's first terminal tab.
+  log("terminal host: build or reuse the binary");
+  const host = spawnSync(process.execPath, ["-e", "import('./plugins/remote/hub/term-bin.ts').then(m => m.termHostBinary()).then(b => console.log(b))"], { cwd: dir, stdio: "inherit", timeout: 600_000 });
+  if (host.status !== 0) { kvSet("release-failed", sha, phiHome); log(`NOT released: ${sha}: the terminal host did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
   log(`checking the whole chain in ${sha} (hub -> session -> prompt answered -> phone page)`);
   // PHI_PACKAGES: the candidate's packages are the ones checked (their extensions load, their parts are found), not the Mac's settings.
   const check = spawnSync(process.execPath, [join(dir, "scripts/release-check.mjs")], { cwd: dir, stdio: "inherit", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: pkgs.map(p => join(dir, p.name)).join(":") } });
