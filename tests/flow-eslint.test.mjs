@@ -24,6 +24,14 @@ test("the rules catch a too-complex function and a middle dot", () => {
 	assert.deepEqual(rules, ["complexity", "no-restricted-syntax"]);
 });
 
+// Error handling alone cannot retire callbacks when the extension is reloaded.
+test("reload ownership applies to package plugins even with quiet callbacks", () => {
+	const s = spawnSync(process.execPath, ["node_modules/eslint/bin/eslint.js", "--stdin", "--stdin-filename", "plugins/health/index.ts", "-f", "json"],
+		{ cwd: root, encoding: "utf8", input: `setInterval(quietly(tick), 100);\nfs.watch(dir, quietly(change));\nprocess.on("exit", quietly(stop));\n` });
+	const msgs = JSON.parse(s.stdout)[0].messages;
+	assert.deepEqual(msgs.filter(m => m.message.includes("single-timer.ts")).map(m => m.line), [1, 2, 3]);
+});
+
 // An import path into a temp worktree works on one Mac and breaks CI (#251 shipped four).
 test("an import through /tmp or an absolute home path is rejected", () => {
 	const s = spawnSync(process.execPath, ["node_modules/eslint/bin/eslint.js", "--stdin", "--stdin-filename", "plugins/remote/seeded.ts", "-f", "json"],
