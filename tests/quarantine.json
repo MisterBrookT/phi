@@ -48,6 +48,12 @@
       "at": "2026-12-20",
       "pr": 160,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: add and rename"
+    },
+    {
+      "file": "tests/remote/hub/net-env.test.mjs",
+      "at": "2026-12-20",
+      "pr": 166,
+      "why": "flaky in the gate: Error: timed out waiting for the session continued by itself"
     }
   ]
 }
