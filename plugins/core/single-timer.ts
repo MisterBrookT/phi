@@ -1,23 +1,64 @@
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { EventEmitter } from "node:events";
+import { watch, type WatchListener } from "node:fs";
 import { quietly } from "./stale.ts";
-// One timer per name per process. A /reload loads fresh plugin modules but cannot reach timers the old copy started;
-// they kept running beside the new ones and each reload added more (brook 11-03: idle sessions at 10-20% CPU).
-// Starting a named timer stops the previous one with that name, whichever module copy started it.
-type Handle = ReturnType<typeof setInterval>;
-const table = (): Map<string, Handle> => ((globalThis as any).__phiTimers ??= new Map());
 
-export function singleInterval(name: string, fn: () => void, ms: number): Handle {
-	const t = table();
-	const old = t.get(name);
-	if (old) clearInterval(old);
-	// brook 11-12: after /reload the old instance's pi and ctx throw; its tick goes quiet instead of crashing Pi.
-	const h = setInterval(quietly(fn), ms);
-	h.unref?.();
-	t.set(name, h);
-	return h;
-}
+// Module copies change on reload. State that must outlive a reload goes on globalThis by name.
+// Owners use stable names; include the instance id when several instances may run together.
+type Handle = ReturnType<typeof setInterval>;
+type Resource = { stop: () => void; handle?: Handle };
+const table = (): Map<string, Resource> => ((globalThis as any).__phiReloadResources ??= new Map());
 
 export function stopSingle(name: string, handle?: Handle) {
-	const t = table(), h = t.get(name);
-	if (h && (!handle || h === handle)) { clearInterval(h); t.delete(name); }
+	const current = table().get(name);
+	if (current && (!handle || current.handle === handle)) {
+		table().delete(name);
+		current.stop();
+	}
 	if (handle) clearInterval(handle);
+}
+
+export default function bindResources(pi: ExtensionAPI) {
+	pi.on("session_shutdown", () => {
+		for (const name of table().keys()) stopSingle(name);
+	});
+}
+
+export function singleInterval(name: string, fn: () => void, ms: number): Handle {
+	stopSingle(name);
+	const handle = setInterval(quietly(fn), ms);
+	handle.unref?.();
+	table().set(name, { handle, stop: () => clearInterval(handle) });
+	return handle;
+}
+
+export function singleTimeout(name: string, fn: () => void, ms: number): Handle {
+	stopSingle(name);
+	const handle = setTimeout(quietly(() => {
+		if (table().get(name)?.handle !== handle) return;
+		table().delete(name);
+		fn();
+	}), ms);
+	handle.unref?.();
+	table().set(name, { handle, stop: () => clearTimeout(handle) });
+	return handle;
+}
+
+export function singleWatch(name: string, path: string, fn: WatchListener<string>) {
+	stopSingle(name);
+	const watcher = watch(path, quietly(fn));
+	watcher.unref();
+	const resource = { stop: () => watcher.close() };
+	table().set(name, resource);
+	watcher.once("close", quietly(() => { if (table().get(name) === resource) table().delete(name); }));
+	return watcher;
+}
+
+export function singleListener(name: string, emitter: EventEmitter, event: string | symbol, fn: Parameters<EventEmitter["on"]>[1]) {
+	stopSingle(name);
+	const listener = quietly(fn);
+	emitter.on(event, listener);
+	const resource = { stop: () => { emitter.off(event, listener); } };
+	table().set(name, resource);
+	return () => { if (table().get(name) === resource) stopSingle(name); };
 }
