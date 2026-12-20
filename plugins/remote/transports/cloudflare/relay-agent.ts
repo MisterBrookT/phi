@@ -1,4 +1,5 @@
 import { quiet, quietly, quietlyVoid } from "../../../core/stale.ts";
+import { singleInterval, singleTimeout } from "../../../core/single-timer.ts";
 import { deflateRawSync, inflateRawSync } from "node:zlib";
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
@@ -143,7 +144,7 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
     const stop = () => controller.abort();
     outer.signal.addEventListener("abort", stop);
     let heard = Date.now();
-    const watch = setInterval(quietly(() => { if (Date.now() - heard > streamQuietMs) { options.onState?.("events stalled"); controller.abort(); } }), Math.max(20, streamQuietMs / 4));
+    const watch = singleInterval(`relay-stream:${options.origin}:${options.slot ?? ""}`, quietly(() => { if (Date.now() - heard > streamQuietMs) { options.onState?.("events stalled"); controller.abort(); } }), Math.max(20, streamQuietMs / 4));
     try {
       const res = await fetch(localBase + `/api/events?token=${encodeURIComponent(localToken)}`, { signal: controller.signal });
       if (!res.ok || !res.body) return;
@@ -180,7 +181,7 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
     const current = socket;
     // After sleep or a network change the socket can look open while the relay has dropped it.
     // The relay answers "ping" itself; no answer within 45 s means reconnect.
-    socket.addEventListener("open", () => { lastPong = Date.now(); heartbeat = setInterval(quietly(() => {
+    socket.addEventListener("open", () => { lastPong = Date.now(); heartbeat = singleInterval(`relay-beat:${options.origin}:${options.slot ?? ""}`, quietly(() => {
       // close() waits for the relay's close reply, which a dead link never sends: abandon it and reconnect now.
       if (Date.now() - lastPong > beatMs * 3) { options.onState?.("stale"); abandon(); return; }
       try { current.send("ping"); } catch {}
@@ -214,7 +215,7 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
       } catch { /* Never act on unauthenticated or malformed frames. */ }
     }));
     let ended = false;
-    const ended1 = (delay: number) => { if (ended) return; ended = true; clearInterval(heartbeat); closeTerms(); options.onState?.("closed"); stream?.abort(); if (running && socket === current) retry = setTimeout(quietly(connect), delay); };
+    const ended1 = (delay: number) => { if (ended) return; ended = true; clearInterval(heartbeat); closeTerms(); options.onState?.("closed"); stream?.abort(); if (running && socket === current) retry = singleTimeout(`relay-retry:${options.origin}:${options.slot ?? ""}`, quietly(connect), delay); };
     const abandon = () => { relayRoute.fail(); ended1(0); try { (current as any).terminate?.() ?? current.close(); } catch {} };
     socket.addEventListener("close", () => ended1(1_500));
     // 11-09 21:02: after a relay deploy the sockets fired "error" and never "close", so no reconnect ever came. An error
@@ -251,7 +252,7 @@ export function startRelayAgents(options: Omit<AgentOptions, "slot" | "router" |
     if (!running || slots) return;
     const found = await relaySlots(options.origin, options.fetcher);
     if (!running) return;
-    if (!found) { probe = setTimeout(quietlyVoid(check), options.probeMs ?? 15_000); return; }
+    if (!found) { probe = singleTimeout(`relay-probe:${options.origin}`, quietlyVoid(check), options.probeMs ?? 15_000); return; }
     slots = found;
     options.onState?.(`slots ${found.join(",")}`);
     const next = found.map(slot => ({ slot, agent: startRemoteRelayAgent({ ...options, slot, requests, router: route(), onState: s => options.onState?.(`${slot} ${s}`) }) }));
@@ -266,7 +267,7 @@ export function startRelayAgents(options: Omit<AgentOptions, "slot" | "router" |
   // Every 10 min a line in relay.log naming the slots whose socket is up ("relay ok blue,green"), so a quiet log still
   // shows when the Mac side was fine (brook 11-17: the 10:58Z outage left no Mac-side trace either way).
   const okLine = () => { const up = agents.filter(a => a.agent.up()).map(a => a.slot ?? "plain"); options.onState?.(up.length ? `ok ${up.join(",")}` : "down (no slot socket open)"); };
-  const okTimer = setInterval(quietly(okLine), options.okMs ?? 600_000); (okTimer as any).unref?.();
+  const okTimer = singleInterval(`relay-ok:${options.origin}`, quietly(okLine), options.okMs ?? 600_000); (okTimer as any).unref?.();
   // Every socket the Mac means to hold is open: one per slot once /slots answered.
   const allUp = () => !!slots && agents.length > 0 && agents.every(a => a.slot && a.agent.up());
   return { ready, slots: () => slots, allUp, retire: () => { running = false; clearInterval(okTimer); clearTimeout(probe); for (const a of agents) a.agent.retire(); }, stop: () => { running = false; clearInterval(okTimer); clearTimeout(probe); for (const a of agents) a.agent.stop(); } };

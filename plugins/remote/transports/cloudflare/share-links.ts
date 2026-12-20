@@ -3,6 +3,7 @@
 // socket per live share that answers only GET pin-proxy requests inside the share's scope. Everything else, including pi-rc's
 // hello and other pins, gets no answer or 403. Shares expire (default 14 days) and can be revoked; both close the room at once.
 import { quietly, quietlyVoid } from "../../../core/stale.ts";
+import { singleInterval, singleTimeout } from "../../../core/single-timer.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -62,7 +63,7 @@ export function startShareAgents(o: { origin: string; socket?: (url: string) => 
 	const connect = (s: Share) => {
 		const st = open.get(s.id); if (!st || st.stop) return;
 		const ws = st.ws = make(`${o.origin.replace(/^http/, "ws").replace(/\/$/, "")}/socket/${relayRoom(s.secret)}/agent`);
-		const beat = setInterval(quietly(() => { try { ws.send("ping"); } catch {} }), 15_000);
+		const beat = singleInterval(`share-beat:${s.id}`, quietly(() => { try { ws.send("ping"); } catch {} }), 15_000);
 		ws.addEventListener("message", quietlyVoid(async (e: MessageEvent) => {
 			const d = String(e.data); if (d === "pong") return;
 			try { if (JSON.parse(d).signal) return; } catch { return; }
@@ -71,7 +72,7 @@ export function startShareAgents(o: { origin: string; socket?: (url: string) => 
 			const reply = await answerShare(cur, m, { fetcher: o.fetcher }).catch(() => undefined);
 			if (reply && ws.readyState === 1) ws.send(sealRelayFrame(s.secret, reply));
 		}));
-		ws.addEventListener("close", () => { clearInterval(beat); const x = open.get(s.id); if (x && !x.stop && x.ws === ws) x.retry = setTimeout(quietly(() => connect(s)), 5_000); });
+		ws.addEventListener("close", () => { clearInterval(beat); const x = open.get(s.id); if (x && !x.stop && x.ws === ws) x.retry = singleTimeout(`share-retry:${s.id}`, quietly(() => connect(s)), 5_000); });
 		ws.addEventListener("error", () => { try { ws.close(); } catch {} });
 	};
 	const sync = () => {
@@ -80,7 +81,7 @@ export function startShareAgents(o: { origin: string; socket?: (url: string) => 
 		for (const [id, s] of live) if (!open.has(id)) { open.set(id, { stop: false }); connect(s); o.log?.(`share ${id}: open (${s.label})`); }
 	};
 	sync();
-	const timer = setInterval(quietly(sync), o.everyMs ?? 30_000);
+	const timer = singleInterval(`shares:${o.origin}`, quietly(sync), o.everyMs ?? 30_000);
 	return { sync, stop: () => { clearInterval(timer); for (const st of open.values()) { st.stop = true; clearTimeout(st.retry); try { st.ws?.close(); } catch {} } open.clear(); } };
 }
 
