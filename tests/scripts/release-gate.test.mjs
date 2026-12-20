@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { gateWhy, inWindow, isUrgent, lastActivity, URGENT } from "../../scripts/release-gate.mjs";
+import { gateWhy, inWindow, isReleaseUrgent, isUrgent, lastActivity, URGENT } from "../../scripts/release-gate.mjs";
 
 const knobs = { everyMin: 180, activeMin: 30, night: { from: "02:00", until: "08:00" }, loadPerCpu: 2 };
 const at = (h, m = 0) => new Date(2026, 11, 14, h, m).getTime();
@@ -68,4 +68,34 @@ test("brook's activity is the newest Pi session file write", () => {
 		assert.equal(lastActivity(dir), at(12));
 		assert.equal(lastActivity(join(dir, "missing")), 0);
 	} finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+// brook 12-20 (via tools): an urgent phi-personal PR (pp #120) stayed held while brook was active, because only the base
+// repo's commits were asked. Rule: urgent in any repo of the pending release opens the gate; a package that did not change
+// since live is not asked; a package new since live counts by its newest commit.
+test("urgent in a package's commits opens the gate, not only the base's", () => {
+	const asked = [], ask = urgentIn => a => { asked.push(a); return a.repo === urgentIn; };
+	const pkgs = [{ name: "personal", sha: "bbbbbbbbbbbb", mirror: "/m/personal.git", ghRepo: "o/phi-personal" }];
+	assert.equal(isReleaseUrgent({ repo: "/phi", liveId: "aaaaaaaaaaaa+personal-11111111", baseSha: "aaaaaaaaaaaa", pkgs, ask: ask("/m/personal.git") }), true);
+	assert.deepEqual(asked.at(-1), { repo: "/m/personal.git", liveSha: "11111111", sha: "bbbbbbbbbbbb", ghRepo: "o/phi-personal" });
+	assert.equal(isReleaseUrgent({ repo: "/phi", liveId: "aaaaaaaaaaaa+personal-11111111", baseSha: "aaaaaaaaaaaa", pkgs, ask: ask("none") }), false);
+	asked.length = 0;
+	assert.equal(isReleaseUrgent({ repo: "/phi", liveId: "aaaaaaaaaaaa+personal-bbbbbbbb", baseSha: "aaaaaaaaaaaa", pkgs, ask: ask("/m/personal.git") }), false, "unchanged package not asked");
+	assert.deepEqual(asked.map(a => a.repo), ["/phi"]);
+	assert.equal(isReleaseUrgent({ repo: "/phi", liveId: "aaaaaaaaaaaa", baseSha: "aaaaaaaaaaaa", pkgs, ask: ask("/m/personal.git") }), true, "a package new since live");
+	assert.equal(asked.at(-1).liveSha, undefined);
+	assert.equal(isReleaseUrgent({ repo: "/phi", liveId: "x+personal-11111111", baseSha: "y", pkgs, ask: ask("/phi") }), true, "the base still counts");
+});
+
+test("isUrgent asks gh about the package's own GitHub repo", () => {
+	const repo = mkdtempSync(join(tmpdir(), "phi-gate-repo-"));
+	try {
+		const git = (...a) => execFileSync("git", ["-C", repo, ...a], { encoding: "utf8" });
+		git("init", "-q"); git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "base");
+		const base = git("rev-parse", "HEAD").trim();
+		git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "plain");
+		const calls = [];
+		isUrgent({ repo, liveSha: base, sha: git("rev-parse", "HEAD").trim(), ghRepo: "o/phi-personal", gh: a => { calls.push(a); return "[]"; } });
+		assert.deepEqual(calls[0].slice(-2), ["-R", "o/phi-personal"]);
+	} finally { rmSync(repo, { recursive: true, force: true }); }
 });

@@ -311,7 +311,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const ref = follow ? "origin/main" : process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : "HEAD";
   const baseSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
   let pkgs = [];
-  try { pkgs = packageShas(await releasePackages()); } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
+  let pkgRepos = {};
+  try { const list = await releasePackages(); pkgRepos = Object.fromEntries(list.map(p => [p.name, p.repo])); pkgs = packageShas(list); } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
   const sha = releaseId(baseSha, pkgs);
   const cur = target(live);
   const { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
@@ -326,12 +327,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // freely, an urgent change at once; never while the machine is overloaded (scripts/release-gate.mjs). The reason is
   // logged once per change, not every 15 s tick.
   if (follow && cur && !process.env.PHI_RELEASE_NO_GATE) {
-    const { gateWhy, isUrgent, lastActivity, releaseKnobs } = await import("./release-gate.mjs");
+    const { gateWhy, isReleaseUrgent, lastActivity, releaseKnobs } = await import("./release-gate.mjs");
     const knobs = await releaseKnobs();
-    const liveBase = basename(cur).split("+")[0];
     // Asked once per sha (gh is a network call; the tick is every 15 s).
     const known = kvGet("release-urgent", {}, phiHome);
-    const urgent = known?.sha === sha ? !!known.urgent : isUrgent({ repo, liveSha: liveBase, sha: baseSha });
+    const ghRepo = url => /github\.com[/:]([^/]+\/[^/.]+)/.exec(String(url ?? ""))?.[1];
+    const urgent = known?.sha === sha ? !!known.urgent : isReleaseUrgent({ repo, liveId: basename(cur), baseSha, pkgs: pkgs.map(p => ({ ...p, ghRepo: ghRepo(pkgRepos[p.name]) })) });
     if (known?.sha !== sha) kvSet("release-urgent", { sha, urgent }, phiHome);
     let lastFlipAt = Number(kvGet("release-flipped-at", 0, phiHome)) || 0;
     if (!lastFlipAt) try { lastFlipAt = lstatSync(live).mtimeMs; } catch {}
