@@ -6,6 +6,8 @@
 //      the tmux server, so a tmux worker may name an older session; accepted, the id is only used to nest a sidebar row.
 //   3. Its own id is no parent (a session that inherited its own id, e.g. after a resume in the same shell).
 
+import { homeRefusal } from "./phi-home.ts";
+
 /** The run a helper session file belongs to: <parent>/<run id>/run-<n>/<file>. */
 export function helperRun(sessionFile: string | undefined | null): { parent: string; run: string; child: number } | null {
 	const m = /_([\w-]+)\/([0-9a-f-]{36})\/run-(\d+)\/[^/]*$/.exec(String(sessionFile ?? ""));
@@ -14,6 +16,7 @@ export function helperRun(sessionFile: string | undefined | null): { parent: str
 
 /** The session that started this one, or null. */
 export function sessionParent(sessionFile: string | undefined | null, ownId: string | undefined | null, env: NodeJS.ProcessEnv = process.env): string | null {
+	if (homeRefusal()) return null;
 	const p = helperRun(sessionFile)?.parent ?? env.PI_SESSION_ID?.trim() ?? "";
 	return p && p !== ownId ? p : null;
 }
@@ -33,6 +36,6 @@ export function sessionRole(entries: readonly { type?: string; customType?: stri
 export const startAgentEnv = (env: NodeJS.ProcessEnv = process.env) => ({ role: env.PHI_AGENT, run: env.PHI_RUN?.trim().slice(0, 200) || undefined });
 /** The snapshot fields `role` and `run` (the run id part of PHI_RUN=<run>:<state>:<token>), when set. */
 export function agentFields(entries: Parameters<typeof sessionRole>[0], start: { role?: string; run?: string }): { role?: string; run?: string } {
-	const role = sessionRole(entries, start.role);
+	const role = homeRefusal() ? undefined : sessionRole(entries, homeRefusal(start.role) ? undefined : start.role);
 	return { ...(role ? { role } : {}), ...(start.run ? { run: start.run } : {}) };
 }
