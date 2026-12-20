@@ -140,5 +140,6 @@ test("(d) the parent's pid dies: dropped within a sweep, only then its children 
 	assert.ok(!row(await get("/api/sessions"), "P"), "a dead pid is dropped");
 	const b = await get("/api/groups");
 	assert.ok(!b.groups.some(g => g.members.includes(ids.A) || g.members.includes(ids.B)), "A and B are in no group now");
-	assert.deepEqual(b.sessions.filter(s => s.id === ids.A || s.id === ids.B).map(s => s.parent), [ids.P, ids.P], "they still name P; P is gone");
+	// brook 12-21 (a dead session drawn as a phantom lead): a parent that is not live is dropped from the board.
+	assert.deepEqual(b.sessions.filter(s => s.id === ids.A || s.id === ids.B).map(s => s.parent), [undefined, undefined], "P is gone, so no row names it");
 });
