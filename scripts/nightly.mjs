@@ -18,7 +18,7 @@ import { bisect, failureList, failureText, prOf } from "./culprit.mjs";
 import { cleanWorktrees, repoList } from "./worktree-cleanup.mjs";
 import { parseJunit, suiteEnv, suitePreload } from "./ratchet.mjs";
 import { FULL_RUN_REFUSED, TEST_FLAGS, TIMINGS, budgetVerdict, fullRunAllowed, logTiming } from "./test-run.mjs";
-import { addQuarantine, nightTally } from "./quarantine.mjs";
+import { addQuarantine, closeQuarantinePrs, nightTally } from "./quarantine.mjs";
 
 // brook 12-05: launchd runs this from the live release (~/.phi/live, kept current by release.mjs), never the dev checkout;
 // `--repo <checkout>` names the git repo it fetches and adds worktrees from (default: the dir this file is in).
@@ -217,6 +217,9 @@ const realDeps = async () => {
 			const added = addQuarantine(flaky.map(file => ({ file, at, why: "flaky in the nightly (failed, then passed alone)" })), dir);
 			const { released, changed } = nightTally([...flaky, ...failed].filter(f => !added.includes(f)), dir);
 			if (added.length || changed) try { autoMergePr({ branch: `nightly/quarantine-${at}`, title: `tests: quarantine${added.length ? ` +${added.join(", ")}` : ""}${released.length ? ` -${released.join(", ")} (green nights)` : ""}${!added.length && !released.length ? " green-night counts" : ""}`, files: ["tests/quarantine.json"] }); } catch {}
+			// brook 12-20 (quarantine-prs): the gate's quarantine PRs that conflict or whose files are no longer flaky close.
+			try { for (const p of closeQuarantinePrs([...flaky, ...failed], { root: dir, log: console.error })) console.error(`quarantine: closed ${p.url} (${p.why})`); }
+			catch (e) { console.error(`quarantine: could not list the quarantine PRs (${String(e.message ?? e).split("\n")[0]})`); }
 			return { added, released };
 		},
 		mutation: () => {
