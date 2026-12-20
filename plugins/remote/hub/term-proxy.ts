@@ -1,4 +1,4 @@
-// The hub's door to the terminal host (apps/phi-term-host, built by term-bin.ts): /api/term/* requests and /api/term/ws/<tab> sockets, both only after
+// The hub's door to the terminal host (apps/phi-term-host, built by rust-bin.ts): /api/term/* requests and /api/term/ws/<tab> sockets, both only after
 // the hub's own login check, forwarded over the host's unix socket. The host is started on first use (detached, so it
 // outlives hub handoffs) and found again by its socket.
 import { quietly, quietlyVoid } from "../../core/stale.ts";
@@ -9,13 +9,13 @@ import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 import { join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
-import { termCodeHash, termHostBinary } from "./term-bin.ts";
+import { crateBinary, crateDir, crateHash } from "./rust-bin.ts";
 
 const termSocketPath = (home = phiHome()) => join(home, "term.sock");
 /** The code the hub would start (x-phi-host-code). Each release is its own folder, so a host can't see a new release by
  *  re-reading its own files: a host whose --code differs swaps itself out at the next moment no tab is open (brook 12-20:
  *  the host stayed on 01:28's build for half an hour after a release). */
-const hostCode = termCodeHash();
+const hostCode = crateHash(crateDir("phi-term-host"));
 /** Relay rule: what the phone may ask through the encrypted relay. */
 export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\/(tabs|meta|home|ui|open|open-session|upload)$/.test(path) && (method === "GET" || method === "POST")
 	|| /^\/api\/term\/tabs\/\d+(\/(info|git|files|close))?$/.test(path) && (method === "GET" || method === "POST");
@@ -27,7 +27,7 @@ export function termProxy(o: { socket?: string; start?: boolean } = {}) {
 	let starting: Promise<void> | undefined;
 	const ensure = () => starting ??= (async () => {
 		if (await alive(socket)) return;
-		if (o.start !== false) spawn(await termHostBinary(), ["--socket", socket, "--parent", String(process.pid), "--code", hostCode], { detached: true, stdio: "ignore", env: process.env }).unref();
+		if (o.start !== false) spawn(await crateBinary("phi-term-host"), ["--socket", socket, "--parent", String(process.pid), "--code", hostCode], { detached: true, stdio: "ignore", env: process.env }).unref();
 		for (let i = 0; i < 100; i++) { if (await alive(socket)) return; await new Promise(r => setTimeout(r, 50)); }
 		throw Error("terminal host did not start");
 	})().finally(() => { starting = undefined; });

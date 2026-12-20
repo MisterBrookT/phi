@@ -18,7 +18,7 @@ Otty's 12 x 27 cells on a transparent grid, the 188 px details panel's tab as a 
 
 Slots: tab kinds (`tabKind`, `plugins/remote/web/term/script/01-core.ts`), sidebar rows (a kind's `rows()`), inspector tabs (hook `detailsViews`, `plugins/remote/web/term/script/06-details.ts`), sidebar configs (`sideConfigAdd`, below). Their fields are the types in those files.
 
-How a kind saves is its own: terminal tabs live in the terminal host (`apps/phi-term-host`, Rust, built by `plugins/remote/hub/term-bin.ts`, scrollback replayed
+How a kind saves is its own: terminal tabs live in the terminal host (`apps/phi-term-host`, Rust, built by `plugins/remote/hub/rust-bin.ts`, scrollback replayed
 on reload); chat tabs are a list in the page layout (`/api/term/ui`, key `chats`).
 
 ## Sidebar config
