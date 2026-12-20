@@ -7,6 +7,9 @@
 //                                                    the commit tests nearest the change + --base-check (the changes vs
 //                                                    the merge base with origin/main, uncommitted files included)
 //   node scripts/test-run.mjs --area chat            commit + pr tests of one area
+//   node scripts/test-run.mjs --affected             `npm test`: the commit + pr files this branch can affect (vs the merge base
+//                                                    with origin/main, uncommitted included; scripts/test-select.mjs), no
+//                                                    browser files on the Mac; the whole tier only when a foundation changed
 //   node scripts/test-run.mjs --tier commit          every commit test; --tier pr = commit + pr (CI, not the Mac);
 //                                                    --tier nightly = all (the nightly job only)
 //   node scripts/test-run.mjs --deploy               the deploy set (before and after the upload)
@@ -74,10 +77,11 @@ export function filesFor({ tier, deploy, areas, ci, withQuarantined } = {}) {
 export const NIGHTLY_JOB = "dev.brook.phi-nightly";
 export const FULL_RUN_REFUSED = "full run is nightly only; npm run check runs the tests your change touches";
 export const fullRunAllowed = (env = process.env) => env.XPC_SERVICE_NAME === NIGHTLY_JOB;
-/** Is this run refused here? --tier nightly: outside the nightly; --tier pr: on the Mac outside the nightly (CI is Linux).
- *  --list only prints, so it is never refused. */
+/** Is this run refused here? --tier nightly: outside the nightly; an unfiltered --tier pr: on the Mac outside the nightly
+ *  (CI is Linux). brook 2026-12-21 (dev-loop): `--tier pr --affected` (npm test) runs on the Mac: the files the branch can
+ *  affect. --list only prints, so it is never refused. */
 export const refused = (o, { env = process.env, platform = process.platform } = {}) =>
-  !fullRunAllowed(env) && !o.list && (o.tier === "nightly" || (o.tier === "pr" && platform === "darwin"));
+  !fullRunAllowed(env) && !o.list && (o.tier === "nightly" || (o.tier === "pr" && !o.affected && platform === "darwin"));
 /** Lower this process (and what it starts later): nice 15, so the hub stays responsive. brook 2026-12-06: no
  * `taskpolicy -b`; it pins work to efficiency cores even on an idle Mac. */
 export function yieldToHub(pid = process.pid) {
@@ -167,7 +171,9 @@ const changedPaths = () => [...new Set([...git(["diff", "--name-only", mergeBase
 // ---- brook 11-10: hard to misuse, timed, budgeted ----
 const HINT = "did you mean --tier commit?";
 const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--check": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--meta": 0, "--shard": 1, "--affected": 0, "--flaky-out": 1, "--base": 1 };
-const WHAT = ["tier", "deploy", "area", "check", "base-check", "slowest", "page", "meta"];
+const WHAT = ["tier", "deploy", "area", "check", "base-check", "slowest", "page", "meta", "affected"];
+/** brook 2026-12-21 (dev-loop): `--affected` alone = the pr tier the branch can affect (npm test). */
+const affectedTier = o => o.affected && !o.tier && !o.area && !o.deploy ? { ...o, tier: "pr" } : o;
 /** Strict CLI parsing: a positional or unknown argument throws (`test-run.mjs fast` once ran all ~317 files and hung). */
 export function parseArgs(argv) {
   const o = {};
@@ -180,7 +186,7 @@ export function parseArgs(argv) {
   if (o.tier && !TIERS.includes(o.tier)) throw Error(`unknown tier "${o.tier}": ${HINT}`);
   if (o.area) for (const a of o.area.split(",")) if (!AREAS.includes(a)) throw Error(`unknown area "${a}" (areas: ${AREAS.join(", ")})`);
   if (!WHAT.some(k => o[k])) throw Error(`say what to run: ${HINT}`);
-  return o;
+  return affectedTier(o);
 }
 
 /** brook 12-09 (Goal 2): CI runs the pr files as parallel jobs. `--shard i/n` -> this job's part: the slowest first, each
@@ -425,7 +431,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const { RELAY_INPUTS } = await import("../plugins/remote/transports/cloudflare/index.ts");
     files = pageSelection(changedPaths(), p => RELAY_INPUTS.test(p), { ci });
     if (!files.length) { console.error("no page input changed: no page browser tests"); process.exit(0); }
-  } else files = filesFor({ tier: o.tier, deploy: o.deploy, areas: o.area?.split(","), ci, withQuarantined: o.affected });
+  } else files = filesFor({ tier: o.tier, deploy: o.deploy, areas: o.area?.split(","), ci, withQuarantined: o.affected && ci });
   // brook 12-14 (testing.md, the pr row): the gate runs the files the diff can affect (scripts/test-select.mjs); the whole
   // tier only when a shared foundation changed. The quarantined files among them run non-blocking.
   const changed = o.affected ? changedPaths() : [];
@@ -433,7 +439,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (o.area && !o.tier) files = files.filter(f => tagsOf(f).speed !== "nightly");
   // brook 2026-12-02 (test cost): the PR gate runs the pr files that need no browser; browser files stay on dispatch
   // (`slow` input) and the nightly.
-  if (o["no-browser"]) files = files.filter(f => !usesBrowser(f));
+  // brook 2026-12-21 (dev-loop): a local affected run leaves browser files to the PR's page shards (the Mac runs two
+  // heavy jobs at most); `--page` runs them here when a page change needs it.
+  if (o["no-browser"] || (o.affected && !ci)) { const n = files.length; files = files.filter(f => !usesBrowser(f)); if (o.affected && !ci && n > files.length) console.log(`${n - files.length} browser files left to CI (npm run test:page runs them here)`); }
   if (o.shard) { const { readTiers } = await import("./tiers.mjs"); files = shardOf(files, o.shard, readTiers().seconds); }
   if (o.list) { console.log(files.join("\n")); process.exit(0); }
   if (!files.length) { console.log(o.check ? checkLine(Date.now() - tCheck, parts) : "no tests match"); process.exit(pre ? 0 : 1); }
@@ -471,7 +479,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (tier && !o.check) {
     const { report, drift, readTiers } = await import("./tiers.mjs");
     console.log(`${jobs} workers, ${availableParallelism()} cores, ${availableMb()} MB free at the end`); console.log(report(name, ms, r.rows));
-    const bad = tier === "pr" && !o.area ? drift(r.rows, readTiers().seconds) : [];
+    // tests/tiers.json holds CI seconds; a local affected run (the Mac, loaded) is not compared against them.
+    const bad = tier === "pr" && !o.area && ci ? drift(r.rows, readTiers().seconds) : [];
     if (bad.length) { if (driftFails(o)) r.ok = false; console.error(`tier drift (scripts/tiers.mjs)${driftFails(o) ? "" : ", a warning on a CI shard"}:\n${bad.join("\n")}`); }
   }
   process.exit(r.ok ? 0 : 1);

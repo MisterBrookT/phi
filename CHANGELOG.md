@@ -6,6 +6,10 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 - An idle Pi ends its own Antigravity process (phi-perf 12-20). pi-agy-acp keeps `antigravity acp` and its `--worker` (~150-230 MB) up 30 min after the last turn (hard-coded TTL, a package that is not ours); `plugins/core/agy-idle.ts` ends this Pi's agy process once no turn ran for 5 min. pi-agy-acp treats it as an idle crash: the next agy turn starts a fresh process (checked live: replies before and after the stop). Test: `tests/core/agy-idle.test.mjs`.
 
+## 2026-12-21
+
+- Fast local path (dev-loop 12-21; workers spent 6-11 min, 35-45% of runs, on local suites): `npm test` = `test-run.mjs --affected`, the commit + pr files the branch can affect (scripts/test-select.mjs, vs the merge base, uncommitted included), allowed on the Mac, browser files left to CI (`npm run test:page`); a foundation change still runs the whole tier; an unfiltered `--tier pr` stays refused. `scripts/checks.mjs --changed` (a package's pre-commit and `npm run check`) runs eslint and file-size on the changed files and gives knip (`--cache`) and tsc (incremental build info) a cache in node_modules/.cache: phi-personal's 40 s full check -> ~12 s. CI runs both unchanged. Tests: `tests/scripts/test-run.test.mjs`, `tests/scripts/checks.test.mjs`.
+
 ## 2026-12-20
 
 - Leaner hub worker (phi-perf 12-20): the supervisor forks the hub worker with `HUB_NODE_FLAGS` (`--max-semi-space-size=1 --max-old-space-size=1536`, `plugins/remote/hub/hub-service.ts` `hubWorkerFork`). Live it sat at ~575 MB footprint (peak 910 MB); a real worker under a 17-session snapshot load went 352 -> 262 MB (peak 432 -> 303), idle 155 -> 103 MB. Test: `tests/remote/hub/hub-service.test.mjs`.
