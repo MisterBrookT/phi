@@ -29,7 +29,8 @@ export function agyChildren(ps: string, parent: number): number[] {
 
 /** This process's turn state, shared by every loaded copy of this module (a reload loads a new copy). */
 interface TurnState { turns: number; lastTurn: number }
-export const turnState = (now = Date.now): TurnState => ((globalThis as any).__phiAgyTurns ??= { turns: 0, lastTurn: now() });
+const g = globalThis as typeof globalThis & { __phiAgyTurns?: TurnState };
+export const turnState = (now = Date.now): TurnState => (g.__phiAgyTurns ??= { turns: 0, lastTurn: now() });
 
 export interface AgyIdleDeps { now?: () => number; ps?: () => Promise<string>; kill?: (pid: number) => void; everyMs?: number; idleMs?: number; pid?: number; state?: TurnState }
 
