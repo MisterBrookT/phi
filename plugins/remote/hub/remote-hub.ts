@@ -77,7 +77,7 @@ export interface RemoteSnapshot {
   screen?: import("../../core/screen-state.ts").ScreenRow[];
   /** The Mac subagent widget's own rows (core/subagent-line.ts), drawn the same on the phone. */
   subagents?: { agent: string; task: string; startedAt?: number; model?: string; running?: boolean; endedAt?: number }[];
-  footer?: { work?: string; core?: string; waits?: string; metrics?: string; right?: string; status?: string };
+  footer?: { path?: string; work?: string; core?: string; waits?: string; metrics?: string; right?: string; status?: string };
   /** Current model and thinking level, and the choices the phone may switch between. */
   model?: { id: string; name: string };
   thinking?: string;
