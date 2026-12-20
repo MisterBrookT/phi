@@ -54,7 +54,7 @@ export function singleWatch(name: string, path: string, fn: WatchListener<string
 	return watcher;
 }
 
-export function singleListener(name: string, emitter: EventEmitter, event: string | symbol, fn: (...args: any[]) => void) {
+export function singleListener(name: string, emitter: EventEmitter, event: string | symbol, fn: Parameters<EventEmitter["on"]>[1]) {
 	stopSingle(name);
 	const listener = quietly(fn);
 	emitter.on(event, listener);
