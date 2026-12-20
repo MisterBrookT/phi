@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 12-20 insp-overlay: only adds an explicit inspector open (below 1000 px a saved insp:true no longer opens it); the base opens it from the saved state, so it passes there too
 // brook 11-17, simplification step 5: "one renderer for Mac and phone: the hub sends the text once and both screens draw it".
 // The Mac builds the final row text (helper line + glyph, status row, todo "(after …)", footer slots) in
 // plugins/core/screen-state.ts and ships it in the snapshot; the phone draws exactly those strings and derives none:
@@ -28,6 +29,8 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const page = await browser.newPage({ viewport, hasTouch: true });
 		await page.addInitScript(() => { localStorage.phiWs = JSON.stringify({ insp: true }); /* brook 11-26: these rows live in the inspector now */ localStorage.phiRemoteSession = "s1"; });
 		await page.goto(`${base}/#token=${token}`);
+		/* brook 12-20: below 1000 px a saved insp:true no longer opens the overlay on load; open it as the user would. */
+		await page.waitForFunction(() => typeof ws === "object"); await page.evaluate(() => ws.toggleInspector(true));
 		await page.waitForSelector("#helpers .sa-row");
 		const sa = page.locator("#helpers .sa-row");
 		assert.equal((await sa.textContent()).replace(/\s+/g, " ").trim(), "G LINE-A task-b dim-c");

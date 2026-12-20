@@ -9,7 +9,7 @@ export default String.raw`.login{position:fixed;inset:0;display:grid;place-items
 body.files-open .shade{opacity:0;pointer-events:none}
 .files-panel{box-shadow:none!important}
 .grip{position:absolute;top:0;bottom:0;width:14px;cursor:col-resize;z-index:4;touch-action:none}
-.list .grip{right:0}/* The inspector scrolls, so its left-edge grip is fixed to the viewport at the inspector's edge. */.insp-grip{position:fixed;right:calc(var(--insp-w,280px) - 7px);height:100%}.files-grip{display:none}
+.list .grip{right:0}/* The inspector scrolls, so its left-edge grip is fixed to the viewport at the inspector's edge. */.insp-grip{position:fixed;right:calc(var(--insp-w,280px) - 7px);height:100%}@media(max-width:999px){.insp-grip{display:none}}.files-grip{display:none}
 .grip:hover,.grip.drag{background:linear-gradient(to right,transparent 4px,var(--line) 4px,var(--line) 6px,transparent 6px)}
 }
 @media(max-width:760px){.grip{display:none}}.dragging .list,.dragging .shade{transition:none!important}
@@ -21,7 +21,7 @@ body.files-open .shade{opacity:0;pointer-events:none}
 /* brook 12-11 (Otty's measured look, docs/mac-app.md "Mac look"): the Mac app's sidebar and inspector use Otty's values, all in
    the --otty-* variables (theme [mac-app], core/css/00-theme.ts macVars). Mac app only (.is-mac-app, wide); iPhone, iPad and the browser page are unchanged. */
 @media(min-width:761px){html.is-mac-app .list{width:var(--otty-side-w);font-size:var(--otty-font)}html.is-mac-app body.side-hidden .list{margin-left:calc(-1 * var(--otty-side-w))}
-html.is-mac-app .inspector{width:var(--insp-w,var(--otty-insp-w));font-size:var(--otty-font);line-height:var(--otty-line)}html.is-mac-app body.insp-open .main{margin-right:var(--insp-w,var(--otty-insp-w))}html.is-mac-app .insp-grip{right:calc(var(--insp-w,var(--otty-insp-w)) - 7px)}
+html.is-mac-app .inspector{width:var(--insp-w,var(--otty-insp-w));font-size:var(--otty-font);line-height:var(--otty-line)}@media(min-width:1000px){html.is-mac-app body.insp-open .main{margin-right:var(--insp-w,var(--otty-insp-w))}}html.is-mac-app .insp-grip{right:calc(var(--insp-w,var(--otty-insp-w)) - 7px)}
 /* brook 12-13 (Otty's window, apps/phi-mac overlay title bar): no system title bar, so the page's own top strip shows the
    session name centred, 33 px like Otty's; the traffic lights float over the sidebar's top, so its buttons start after them. */
 html.is-mac-app #titleTabs{min-height:33px;padding:0 12px}html.is-mac-app .title-tab{color:var(--titlebar-foreground);font-weight:500}
