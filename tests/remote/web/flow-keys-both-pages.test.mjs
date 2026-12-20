@@ -17,7 +17,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 import { startFakeHub } from "../../helpers/ui-net.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-keys-"));
@@ -53,6 +53,7 @@ async function openNew(t, viewport) {
 	page.on("pageerror", e => errors.push(e.message));
 	await page.goto(`${newBase}/v2/#token=${token}`);
 	await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 20000 });
+	await ensureTab(page);
 	await page.evaluate(() => window.__newTab({ cwd: "/tmp" }));
 	await page.waitForFunction(() => document.activeElement?.closest?.(".term.kind-terminal"), null, { timeout: 10000 });
 	return { page, errors };
@@ -144,6 +145,7 @@ test("a chat tab: tab keys inside it reach the new page, chat keys on the new pa
 	page.on("pageerror", e => errors.push(e.message));
 	await page.goto(`${newBase}/v2/#token=${token}`);
 	await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 20000 });
+	await ensureTab(page);
 	await page.evaluate(() => window.__openSessionAs({ id: "s1", name: "chatty" }, "chat"));
 	const chat = page.frameLocator("iframe.chat-frame");
 	await chat.locator("#input").waitFor({ timeout: 15000 }); // the chat page is up (a .msg may be a hidden placeholder on a slow runner)

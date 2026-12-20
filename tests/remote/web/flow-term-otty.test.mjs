@@ -15,7 +15,7 @@ import { mkdtempSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-otty-"));
 process.env.STATE_EVENTS = join(dir, "events");
@@ -39,6 +39,9 @@ async function open(t, viewport, mac = false) {
 	if (mac) await page.addInitScript(() => document.addEventListener("DOMContentLoaded", () => document.documentElement.classList.add("is-mac-app")));
 	await page.goto(`${base}/v2/#token=${token}`);
 	await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 20000 });
+	await ensureTab(page);
+	// brook 12-20: /v2/ spawns no shell on a visit with no tab; this test opens its own.
+	await ensureTab(page);
 	await page.waitForFunction(() => document.querySelector('#rows .row[data-id="S-worker"]'), null, { timeout: 10000 });
 	return { page, errors };
 }

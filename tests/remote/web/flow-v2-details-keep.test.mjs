@@ -9,7 +9,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-dkeep-"));
 process.env.STATE_EVENTS = join(dir, "events");
@@ -35,6 +35,10 @@ for (const [device, viewport] of [["iphone", { width: 402, height: 874 }], ["ipa
 		const page = await newPage(t, { viewport, colorScheme: "dark" }), errors = [];
 		page.on("pageerror", e => errors.push(e.message));
 		await page.goto(`${base}/v2/#token=${token}`);
+		// brook 12-20: /v2/ spawns no shell on a visit with no tab; this test opens its own.
+		await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 });
+		await ensureTab(page);
+		await ensureTab(page);
 		await page.waitForFunction(() => document.querySelector('#rows .row[data-id="S-a"]'), null, { timeout: 20000 });
 		await page.evaluate(() => {
 			window.keep = document.createElement("div"); window.keep.innerHTML = '<textarea id="reply"></textarea>';

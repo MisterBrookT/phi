@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { launch, settle, startFakeHub, STATE } from "../../helpers/ui-net.mjs";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 const SHOTS = process.env.PHI_SHOTS ?? ""; // a folder for screenshots, e.g. ~/.phi/shots/outputs
 if (SHOTS) mkdirSync(SHOTS, { recursive: true });
@@ -66,6 +66,8 @@ for (const [device, viewport] of [["iphone", { width: 402, height: 874 }], ["mon
 		const page = await newPage(t, { viewport, colorScheme: "dark" }), errors = [];
 		page.on("pageerror", e => errors.push(e.message));
 		await page.goto(`${base}/v2/#token=${token}`);
+		await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 });
+		await ensureTab(page);
 		await page.waitForFunction(() => typeof active !== "undefined" && active, null, { timeout: 20000 });
 		const id = await page.evaluate(() => active);
 		const { procs } = await (await fetch(`${base}/api/term/tabs/${id}/info`, { headers })).json();

@@ -12,7 +12,7 @@ import { existsSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-paste-"));
 process.env.STATE_EVENTS = join(dir, "events");
@@ -43,6 +43,9 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		page.on("pageerror", e => errors.push(e.message));
 		await page.goto(`${base}/v2/#token=${token}`);
 		await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 });
+		await ensureTab(page);
+		// brook 12-20: /v2/ spawns no shell on a visit with no tab; this test opens its own.
+		await ensureTab(page);
 		// brook 12-20 (flaky on CI, monitor case): all three layouts share one hub, so the terminal tab still shows the earlier
 		// case's "got:<path>" line; matching it raced this case's own upload. Each case clears the screen and tags its lines.
 		await page.evaluate(() => tabs.get(active).focus());
