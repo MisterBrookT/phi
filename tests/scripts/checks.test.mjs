@@ -30,3 +30,13 @@ test("--changed runs eslint and file-size; knip and types stay CI's unless named
 	assert.deepEqual(LOCAL, ["eslint", "file-size"]);
 	assert.match(readFileSync(new URL("../../scripts/checks.mjs", import.meta.url), "utf8"), /names \?\?= changed \? LOCAL : \["eslint", "file-size", "knip", "types"\]/);
 });
+
+// brook 2026-12-21 (via tools, check <= 10 s): file-size loaded a second ESLint (~3.5 s) for every change, though it only
+// measures files in its baseline. Rule: no changed file in the baseline = nothing to load.
+test("file-size measures only baselined changed files", async t => {
+	const { baselined } = await import("../../scripts/checks.mjs");
+	const d = mkdtempSync(join(tmpdir(), "checks-fs-")); t.after(() => rmSync(d, { recursive: true, force: true }));
+	mkdirSync(join(d, "tests")); writeFileSync(join(d, "tests/file-size-baseline.json"), JSON.stringify({ "big.ts": 600 }));
+	assert.deepEqual(baselined(d, ["big.ts", "small.ts"]), ["big.ts"]);
+	assert.deepEqual(baselined(d, ["small.ts"]), []);
+});

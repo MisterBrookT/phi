@@ -111,11 +111,14 @@ export function typesCheck(dir, opts) {
 	return bad;
 }
 
+/** The changed files that tests/file-size-baseline.json lists (none: nothing for file-size to measure). */
+export const baselined = (dir, files) => { try { const b = JSON.parse(readFileSync(join(dir, "tests/file-size-baseline.json"), "utf8")); return files.filter(f => f in b); } catch { return files; } };
 /** One check -> its failure lines. `files` = the changed files (local) or undefined (all); `cache` = local caches. */
 const CHECKS = {
 	"eslint": (dir, files) => { const r = eslintCheck(dir, files); return r.ok ? [] : [`eslint:\n${r.out.trim()}`]; },
 	"eslint-typed": dir => { const r = eslintTypedCheck(dir); return r.ok ? [] : [`eslint-typed:\n${r.out.trim()}`]; },
-	"file-size": async (dir, files) => { if (files && !files.length) return []; const { check } = await import("./file-size.mjs"); return (await check(files, dir)).map(x => `file-size: ${x}`); },
+	// Only files in the baseline (over 500 lines) are measured; when no changed file is one, skip loading a second ESLint (~3.5 s).
+	"file-size": async (dir, files) => { if (files && !baselined(dir, files).length) return []; const { check } = await import("./file-size.mjs"); return (await check(files, dir)).map(x => `file-size: ${x}`); },
 	"knip": (dir, _f, cache) => { const { added, fixed } = knipCheck(dir, cache); return [...added.length ? [`knip: new dead code (remove it, or add a real entry point to knip.json):\n${added.join("\n")}`] : [], ...fixed.length ? [`knip: fixed, delete from tests/knip-baseline.json:\n${fixed.join("\n")}`] : []]; },
 	"types": (dir, _f, cache) => typesCheck(dir, cache).map(x => `types: ${x}`),
 };
