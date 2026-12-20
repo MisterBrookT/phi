@@ -44,6 +44,7 @@ The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live 
 | `node scripts/test-run.mjs --area <x>` | One area's commit + pr files |
 | `node scripts/test-run.mjs --tier commit` | Every commit-tier test |
 | `npm test` | Once before the PR: the commit + pr files this branch can affect (`--affected` vs the merge base; no browser files, `npm run test:page` runs those); the whole tier only when a foundation changed |
+| `node scripts/wait.mjs pr <n>...` / `wait.mjs live [<pr>...]` | As a background job (never `sleep` in a turn): ends when the PRs merge or the release is live, at once with the reason on a closed PR, a red check or a refused release; `--then <cmd>` after |
 | `npm run ratchet` | Full suite with coverage; nightly launchd job only |
 
 ## Runs
