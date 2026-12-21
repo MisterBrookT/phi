@@ -6,7 +6,8 @@
   "registered.json": "plugins/core/launch-guard.ts",
   "reopened.json": "plugins/remote/mac/reopen.ts",
   "shares.json": "plugins/remote/transports/cloudflare/share-links.ts",
-  "config.json": "plugins/core/config.ts"
+  "config.json": "plugins/core/config.ts",
+  "config/inspector.json": "plugins/core/config.ts"
  },
  "allow": {}
 }

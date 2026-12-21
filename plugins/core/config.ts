@@ -69,7 +69,8 @@ export function parseConfig(raw: unknown): PhiConfig {
 }
 
 const uiNames = ["settings", "inspector", "sidebar"] as const;
-const uiPath = (h: string, name: typeof uiNames[number]) => join(h, "config", `${name}.json`);
+const inspectorPath = (h: string) => join(h, "config", "inspector.json");
+const uiPath = (h: string, name: typeof uiNames[number]) => name === "inspector" ? inspectorPath(h) : join(h, "config", `${name}.json`);
 const fields = SCHEMA.t === "obj" ? SCHEMA.fields : {};
 const remote = fields.remote;
 const uiSchemas = {
@@ -144,7 +145,7 @@ export const writeAccounts = (list: AccountEntry[], h = home()) => writeKey("acc
 export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => {
 	const problem = configProblem(h);
 	if (problem) throw new Error(problem);
-	const p = uiPath(h, "inspector");
+	const p = inspectorPath(h);
 	let current = {};
 	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
 	const next = { ...current, tabs };
