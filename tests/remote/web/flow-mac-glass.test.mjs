@@ -16,11 +16,11 @@ const CASES = [
 	{ name: "browser 402", width: 402, height: 874, mac: false, glass: false },
 ];
 
-async function measure(browser, hub, c, scheme) {
+async function measure(browser, hub, c, scheme, theme) {
 	const ctx = await browser.newContext({ viewport: { width: c.width, height: c.height }, reducedMotion: "reduce", colorScheme: scheme, locale: "en-US" });
 	const page = await ctx.newPage();
 	await page.clock.setFixedTime(new Date(STATE.now));
-	await page.addInitScript(mac => { localStorage.phiRemoteSession = "work"; if (mac) document.addEventListener("DOMContentLoaded", () => document.documentElement.classList.add("is-mac-app")); }, c.mac);
+	await page.addInitScript(({ mac, theme }) => { localStorage.phiRemoteSession = "work"; if (theme) localStorage.phiTheme = theme; if (mac) document.addEventListener("DOMContentLoaded", () => document.documentElement.classList.add("is-mac-app")); }, { mac: c.mac, theme });
 	await page.goto(`${hub.base}/#token=${"t".repeat(32)}`);
 	await settle(page);
 	if (c.width > 760) { await page.evaluate(() => ws.toggleInspector(true)); await settle(page); }
@@ -48,10 +48,15 @@ for (const scheme of ["light", "dark"]) test(`mac glass (${scheme}): see-through
 			assert.equal(m.app, 0, ".app background transparent");
 			assert.ok(m.side < 1, `sidebar not opaque (${m.side})`);
 			assert.ok(m.insp < 1, `inspector not opaque (${m.insp})`);
-			assert.ok(m.radius > 0, `card radius ${m.radius}`);
-			assert.notEqual(m.shadow, "none", "card has a shadow");
-			assert.equal(m.cardBg, 1, "the card is opaque");
-			assert.ok(m.margin > 0, "card sits off the window edge");
+			if (scheme === "dark") {
+				assert.equal(m.radius, 0, "Glass Dark has no chat card");
+				assert.equal(m.shadow, "none", "Glass Dark has no chat-card shadow");
+			} else {
+				assert.ok(m.radius > 0, `card radius ${m.radius}`);
+				assert.notEqual(m.shadow, "none", "card has a shadow");
+				assert.equal(m.cardBg, 1, "the card is opaque");
+				assert.ok(m.margin > 0, "card sits off the window edge");
+			}
 			if (scheme === "light") { mkdirSync(".shots", { recursive: true }); await page.screenshot({ path: ".shots/glass.png" }); }
 		} else {
 			assert.equal(m.body, 1, `${c.name}: body stays opaque`);
@@ -62,4 +67,15 @@ for (const scheme of ["light", "dark"]) test(`mac glass (${scheme}): see-through
 		}
 		await ctx.close();
 	}
+});
+
+test("Floating Card keeps a rounded chat card on the Mac app", async t => {
+	const hub = await startFakeHub(remoteAppHtml);
+	const browser = await launch();
+	t.after(async () => { await browser.close(); await hub.close(); });
+	const { m, ctx } = await measure(browser, hub, CASES[0], "dark", "floating-card");
+	assert.ok(m.radius > 0, `card radius ${m.radius}`);
+	assert.notEqual(m.shadow, "none", "Floating Card has a shadow");
+	assert.ok(m.margin > 0, "Floating Card sits off the window edge");
+	await ctx.close();
 });
