@@ -41,15 +41,20 @@ export interface RestoreResult {
 	role?: string;
 }
 
+const validTools = (tools: unknown) => tools === null || (Array.isArray(tools) && tools.every(t => typeof t === "string"));
+const launchRole = (env: NodeJS.ProcessEnv) => !!env.PHI_AGENT?.trim() || env.PI_SUBAGENT_CHILD === "1" || !!env.PHI_RUN?.trim();
+
 /** The role's allowlist: undefined = no limit, an array = limited; throws when it cannot be checked. */
 function roleLimit(pi: RestoreInput["pi"], role: string | undefined, env: NodeJS.ProcessEnv): string[] | undefined {
 	const plain = !role || role === "pi";
 	// A subagent child or a session that still carries an unconsumed PHI_AGENT has a role this process did not resolve.
-	const unresolved = !!env.PHI_AGENT?.trim() || env.PI_SUBAGENT_CHILD === "1" || !!env.PHI_RUN?.trim();
-	if (plain && !unresolved) return undefined;
+	const unresolved = launchRole(env);
 	const query: RoleQuery = {};
 	pi.events.emit(ROLE_TOOLS_QUERY, query);
-	if (query.tools === undefined || (query.role ?? "pi") !== (role ?? "pi")) throw new Error(`the limits of ${role ? `role ${role}` : "this session"} cannot be checked (no roles extension reported it), so nothing was restored`);
+	if (plain && !unresolved && !Object.keys(query).length) return undefined;
+	if (!validTools(query.tools) || query.role !== (role ?? "pi") || (unresolved && (plain || query.tools === null))) {
+		throw new Error(`no matching policy for ${role ? `role ${role}` : "this session"}; nothing was restored`);
+	}
 	return query.tools ?? undefined;
 }
 

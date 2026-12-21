@@ -15,8 +15,8 @@ export function toolSettings(home?: string): ToolSettings {
   const read = (): Overrides => {
     let parsed = kvGet<any>("tools", undefined, home);
     if (parsed === undefined) return {};
-    // brook 12-06 (config PR 2, item 7): the value is the overrides map itself; the old {version: 1, overrides} is unwrapped once.
-    if (parsed?.version === 1 && parsed.overrides) { parsed = parsed.overrides; kvSet("tools", parsed, home); }
+    // Leave shared storage unchanged until an explicit update, including for the old wrapper.
+    if (parsed?.version === 1 && parsed.overrides) parsed = parsed.overrides;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || Object.values(parsed).some(v => typeof v !== "boolean" && v !== "auto")) {
       throw new Error(`Invalid tool settings in phi.db kv "tools". Fix them before changing tools.`);
     }
