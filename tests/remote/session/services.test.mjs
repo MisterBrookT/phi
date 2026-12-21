@@ -25,7 +25,11 @@ test("the query returns the host implementations synchronously and only on the r
 	host.pi.events.emit("phi:services:query", bag);
 	other.pi.events.emit("phi:services:query", absent);
 	assert.deepEqual(absent, {});
-	assert.deepEqual(bag, { talkSend, talkSender, reportCallbackError, readConfig, phiHome });
+	assert.deepEqual([bag.talkSend, bag.talkSender, bag.reportCallbackError, bag.readConfig, bag.phiHome], [talkSend, talkSender, reportCallbackError, readConfig, phiHome]);
+	for (const key of ["injector", "injectionMessage", "registerMessageRenderer", "nativeComponent", "nativeLine", "isOrderedWidget", "setOrderedWidget", "setScreenPart", "withSpecialistExposure", "configDefaults", "singleInterval", "stopSingle"]) {
+		assert.equal(typeof bag[key], "function", key);
+	}
+	assert.deepEqual(bag.injectionMessage("check", { kind: "check", summary: "waiting", text: "check now" }).details.inject, { kind: "check", summary: "waiting" });
 });
 
 test("a busy reload resumes once in the right session even without any job extension", async () => {
