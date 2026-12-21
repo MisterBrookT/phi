@@ -1,7 +1,7 @@
 // brook 2026-12-15 (code audit item 10): the hub's input boundary. A request body and a Mac plugin's question are unknown
 // until checked here; the rest of remote-hub.ts works on the checked shapes.
 import type { IncomingMessage } from "node:http";
-import type { RemoteQuestion } from "./remote-hub.ts";
+import type { RemoteQuestion } from "./types/remote.ts";
 
 const bodyLimit = 2_000_000;
 /** A JSON request body: an object whose fields are unknown until checked (brook 2026-12-15, code audit item 10). */

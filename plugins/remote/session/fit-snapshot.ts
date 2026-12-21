@@ -1,6 +1,6 @@
 // The snapshot a session sends the hub, cut to fit one request. Kept apart from hub/remote-hub.ts so the
 // extension that runs in every Pi (index.ts) does not load the hub server (tests/remote/flow-startup-imports.test.mjs).
-import type { RemoteSnapshot } from "../hub/remote-hub.ts";
+import type { RemoteSnapshot } from "./types.ts";
 
 export function fitRemoteSnapshot(snapshot: RemoteSnapshot, maxBytes = 1_300_000): RemoteSnapshot {
   if (Buffer.byteLength(JSON.stringify(snapshot)) <= maxBytes) return snapshot;

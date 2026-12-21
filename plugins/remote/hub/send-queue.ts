@@ -7,7 +7,7 @@
 import { kvGet, kvSet } from "../../core/phidb.ts";
 import { imageRef, maxImageBase64 } from "../session/remote-state.ts";
 import type { Body } from "./hub-input.ts";
-import type { RemotePrompt } from "./remote-hub.ts";
+import type { RemotePrompt } from "./types/remote.ts";
 
 const KEY = "remote-cids", PER_SESSION = 200, SESSIONS = 50;
 
