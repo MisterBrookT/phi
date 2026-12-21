@@ -12,10 +12,20 @@ const ls=k=>{try{return localStorage[k]}catch{return undefined}};
 const limit=()=>(+ls("phiRecycleMin")||10)*60000;
 const typing=()=>{if(document.activeElement?.id==="input"&&Date.now()-(window.phiLastKey||0)<15000)return true;try{if(typeof relayPending!=="undefined"&&relayPending.size)return true}catch{}try{if(typeof sending!=="undefined"&&sending)return true}catch{}return false};
 const due=()=>mac()&&ls("phiRecycle")!=="off"&&!asked&&document.visibilityState!=="visible"&&hiddenAt>0&&Date.now()-hiddenAt>=limit()&&!typing();
-const save=()=>{const s={url:location.pathname+location.search,at:Date.now()};try{if(typeof anchor==="function"&&typeof follow!=="undefined"&&!follow)s.chat=anchor()}catch{}try{dispatchEvent(new Event("pagehide"));s.term=sessionStorage.phiTermScroll||""}catch{}try{const ta=document.getElementById("input");if(ta&&typeof saveDraft==="function"&&ta.value)saveDraft()}catch{}try{localStorage.phiRecycled=JSON.stringify(s)}catch{}return s};
-const check=()=>{if(!due())return false;asked=true;const s=save();window.__TAURI_INTERNALS__.invoke("page_recycle",{url:location.origin+s.url}).catch(()=>{asked=false});return true};
+const composerSafe=()=>{try{if(typing()||(typeof selectedImages!=="undefined"&&selectedImages.length)||(typeof composing!=="undefined"&&composing))return false;
+  const ta=document.getElementById("input");if(!ta?.value)return true;
+  const sid=draftKey(),t=ta.value,s=ta.selectionStart,e=ta.selectionEnd;if(!sid||!Number.isInteger(s)||!Number.isInteger(e))return false;
+  saveDraft(sid);const d=drafts()[sid];return draftKey()===sid&&ta.value===t&&ta.selectionStart===s&&ta.selectionEnd===e&&d?.t===t&&d.s===s&&d.e===e;
+}catch{return false}};
+window.phiRecycleComposerSafe=composerSafe;
+const marker=s=>{try{const json=JSON.stringify(s);localStorage.phiRecycled=json;return localStorage.phiRecycled===json}catch{return false}};
+const save=()=>{try{if(!composerSafe())return;for(const frame of document.querySelectorAll("iframe.chat-frame"))if(frame.contentWindow?.phiRecycleComposerSafe?.()!==true)return;
+  const s={url:location.pathname+location.search,at:Date.now()};if(typeof anchor==="function"&&typeof follow!=="undefined"&&!follow)s.chat=anchor();
+  if(!marker(s))return;dispatchEvent(new Event("pagehide"));s.term=sessionStorage.phiTermScroll||"";if(marker(s))return s;
+}catch{}};
+const check=()=>{if(!due())return false;const s=save();if(!s)return false;asked=true;window.__TAURI_INTERNALS__.invoke("page_recycle",{url:location.origin+s.url}).catch(()=>{asked=false});return true};
 document.addEventListener("visibilitychange",()=>{hiddenAt=document.visibilityState==="visible"?0:Date.now()});
 setInterval(check,30000);window.phiRecycleCheck=check;
-let saved=null;try{saved=JSON.parse(ls("phiRecycled")||"null");delete localStorage.phiRecycled}catch{}
-if(saved&&Date.now()-saved.at<300000){if(saved.term)try{sessionStorage.phiTermScroll=saved.term}catch{}
+let saved=null;try{if(window.top===window){saved=JSON.parse(ls("phiRecycled")||"null");if(saved?.url===location.pathname+location.search)delete localStorage.phiRecycled}}catch{}
+if(saved&&saved.url===location.pathname+location.search&&Date.now()-saved.at<300000){if(saved.term)try{sessionStorage.phiTermScroll=saved.term}catch{}
   if(saved.chat){const t0=Date.now(),put=()=>{try{const el=document.querySelector('#messages [data-key="'+CSS.escape(saved.chat.key)+'"]');if(el&&typeof restore==="function"){if(typeof setFollow==="function")setFollow(false);restore(saved.chat);return}}catch{}if(Date.now()-t0<15000)setTimeout(put,200)};setTimeout(put,200)}}})();`;

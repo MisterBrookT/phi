@@ -10,13 +10,13 @@ import { pageRecycleScript } from "../../../plugins/remote/web/page-recycle.ts";
 function page({ mac = true, tauri = true, hidden = true, store = {}, session = {}, typing = false, sending = false, follow = true, top = true, extra = {} } = {}) {
   let now = 1e9, timer;
   const invokes = [], handlers = {}, docHandlers = {}, timeouts = [];
-  const input = { id: "input", value: typing ? "half a thought" : "" };
+  const input = { id: "input", value: typing ? "half a thought" : "", selectionStart: 1, selectionEnd: 3 };
   const doc = {
     visibilityState: hidden ? "hidden" : "visible",
     documentElement: { classList: { contains: c => c === "is-mac-app" && mac } },
     activeElement: typing ? input : null,
     getElementById: id => (id === "input" ? input : null),
-    querySelector: () => ({}),
+    querySelector: () => ({}), querySelectorAll: () => [],
     addEventListener: (k, f) => { docHandlers[k] = f; },
   };
   const g = {
@@ -24,7 +24,7 @@ function page({ mac = true, tauri = true, hidden = true, store = {}, session = {
     localStorage: store, sessionStorage: session, document: doc, CSS: { escape: s => s },
     location: { pathname: "/v2/", search: "?tab=t7", origin: "http://127.0.0.1:8787" },
     addEventListener: (k, f) => { handlers[k] = f; }, dispatchEvent: e => handlers[e.type]?.(e), Event: class { constructor(t) { this.type = t; } },
-    relayPending: new Set(), sending, follow,
+    relayPending: new Set(), selectedImages: [], sending, follow,
     ...extra,
   };
   g.window = { top: null, phiLastKey: typing ? now - 2000 : 0, __TAURI_INTERNALS__: tauri ? { invoke: async (cmd, args) => { invokes.push([cmd, args]); } } : undefined };
@@ -71,7 +71,7 @@ test("off with the setting, a custom threshold, and only in the Mac app", () => 
 
 test("saves session, tab, chat scroll, terminal scroll and draft; the new view puts them back", () => {
   const store = { phiRemoteSession: "s1" }, drafts = [];
-  const p = page({ store, follow: false, extra: { anchor: () => ({ key: "m42", offset: 17 }), saveDraft: () => drafts.push(1) } });
+  const p = page({ store, follow: false, extra: { anchor: () => ({ key: "m42", offset: 17 }), draftKey: () => "s1", drafts: () => JSON.parse(store.phiDrafts || "{}"), saveDraft: sid => { drafts.push(sid); store.phiDrafts = JSON.stringify({ [sid]: { t: "draft", s: 1, e: 3 } }); } } });
   p.g.addEventListener("pagehide", () => { p.session.phiTermScroll = '{"t7":120}'; });
   p.doc.getElementById("input").value = "draft";
   p.after(11);
@@ -95,4 +95,44 @@ test("following the bottom saves no anchor (the chat sticks to the end as before
   const store = {};
   page({ store, follow: true, extra: { anchor: () => ({ key: "x", offset: 1 }) } }).after(11);
   assert.equal(JSON.parse(store.phiRecycled).chat, undefined);
+});
+
+test("unverified draft or marker leaves the view intact and retries when safe", () => {
+  for (const fault of ["throw draft", "ignore draft", "stale", "unkeyed", "attachments", "throw marker", "ignore marker"]) {
+    let broken = true, hides = 0;
+    const store = new Proxy({}, { set(target, key, value) {
+      if (broken && key === "phiRecycled") {
+        if (fault === "throw marker") throw Error("storage unavailable");
+        if (fault === "ignore marker") return true;
+      }
+      return Reflect.set(target, key, value);
+    } });
+    const attachments = fault === "attachments" ? [{}] : [];
+    const p = page({ store, extra: {
+      selectedImages: attachments, draftKey: () => broken && fault === "unkeyed" ? "" : "s1",
+      drafts: () => JSON.parse(store.phiDrafts || "{}"),
+      saveDraft: sid => {
+        if (broken && fault === "throw draft") throw Error("storage unavailable");
+        if (broken && fault === "ignore draft") return;
+        store.phiDrafts = JSON.stringify({ [sid]: { t: "draft", s: 1, e: broken && fault === "stale" ? 2 : 3 } });
+      },
+    } });
+    p.doc.getElementById("input").value = "draft";
+    p.g.addEventListener("pagehide", () => { hides++; });
+    assert.equal(p.after(11), 0, fault);
+    assert.equal(hides, 0, fault);
+    broken = false; attachments.length = 0;
+    assert.equal(p.after(1), 1, fault);
+    assert.equal(hides, 1, fault);
+  }
+});
+
+test("a v2 chat frame must independently confirm its composer is safe", () => {
+  const p = page(), frame = { contentWindow: {} };
+  p.doc.querySelectorAll = () => [frame];
+  assert.equal(p.after(11), 0, "unready frame");
+  frame.contentWindow.phiRecycleComposerSafe = () => false;
+  assert.equal(p.after(1), 0, "frame with unsaved data");
+  frame.contentWindow.phiRecycleComposerSafe = () => true;
+  assert.equal(p.after(1), 1);
 });
