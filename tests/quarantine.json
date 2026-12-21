@@ -64,6 +64,12 @@
       "at": "2026-12-21",
       "pr": 202,
       "why": "flaky in the gate: ✖ Files is an inspector tab (monitor 1920): ⌘E toggles, Shift+Enter stays a newline, no Links (30564.259157ms)"
+    },
+    {
+      "file": "tests/remote/web/flow-inbox.test.mjs",
+      "at": "2026-12-21",
+      "pr": 206,
+      "why": "flaky in the gate: ✖ inbox: what every session is doing, needs you first; a row opens it (monitor 1920) (30387.435818ms)"
     }
   ]
 }
