@@ -7,9 +7,10 @@
 // `build: review 2/3`; POST /api/groups/parent sets a parent that wins over the snapshot's, survives a hub restart, never loops.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import test from "node:test";
 import { buildBoard, currentId, foldRun, groupsHub, groupsRelayAllowed, relinkParents } from "../../../plugins/remote/hub/groups.ts";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
@@ -56,6 +57,21 @@ test("a run log as phi-personal's store writes it: owner from the `run` line, su
 });
 
 // brook 12-14: the session role `orchestrator` is now `meta` (an area session leading its long-lived sessions).
+test("repository metadata keeps subfolders and worktrees together and leaves no-git leads ungrouped", () => {
+	const root = mkdtempSync(join(tmpdir(), "groups-repo-")), repo = join(root, "repo"), subfolder = join(repo, "brook", "yibao"), worktree = join(root, "worktree"), plain = join(root, "plain");
+	mkdirSync(subfolder, { recursive: true }); mkdirSync(plain, { recursive: true });
+	execFileSync("git", ["init", "-q", repo]); execFileSync("git", ["-C", repo, "config", "user.email", "test@example.com"]); execFileSync("git", ["-C", repo, "config", "user.name", "Test"]);
+	writeFileSync(join(repo, "README"), "repo"); execFileSync("git", ["-C", repo, "add", "."]); execFileSync("git", ["-C", repo, "commit", "-qm", "init"]); execFileSync("git", ["-C", repo, "worktree", "add", "-q", worktree]);
+	const b = buildBoard([{ id: "plain", name: "desk", cwd: plain, busy: false, role: "meta" }, { id: "sub", name: "sub", cwd: subfolder, busy: false, parent: "plain" }, { id: "wt", name: "wt", cwd: worktree, busy: false, parent: "plain" }], [], {}), by = Object.fromEntries(b.sessions.map(s => [s.id, s]));
+	assert.equal(by.sub.repo, realpathSync(repo)); assert.equal(by.wt.repo, realpathSync(repo)); assert.equal(by.sub.area, basename(dirname(repo))); assert.equal(by.plain.repo, undefined);
+});
+
+test("desk > area > repo retains lead and worker nesting", () => {
+	const root = mkdtempSync(join(tmpdir(), "groups-shape-")), repo = join(root, "tools", "phi"); mkdirSync(repo, { recursive: true }); execFileSync("git", ["init", "-q", repo]);
+	const b = buildBoard([{ id: "desk", name: "desk", cwd: root, role: "meta", busy: false }, { id: "lead", name: "lead", cwd: repo, parent: "desk", busy: false }, { id: "worker", name: "worker", cwd: repo, parent: "lead", role: "worker", run: "r:x", busy: true }], [], {}), by = Object.fromEntries(b.sessions.map(s => [s.id, s]));
+	assert.equal(by.lead.parent, "desk"); assert.equal(by.worker.parent, "lead"); assert.equal(by.lead.repo, realpathSync(repo));
+});
+
 test("groups: a meta session and its sessions; subagents stay out; needs-you lists questions, asks and failures", () => {
 	const live = [
 		{ id: "orch", name: "tools", cwd: "/t", busy: true, role: "meta" },
