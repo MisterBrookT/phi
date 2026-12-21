@@ -16,7 +16,7 @@ import { Container, Image, Text } from "@earendil-works/pi-tui";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { kindInjector } from "../core/inject.ts";
 import { messageKindOf } from "../core/message-kinds.ts";
-import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteSnapshot } from "./hub/remote-hub.ts";
+import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteSnapshot } from "./hub/types/remote.ts";
 // Not from hub/remote-hub.ts: that loads the hub server and phone page into every Pi (tests/remote/flow-startup-imports.test.mjs).
 import { multiQuestions } from "./hub/hub-input.ts";
 import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
@@ -36,7 +36,8 @@ import { QUESTION_ANSWER, QUESTION_CLOSE, QUESTION_OPEN, cancelQuestions, openQu
 import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts";
 import remend from "remend";
 import { openPairingQR } from "./transports/pair.ts";
-import { enabledTransports, type Transport } from "./transports/index.ts";
+import { enabledTransports } from "./transports/index.ts";
+import type { Transport } from "./transports/types.ts";
 import { deletableSessionFile, remoteSessionsDir } from "./mac/remote-mac.ts";
 import { bypassProxyForLoopback } from "./session/remote-loopback.ts";
 import { macCommand, macControlsHub, macControlsRelayAllowed, readControls } from "./mac/mac-controls.ts";

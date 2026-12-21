@@ -3,7 +3,7 @@
 // Pairing = `<origin>/#key=<relay key>`; the key never leaves the QR link. Settings: config `remote.cloudflare.origin`.
 import { existsSync } from "node:fs";
 import { readConfig } from "../../../core/config.ts";
-import type { Transport } from "../index.ts";
+import type { Transport } from "../types.ts";
 import { readRelayKey, relayKeyPath, relayOrigin, startRelayAgents } from "./relay-agent.ts";
 import { startShareAgents } from "./share-links.ts";
 

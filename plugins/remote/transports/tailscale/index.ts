@@ -6,7 +6,7 @@
 // of `tailscale status --json`). A local process could forge the header on 127.0.0.1, but it can already read the token
 // file, so that adds no power. Non-loopback connections never get the header trusted.
 import type { IncomingMessage } from "node:http";
-import type { Transport } from "../index.ts";
+import type { Transport } from "../types.ts";
 import { remoteTokenPath } from "../../../core/hub-paths.ts";
 import { existsSync } from "node:fs";
 import { serveUrl, tailscaleJson, tailscaleSocket, type Command } from "./cli.ts";

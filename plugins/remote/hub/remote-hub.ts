@@ -1,8 +1,11 @@
 // Local remote-control hub: a loopback HTTP service shared by every Pi session that ran /rc.
 // Sessions push snapshots and long-poll for phone prompts; phones read Server-Sent Events.
 import { localHosts, readPreviews, type TailnetWeb } from "../transports/tailscale/web.ts";
-import { enabledTransports, probeCors, probePaths, trustedBy, type Transport } from "../transports/index.ts";
+import { enabledTransports, probeCors, probePaths, trustedBy } from "../transports/index.ts";
+import type { Transport } from "../transports/types.ts";
 import { recordProbes } from "./path-probe.ts"; import { countUse } from "../../core/usage.ts";
+import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteQuestion, RemoteSnapshot } from "./types/remote.ts";
+const ACTIONS: readonly RemoteAction["action"][] = ["reload", "new", "compact", "close", "delete", "model", "cycleModel", "thinking", "answer", "rewind"];
 import { pageRoutes } from "./page-routes.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
 import { pinProxy, sessionPorts } from "./pin-proxy.ts"; import { termProxy } from "./term-proxy.ts"; import { parentField } from "../../core/session-parent.ts";
 import { timingSafeEqual } from "node:crypto";
@@ -37,68 +40,6 @@ import { queuedCids, sendQueue } from "./send-queue.ts";
 import { remoteHost, remoteDefaultPort, remoteUploadsDir, readRemoteLinks } from "../../core/hub-paths.ts";
 
 import { cleanHelpers, cleanJobs, helperTranscript, jobLog, publicHelpers, publicJobs, type HubHelper, type HubJob } from "./workspace-routes.ts";
-export interface RemoteSnapshot {
-  id: string;
-  /** What each phone-sent id became: the chat message's timestamp, or "" when it was a command (brook 11-09: one row per message). */
-  delivered?: Record<string, number | "">;
-  /** The phone-sent ids this Pi took from the hub (newest last): the page shows such a message as delivered (brook 12-19). */
-  got?: string[];
-  name: string;
-  /** True when the name is a Pi session name, not the fallback folder name. */
-  /** parent: the session that started this one (core/session-parent.ts); the page nests it there (brook 12-11). */
-  /** role: the agent role (PHI_AGENT); run: the workflow run it works for (PHI_RUN's run id first); the board shows both. */
-  /** pid: the Pi process; a session with no session file keeps it across /reload while its id changes (groups.ts relinkParents). */
-  named?: boolean; parent?: string; role?: string; run?: string; pid?: number;
-  cwd: string;
-  busy: boolean;
-  /** A question tool call waiting for Brook; answerable from the phone. */
-  question?: RemoteQuestion;
-  /** Background jobs still running while the agent is idle: Pi will resume on its own. */
-  waiting?: number;
-  /** Chat asks/handoffs to other sessions without a reply yet ("Waiting for phi"); not running work. */
-  /** Next scheduled background health check (epoch ms), shown on the phone like the Mac footer. */
-  nextLook?: number;
-  /** A running job's last N/M, e.g. "rerun 40/100". */
-  progress?: string;
-  messages: RemoteMessage[];
-  streaming?: string;
-  streamingHtml?: string;
-  /** Context window use, and the latest Phi todo plan. */
-  context?: { tokens: number | null; window: number; percent: number | null };
-  todos?: { id: string; text: string; status: string; parentId?: string }[];
-  /** What the session made: files it wrote or edited and PR/doc links (session/outputs.ts), newest first. */
-  outputs?: import("../session/outputs.ts").SessionOutput[];
-  /** The slash commands this Pi offers (name, one-line description), for the phone's / menu. */
-  commands?: { name: string; description?: string; source?: string }[];
-  /** This session's helpers (subagent rows) and background jobs, for the phone inspector (brook 11-25 workspace). Mac paths and log text stay in the hub. */
-  helpers?: HubHelper[];
-  jobList?: HubJob[];
-  /** The one screen-state model (core/screen-state.ts): ordered rows every screen renders. */
-  screen?: import("../../core/screen-state.ts").ScreenRow[];
-  /** The Mac subagent widget's own rows (core/subagent-line.ts), drawn the same on the phone. */
-  subagents?: { agent: string; task: string; startedAt?: number; model?: string; running?: boolean; endedAt?: number }[];
-  footer?: { path?: string; work?: string; core?: string; waits?: string; metrics?: string; right?: string; status?: string };
-  /** Current model and thinking level, and the choices the phone may switch between. */
-  model?: { id: string; name: string };
-  thinking?: string;
-  models?: { id: string; name: string }[];
-  thinkingLevels?: string[];
-  /** The one model label (core/model-auto.ts modelLabel): "Auto: GPT-6.1 Sol, low". */
-  modelLabel?: string;
-  /** Earlier user messages on this branch that the phone may rewind to, like double Esc on the Mac. */
-  rewinds?: { id: string; text: string }[];
-}
-
-/** `brook`: typed in the phone composer (POST /prompt); a plugin's queue() or note() never sets it. */
-export interface RemotePrompt { text: string; images: { mimeType: string; data: string }[]; mode?: "steer" | "followUp" | "quiet"; cid?: string; brook?: true }
-/** A phone request to stop the current Pi turn, like pressing Escape in the terminal. */
-export interface RemoteAbort { abort: true }
-type RemoteActionName = "reload" | "new" | "compact" | "close" | "delete";
-const ACTIONS: readonly RemoteAction["action"][] = ["reload", "new", "compact", "close", "delete", "model", "cycleModel", "thinking", "answer", "rewind"];
-export interface RemoteCommand { command: string }
-export interface RemoteAction { action: RemoteActionName | "model" | "cycleModel" | "thinking" | "answer" | "rewind"; value?: string }
-export interface RemoteQuestion { id: string; question: string; context?: string; options: { label: string; description?: string }[]; questions?: { header: string; question: string; context?: string; options: { label: string; description?: string }[] }[] }
-
 interface Registered extends RemoteSnapshot {
   seenAt: number;
   updatedAt: number;
