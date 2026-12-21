@@ -1,0 +1,72 @@
+# Phi's light floating-card style.
+[meta]
+name = "Floating Card"
+author = "phi"
+mode = "light"
+
+[terminal]
+foreground = "#18181B"
+background = "none"
+palette = ["#303030", "#A31700", "#0A7F3D", "#AF551D", "#006CD8", "#583CAC", "#00798A", "#494949", "#8c8c8c", "#A31700", "#0A7F3D", "#AF551D", "#006CD8", "#583CAC", "#00798A", "#1C1C1C"]
+
+[token]
+primary = "#18181B"
+secondary = "#52525B"
+tertiary = "#A1A1AA"
+accent = "#18181B"
+radius = 8
+shadow = "0 1px 2px rgba(0,0,0,0.05)"
+font-ui = ["-apple-system", "BlinkMacSystemFont", "SF Pro", "sans-serif"]
+font-size = 13
+
+[panel]
+background = "#FFFFFF"
+surface = "#FAFAFA"
+border = "#E5E5E5"
+
+[window]
+material = "none"
+background = "#FFFFFF"
+
+[sidebar]
+background = "#FFFFFF"
+border-right = "1px solid #E5E5E5"
+
+[details-panel]
+background = "#FFFFFF"
+border-right = "1px solid #E5E5E5"
+
+[titlebar]
+foreground = "#52525B"
+
+[tab]
+radius = 6
+foreground = "#52525B"
+font-weight = 400
+
+[tab.active]
+background = "rgba(255,255,255,0.9)"
+foreground = "#18181B"
+border = "1px solid #E5E5E5"
+font-weight = 700
+shadow = "0 1px 2px rgba(0,0,0,0.05)"
+
+[tab.hover]
+background = "rgba(0,0,0,0.04)"
+
+[container]
+radius = 12
+shadow = "0 1px 2px rgba(0,0,0,0.05)"
+margin = 8
+padding = 8
+
+[mac-app]
+card-radius = 12
+card-shadow = "0 1px 2px rgba(0,0,0,0.05)"
+card-margin = 8
+sidebar-width = 187
+details-width = 188
+font-size = 13
+header-size = 12
+row-height = 36
+action-height = 28

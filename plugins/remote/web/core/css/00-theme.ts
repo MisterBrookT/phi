@@ -21,7 +21,7 @@ const DEFAULTS: Record<string, [string, string]> = {
 	"font-ui": ['-apple-system,BlinkMacSystemFont,"SF Pro",sans-serif', '-apple-system,BlinkMacSystemFont,"SF Pro",sans-serif'],
 	"font-mono": ['"JetBrains Mono",Menlo,monospace', '"JetBrains Mono",Menlo,monospace'],
 	"font-math": ['"STIX Two Math","Latin Modern Math",math,serif', '"STIX Two Math","Latin Modern Math",math,serif'],
-	"font-size": ["14", "14"], "reader-min-size": ["16px", "16px"], radius: ["8", "8"], "tab-radius": ["6", "8"], "tab-font-weight": ["400", "400"], "tab-active-font-weight": ["500", "500"],
+	"font-size": ["14", "14"], "ui-font-sm": ["12px", "12px"], "reader-min-size": ["16px", "16px"], radius: ["8", "8"], "tab-radius": ["6", "8"], "tab-font-weight": ["400", "400"], "tab-active-font-weight": ["500", "500"],
 	"tab-active-background": ["rgba(0,0,0,0.06)", "rgba(255,255,255,0.12)"], "tab-hover-background": ["rgba(0,0,0,0.04)", "rgba(255,255,255,0.08)"],
 	// ANSI green / red / magenta when the theme has no [terminal].palette; tool blocks are tinted from them.
 	green: ["#2F8A52", "#6CC48A"], red: ["#C0392B", "#FF8A8A"], magenta: ["#5A32A3", "#D1A3FF"], blue: ["#2376BA", "#8DB7FF"],
@@ -97,7 +97,7 @@ const tabVars = ({ d }: Ctx, s: S, text: RGBA) => ({
 // get a faint tint over it, and the chat is a floating card. Used only under <html class="is-mac-app"> on wide screens.
 const macVars = (m: Record<string, unknown>, sideBg: unknown) => ({
 	"--mac-side-tint": colour(sideBg) ? String(sideBg) : "transparent", "--mac-card-radius": px(m["card-radius"] ?? 12),
-	"--mac-card-shadow": str(m["card-shadow"], "0 2px 12px rgba(0,0,0,0.12)"), "--mac-card-margin": px(m["card-margin"] ?? 8),
+	"--mac-card-shadow": m["card-shadow"] === undefined || m["card-shadow"] === "" ? "0 2px 12px rgba(0,0,0,0.12)" : String(m["card-shadow"]), "--mac-card-margin": px(m["card-margin"] ?? 8),
 	// Otty's measured sidebar and inspector (docs/mac-app.md "Mac look").
 	"--otty-side-w": px(m["sidebar-width"] ?? 187), "--otty-insp-w": px(m["details-width"] ?? 188), "--otty-font": px(m["font-size"] ?? 13),
 	"--otty-header": px(m["header-size"] ?? 12), "--otty-line": str(m["line-height"], "1.3"), "--otty-row-h": px(m["row-height"] ?? 36),
@@ -144,7 +144,7 @@ export function themeVars(t: OttyTheme): Record<string, string> {
 		...tabVars(c, s, text), ...boxVars(s, card), ...macVars((t["mac-app"] ?? {}) as Record<string, unknown>, s.side.background),
 		"--font-ui-list": fontList(s.tok["font-ui"], d("font-ui"), "sans-serif"), "--font-mono-list": fontList(s.tok["font-mono"], d("font-mono"), "monospace"), "--font-math-list": d("font-math"),
 		// token.font-size is not mapped: Otty's own config font-size overrides it, and the page has one size (14, Settings).
-		"--font-size": `${d("font-size")}px`, "--reader-min-size": d("reader-min-size"), // the reader's long-form floor (#120)
+		"--font-size": `${d("font-size")}px`, "--ui-font-sm": d("ui-font-sm"), "--reader-min-size": d("reader-min-size"), // the reader's long-form floor (#120)
 		...stateVars(c, s, text, bg),
 	};
 	for (const k of Object.keys(DEFAULTS)) if (k.startsWith("palette-") && !(`--${k}` in v)) v[`--${k}`] = d(k);

@@ -3,6 +3,22 @@
 Source of truth for copying Otty's tabs panel (left sidebar) and details panel (right) into Phi's web page.
 Every value is tagged: **[doc]** from docs.otty.sh, **[theme]** from `~/.config/otty/themes/glass-dark.ottytheme`, **[config]** from `~/.config/otty/config.toml`, **[bundle]** from `/Applications/Otty.app/Contents/Resources`, **[unknown]** not published and not measurable.
 
+## Phi selectable styles
+
+Phi exposes exactly three selectable styles, each with the visual contract below.
+
+| Style | Contract |
+|---|---|
+| **Glass Light** | The light counterpart to Glass Dark: Otty-like translucent window and side panels, quiet light surfaces, centered smaller tab name, and controls aligned with the traffic lights. |
+| **Glass Dark** | The Otty reference style: dark translucent window and side panels, centered smaller tab name, and controls aligned with the traffic lights. It has **no chat card**; chat remains flush with the window surface. |
+| **Floating Card** | The card treatment: light paper-like window with chat in a distinct rounded floating card, subtle border and shadow, centered smaller tab name, and controls aligned with the traffic lights. |
+
+Style invariants:
+
+- The title/tab name is smaller than the surrounding Otty chrome and centered in the title bar.
+- Sidebar and title controls share the traffic-light alignment on the Mac layout.
+- Glass Dark never adds a chat card; only Floating Card uses the distinct card treatment.
+
 ## Measured (12-13)
 
 From `~/.phi/otty-ref/otty-beautiful.png` (brook's 1747x891 window, 2x) and Otty's own settings window
