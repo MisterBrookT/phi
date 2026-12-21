@@ -1,4 +1,4 @@
-// @area remote @speed commit
+// @area relay/pins @speed commit
 // Extensions can use Pi without the remote host. When installed, the host supplies its existing services on the session bus.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
