@@ -1,4 +1,6 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { brookOnline } from "../../core/ask-timeout.ts";
+import { computerVerbs, nativeCallText } from "../../core/tool-summary.ts";
 import { configDefaults, readConfig } from "../../core/config.ts";
 import { injectionMessage, injector } from "../../core/inject.ts";
 import { installedConfig } from "../../core/installed-config.ts";
@@ -22,6 +24,7 @@ export function registerServices(pi: ExtensionAPI): void {
 			talkSend, talkSender, reportCallbackError, readConfig, phiHome,
 			injector, injectionMessage, registerMessageRenderer, nativeComponent, nativeLine,
 			isOrderedWidget, setOrderedWidget, setScreenPart, withSpecialistExposure,
+			brookOnline, computerVerbs, nativeCallText,
 			configDefaults, installedConfig: installedConfig.slice(), AUTO_KEY,
 			kvGet, kvSet, kvDel, logAdd, logRead, singleInterval, stopSingle,
 		});
