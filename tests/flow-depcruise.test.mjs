@@ -7,17 +7,12 @@
 // Replaces the regex import scans in tests/core/flow-shared-only.test.mjs and tests/remote/hub/flow-plugins.test.mjs.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { boundaryCheck, boundaryFindings, cruise } from "../scripts/checks.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const cruise = () => {
-	const r = spawnSync(process.execPath, ["node_modules/dependency-cruiser/bin/dependency-cruiser.mjs", "plugins", "--config", ".dependency-cruiser.cjs", "--output-type", "json"], { cwd: root, encoding: "utf8", maxBuffer: 64 << 20 });
-	assert.ok(r.stdout.trim().startsWith("{"), r.stderr);
-	return JSON.parse(r.stdout);
-};
-const graph = cruise();
+const graph = cruise(root);
 
 test("plugins never import another plugin (dependency-cruiser)", () => {
 	assert.deepEqual(graph.summary.violations.filter(v => v.rule.name === "plugin-imports-plugin").map(v => `${v.from} -> ${v.to}`), []);
@@ -50,4 +45,32 @@ test("every core file is shared by 2+ plugins, or used inside core, or listed as
 		return u.has("core") || plugins.length >= 2 ? [] : [`${f} (${plugins.join(", ") || "no plugin"})`];
 	});
 	assert.deepEqual(lonely, [], "move these into the one plugin that uses them");
+});
+
+// tools 2026-12-21: the only import rule was plugin-imports-plugin, so nothing inside plugins/remote was checked:
+// session/ imported hub/, transports/ imported hub/, and files imported each other in circles. Rule: a folder of
+// plugins/remote imports only the folders .dependency-cruiser.cjs allows it (remote-direction), and no files import each
+// other in a cycle (no-circular). Today's findings are listed in tests/boundary-baseline.json and that list only shrinks.
+test("plugins/remote: no new import against the folder directions and no new cycle; a fixed one leaves the baseline", () => {
+	assert.deepEqual(boundaryCheck(root, graph), { added: [], fixed: [] });
+});
+
+test("the boundary rules catch a bad import and a cycle (a made-up cruise result)", () => {
+	const v = (name, from, to, cycle) => ({ rule: { name }, from, to, ...(cycle ? { cycle: cycle.map(n => ({ name: n })) } : {}) });
+	const made = { summary: { violations: [
+		v("remote-direction", "plugins/remote/web/a.ts", "plugins/remote/hub/b.ts"),
+		v("no-circular", "plugins/remote/hub/y.ts", "plugins/remote/hub/x.ts", ["plugins/remote/hub/x.ts", "plugins/remote/hub/y.ts"]),
+		v("no-circular", "plugins/remote/hub/x.ts", "plugins/remote/hub/y.ts", ["plugins/remote/hub/y.ts", "plugins/remote/hub/x.ts"]),
+		v("plugin-imports-plugin", "plugins/remote/a.ts", "plugins/other/b.ts"),
+	] } };
+	assert.deepEqual(boundaryFindings(made, ["remote-direction", "no-circular"]), [
+		"no-circular: plugins/remote/hub/x.ts -> plugins/remote/hub/y.ts -> plugins/remote/hub/x.ts", // one cycle, one line, wherever it was entered
+		"remote-direction: plugins/remote/web/a.ts -> plugins/remote/hub/b.ts",
+	]);
+});
+
+test("every folder of plugins/remote has a row in the direction table, so a new folder starts with no imports allowed", () => {
+	const config = readFileSync(`${root}.dependency-cruiser.cjs`, "utf8"), table = config.slice(config.indexOf("const REMOTE = {"), config.indexOf("};", config.indexOf("const REMOTE = {")));
+	const folders = readdirSync(`${root}plugins/remote`, { withFileTypes: true }).filter(d => d.isDirectory()).map(d => d.name);
+	assert.deepEqual(folders.filter(f => !new RegExp(`\\b${f}: \\[`).test(table)), []);
 });
