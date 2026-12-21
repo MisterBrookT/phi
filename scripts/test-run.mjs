@@ -155,8 +155,8 @@ export function checkLine(ms, parts) {
 export const PAGE_TESTS = /^tests\/(remote\/web\/|core\/screen-state\.test\.mjs$)/;
 export const PAGE_AREAS = ["ui-phone", "relay/pins"];
 const WEBKIT = /\bwebkit\b/;
-export function pageSelection(changed, isPageInput, { ci = true } = {}) {
-  if (!changed.some(p => isPageInput(p))) return [];
+export function pageSelection(changed, isPageInput, { ci = true, all = false } = {}) {
+  if (!all && !changed.some(p => isPageInput(p))) return [];
   return filesFor({ tier: "pr", ci, withQuarantined: ci }).filter(f => (PAGE_TESTS.test(f) || PAGE_AREAS.includes(tagsOf(f).area)) && usesBrowser(f) && !WEBKIT.test(readFileSync(join(root, f), "utf8")));
 }
 
@@ -177,7 +177,7 @@ const changedPaths = () => [...new Set([...git(["diff", "--name-only", mergeBase
 
 // ---- brook 11-10: hard to misuse, timed, budgeted ----
 const HINT = "did you mean --tier commit?";
-const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--check": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--meta": 0, "--shard": 1, "--affected": 0, "--slow": 0, "--flaky-out": 1, "--base": 1 };
+const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--check": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--all": 0, "--meta": 0, "--shard": 1, "--affected": 0, "--slow": 0, "--flaky-out": 1, "--base": 1 };
 const WHAT = ["tier", "deploy", "area", "check", "base-check", "slowest", "page", "meta", "affected"];
 /** brook 2026-12-21 (dev-loop): `--affected` alone = the pr tier the branch can affect (npm test). */
 const affectedTier = o => o.affected && !o.tier && !o.area && !o.deploy ? { ...o, tier: "pr" } : o;
@@ -439,7 +439,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!files.length) { console.error("no test file changed: no meta tests"); process.exit(0); }
   } else if (o.page) {
     const { RELAY_INPUTS } = await import("../plugins/remote/transports/cloudflare/index.ts");
-    files = pageSelection(changedPaths(), p => RELAY_INPUTS.test(p), { ci });
+    // A run of main itself (workflow_dispatch) has no change to select by: `--page --all` runs every page file.
+    files = pageSelection(o.all ? [] : changedPaths(), p => RELAY_INPUTS.test(p), { ci, all: o.all });
     if (!files.length) { console.error("no page input changed: no page browser tests"); process.exit(0); }
   } else files = filesFor({ tier: o.tier, deploy: o.deploy, areas: o.area?.split(","), ci, withQuarantined: o.affected && ci });
   // brook 12-14 (testing.md, the pr row): the gate runs the files the diff can affect (scripts/test-select.mjs); the whole

@@ -58,3 +58,17 @@ test("naming a browser helper in a string does not make a browser file", async (
 	const { usesBrowser } = await import("../../scripts/test-run.mjs");
 	assert.equal(usesBrowser("tests/core/flow-no-fixed-waits.test.mjs"), false);
 });
+
+// tools 2026-12-21 (main green): a run of main itself (workflow_dispatch) skipped the page shards, so a page test red on
+// main was seen only as "red on the base too" inside a pull request. Rule: a dispatched run runs every page file with no
+// base to excuse a failure; a pull request still selects by its change and compares with its base.
+test("a dispatched run runs every page file, with no base; a pull request is unchanged", () => {
+	const every = pageSelection([], page, { all: true });
+	assert.deepEqual(every, pageSelection(["plugins/remote/web/remote-web.ts"], page));
+	assert.ok(every.length);
+	assert.equal(parseArgs(["--page", "--ci", "--all"]).all, true);
+	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8"), job = y.slice(y.indexOf("\n  page:"), y.indexOf("\n  mac-app:"));
+	assert.doesNotMatch(job, /\n    if: github\.event_name == 'pull_request'/);
+	assert.match(job, /--page --ci --shard \$\{\{ matrix\.shard \}\} \$\{\{ github\.event_name == 'pull_request' && format\('--base \{0\}', github\.event\.pull_request\.base\.sha\) \|\| '--all' \}\}/);
+	assert.match(job, /--page --ci \$\{\{ github\.event_name != 'pull_request' && '--all' \|\| '' \}\} --list/);
+});
