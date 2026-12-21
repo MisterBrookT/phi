@@ -37,6 +37,26 @@ for (const [device, viewport] of [["iphone", { width: 402, height: 874 }], ["ipa
 		await page.goto(`${base}/v2/#token=${token}`);
 		// brook 12-20: /v2/ spawns no shell on a visit with no tab; this test opens its own.
 		await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 });
+		// Global plugin views are available before a terminal exists. Tab views must not render then.
+		const viewWithoutTab = await page.evaluate(async () => {
+			// Earlier layouts can leave a terminal in the shared hub. Exercise the empty state explicitly.
+			const previous = active;
+			active = undefined;
+			let tabRenders = 0;
+			hooks.on("detailsViews", () => [
+				{ id: "global-test", name: "Global", render: () => document.createTextNode("Global content") },
+				{ id: "tab-test", name: "Tab", requiresTab: true, render: () => { tabRenders++; return document.createTextNode("Tab content"); } },
+			]);
+			detailsView = "global-test";
+			await detailsRefresh();
+			const global = document.querySelector("#dbody").textContent;
+			detailsView = "tab-test";
+			await detailsRefresh();
+			const tab = document.querySelector("#dbody").textContent;
+			active = previous;
+			return { global, tab, tabRenders };
+		});
+		assert.deepEqual(viewWithoutTab, { global: "Global content", tab: "", tabRenders: 0 });
 		await ensureTab(page);
 		await ensureTab(page);
 		await page.waitForFunction(() => document.querySelector('#rows .row[data-id="S-a"]'), null, { timeout: 20000 });
