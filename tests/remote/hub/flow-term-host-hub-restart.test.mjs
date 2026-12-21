@@ -25,7 +25,7 @@ function startHub() {
 const hub = await startRemoteHub({ token: ${JSON.stringify(token)}, port: ${port}, transports: [], termSocket: ${JSON.stringify(sock)} });
 console.log("up " + hub.port);`;
 	return new Promise((ok, bad) => {
-		child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, PHI_TERM_ORPHAN_MS: "50", PHI_TERM_ORPHAN_GRACE_MS: "60000", STATE_EVENTS: join(dir, "events") } });
+		child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, SHELL: "/bin/bash", PHI_TERM_ORPHAN_MS: "50", PHI_TERM_ORPHAN_GRACE_MS: "60000", STATE_EVENTS: join(dir, "events") } });
 		const timer = setTimeout(() => bad(Error("hub not up in 60 s")), 60_000);
 		child.stdout.on("data", d => { const m = /up (\d+)/.exec(String(d)); if (m) { clearTimeout(timer); port = Number(m[1]); ok(); } });
 	});
