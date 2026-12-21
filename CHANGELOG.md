@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-22
+
+- `/tool restore <tool...>` (tools desk 12-22): a resumed session replays its own record of declared tools, so a default tool that was missing when the record was written (or added since) stayed missing. The command turns the named ones back on for this session only with `pi.setActiveTools`: it adds to the current set, never writes shared settings or the session, skips a tool the user turned off or set to auto in /tool, one that is not on by default (on-demand specialists, optional built-ins) and one that is not registered, and keeps a role's allowlist. The role is read from the session's newest `phi-agent` entry and the role's limits from the `phi:role-tools:query` event; with no answer, a role or subagent session enables nothing. Test: `tests/core/tool-restore.test.mjs`.
+
 ## 2026-12-21
 
 - agy idle stop back on, reload-safe (tools 12-20, after #159): one timer per process (single-timer.ts, a reload replaces it), the turn state per process on globalThis, no kill during a turn or within 60 s after one, and a load starts from "a turn just ended" (a turn spanning a reload is safe). Live on a scratch Neon Pi: two reloads, then a 60+ s turn kept its agy; idle ended it; the next turn answered.

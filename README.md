@@ -30,7 +30,7 @@ Everything else (subagents, background jobs, plans, questions, footer, `/context
 
 | Command | Does |
 |---|---|
-| `/tool` | One panel for every tool: on, off, or auto (loaded when needed). Also `/tool <name> on\|off\|auto\|default`, `/tool computer check` |
+| `/tool` | One panel for every tool: on, off, or auto (loaded when needed). Also `/tool <name> on\|off\|auto\|default`, `/tool computer check`, `/tool restore <tool...>` (this session only) |
 | `/rc` | Share this session with the phone; `off`, `status` (each transport), `pair` (the primary's QR) |
 | `/code` | Open VS Code in this session's folder |
 
