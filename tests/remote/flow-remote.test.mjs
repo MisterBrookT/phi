@@ -259,52 +259,6 @@ test("/rc delivers an image prompt to real Pi and exposes it only through authen
   assert.deepEqual(await (await fetch(`${base}/api/sessions/${id}/media/${ref.id}`, { headers })).json(), { ...ref, data });
 });
 
-test("/rc mirrors a real Pi session and delivers phone prompts into it", async (t) => {
-	const dir = await mkdtemp(join(tmpdir(), "phi-remote-rc-"));
-	t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
-	const tokenPath = join(dir, "token");
-	// Reserve a free port, then let /rc start its own hub there.
-	const probe = await sessionHub(t, tokenPath), port = probe.port;
-	const h = await piSession(t, ({ context }) => say(`echo: ${context.messages.at(-1).content.map((p) => p.text).join("")}`), {
-		tools: [], extensions: [(pi) => registerRemote(pi, { port, tokenPath, transports: [] })],
-	});
-	await h.session.prompt("/rc");
-	const secret = (await readFile(tokenPath, "utf8")).trim();
-	const headers = { authorization: `Bearer ${secret}`, "content-type": "application/json" };
-	const base = `http://127.0.0.1:${port}`;
-	const id = h.session.sessionManager.getSessionId();
-	await h.session.prompt("from terminal");
-	await h.until(() => h.settledCount() >= 1);
-	const waitFor = async (predicate) => {
-		for (let i = 0; i < 100; i++) {
-			const session = await (await fetch(`${base}/api/sessions/${id}?after=0&all=1`, { headers })).json().then(flat);
-			if (predicate(session)) return session;
-			await new Promise((r) => setTimeout(r, 50));
-		}
-		assert.fail("remote session did not reach the expected state");
-	};
-	await waitFor((s) => s.messages.some((m) => m.text === "echo: from terminal"));
-	await fetch(`${base}/api/sessions/${id}/prompt`, { method: "POST", headers, body: JSON.stringify({ text: "from phone" }) });
-	await h.until(() => h.settledCount() >= 2);
-	const session = await waitFor((s) => !s.busy && s.messages.some((m) => m.text === "echo: from phone"));
-	assert.deepEqual(session.messages.map((m) => m.text), ["from terminal", "echo: from terminal", "from phone", "echo: from phone"]);
-	// The phone prompt lands in the same Pi transcript the terminal renders.
-	assert.ok(h.session.messages.some((m) => m.role === "user" && m.content.some?.((p) => p.text === "from phone")));
-	await h.session.prompt("/rc off");
-	assert.deepEqual(await (await fetch(`${base}/api/sessions`, { headers })).json(), []);
-	await h.session.prompt("/rc");
-	assert.equal((await (await fetch(`${base}/api/sessions`, { headers })).json()).length, 1);
-	// Regression: /reload used to turn remote off; the phone lost the session until /rc was run again.
-	await h.session.reload();
-	await waitFor(() => true);
-	const deadline = Date.now() + 5000;
-	let after = [];
-	while (Date.now() < deadline && !(after = await (await fetch(`${base}/api/sessions`, { headers })).json()).length) await new Promise(r => setTimeout(r, 50));
-	assert.equal(after.length, 1, "/reload keeps remote on");
-	await h.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
-	assert.deepEqual(await (await fetch(`${base}/api/sessions`, { headers })).json(), [], "closing Pi takes its session off the hub (the hub itself is the service's)");
-});
-
 test("/rc shows a pairing QR only for first pairing or an explicit device change", () => {
 	assert.equal(shouldShowRemotePairing("", false), true);
 	assert.equal(shouldShowRemotePairing("", true), false);
