@@ -545,9 +545,9 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const shouldResume = reloadResume.get(key);
     reloadResume.delete(key);
     if (!shouldResume || connected) return;
-    switch (event.reason) {
-      case "reload": sessionId = key; await resume.start(next); break;
-      case "new": try { await connect(next); } catch (error) { await disconnect(); next.ui.notify(`Remote control could not resume after reload: ${error instanceof Error ? error.message : String(error)}`, "warning"); }
+    if (event.reason === "reload") { sessionId = key; await resume.start(next); }
+    else if (event.reason === "new") try { await connect(next); } catch (error) {
+      await disconnect(); next.ui.notify(`Remote control could not resume after reload: ${error instanceof Error ? error.message : String(error)}`, "warning");
     }
   });
   pi.on("session_shutdown", async (event) => {
