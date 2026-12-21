@@ -11,65 +11,73 @@
       "file": "tests/remote/hub/flow-perf.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
-    },
-    {
-      "file": "tests/remote/hub/flow-soak.test.mjs",
-      "at": "2026-12-17",
-      "why": "flaky in the nightly (failed, then passed alone)",
       "green": 2
     },
     {
       "file": "tests/remote/hub/hub-handoff.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/preview/flow-pdf-pages.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 0
     },
     {
       "file": "tests/remote/web/flow-inspector-config.test.mjs",
       "at": "2026-12-20",
       "pr": 160,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: add and rename",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/hub/net-env.test.mjs",
       "at": "2026-12-20",
       "pr": 166,
       "why": "flaky in the gate: Error: timed out waiting for the session continued by itself",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/web/flow-side-plain.test.mjs",
       "at": "2026-12-20",
       "pr": 177,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: rows drawn",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/hub/flow-term-host-swap.test.mjs",
       "at": "2026-12-20",
       "pr": 177,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: with no tab open, the old host stops so the hub starts the new one",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/web/flow-files-tab.test.mjs",
       "at": "2026-12-21",
       "pr": 202,
-      "why": "flaky in the gate: ✖ Files is an inspector tab (monitor 1920): ⌘E toggles, Shift+Enter stays a newline, no Links (30564.259157ms)"
+      "why": "flaky in the gate: ✖ Files is an inspector tab (monitor 1920): ⌘E toggles, Shift+Enter stays a newline, no Links (30564.259157ms)",
+      "green": 1
     },
     {
       "file": "tests/remote/web/flow-inbox.test.mjs",
       "at": "2026-12-21",
       "pr": 206,
-      "why": "flaky in the gate: ✖ inbox: what every session is doing, needs you first; a row opens it (monitor 1920) (30387.435818ms)"
+      "why": "flaky in the gate: ✖ inbox: what every session is doing, needs you first; a row opens it (monitor 1920) (30387.435818ms)",
+      "green": 1
+    },
+    {
+      "file": "tests/core/flow-reload-resources.test.mjs",
+      "at": "2026-12-21",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
+    },
+    {
+      "file": "tests/remote/hub/flow-new-chat.test.mjs",
+      "at": "2026-12-21",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
     }
   ]
 }
