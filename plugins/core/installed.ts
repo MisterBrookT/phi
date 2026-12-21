@@ -1,11 +1,11 @@
 // The installed plugins' parts, found, not listed (brook 12-10, repo split step 3): every package Pi loads (the base
 // itself plus the local packages in Pi's settings.json `packages`, e.g. ~/.phi/live/personal) may ship, per plugin folder,
-// `config.ts` (a ConfigPart), `web.ts` (phone-page WebPieces) and `hub.ts` (a HubPlugin). The base names none of them.
+// `config.ts`, `web.ts`, `hub.ts` and `host.ts` (an optional adapter for one Pi session). The base names none of them.
 // PHI_PACKAGES (colon-separated package roots) replaces the settings list: tests set it ("" = the base alone).
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const baseRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -38,7 +38,7 @@ export function packageRoots(env = process.env.PHI_PACKAGES): string[] {
 
 /** Every `plugins/<name>/<file>` in the installed packages. A symlinked folder (a package linking the base's core) is
  *  the base's, so it is skipped; core's own config.ts is the base config, not a part. */
-export function pluginFiles(file: "config.ts" | "web.ts" | "hub.ts", roots = packageRoots()): string[] {
+export function pluginFiles(file: "config.ts" | "web.ts" | "hub.ts" | "host.ts", roots = packageRoots()): string[] {
 	return roots.flatMap(root => {
 		const dir = join(root, "plugins");
 		let names: string[] = [];
@@ -48,6 +48,14 @@ export function pluginFiles(file: "config.ts" | "web.ts" | "hub.ts", roots = pac
 }
 
 const load = createRequire(import.meta.url);
+
+/** Resolve the current release at registration, but only load host code when a plugin asks for it. */
+export function hostParts(roots?: string[]) {
+	return pluginFiles("host.ts", roots).map(file => {
+		const path = real(file);
+		return { name: basename(dirname(file)), load: (): unknown => (load(path) as { host?: unknown }).host };
+	});
+}
 /** The named export of each found file, loaded synchronously (config defaults are needed at module load). require gets
  *  the real path: its realpath cache lives for the whole process, so after an in-place reload onto a new release it
  *  still mapped ~/.phi/live to the old one and every plugin loading a part moved since then failed (12-11 18:40Z). */

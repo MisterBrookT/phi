@@ -2,6 +2,9 @@
 // Extensions can use Pi without the remote host. When installed, the host supplies its existing services on the session bus.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import { talkSend, talkSender } from "../../../plugins/core/talk.ts";
 import { reportCallbackError } from "../../../plugins/core/stale.ts";
@@ -30,6 +33,28 @@ test("the query returns the host implementations synchronously and only on the r
 		assert.equal(typeof bag[key], "function", key);
 	}
 	assert.deepEqual(bag.injectionMessage("check", { kind: "check", summary: "waiting", text: "check now" }).details.inject, { kind: "check", summary: "waiting" });
+});
+
+test("a plugin host adapter is lazy, per session, and not rediscovered through linked folders", t => {
+	const root = mkdtempSync(join(tmpdir(), "host-part-"));
+	t.after(() => rmSync(root, { recursive: true, force: true }));
+	const dir = join(root, "plugins", "notes");
+	mkdirSync(dir, { recursive: true });
+	symlinkSync(dir, join(root, "plugins", "linked"), "dir");
+	writeFileSync(join(dir, "host.ts"), `export function host(pi) { pi.events.emit("made", {}); return { events: pi.events, identity: {} }; }`);
+	const a = session(), b = session();
+	let made = 0;
+	a.pi.events.on("made", () => made++);
+	for (const { pi } of [a, b]) registerServices(pi, [root]);
+	assert.equal(made, 0);
+	const query = (pi, name) => { const bag = {}; pi.events.emit(`phi:host:${name}`, bag); return bag; };
+	assert.deepEqual(query(a.pi, "linked"), {});
+	assert.deepEqual(query(a.pi, "missing"), {});
+	const first = query(a.pi, "notes");
+	assert.equal(first.events, a.pi.events);
+	assert.equal(query(a.pi, "notes").identity, first.identity);
+	assert.notEqual(query(b.pi, "notes").identity, first.identity);
+	assert.equal(made, 1);
 });
 
 test("a busy reload resumes once in the right session even without any job extension", async () => {
