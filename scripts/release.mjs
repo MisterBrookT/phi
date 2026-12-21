@@ -176,11 +176,11 @@ export function sameLock(installed, lock) {
   } catch { return false; }
 }
 
-/** brook 2026-12-10 (repo split): Pi packages released with the base (config release.packages, e.g. phi-personal). Each
- *  goes into the release folder at <dir>/<name> at its main's sha, from a local mirror (~/.phi/packages/<name>.git), with
- *  no install of its own: it resolves its imports through the base's node_modules (the folder above it) and its
- *  scripts/link-base.mjs links the base's shared folders (plugins/core, ...) to this release's. The release id names
- *  every sha (`<base>` or `<base>+<name>-<sha>`), so a new main of either releases. */
+/** Standalone packages need no base links. An overlay that supplies a link script must run it successfully. */
+export function linkPackageBase(pkg, base) {
+  const script = join(pkg, "scripts/link-base.mjs");
+  if (existsSync(script)) execFileSync(process.execPath, [script, base], { cwd: pkg, stdio: "inherit" });
+}
 /** config release.packages: [{name, repo}]. Read before the packages are installed, so only this key is checked (the
  *  whole file names keys of the packages themselves, unknown to the base alone). */
 export const releasePackages = async () => {
@@ -222,7 +222,7 @@ export function addPackages(dir, pkgs, { install = npmAdd } = {}) {
     writeFileSync(join(to, "RELEASE"), `${p.sha}\n`);
     const missing = missingDeps(dir, to);
     if (missing.length) { log(`${p.name}: installing ${missing.map(([n]) => n).join(", ")} (not in the base)`); install(to, missing); }
-    if (existsSync(join(to, "scripts/link-base.mjs"))) execFileSync(process.execPath, [join(to, "scripts/link-base.mjs"), dir], { stdio: "inherit" });
+    linkPackageBase(to, dir);
     // Its own scripts keep their release paths (~/.phi/live/scripts/4u.mjs is a contract other repos call): linked into
     // the release's scripts/ where the base has no file of that name.
     const own = existsSync(join(to, "scripts")) ? readdirSync(join(to, "scripts"), { withFileTypes: true }).filter(e => !e.isSymbolicLink() && e.name !== "link-base.mjs").map(e => e.name) : [];

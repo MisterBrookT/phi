@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { autoMergePr, newFailures, runNightly } from "../../scripts/nightly.mjs";
@@ -305,6 +305,21 @@ test("runNightly: a green package pinned to an older base gets a pin bump to ton
 	bumped.length = 0;
 	await runNightly({ ...base, packages: async () => [{ name: "personal", code: 1, pin: "h1" }] });
 	assert.deepEqual(bumped, []);
+});
+
+test("nightly accepts standalone packages and propagates errors from an optional base link", async t => {
+	const { linkPackageBase } = await import("../../scripts/release.mjs");
+	const pkg = mkdtempSync(join(tmpdir(), "nightly-package-"));
+	t.after(() => rmSync(pkg, { recursive: true, force: true }));
+	const base = join(pkg, "base");
+	linkPackageBase(pkg, base);
+	mkdirSync(join(pkg, "scripts"));
+	const file = join(pkg, "scripts/link-base.mjs");
+	writeFileSync(file, `import {writeFileSync} from 'node:fs'; writeFileSync('linked', process.argv[2]);`);
+	linkPackageBase(pkg, base);
+	assert.equal(readFileSync(join(pkg, "linked"), "utf8"), base);
+	writeFileSync(file, "process.exitCode = 1;");
+	assert.throws(() => linkPackageBase(pkg, base), /link-base/);
 });
 
 test("pinned: reads and moves the base sha of a git dependency on phi", async () => {

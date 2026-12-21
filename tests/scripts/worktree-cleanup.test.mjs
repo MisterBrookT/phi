@@ -7,10 +7,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cleanRepo, cleanWorktrees } from "../../scripts/worktree-cleanup.mjs";
+import { cleanRepo, cleanWorktrees, repoList } from "../../scripts/worktree-cleanup.mjs";
 
 const g = (cwd, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" }).trim();
 function fixture() {
@@ -25,6 +25,17 @@ function fixture() {
 	const age = (p, h) => { const d = new Date(Date.now() - h * 3600_000); for (const f of readdirSync(p)) if (f !== ".git") utimesSync(join(p, f), d, d); utimesSync(p, d, d); const gd = g(p, "rev-parse", "--absolute-git-dir"); for (const f of ["HEAD", "index"]) try { utimesSync(join(gd, f), d, d); } catch {} };
 	return { t, repo, wt, age, home: join(t, "home") };
 }
+
+test("cleanup includes only configured sibling checkouts whose origin matches the package", () => {
+	const f = fixture(), sibling = join(f.t, "tools");
+	g(f.t, "init", "-q", sibling);
+	g(sibling, "remote", "add", "origin", "git@github.com:example/tools.git");
+	const root = realpathSync(f.repo);
+	assert.deepEqual(repoList(root, []), [root]);
+	assert.deepEqual(repoList(root, [{ repo: "https://github.com/other/tools.git" }]), [root]);
+	const pkg = { name: "addons", repo: "https://github.com/example/tools.git" };
+	assert.deepEqual(repoList(root, [pkg, pkg]), [root, realpathSync(sibling)]);
+});
 
 test("merged and clean is removed; its merged branch is deleted", () => {
 	const f = fixture(), p = f.wt("done"); f.age(p, 5);
