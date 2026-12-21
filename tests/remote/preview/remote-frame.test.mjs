@@ -1,7 +1,7 @@
 // @area relay/pins @speed commit
 import assert from "node:assert/strict";
 import test from "node:test";
-import { frameAllowed, frameCheck, privateAddress } from "../../../plugins/remote/hub/remote-frame.ts";
+import { frameAllowed, frameCheck, privateAddress } from "../../../plugins/remote/preview/remote-frame.ts";
 
 const h = o => new Headers(o);
 test("frame check: X-Frame-Options and CSP frame-ancestors block; plain pages pass", async () => {
