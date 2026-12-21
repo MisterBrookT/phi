@@ -157,8 +157,10 @@ export const PAGE_AREAS = ["ui-phone", "relay/pins"];
 const WEBKIT = /\bwebkit\b/;
 export function pageSelection(changed, isPageInput, { ci = true, all = false } = {}) {
   if (!all && !changed.some(p => isPageInput(p))) return [];
-  return filesFor({ tier: "pr", ci, withQuarantined: ci }).filter(f => (PAGE_TESTS.test(f) || PAGE_AREAS.includes(tagsOf(f).area)) && usesBrowser(f) && !WEBKIT.test(readFileSync(join(root, f), "utf8")));
+  // `all` (a run of main itself): every chromium file of the pr tier, whatever its area; it is the one place they all run.
+  return filesFor({ tier: "pr", ci, withQuarantined: ci }).filter(f => (all || PAGE_TESTS.test(f) || PAGE_AREAS.includes(tagsOf(f).area)) && usesBrowser(f) && !WEBKIT.test(readFileSync(join(root, f), "utf8")));
 }
+
 
 // brook 2026-12-10: "Any PR that adds or changes a test file must run the repo-wide meta tests (test-tags, file-size,
 // tiers) in CI." #210's unknown `@area core` passed CI: flow-test-tags looks like a browser file to --no-browser.
@@ -439,7 +441,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     if (!files.length) { console.error("no test file changed: no meta tests"); process.exit(0); }
   } else if (o.page) {
     const { RELAY_INPUTS } = await import("../plugins/remote/transports/cloudflare/index.ts");
-    // A run of main itself (workflow_dispatch) has no change to select by: `--page --all` runs every page file.
+    // A run of main itself (workflow_dispatch) has no change to select by: `--page --all` runs every chromium file.
     files = pageSelection(o.all ? [] : changedPaths(), p => RELAY_INPUTS.test(p), { ci, all: o.all });
     if (!files.length) { console.error("no page input changed: no page browser tests"); process.exit(0); }
   } else files = filesFor({ tier: o.tier, deploy: o.deploy, areas: o.area?.split(","), ci, withQuarantined: o.affected && ci });
@@ -464,8 +466,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     }
   }
   if (o.area && !o.tier) files = files.filter(f => tagsOf(f).speed !== "nightly");
-  // brook 2026-12-02 (test cost): the PR gate runs the pr files that need no browser; browser files stay on dispatch
-  // (`slow` input) and the nightly.
+  // brook 2026-12-02 (test cost): the PR gate runs the pr files that need no browser; browser files run in the page
+  // shards (a page change, or every one on a dispatched run) and the nightly.
   // brook 2026-12-21 (dev-loop): a local affected run leaves browser files to the PR's page shards (the Mac runs two
   // heavy jobs at most); `--page` runs them here when a page change needs it.
   if (o["no-browser"] || (o.affected && !ci && !o.slow)) { const n = files.length; files = files.filter(f => !usesBrowser(f)); if (o.affected && !ci && n > files.length) console.log(`${n - files.length} browser files left to CI (npm run test:page runs them here)`); }
