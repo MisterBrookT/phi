@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
-import { remoteMemoryRoot } from "../mac/remote-mac.ts";
+import { remoteMemoryRoot } from "../../core/hub-paths.ts";
 
 
 export type RemoteFileKind = "folder" | "pdf" | "word" | "video" | "audio" | "image" | "sheet" | "slides" | "markdown" | "web" | "text" | "other";

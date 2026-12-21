@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Readability } from "@mozilla/readability";
 import { parseHTML } from "linkedom";
-import { frameAllowed, publicFetch, type Lookup } from "../../hub/remote-frame.ts";
+import { frameAllowed, publicFetch, type Lookup } from "../remote-frame.ts";
 import { run} from "../shared.ts";
 
 let net: { fetcher: typeof fetch; lookup?: Lookup; dir?: string } = { fetcher: fetch };

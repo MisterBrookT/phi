@@ -88,7 +88,7 @@ export function startShareAgents(o: { origin: string; socket?: (url: string) => 
 // CLI: node plugins/remote/transports/cloudflare/share-links.ts create <port> <label> <path> [more paths…] [--days N] | list | revoke <id>
 if (import.meta.url === `file://${process.argv[1]}`) {
 	const [cmd, ...a] = process.argv.slice(2);
-	const origin = (await import("./index.ts")).cloudflareOrigin();
+	const origin = (await import("./origin.ts")).cloudflareOrigin();
 	if (!origin) { console.log("no remote.cloudflare.origin in ~/.phi/config.json"); process.exit(1); }
 	if (cmd === "create") {
 		const di = a.indexOf("--days"), days = di >= 0 ? Number(a.splice(di, 2)[1]) : undefined;

@@ -5,9 +5,6 @@
 		"no-circular"
 	],
 	"findings": [
-		"no-circular: plugins/remote/transports/cloudflare/index.ts -> plugins/remote/transports/cloudflare/share-links.ts -> plugins/remote/transports/cloudflare/index.ts",
-		"remote-direction: plugins/remote/files/remote-files.ts -> plugins/remote/mac/remote-mac.ts",
-		"remote-direction: plugins/remote/preview/kinds/reader.ts -> plugins/remote/hub/remote-frame.ts",
 		"remote-direction: plugins/remote/transports/cloudflare/relay-agent.ts -> plugins/remote/hub/term-proxy.ts",
 		"remote-direction: plugins/remote/transports/cloudflare/share-links.ts -> plugins/remote/hub/pin-proxy.ts"
 	]
