@@ -191,20 +191,20 @@ export const releasePackages = async () => {
   return raw.packages ?? [];
 };
 export const releaseId = (sha, pkgs = []) => [sha, ...pkgs.map(p => `${p.name}-${p.sha.slice(0, 8)}`)].join("+");
-const packageBasePin = (text) => {
+export const packageBasePin = (text, baseName) => {
   try {
-    const deps = { ...JSON.parse(text).dependencies, ...JSON.parse(text).devDependencies };
-    return Object.values(deps).find(v => typeof v === "string" && /\.git#[0-9a-f]{7,40}$/i.test(v))?.split("#").pop();
+    const pkg = JSON.parse(text), deps = { ...pkg.dependencies, ...pkg.devDependencies }, value = deps[baseName];
+    return typeof value === "string" && /\.git#[0-9a-f]{7,40}$/i.test(value) ? value.split("#").pop() : undefined;
   } catch { return undefined; }
 };
 
-export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `${name}.git`), git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] }) } = {}) {
+export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `${name}.git`), baseName, git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] }) } = {}) {
   return pkgs.map(({ name, repo: url }) => {
     const m = mirror(name);
     if (!existsSync(m)) { mkdirSync(dirname(m), { recursive: true }); git(["clone", "-q", "--bare", url, m]); }
     git(["fetch", "-q", "origin", "+refs/heads/main:refs/heads/main"], m);
     const sha = git(["rev-parse", "--short=12", "main"], m).trim();
-    let basePin; try { basePin = packageBasePin(git(["show", "main:package.json"], m)); } catch {}
+    let basePin; try { basePin = packageBasePin(git(["show", "main:package.json"], m), baseName); } catch {}
     return { name, mirror: m, sha, ...(basePin ? { basePin } : {}) };
   });
 }
@@ -377,7 +377,10 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const requestedSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
   let pkgs = [];
   let pkgRepos = {};
-  try { const list = await releasePackages(); pkgRepos = Object.fromEntries(list.map(p => [p.name, p.repo])); pkgs = packageShas(list); } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
+  try {
+    const list = await releasePackages(), baseName = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).name;
+    pkgRepos = Object.fromEntries(list.map(p => [p.name, p.repo])); pkgs = packageShas(list, { baseName });
+  } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
   const baseSha = pinnedBaseSha(requestedSha, pkgs);
   if (baseSha !== requestedSha) log(`overlay pin selects base ${baseSha} instead of ${requestedSha}`);
   const sha = releaseId(baseSha, pkgs);
