@@ -58,7 +58,7 @@ test("a run log as phi-personal's store writes it: owner from the `run` line, su
 
 // brook 12-14: the session role `orchestrator` is now `meta` (an area session leading its long-lived sessions).
 test("repository metadata keeps subfolders and worktrees together and leaves no-git leads ungrouped", () => {
-	const root = mkdtempSync(join(tmpdir(), "groups-repo-")), repo = join(root, "repo"), subfolder = join(repo, "brook", "yibao"), worktree = join(root, "worktree"), plain = join(root, "plain");
+	const root = mkdtempSync(join(tmpdir(), "groups-repo-")), repo = join(root, "repo"), subfolder = join(repo, "packages", "app"), worktree = join(root, "worktree"), plain = join(root, "plain");
 	mkdirSync(subfolder, { recursive: true }); mkdirSync(plain, { recursive: true });
 	execFileSync("git", ["init", "-q", repo]); execFileSync("git", ["-C", repo, "config", "user.email", "test@example.com"]); execFileSync("git", ["-C", repo, "config", "user.name", "Test"]);
 	writeFileSync(join(repo, "README"), "repo"); execFileSync("git", ["-C", repo, "add", "."]); execFileSync("git", ["-C", repo, "commit", "-qm", "init"]); execFileSync("git", ["-C", repo, "worktree", "add", "-q", worktree]);

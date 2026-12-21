@@ -22,7 +22,7 @@ import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
 
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
-	tasks?: string; run?: string; space?: string; repo?: string; area?: string; workers?: number;
+	asks?: string; run?: string; space?: string; repo?: string; area?: string; workers?: number;
 	/** brook 12-19 (hub-stability): its Pi is alive but quiet (a stall, a hub restart): kept in place, drawn dim. A stale
 	 * parent keeps its children; only a gone parent (its pid dead, it quit) orphans them. */
 	stale?: true;
@@ -110,13 +110,15 @@ export function runReader(dir: string) {
 	};
 }
 
+const gitRoots = new Map<string, string | undefined>();
 function gitRoot(cwd: string): string | undefined {
+	if (gitRoots.has(cwd)) return gitRoots.get(cwd);
+	let root: string | undefined;
 	try {
-		const real = realpathSync(cwd), top = execFileSync("git", ["-C", real, "rev-parse", "--show-toplevel"], { encoding: "utf8" }).trim();
-		const common = execFileSync("git", ["-C", real, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
-		const root = realpathSync(dirname(common.startsWith("/") ? common : join(real, common)));
-		return realpathSync(top) === root ? root : root;
-	} catch { return undefined; }
+		const real = realpathSync(cwd), common = execFileSync("git", ["-C", real, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
+		root = realpathSync(dirname(common.startsWith("/") ? common : join(real, common)));
+	} catch { root = undefined; }
+	gitRoots.set(cwd, root); return root;
 }
 
 function boardSessionFields(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string) {
