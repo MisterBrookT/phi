@@ -8,7 +8,7 @@ export default String.raw`/* brook 11-23 (sidebar v2, like otty): one quiet list
    A plugin config (sideConfigAdd, pages incl. 'v1') marked default, or picked in localStorage phiSide, replaces it. */
 const isMacApp=()=>document.documentElement.classList.contains('is-mac-app')&&innerWidth>760;
 const projectKey=s=>{const p=shortPath(s.cwd||'');return p==='~'||!p?'~':p.split('/').filter(Boolean).pop().replace(/^./,c=>c.toUpperCase())};
-const SIDE_PHI_V1={id:'phi',label:'Phi',levels:[{key:s=>isMacApp()?projectKey(s):null}],nest:false,parts:['name','count','busy']};
+const SIDE_PHI_V1={id:'phi',label:'Phi',levels:[{key:s=>s.session?.role==='meta'?'Desk':(s.session?.area||'Other')},{key:s=>s.session?.repo||projectKey(s)}],nest:(s,x)=>!!x.info(s)?.parent,parts:['name','count','busy']};
 let sideCollapsed={};try{sideCollapsed=JSON.parse(localStorage.phiSideCollapsed||'{}')}catch{}
 const sideConfigV1=()=>sidePick('v1',localStorage.phiSide)||SIDE_PHI_V1;
 function sideRowHtml(r){const s=r.item;if(r.kind==='header')return '<div class="row-group'+(r.collapsed?' collapsed':'')+'" role="heading" data-group="'+esc(r.id)+'" data-key="'+esc(r.key)+'">'+esc(r.label)+(r.parts||[]).map(sidePartHtml).join('')+'</div>';

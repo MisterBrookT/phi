@@ -12,8 +12,9 @@
 //             renames one. phi.db kv "session-spaces" (session id -> name); a reloaded id keeps its space (relinkParents).
 // A session with no session file gets a new id on every /reload (same process); its links move to the new id (relinkParents).
 // (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { realpathSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
 import { kvGet, kvSet, logAdd } from "../../core/phidb.ts";
 import { quietly } from "../../core/stale.ts";
@@ -21,7 +22,7 @@ import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
 
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
-	asks?: string; run?: string; space?: string; workers?: number;
+	asks?: string; run?: string; space?: string; repo?: string; area?: string; workers?: number;
 	/** brook 12-19 (hub-stability): its Pi is alive but quiet (a stall, a hub restart): kept in place, drawn dim. A stale
 	 * parent keeps its children; only a gone parent (its pid dead, it quit) orphans them. */
 	stale?: true;
@@ -109,10 +110,26 @@ export function runReader(dir: string) {
 	};
 }
 
-function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string): BoardSession {
+const gitRoots = new Map<string, string | undefined>();
+function gitRoot(cwd: string): string | undefined {
+	if (gitRoots.has(cwd)) return gitRoots.get(cwd);
+	let root: string | undefined;
+	try {
+		const real = realpathSync(cwd), common = execFileSync("git", ["-C", real, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
+		root = realpathSync(dirname(common.startsWith("/") ? common : join(real, common)));
+	} catch { root = undefined; }
+	gitRoots.set(cwd, root); return root;
+}
+
+function boardSessionFields(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string) {
 	const set = Object.hasOwn(parents, s.id) ? parents[s.id] : undefined, named = str(s.parent, 100);
-	const parent = set === undefined ? named && idOf(named) : set || undefined, run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160);
-	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(role ? { role } : {}), ...(parent && parent !== s.id ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
+	const parent = set === undefined ? named && idOf(named) : set || undefined, run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160), repo = gitRoot(s.cwd);
+	return { parent: parent && parent !== s.id ? parent : undefined, run, role, asks, repo, area: repo ? basename(dirname(repo)) : undefined };
+}
+
+function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string): BoardSession {
+	const { parent, run, role, asks, repo, area } = boardSessionFields(s, parents, idOf);
+	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(repo ? { repo } : {}), ...(area ? { area } : {}), ...(role ? { role } : {}), ...(parent ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
 		...(asks ? { asks } : {}), ...(run ? { run } : {}), ...((s as { stale?: boolean }).stale ? { stale: true as const } : {}) };
 }
 
