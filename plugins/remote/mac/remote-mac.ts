@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, relative, sep } from "node:path";
 
 export const remoteSessionsDir = join(homedir(), ".pi/agent/sessions");
-export const remoteMemoryRoot = () => process.env.PHI_REMOTE_MEMORY_ROOT || join(homedir(), "workspace/hub");
+import { remoteMemoryRoot } from "../../core/hub-paths.ts";
 const memoryFileLimit = 256_000;
 
 const inside = (root: string, path: string) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);

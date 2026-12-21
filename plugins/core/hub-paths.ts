@@ -32,3 +32,5 @@ export async function readRemoteToken(path = remoteTokenPath): Promise<string> {
   await chmod(path, 0o600);
   return token;
 }
+
+export const remoteMemoryRoot = () => process.env.PHI_REMOTE_MEMORY_ROOT || join(homedir(), "workspace/hub");
