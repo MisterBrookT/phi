@@ -34,6 +34,7 @@ import type { Overrides } from "./tool-overrides.ts";
 import { selectedTools, toolSettings, type ToolSettings } from "./tool-settings.ts";
 import { toolSummaryRenderer } from "./tool-summary.ts";
 import { discoveredTools, isDiscoverable } from "./tool-discovery.ts";
+import { restoreTools } from "./tool-restore.ts";
 
 /**
  * Name a package from its directory, so a local checkout of phi reports the
@@ -120,6 +121,7 @@ export default function tool(pi: ExtensionAPI, settings: ToolSettings = toolSett
 			const model = panel();
 			const options = [
 				{ value: "list", label: "list", description: "Print every tool and its estimated cost" },
+				{ value: "restore", label: "restore", description: "Turn named default tools back on for this session only" },
 				// A capability's actions are reachable as `/tool <capability> <verb>`,
 				// so completion has to offer them alongside the capability itself.
 				...model.rows.flatMap((row) =>
@@ -161,8 +163,22 @@ export default function tool(pi: ExtensionAPI, settings: ToolSettings = toolSett
 			return matches.length ? matches : null;
 		},
 		handler: async (rawArgs, ctx) => {
-            sync();
 			const args = rawArgs.trim().split(/\s+/).filter(Boolean);
+
+			// `/tool restore <name...>` changes this session's active set and nothing else, so it runs before the sync below.
+			if (args[0] === "restore") {
+				const names = args.slice(1);
+				if (!names.length) { ctx.ui.notify("Usage: /tool restore <tool...>, e.g. /tool restore edit write", "error"); return; }
+				const result = restoreTools({ pi, entries: ctx.sessionManager.getBranch(), names, overrides: settings.read() });
+				if (result.stopped) { ctx.ui.notify(`Role limits cannot be checked: ${result.stopped}.`, "error"); return; }
+				const skipped = result.skipped.map(entry => `${entry.name} (${entry.why})`);
+				ctx.ui.notify([
+					result.restored.length ? `Restored for this session only: ${result.restored.join(", ")}.` : "Nothing to restore.",
+					skipped.length ? `Skipped: ${skipped.join(", ")}.` : "",
+				].filter(Boolean).join(" "), result.restored.length || !skipped.length ? "info" : "warning");
+				return;
+			}
+            sync();
 
 			// `/tool <name|capability> [on|off|auto]` stays scriptable and works headless.
 			if (args.length && args[0] !== "list") {
