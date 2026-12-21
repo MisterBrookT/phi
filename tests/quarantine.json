@@ -58,6 +58,12 @@
       "pr": 177,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: with no tab open, the old host stops so the hub starts the new one",
       "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-files-tab.test.mjs",
+      "at": "2026-12-21",
+      "pr": 202,
+      "why": "flaky in the gate: ✖ Files is an inspector tab (monitor 1920): ⌘E toggles, Shift+Enter stays a newline, no Links (30564.259157ms)"
     }
   ]
 }
