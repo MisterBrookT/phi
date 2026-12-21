@@ -8,9 +8,9 @@ export default String.raw`/* brook 11-23 (sidebar v2, like otty): one quiet list
    A plugin config (sideConfigAdd, pages incl. 'v1') marked default, or picked in localStorage phiSide, replaces it. */
 const isMacApp=()=>document.documentElement.classList.contains('is-mac-app')&&innerWidth>760;
 const projectKey=s=>{const p=shortPath(s.cwd||'');return p==='~'||!p?'~':p.split('/').filter(Boolean).pop().replace(/^./,c=>c.toUpperCase())};
-const SIDE_PHI_V1={id:'phi',label:'Phi',levels:[{key:s=>isMacApp()?projectKey(s):null}],nest:false,parts:['name','count','busy']};
+const SIDE_PHI_V1={id:'phi',label:'Phi',levels:[{key:s=>s.session?.role==='meta'?'Desk':(s.session?.area||'Other')},{key:s=>s.session?.repo||projectKey(s)}],nest:(s,x)=>!!x.info(s)?.parent,parts:['name','count','busy']};
 let sideCollapsed={};try{sideCollapsed=JSON.parse(localStorage.phiSideCollapsed||'{}')}catch{}
-const sideConfigV1=()=>sidePick('v1',localStorage.phiSide)||SIDE_PHI_V1;
+const sideConfigV1=()=>sidePick('v1',localStorage.phiSide??sharedSideLayout??undefined)||SIDE_PHI_V1;
 function sideRowHtml(r){const s=r.item;if(r.kind==='header')return '<div class="row-group'+(r.collapsed?' collapsed':'')+'" role="heading" data-group="'+esc(r.id)+'" data-key="'+esc(r.key)+'">'+esc(r.label)+(r.parts||[]).map(sidePartHtml).join('')+'</div>';
   const sub=!s.named||!s.cwd||shortPath(s.cwd)==='~'?'':shortPath(s.cwd),part={name:()=>'<span class="row-main"><b>'+esc(sideName(s.id,s.name,s.named))+r.parts.filter(p=>!part[p.k]).map(sidePartHtml).join('')+'</b>'+(sub?'<small>'+esc(sub)+'</small>':'')+'</span>',count:()=>hooks.run('rowCount',s)||'',busy:()=>sessionState(s)};
   return '<div class="row-wrap'+(s.id===active?' on':'')+(s.unregistered||s.pane==='dead'?' off':'')+(r.depth?' child':'')+(r.head?' head':'')+'" data-key="'+esc(r.key)+'" style="--depth:'+r.depth+'"'+(r.children?' data-parent':'')+(r.head?' data-group="'+esc(r.group)+'"':'')+'><button class="row '+(s.id===active?"on":"")+'" data-id="'+esc(s.id)+'" data-session="'+esc(s.id)+'"'+(sideConfigV1().nest?' draggable="true"':'')+'>'+r.parts.map(p=>part[p.k]?part[p.k]():'').join('')+'</button>'+('<button type="button" class="row-more" data-more="'+esc(s.id)+'" aria-label="More for '+esc(s.name)+'">'+moreIcon+'</button>')+'</div>'}
@@ -20,7 +20,10 @@ function renderList(){queueMicrotask(()=>{if(document.body.classList.contains('c
 sideSpaceEvents($("sessions"),()=>active);
 $("sessions").addEventListener('click',e=>{const h=e.target.closest('.row-group[data-key]');if(!h||!sideConfigV1().nest)return;sideCollapsed[h.dataset.key]=!sideCollapsed[h.dataset.key];try{localStorage.phiSideCollapsed=JSON.stringify(sideCollapsed)}catch{}renderList()});
 sideGroupDrop($("sessions"),renderList);
-/* The board (hub event 'groups', plugins/remote/hub/groups.ts) feeds the sidebar's parents and row parts. */hooks.on('stream',ev=>ev.addEventListener('groups',e=>{sideBoard=JSON.parse(e.data);renderList()}));
+/* The board (hub event 'groups', plugins/remote/hub/groups.ts) feeds the sidebar's parents and row parts. Equal
+   snapshots are common at SSE connect (initial board, then the first hub tick). Do not redraw for them: Otty's stable
+   list has the same invariant, and an unnecessary redraw can disturb drawer/layout work. */
+let sideBoardJson='';hooks.on('stream',ev=>ev.addEventListener('groups',e=>{if(e.data===sideBoardJson)return;sideBoardJson=e.data;sideBoard=JSON.parse(e.data);renderList()}));
 new MutationObserver(()=>{if(isMacApp())document.title=$('title').textContent||'Phi'}).observe($('title'),{childList:true,characterData:true,subtree:true});
 const seenSessions=new Map();
 let uiMoves=0;

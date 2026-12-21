@@ -16,6 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bisect, failureList, failureText, prOf } from "./culprit.mjs";
 import { cleanWorktrees, repoList } from "./worktree-cleanup.mjs";
+import { linkPackageBase, metadataBasePin } from "./release.mjs";
 import { parseJunit, suiteEnv, suitePreload } from "./ratchet.mjs";
 import { FULL_RUN_REFUSED, TEST_FLAGS, TIMINGS, budgetVerdict, fullRunAllowed, logTiming } from "./test-run.mjs";
 import { addQuarantine, closeQuarantinePrs, nightTally } from "./quarantine.mjs";
@@ -113,7 +114,7 @@ export async function runNightly(d) {
 	try { const lines = await d.perf?.() ?? []; for (const l of lines) d.log(l); perfRed = lines.filter(l => l.startsWith("red: perf:")).map(l => l.slice(5)); } catch (e) { d.log(`perf: did not run: ${String(e.message ?? e).split("\n")[0]}`); }
 	const card = d.card?.();
 	if (card) d.log(card);
-	// brook 12-11: finished worktrees of phi and phi-personal are removed here, not by a prose rule (scripts/worktree-cleanup.mjs).
+	// Only the base and configured package checkouts participate in cleanup.
 	try { const l = d.cleanWorktrees?.(); if (l) d.log(l); } catch (e) { d.log(`worktree cleanup failed: ${String(e.message ?? e).split("\n")[0]}`); }
 	d.kvSet("nightly", { head, fails, ok: code === 0, at: new Date().toISOString(), ...(lastGreen ? { lastGreen } : {}), ...(text ? { text } : {}), ...(failures?.length ? { failures, culprit } : {}), ...(flaky.length ? { flaky } : {}), ...(quarantined.length ? { quarantined } : {}), ...(bump ? { bump } : {}), ...(perfRed.length ? { perf: perfRed } : {}) });
 	return code;
@@ -138,10 +139,15 @@ export function autoMergePr({ branch, title, files, run = (cmd, a) => execFileSy
 	} finally { run("git", ["worktree", "remove", "--force", wt]); }
 }
 
-/** The phi base pinned in a package's package.json (a git dependency `...phi.git#<sha>`). -> {sha, dep, to(sha) = new text}. */
+/** Read a package's base pin and describe the files a bump needs to update. */
 export function pinned(text) {
-	const j = JSON.parse(text), deps = j.dependencies ?? {}, dep = Object.keys(deps).find(k => /\/phi\.git#/.test(deps[k]));
-	return { dep, sha: dep ? deps[dep].split("#")[1] : undefined, to: sha => JSON.stringify({ ...j, dependencies: { ...deps, [dep]: deps[dep].replace(/#.*$/, `#${sha}`) } }, null, 2) + "\n" };
+	const j = JSON.parse(text), base = j.phi?.base, sha = metadataBasePin(base);
+	const json = value => JSON.stringify(value, null, 2) + "\n";
+	const move = (value, next) => value.replace(/#.*$/, `#${next}`);
+	if (sha) return { sha, files: ["package.json"], to: next => json({ ...j, phi: { ...j.phi, base: move(base, next) } }) };
+	const section = ["devDependencies", "dependencies"].find(k => Object.values(j[k] ?? {}).some(v => /\/phi\.git#/.test(v)));
+	const deps = j[section] ?? {}, dep = Object.keys(deps).find(k => /\/phi\.git#/.test(deps[k]));
+	return { dep, sha: dep ? deps[dep].split("#")[1] : undefined, files: ["package.json", "package-lock.json"], to: next => json({ ...j, [section]: { ...deps, [dep]: move(deps[dep], next) } }) };
 }
 
 /** brook 12-09: github fetches flake through the Mac proxy (SSL_ERROR_SYSCALL). 3 tries with backoff; then one red line
@@ -193,6 +199,8 @@ const revertBump = async () => { git("checkout", "--", "package.json", "package-
 const timings = () => { try { return readFileSync(TIMINGS, "utf8").split("\n").filter(Boolean).map(l => { try { return JSON.parse(l); } catch {} }).filter(Boolean); } catch { return []; } };
 const realDeps = async () => {
 	const { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
+	const { readConfig } = await import("../plugins/core/config.ts");
+	const packages = readConfig().release.packages;
 	return {
 		bump: piBump, keepBump, revertBump,
 		ratchet: () => new Promise(done => {
@@ -206,7 +214,7 @@ const realDeps = async () => {
 		results: () => { try { return parseJunit(readFileSync(join(dir, ".ratchet/junit.xml"), "utf8"), dir); } catch { return []; } },
 		problems: () => { try { return JSON.parse(readFileSync(join(dir, ".ratchet/last.json"), "utf8")).problems ?? []; } catch { return []; } },
 		flaky: () => { try { return JSON.parse(readFileSync(join(dir, ".ratchet/last.json"), "utf8")).flaky ?? []; } catch { return []; } },
-		cleanWorktrees: () => cleanWorktrees(repoList(root)),
+		cleanWorktrees: () => cleanWorktrees(repoList(root, packages)),
 		card: () => tierCardText(tierStats(timings())),
 		perf: async () => {
 			const r = spawnSync("nice", ["-n", "10", process.execPath, "scripts/perf.mjs", "--append"], { cwd: dir, encoding: "utf8", timeout: 900_000 });
@@ -242,17 +250,15 @@ const realDeps = async () => {
 				return r.sha ? { sha: r.sha, ...prOf(git("log", "-1", "--format=%s", r.sha)) } : r;
 			} catch (e) { return { unknown: String(e.message ?? e).split("\n")[0] }; } finally { try { git("checkout", "-q", "--detach", to); } catch {} }
 		},
-		// brook 12-10 (repo split): each released package (config release.packages) at its main, linked to this worktree's
-		// base (its scripts/link-base.mjs), with its own dependencies, runs its whole suite. -> [{name, sha, code}].
+		// Each package runs its own suite, with base links only if it requests them.
 		packages: async () => {
-			const { readConfig } = await import("../plugins/core/config.ts");
-			return readConfig().release.packages.map(({ name, repo: url }) => {
+			return packages.map(({ name, repo: url }) => {
 				const pd = join(dir, ".packages", name);
 				try {
 					execFileSync("git", ["clone", "-q", "--depth", "1", url, pd], { stdio: "inherit", timeout: 300_000 });
 					const sha = execFileSync("git", ["-C", pd, "rev-parse", "--short=12", "HEAD"], { encoding: "utf8" }).trim();
 					execFileSync("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund", "--ignore-scripts"], { cwd: pd, stdio: "inherit", timeout: 900_000 });
-					execFileSync(process.execPath, ["scripts/link-base.mjs", dir], { cwd: pd, stdio: "inherit" });
+					linkPackageBase(pd, dir);
 					const r = spawnSync("nice", ["-n", "10", process.execPath, "scripts/test.mjs", "--tier", "nightly", "--browser"], { cwd: pd, stdio: "inherit", timeout: 3_600_000 });
 					console.log(`[nightly] package ${name} ${sha}: exit ${r.status}`);
 					return { name, sha, code: r.status ?? 1, dir: pd, pin: pinned(readFileSync(join(pd, "package.json"), "utf8")).sha };
@@ -261,10 +267,10 @@ const realDeps = async () => {
 		},
 		// brook 12-10: the package's pin moves to tonight's base (its tests just passed on it) through an auto-merge PR in its repo.
 		bumpPin: async ({ name, dir: pd }) => {
-			const to = git("rev-parse", "HEAD"), pj = join(pd, "package.json"), { to: next } = pinned(readFileSync(pj, "utf8"));
+			const to = git("rev-parse", "HEAD"), pj = join(pd, "package.json"), { to: next, files } = pinned(readFileSync(pj, "utf8"));
 			writeFileSync(pj, next(to));
-			execFileSync("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pd, stdio: "inherit", timeout: 600_000 });
-			return autoMergePr({ branch: `nightly/base-${to.slice(0, 12)}`, title: `deps: base ${to.slice(0, 12)} (nightly pin bump, ${name} tests green on it)`, files: ["package.json", "package-lock.json"],
+			if (files.includes("package-lock.json")) execFileSync("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pd, stdio: "inherit", timeout: 600_000 });
+			return autoMergePr({ branch: `nightly/base-${to.slice(0, 12)}`, title: `deps: base ${to.slice(0, 12)} (nightly pin bump, ${name} tests green on it)`, files,
 				run: (cmd, a) => execFileSync(cmd, a, { cwd: pd, encoding: "utf8" }).trim(), copy: (f, wt) => copyFileSync(join(pd, f), join(wt, f)) });
 		},
 		head: () => { try { return git("rev-parse", "HEAD"); } catch { return "unknown"; } },

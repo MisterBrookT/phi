@@ -12,16 +12,17 @@
 //             renames one. phi.db kv "session-spaces" (session id -> name); a reloaded id keeps its space (relinkParents).
 // A session with no session file gets a new id on every /reload (same process); its links move to the new id (relinkParents).
 // (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
-import { readdirSync, readFileSync, statSync } from "node:fs";
-import { join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { realpathSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
-import { kvGet, kvSet } from "../../core/phidb.ts";
+import { kvGet, kvSet, logAdd } from "../../core/phidb.ts";
 import { quietly } from "../../core/stale.ts";
 import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
 
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
-	asks?: string; run?: string; space?: string; workers?: number;
+	asks?: string; run?: string; space?: string; repo?: string; area?: string; workers?: number;
 	/** brook 12-19 (hub-stability): its Pi is alive but quiet (a stall, a hub restart): kept in place, drawn dim. A stale
 	 * parent keeps its children; only a gone parent (its pid dead, it quit) orphans them. */
 	stale?: true;
@@ -109,10 +110,26 @@ export function runReader(dir: string) {
 	};
 }
 
-function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string): BoardSession {
+const gitRoots = new Map<string, string | undefined>();
+function gitRoot(cwd: string): string | undefined {
+	if (gitRoots.has(cwd)) return gitRoots.get(cwd);
+	let root: string | undefined;
+	try {
+		const real = realpathSync(cwd), common = execFileSync("git", ["-C", real, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
+		root = realpathSync(dirname(common.startsWith("/") ? common : join(real, common)));
+	} catch { root = undefined; }
+	gitRoots.set(cwd, root); return root;
+}
+
+function boardSessionFields(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string) {
 	const set = Object.hasOwn(parents, s.id) ? parents[s.id] : undefined, named = str(s.parent, 100);
-	const parent = set === undefined ? named && idOf(named) : set || undefined, run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160);
-	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(role ? { role } : {}), ...(parent && parent !== s.id ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
+	const parent = set === undefined ? named && idOf(named) : set || undefined, run = str(s.run, 100)?.split(":")[0], role = str(s.role, 40), asks = str(s.asks, 160), repo = gitRoot(s.cwd);
+	return { parent: parent && parent !== s.id ? parent : undefined, run, role, asks, repo, area: repo ? basename(dirname(repo)) : undefined };
+}
+
+function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string): BoardSession {
+	const { parent, run, role, asks, repo, area } = boardSessionFields(s, parents, idOf);
+	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(repo ? { repo } : {}), ...(area ? { area } : {}), ...(role ? { role } : {}), ...(parent ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
 		...(asks ? { asks } : {}), ...(run ? { run } : {}), ...((s as { stale?: boolean }).stale ? { stale: true as const } : {}) };
 }
 
@@ -188,14 +205,19 @@ function seenNow(known: Record<string, Seen>, live: HubLiveSession[], now: numbe
  * Then the old id's links move: its own parent (brook's) and every parent brook set to it; the old id keeps `movedTo`, so a
  * child whose snapshot still names the old id (its PI_SESSION_ID) sits under the new one (currentId).
  * Only an id live in the last hour can move, so a pid reused after a reboot never matches. Pure. */
-export function relinkParents(known: Record<string, Seen>, live: HubLiveSession[], parents: Record<string, string>, now = Date.now()): { known: Record<string, Seen>; parents: Record<string, string>; moved: [string, string][] } {
+export function relinkParents(known: Record<string, Seen>, live: HubLiveSession[], parents: Record<string, string>, now = Date.now(), times: Record<string, number> = {}): { known: Record<string, Seen>; parents: Record<string, string>; moved: [string, string][] } {
 	const seen = seenNow(known, live, now), out = { ...parents }, moved: [string, string][] = [];
 	const taken = new Set(Object.values(seen).map(k => k.movedTo).filter(Boolean)); // a session continues at most one old id
 	for (const [old, o] of Object.entries(known)) {
 		const to = recent(o, now) ? successor(old, o, known, live, seen) : undefined;
 		if (!to || taken.has(to.id)) continue;
 		taken.add(to.id);
-		if (Object.hasOwn(out, old)) { out[to.id] ??= out[old]; delete out[old]; }
+		if (Object.hasOwn(out, old)) {
+			// A drag after re-register is newer than the old id's link.
+			if ((times[old] ?? 0) >= (times[to.id] ?? 0)) out[to.id] = out[old];
+			times[to.id] = times[old] ?? times[to.id] ?? 0;
+			delete out[old];
+		}
 		for (const [k, v] of Object.entries(out)) if (v === old) out[k] = to.id;
 		seen[old] = { ...o, movedTo: to.id };
 		moved.push([old, to.id]);
@@ -232,15 +254,23 @@ export function setSpace(all: Record<string, string>, b: { session?: unknown; sp
 export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: number } = {}): HubPlugin => ctx => {
 	const runs = runReader(o.runsDir ?? join(o.phiHome ?? phiHome(), "runs"));
 	const parents = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-parents", {}, o.phiHome) ?? {}; } catch { return {}; } };
+	const parentTimes = (): Record<string, number> => { try { return kvGet<Record<string, number>>("session-parent-times", {}, o.phiHome) ?? {}; } catch { return {}; } };
+	const logParent = (who: string, session: string, old: string | undefined, next: string | undefined) => {
+		if (old === next) return;
+		logAdd("session-parent", { who, session, old: old ?? "(none)", next: next ?? "(none)" }, Date.now(), o.phiHome);
+	};
 	// The sessions seen live (kv "session-seen", so a hub restart still knows the old ids), for relinkParents.
 	let known: Record<string, Seen> = (() => { try { return kvGet<Record<string, Seen>>("session-seen", {}, o.phiHome) ?? {}; } catch { return {}; } })(), saved = "", savedAt = 0;
 	const spaces = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-spaces", {}, o.phiHome) ?? {}; } catch { return {}; } };
 	const board = () => buildBoard(ctx.liveSessions(), runs(), parents(), id => currentId(known, id), spaces());
 	const relink = () => {
-		const r = relinkParents(known, ctx.liveSessions(), parents());
+		const before = parents(), times = parentTimes();
+		const r = relinkParents(known, ctx.liveSessions(), before, Date.now(), times);
 		known = r.known;
 		if (r.moved.length) {
+			for (const [from, to] of r.moved) logParent("relink", ctx.liveSessions().find(s => s.id === to)?.name ?? to, before[from], r.parents[to]);
 			kvSet("session-parents", r.parents, o.phiHome);
+			kvSet("session-parent-times", Object.fromEntries(Object.entries(times).filter(([id]) => Object.hasOwn(r.parents, id))), o.phiHome);
 			const sp = spaces();
 			for (const [from, to] of r.moved) if (sp[from]) { sp[to] ??= sp[from]; delete sp[from]; }
 			kvSet("session-spaces", sp, o.phiHome);
@@ -251,6 +281,23 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 	};
 	let last = "";
 	const check = () => { relink(); const b = board(), j = JSON.stringify(b); if (j !== last) { last = j; ctx.publish("groups", b); } return b; };
+	type ParentBody = { session?: unknown; parent?: unknown; caller?: unknown };
+	const validParentBody = (b: ParentBody) => {
+		const session = typeof b.session === "string" ? b.session : "", parent = typeof b.parent === "string" ? b.parent : "";
+		return ID.test(session) && (parent === "" || ID.test(parent));
+	};
+	const setParent = async (getBody: () => Promise<ParentBody>) => {
+		const b = await getBody(), caller = typeof b.caller === "string" && b.caller.length <= 100 ? b.caller : "unknown";
+		if (!validParentBody(b)) return { status: 400, body: { error: "session and parent: session ids" } };
+		const session = b.session as string, parent = (b.parent ?? "") as string;
+		const all = parents(), now = board(), parentOf = (id: string) => id === session ? parent : now.sessions.find(s => s.id === id)?.parent ?? all[id];
+		if (parent === session || (parent && loops(session, parent, parentOf))) return { status: 400, body: { error: "a session cannot be its own parent" } };
+		const old = all[session]; all[session] = parent;
+		const times = parentTimes(); times[session] = Date.now();
+		logParent(`POST:${caller}`, now.sessions.find(s => s.id === session)?.name ?? session, old, parent || undefined);
+		kvSet("session-parents", all, o.phiHome); kvSet("session-parent-times", times, o.phiHome);
+		return { status: 200, body: check() };
+	};
 	const timer = setInterval(quietly(check), o.tickMs ?? 1000);
 	timer.unref?.();
 	return {
@@ -266,15 +313,7 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 				return { status: 200, body: check() };
 			})();
 			if (path !== "/api/groups/parent" || method !== "POST") return undefined;
-			return (async () => {
-				const b = await body(), session = b?.session, parent = b?.parent ?? "";
-				if (typeof session !== "string" || !ID.test(session) || typeof parent !== "string" || (parent && !ID.test(parent))) return { status: 400, body: { error: "session and parent: session ids" } };
-				const all = parents(), now = board(), parentOf = (id: string) => id === session ? parent : now.sessions.find(s => s.id === id)?.parent ?? all[id];
-				if (parent === session || (parent && loops(session, parent, parentOf))) return { status: 400, body: { error: "a session cannot be its own parent" } };
-				all[session] = parent;
-				kvSet("session-parents", all, o.phiHome);
-				return { status: 200, body: check() };
-			})();
+			return setParent(body);
 		},
 	};
 };

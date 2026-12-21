@@ -33,24 +33,25 @@ runs:
       with:
         path: node_modules
         key: ${{ steps.nm.outputs.cache-primary-key }}
-    # phi-perf 12-20: the terminal host is a Rust binary (apps/phi-term-host) built on first use into ~/.phi/bin by source
-    # hash (plugins/remote/hub/term-bin.ts); cached on its sources so a job builds it only when the crate changed.
-    - id: termhost
+    # phi-perf 12-20: the terminal host and the hub supervisor are Rust binaries (apps/phi-term-host, apps/phi-hub) built on
+    # first use into ~/.phi/bin by source hash (plugins/remote/hub/rust-bin.ts); cached on their sources so a job builds
+    # them only when a crate changed.
+    - id: rustbins
       uses: actions/cache/restore@v4
       with:
         path: ~/.phi/bin
-        key: term-host-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/phi-term-host/Cargo.*', 'apps/phi-term-host/src/**') }}
-    - if: steps.termhost.outputs.cache-hit != 'true'
+        key: rust-bins-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('apps/phi-term-host/Cargo.*', 'apps/phi-term-host/src/**', 'apps/phi-hub/Cargo.*', 'apps/phi-hub/src/**') }}
+    - if: steps.rustbins.outputs.cache-hit != 'true'
       shell: bash
       run: |
-        (cd apps/phi-term-host && cargo fmt --check && CARGO_TARGET_DIR=~/.phi/bin/target-phi-term-host cargo clippy --release --locked -- -D warnings && CARGO_TARGET_DIR=~/.phi/bin/target-phi-term-host cargo test --release --locked)
-        node -e "import('./plugins/remote/hub/term-bin.ts').then(m => m.termHostBinary()).then(console.log)"
-        rm -rf ~/.phi/bin/target-phi-term-host
-    - if: steps.termhost.outputs.cache-hit != 'true'
+        for c in phi-term-host phi-hub; do (cd apps/$c && cargo fmt --check && CARGO_TARGET_DIR=~/.phi/bin/target-$c cargo clippy --release --locked -- -D warnings && CARGO_TARGET_DIR=~/.phi/bin/target-$c cargo test --release --locked) || exit 1; done
+        node scripts/rust-build.mjs
+        rm -rf ~/.phi/bin/target-*
+    - if: steps.rustbins.outputs.cache-hit != 'true'
       uses: actions/cache/save@v4
       with:
         path: ~/.phi/bin
-        key: ${{ steps.termhost.outputs.cache-primary-key }}
+        key: ${{ steps.rustbins.outputs.cache-primary-key }}
     - id: pw
       if: inputs.chromium == 'true'
       uses: actions/cache/restore@v4

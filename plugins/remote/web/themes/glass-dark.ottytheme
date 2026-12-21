@@ -62,8 +62,9 @@ padding = 8
 
 # phi's own section: the Mac app's glass look (docs/mac-app.md). The side tint is [sidebar].background; chat as a card.
 [mac-app]
-card-radius = 12
-card-shadow = "0 1px 3px rgba(0,0,0,0.30), 0 12px 34px rgba(0,0,0,0.40)"
+# Glass Dark keeps chat flush with the window; no floating chat card.
+card-radius = 0
+card-shadow = "none"
 card-margin = 8
 # Otty's measured sidebar and inspector (docs/mac-app.md "Mac look").
 sidebar-width = 187

@@ -33,12 +33,12 @@ test('a stale auto choice for a direct tool keeps it on; off still wins', async 
  assert.ok(!selectedTools(known,known,{web_search:false}).includes('web_search'));
 });
 
-// brook 2026-12-06 (config PR 2, item 7): phi.db kv "tools" holds the overrides map itself (typed values: true, false, "auto");
-// the old {version: 1, overrides} wrapper is unwrapped once on read.
-test('kv tools is the plain overrides map; the old wrapper is unwrapped once', t => {
- const d=directory(t);kvSet('tools',{version:1,overrides:{codemode:true,web_search:'auto'}},d);
- assert.deepEqual(toolSettings(d).read(),{codemode:true,web_search:'auto'});
- assert.deepEqual(kvGet('tools',undefined,d),{codemode:true,web_search:'auto'});
+// Session-only commands must not migrate shared settings as a side effect of reading them.
+test('read legacy choices without writing; save the plain map on the next explicit update', t => {
+ const d=directory(t), legacy={version:1,overrides:{codemode:true,web_search:'auto'}};
+ kvSet('tools',legacy,d);
+ assert.deepEqual(toolSettings(d).read(),legacy.overrides);
+ assert.deepEqual(kvGet('tools',undefined,d),legacy);
  toolSettings(d).update({question:false});
  assert.deepEqual(kvGet('tools',undefined,d),{codemode:true,web_search:'auto',question:false});
 });

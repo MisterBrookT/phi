@@ -5,7 +5,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { autoMergePr, newFailures, runNightly } from "../../scripts/nightly.mjs";
@@ -307,12 +307,34 @@ test("runNightly: a green package pinned to an older base gets a pin bump to ton
 	assert.deepEqual(bumped, []);
 });
 
+test("nightly accepts standalone packages and propagates errors from an optional base link", async t => {
+	const { linkPackageBase } = await import("../../scripts/release.mjs");
+	const pkg = mkdtempSync(join(tmpdir(), "nightly-package-"));
+	t.after(() => rmSync(pkg, { recursive: true, force: true }));
+	const base = join(pkg, "base");
+	linkPackageBase(pkg, base);
+	mkdirSync(join(pkg, "scripts"));
+	const file = join(pkg, "scripts/link-base.mjs");
+	writeFileSync(file, `import {writeFileSync} from 'node:fs'; writeFileSync('linked', process.argv[2]);`);
+	linkPackageBase(pkg, base);
+	assert.equal(readFileSync(join(pkg, "linked"), "utf8"), base);
+	writeFileSync(file, "process.exitCode = 1;");
+	assert.throws(() => linkPackageBase(pkg, base), /link-base/);
+});
+
 test("pinned: reads and moves the base sha of a git dependency on phi", async () => {
 	const { pinned } = await import("../../scripts/nightly.mjs");
 	const pkg = JSON.stringify({ dependencies: { "@brooktang/pi-x": "git+ssh://git@github.com/MisterBrookT/phi.git#aaa111" } }, null, 2);
 	assert.equal(pinned(pkg).sha, "aaa111");
 	assert.equal(JSON.parse(pinned(pkg).to("bbb222")).dependencies["@brooktang/pi-x"], "git+ssh://git@github.com/MisterBrookT/phi.git#bbb222");
 	assert.equal(pinned("{}").sha, undefined);
+	const from = "a".repeat(40), to = "b".repeat(40), url = "git+https://github.com/MisterBrookT/phi.git";
+	const manifest = { ...JSON.parse(pkg), phi: { base: `${url}#${from}`, other: true } };
+	const metadata = pinned(JSON.stringify(manifest));
+	assert.equal(metadata.sha, from);
+	assert.deepEqual(metadata.files, ["package.json"]);
+	assert.deepEqual(JSON.parse(metadata.to(to)), { ...manifest, phi: { ...manifest.phi, base: `${url}#${to}` } });
+	assert.deepEqual(pinned(pkg).files, ["package.json", "package-lock.json"]);
 });
 
 // brook 2026-12-19 (perf-bench): the night runs the perf step; a metric +20% over its 7-day median is a red log line

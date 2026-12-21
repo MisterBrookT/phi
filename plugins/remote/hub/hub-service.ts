@@ -5,7 +5,6 @@
 // The token, relay key and push keys are read from their files, never argv or env (they would show in `ps`).
 import { quiet, quietAsync, quietly, quietlyVoid } from "../../core/stale.ts";
 import { KEEP_DAYS, prune } from "../../../state/agents.ts";
-import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, readdirSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join } from "node:path";
@@ -17,33 +16,19 @@ import { recordRegistered } from "../../core/launch-guard.ts";
 import { ensureTmuxServer, launchPi, markHubProcess, PHI_TMUX, type Spawner } from "../../core/launch.ts";
 import { defaultDeps as ottyDefaultDeps } from "../mac/otty-sync.ts";
 import { defaultReopenDeps, reopenAfterBoot } from "../mac/reopen.ts";
-import { hubCodeVersion, superviseHub } from "./hub-handoff.ts";
+import { hubCodeVersion } from "./hub-handoff.ts";
 import { codeVersion } from "../session/remote-autoreload.ts";
-import { execFileSync, fork, spawnSync, type ForkOptions } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { bypassProxyForLoopback } from "../session/remote-loopback.ts";
 import { createPushSender } from "../push/remote-push.ts";
 import { startRemoteHub, type RemoteHub } from "./remote-hub.ts";
 import { readRemoteToken } from "../../core/hub-paths.ts";
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "../../core/hub-paths.ts";
-import { enabledTransports, startTransports, type Transport } from "../transports/index.ts";
+import { enabledTransports, startTransports } from "../transports/index.ts";
+import type { Transport } from "../transports/types.ts";
 import { startPrivacyCover } from "../mac/privacy-cover.ts";
 import { continueStopped, startNetEnv, startProxyWatch } from "./net-env.ts";
 import type { HubContext } from "../../core/hub-plugin.ts";
-
-/** Newest supervisor wins: stop the recorded older one (SIGTERM, then SIGKILL after 5 s) and record this pid. */
-export async function takeOverSupervisor(file: string, log: (l: string) => void, pid = process.pid, alive = (p: number) => { try { process.kill(p, 0); return true; } catch { return false; } }, kill = (p: number, sig: NodeJS.Signals) => { try { process.kill(p, sig); } catch {} }, isHub = (p: number) => { try { return /hub-service\.ts/.test(execFileSync("ps", ["-o", "command=", "-p", String(p)], { encoding: "utf8" })); } catch { return false; } }): Promise<number | undefined> {
-	let old: number | undefined;
-	try { old = Number(readFileSync(file, "utf8").trim()) || undefined; } catch {}
-	if (old && old !== pid && alive(old) && isHub(old)) {
-		log(`stopping older hub supervisor ${old}`);
-		kill(old, "SIGTERM");
-		for (let i = 0; i < 50 && alive(old); i++) await new Promise(r => setTimeout(r, 100));
-		if (alive(old)) kill(old, "SIGKILL");
-	} else old = undefined;
-	try { writeFileSync(file, String(pid)); } catch {}
-	return old;
-}
 
 const phiRoot = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
 
@@ -197,9 +182,13 @@ export async function startHubService(o: HubServiceOptions = {}) {
  *  each Pi (launch.ts PI_NODE_FLAGS). */
 export const HUB_NODE_FLAGS = ["--max-semi-space-size=1", "--max-old-space-size=1536"];
 
-/** fork() arguments of a hub worker from the release at `root`. */
-export const hubWorkerFork = (root: string, env: NodeJS.ProcessEnv = process.env, execArgv: readonly string[] = process.execArgv): [string, string[], ForkOptions] =>
-	[join(root, "plugins/remote/hub/hub-service.ts"), ["--worker"], { stdio: "inherit", env: hubWorkerEnv(env), execArgv: [...execArgv, ...HUB_NODE_FLAGS] }];
+/** phi-hub's argv (apps/phi-hub/src/main.rs): the worker is `node <flags> {root}/plugins/remote/hub/hub-service.ts --worker`,
+ *  `{root}` being the release ~/.phi/live points at when each worker starts. */
+export function supervisorArgs(o: { root: string; code: string; dir: string; live?: string; execPath?: string; execArgv?: readonly string[] }): string[] {
+	const live = o.live ?? (/\/releases\/[^/]+$/.test(o.root) ? join(dirname(dirname(o.root)), "live") : o.root);
+	return ["--pidfile", join(o.dir, "hub-supervisor.pid"), "--log", join(o.dir, "relay.log"), "--live", live, "--code", o.code, "--",
+		o.execPath ?? process.execPath, ...(o.execArgv ?? process.execArgv), ...HUB_NODE_FLAGS, "{root}/plugins/remote/hub/hub-service.ts", "--worker"];
+}
 
 /** Hub worker env: node's module compile cache (import 470 -> 320 ms measured 12-14) unless NODE_COMPILE_CACHE is set. */
 export function hubWorkerEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
@@ -247,18 +236,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === (() => { try { return 
 		}));
 	} else {
 		// svkit's process is a small supervisor: new hub code is a handoff between workers, not a dropped link (brook 11-17).
-		// It reruns itself only when hub-handoff.ts (the code it runs) changes.
-		// brook 11-23 ("connection flaky"): an older supervisor outlived its svkit job (reparented to launchd) and kept the
-		// port, so svkit's new one crash-looped on EADDRINUSE every 7 s for over an hour. One supervisor, newest wins:
-		// it records its pid and stops the one recorded before it (and that one's worker) before starting its own.
-		await takeOverSupervisor(join(dirname(remoteTokenPath), "hub-supervisor.pid"), log);
-		// brook 11-24 (two slots): run from a release, the supervisor follows ~/.phi/live. A flip to a checked release is a
-		// handoff to a worker started from the new release; edits in the working checkout never reach the hub.
+		// phi-perf 12-20: the supervisor is apps/phi-hub (Rust, ~1 MB; as Node it held 104 MB for its whole life). This
+		// process only finds or builds that binary for the live release and execs it, so no Node runtime stays resident.
+		// It runs one worker per release (`{root}`: the release ~/.phi/live points at when that worker starts), hands over on
+		// a flip, exits when the release's apps/phi-hub code differs from its own (svkit starts it again), and stops the
+		// supervisor recorded before it (brook 11-23: newest wins).
 		const root = () => { const r = codeVersion(phiRoot); return r.startsWith("/") && existsSync(join(r, "plugins")) ? r : phiRoot; };
-		const self = () => { try { return createHash("sha256").update(readFileSync(join(root(), "plugins/remote/hub/hub-handoff.ts"))).digest("hex"); } catch { return ""; } };
-		const sup = superviseHub({ spawn: () => fork(...hubWorkerFork(root())), version: () => root() === phiRoot ? hubCodeVersion(phiRoot) : root(), self, exit: () => setTimeout(quietly(() => process.exit(0)), 3_000), log });
-		const stop = () => { sup.stop(); setTimeout(quietly(() => process.exit(0)), 3_000).unref?.(); };
-		process.on("SIGTERM", stop); process.on("SIGINT", stop);
+		const { crateBinary, crateDir, crateHash } = await import("./rust-bin.ts");
+		const bin = await crateBinary("phi-hub", root());
+		process.execve!(bin, [bin, ...supervisorArgs({ root: root(), code: crateHash(crateDir("phi-hub", root())), dir: dirname(remoteTokenPath) })], hubWorkerEnv(process.env));
 	}
 	process.on("uncaughtException", e => { try { appendFileSync(join(dirname(remoteTokenPath), "relay.log"), `${new Date().toISOString()} pid=${process.pid} hub-service uncaught: ${e?.stack ?? e}\n`); } catch {} });
 }

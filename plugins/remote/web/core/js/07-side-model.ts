@@ -18,7 +18,13 @@
 // The board (GET /api/groups, event `groups`, plugins/remote/hub/groups.ts) is the one source of truth: its parent
 // (brook's drag included) wins over the item's own.
 export default String.raw`
-let sideBoard=null;const sideConfigs=new Map();
+let sideBoard=null,sharedSideLayout=null;
+function applySharedUi(r){
+  if(r.problem)console.warn(r.problem);
+  if(typeof r.css==='string'){let el=document.getElementById('local-theme-css');if(!el){el=document.createElement('style');el.id='local-theme-css';document.head.append(el)}if(el.textContent!==r.css)el.textContent=r.css}
+  if(sharedSideLayout!==r.sidebar){sharedSideLayout=r.sidebar??null;sideSpaceRedraw()}
+}
+const sideConfigs=new Map();
 /* brook 12-20 (two worker rows both read "phi-personal"): a session brook did not name, with a task label on the board
    (board.labels, hub groups.ts: its helper task), shows the label; a named session keeps its name. Both pages. */
 function sideName(id,name,named,board=sideBoard){const l=!named&&id?board?.labels?.[id]:'';return l||name||''}
@@ -73,7 +79,7 @@ function sideGroupDrop(box,redraw){let from='';
   box.addEventListener('dragover',e=>{const h=from&&e.target.closest?.('[data-group]');box.querySelectorAll('.drop-in').forEach(x=>x!==h&&x.classList.remove('drop-in'));if(!h||h.dataset.group===from)return;e.preventDefault();h.classList.add('drop-in')});
   box.addEventListener('drop',e=>{const h=from&&e.target.closest?.('[data-group]');if(!h)return;e.preventDefault();e.stopImmediatePropagation();const session=from;from='';h.classList.remove('drop-in');
     if(h.dataset.group!==session)void sideSetParent(session,h.dataset.group).then(redraw)})}
-async function sideSetParent(session,parent){try{sideBoard=await api('/api/groups/parent',{method:'POST',body:JSON.stringify({session,parent})})}catch(e){(typeof composerStatus==='function'?composerStatus:console.warn)(String(e?.message||e))}}
+async function sideSetParent(session,parent){try{sideBoard=await api('/api/groups/parent',{method:'POST',body:JSON.stringify({session,parent,caller:'web'})})}catch(e){(typeof composerStatus==='function'?composerStatus:console.warn)(String(e?.message||e))}}
 /* brook 12-18 (Otty's Spaces): named sets of sessions from the board (sideBoard.spaces, hub groups.ts). A strip on top
    switches the list to one space (localStorage phiSpace, '' = all); + makes a space with the open session in it; a
    double-click renames one; a session's ⋯ menu moves it. An empty space says how to bring a session in. One copy for both pages

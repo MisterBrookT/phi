@@ -9,10 +9,6 @@ on:
   pull_request:
   workflow_dispatch:
     inputs:
-      slow:
-        description: "also run the browser files of the pr tier (real runtime)"
-        type: boolean
-        default: false
       runner:
         description: "hosted (ubuntu-latest) or dgx (self-hosted fallback)"
         type: choice
@@ -72,8 +68,6 @@ jobs:
           name: timings-checks
           path: ${{ runner.temp }}/*.jsonl
           if-no-files-found: ignore
-      - if: inputs.slow
-        run: node scripts/test-run.mjs --tier pr --ci --shard 1/3
 
   pr:
     name: pr ${{ matrix.shard }}
@@ -97,16 +91,15 @@ jobs:
           name: timings-${{ strategy.job-index }}
           path: ${{ runner.temp }}/*.jsonl
           if-no-files-found: ignore
-      - if: inputs.slow
-        run: node scripts/test-run.mjs --tier pr --ci --shard ${{ matrix.shard }}
 
   # brook 2026-12-06: a PR touching a page input (RELAY_INPUTS) also runs the phone-page browser tests (chromium only;
   # pixel goldens and webkit stay on the Mac nightly). No page input: each shard stops after counting (no chromium).
   # brook 2026-12-16 (pr budget 3 min): page PRs took 4.1-4.5 min because these shards waited for `checks` (~70 s) and
   # ran 2 x 125-187 s. They start at once, count their own files, and split 3 ways.
+  # A dispatched run (main itself) has no base to compare with: it runs every chromium file of the pr tier (`--all`), and
+  # with no `--base` every red file fails the run. This job is the only one with a browser: the pr jobs run `--no-browser`.
   page:
     name: page ${{ matrix.shard }}
-    if: github.event_name == 'pull_request'
     runs-on: ${{ inputs.runner == 'dgx' && fromJSON('["self-hosted","dgx"]') || 'ubuntu-latest' }}
     timeout-minutes: 10
     strategy:
@@ -121,7 +114,7 @@ jobs:
       - id: n
         shell: bash
         run: |
-          n=$(node scripts/test-run.mjs --page --ci --list 2>/dev/null | grep -c . || true)
+          n=$(node scripts/test-run.mjs --page --ci ${{ github.event_name != 'pull_request' && '--all' || '' }} --list 2>/dev/null | grep -c . || true)
           echo "files=$n" >> "$GITHUB_OUTPUT"; echo "page browser tests: $n"
         env:
           PHI_BASE: ${{ github.event.pull_request.base.sha }}
@@ -130,7 +123,7 @@ jobs:
         with:
           chromium: "true"
       - if: steps.n.outputs.files != '0'
-        run: node scripts/test-run.mjs --page --ci --shard ${{ matrix.shard }} --base ${{ github.event.pull_request.base.sha }} --flaky-out ${{ runner.temp }}/flaky.jsonl
+        run: node scripts/test-run.mjs --page --ci --shard ${{ matrix.shard }} ${{ github.event_name == 'pull_request' && format('--base {0}', github.event.pull_request.base.sha) || '--all' }} --flaky-out ${{ runner.temp }}/flaky.jsonl
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -10,44 +10,8 @@ import { cloudflare } from "./cloudflare/index.ts";
 import { tailscale } from "./tailscale/index.ts";
 
 /** What the hub lends a transport when it starts it. */
-export interface TransportHub { port: number; token: string; log(line: string): void }
-/** One line of state for /rc status and the phone. */
-interface TransportStatus { state: "up" | "down" | "off"; detail?: string; url?: string }
-/** What the phone page pings for the path probe: an `origin` it fetches `/api/ping` on, or none = the page's own relay link. */
-export interface TransportProbe { path: string; origin?: string }
-/** A transport's deploy step (release --follow and the post-commit hook run it when `inputs` changed). */
-export interface TransportDeploy { inputs: RegExp; script: string; kv: string }
-
-export interface Transport {
-  name: string;
-  /** Plain words for /rc ("encrypted relay"). */
-  label: string;
-  /** Hub process: bring the link up (agents, serve check). */
-  start?(hub: TransportHub): Promise<void> | void;
-  /** Hub process: stop everything it started. */
-  stop?(): void;
-  /** Hub handoff: stop taking new work but keep live sockets answering until the new hub replaces them. */
-  retire?(): void;
-  /** Resolves once the link is fully up (or after maxMs). */
-  linked?(maxMs?: number): Promise<void>;
-  status(): Promise<TransportStatus>;
-  /** The public address without any secret, or "" when not set up. */
-  url(): Promise<string>;
-  /** The private pairing link (secret in the fragment). Throws an Error whose message says what to fix. */
-  pairUrl(hub: { port: number; token: string }): Promise<string>;
-  /** A device was paired before (its secret exists). */
-  paired(): boolean;
-  /** Trust this request without the token (the transport authenticated it). */
-  auth?(req: Pick<IncomingMessage, "headers" | "socket">): Promise<boolean>;
-  /** CORS for /api/ping: may this page origin read it. */
-  cors?(origin: string): boolean;
-  probe?(): Promise<TransportProbe | undefined>;
-  /** Mac-local dev pages this transport can show on the phone (localhost:<port> -> its https name). */
-  devPages?(): Promise<{ host?: string; ports: number[]; local: string[] } | undefined>;
-  deploy?: TransportDeploy;
-}
-
-export type TransportFactory = (settings: Record<string, unknown>) => Transport;
+export type { Transport, TransportDeploy, TransportFactory, TransportHub, TransportProbe, TransportStatus } from "./types.ts";
+import type { Transport, TransportDeploy, TransportFactory, TransportHub, TransportProbe } from "./types.ts";
 const registry = (): Map<string, TransportFactory> => ((globalThis as any).__phiTransports ??= new Map<string, TransportFactory>([["cloudflare", cloudflare], ["tailscale", tailscale]]));
 /** Plug a transport in (or replace one, in tests). */
 export function registerTransport(name: string, factory: TransportFactory) { registry().set(name, factory); }

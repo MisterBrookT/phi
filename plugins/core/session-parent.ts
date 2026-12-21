@@ -28,8 +28,12 @@ export const parentField = (p: unknown): { parent?: string } => typeof p === "st
 // The `agents` extension (phi-personal) reads PHI_AGENT once at session start, removes it, and keeps the role as a
 // `phi-agent` session entry (so /reload, resume and /agent <role> keep it); PHI_RUN=<run>:<state>:<token> marks a subagent.
 /** The session's role: its newest `phi-agent` entry, else the PHI_AGENT this process started with. */
-export function sessionRole(entries: readonly { type?: string; customType?: string; data?: { role?: unknown } }[], startEnv: string | undefined): string | undefined {
-	for (let i = entries.length - 1; i >= 0; i--) { const e = entries[i], role = e?.data?.role; if (e?.type === "custom" && e.customType === "phi-agent" && typeof role === "string") return role.slice(0, 40); }
+export function sessionRole(entries: readonly { type?: string; customType?: string; data?: unknown }[], startEnv: string | undefined): string | undefined {
+	for (let i = entries.length - 1; i >= 0; i--) {
+		const e = entries[i];
+		if (e?.type !== "custom" || e.customType !== "phi-agent" || !e.data || typeof e.data !== "object") continue;
+		if ("role" in e.data && typeof e.data.role === "string") return e.data.role.slice(0, 40);
+	}
 	return startEnv?.trim().slice(0, 40) || undefined;
 }
 /** PHI_AGENT and PHI_RUN as this process started; read at load, before the agents extension removes PHI_AGENT. */

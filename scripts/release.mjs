@@ -176,11 +176,11 @@ export function sameLock(installed, lock) {
   } catch { return false; }
 }
 
-/** brook 2026-12-10 (repo split): Pi packages released with the base (config release.packages, e.g. phi-personal). Each
- *  goes into the release folder at <dir>/<name> at its main's sha, from a local mirror (~/.phi/packages/<name>.git), with
- *  no install of its own: it resolves its imports through the base's node_modules (the folder above it) and its
- *  scripts/link-base.mjs links the base's shared folders (plugins/core, ...) to this release's. The release id names
- *  every sha (`<base>` or `<base>+<name>-<sha>`), so a new main of either releases. */
+/** Standalone packages need no base links. An overlay that supplies a link script must run it successfully. */
+export function linkPackageBase(pkg, base) {
+  const script = join(pkg, "scripts/link-base.mjs");
+  if (existsSync(script)) execFileSync(process.execPath, [script, base], { cwd: pkg, stdio: "inherit" });
+}
 /** config release.packages: [{name, repo}]. Read before the packages are installed, so only this key is checked (the
  *  whole file names keys of the packages themselves, unknown to the base alone). */
 export const releasePackages = async () => {
@@ -191,13 +191,29 @@ export const releasePackages = async () => {
   return raw.packages ?? [];
 };
 export const releaseId = (sha, pkgs = []) => [sha, ...pkgs.map(p => `${p.name}-${p.sha.slice(0, 8)}`)].join("+");
-export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `${name}.git`), git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] }) } = {}) {
+export const metadataBasePin = value => typeof value === "string" ? /^git\+https:\/\/github\.com\/MisterBrookT\/phi\.git#([0-9a-f]{40})$/i.exec(value)?.[1] : undefined;
+export const packageBasePin = (text, baseName) => {
+  try {
+    const pkg = JSON.parse(text), deps = { ...pkg.dependencies, ...pkg.devDependencies }, value = deps[baseName];
+    return metadataBasePin(pkg.phi?.base) ?? (typeof value === "string" && /\.git#[0-9a-f]{7,40}$/i.test(value) ? value.split("#").pop() : undefined);
+  } catch { return undefined; }
+};
+
+export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `${name}.git`), baseName, git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] }) } = {}) {
   return pkgs.map(({ name, repo: url }) => {
     const m = mirror(name);
     if (!existsSync(m)) { mkdirSync(dirname(m), { recursive: true }); git(["clone", "-q", "--bare", url, m]); }
     git(["fetch", "-q", "origin", "+refs/heads/main:refs/heads/main"], m);
-    return { name, mirror: m, sha: git(["rev-parse", "--short=12", "main"], m).trim() };
+    const sha = git(["rev-parse", "--short=12", "main"], m).trim();
+    let basePin; try { basePin = packageBasePin(git(["show", "main:package.json"], m), baseName); } catch {}
+    return { name, mirror: m, sha, ...(basePin ? { basePin } : {}) };
   });
+}
+
+export function pinnedBaseSha(requested, pkgs) {
+  const pins = [...new Set(pkgs.map(p => p.basePin).filter(Boolean).map(p => p.slice(0, 12)))];
+  if (pins.length > 1) throw Error(`overlay packages pin different base commits: ${pins.join(", ")}`);
+  return pins[0] ?? requested;
 }
 export function addPackages(dir, pkgs, { install = npmAdd } = {}) {
   for (const p of pkgs) {
@@ -207,7 +223,7 @@ export function addPackages(dir, pkgs, { install = npmAdd } = {}) {
     writeFileSync(join(to, "RELEASE"), `${p.sha}\n`);
     const missing = missingDeps(dir, to);
     if (missing.length) { log(`${p.name}: installing ${missing.map(([n]) => n).join(", ")} (not in the base)`); install(to, missing); }
-    if (existsSync(join(to, "scripts/link-base.mjs"))) execFileSync(process.execPath, [join(to, "scripts/link-base.mjs"), dir], { stdio: "inherit" });
+    linkPackageBase(to, dir);
     // Its own scripts keep their release paths (~/.phi/live/scripts/4u.mjs is a contract other repos call): linked into
     // the release's scripts/ where the base has no file of that name.
     const own = existsSync(join(to, "scripts")) ? readdirSync(join(to, "scripts"), { withFileTypes: true }).filter(e => !e.isSymbolicLink() && e.name !== "link-base.mjs").map(e => e.name) : [];
@@ -265,6 +281,21 @@ function npmCi(dir) {
 /** The upgrade check's steps have their own budgets (scripts/upgrade-check.mjs STEP_MS, 225 s summed); this kill is the
  *  backstop above them. A passing check takes 15-60 s. */
 export const UPGRADE_CHECK_MS = 240_000;
+/** True when the hub supervisor's code differs between two releases: apps/phi-hub's hash (rust-bin.ts), or one has it
+ *  and the other not. */
+export async function supervisorChanged(from, to) {
+  const { crateHash } = await import("../plugins/remote/hub/rust-bin.ts");
+  const hash = d => existsSync(join(d, "apps/phi-hub")) ? crateHash(join(d, "apps/phi-hub")) : "none";
+  return hash(from) !== hash(to);
+}
+/** True (and logged once per reason) when a release that restarts the hub supervisor must wait for a quiet window. */
+async function holdForSupervisor(sha, { kvGet, kvSet }) {
+  const { supervisorWindowWhy } = await import("./release-gate.mjs");
+  const why = supervisorWindowWhy();
+  if (!why) return false;
+  if (kvGet("release-gate-why", "", phiHome) !== `supervisor: ${why}`) { kvSet("release-gate-why", `supervisor: ${why}`, phiHome); log(`holding ${sha}: it restarts the hub supervisor and ${why}`); }
+  return true;
+}
 export const LIVE_SERVICES = ["dev.brook.phi-proactive"];
 export function restartLive() {
   const uid = process.getuid?.();
@@ -344,10 +375,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     process.exit(r.status ?? 1);
   }
   const ref = follow ? "origin/main" : process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : "HEAD";
-  const baseSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
+  const requestedSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
   let pkgs = [];
   let pkgRepos = {};
-  try { const list = await releasePackages(); pkgRepos = Object.fromEntries(list.map(p => [p.name, p.repo])); pkgs = packageShas(list); } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
+  try {
+    const list = await releasePackages(), baseName = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).name;
+    pkgRepos = Object.fromEntries(list.map(p => [p.name, p.repo])); pkgs = packageShas(list, { baseName });
+  } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
+  const baseSha = pinnedBaseSha(requestedSha, pkgs);
+  if (baseSha !== requestedSha) log(`overlay pin selects base ${baseSha} instead of ${requestedSha}`);
   const sha = releaseId(baseSha, pkgs);
   const cur = target(live);
   const { kvGet, kvSet, kvDel } = await import("../plugins/core/phidb.ts");
@@ -376,19 +412,22 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (kind !== kvGet("release-gate-why", "", phiHome)) { kvSet("release-gate-why", kind, phiHome); log(why ? `waiting with ${sha}: ${why}` : `${sha}: gate open${urgent ? " (urgent)" : ""}`); }
     if (why) process.exit(0);
   }
+  // A candidate already built and checked, held for the supervisor window: wait here, no rebuild or recheck per tick.
+  const ready = join(releases, sha);
+  if (cur && existsSync(join(ready, ".release-ok")) && !process.env.PHI_RELEASE_NO_GATE && await supervisorChanged(cur, ready) && await holdForSupervisor(sha, { kvGet, kvSet })) process.exit(0);
   const t0 = Date.now();
   log(`building ${sha}`);
   const dir = build(baseSha, { dir: join(releases, sha) });
   if (pkgs.length && !existsSync(join(dir, ".release-ok"))) addPackages(dir, pkgs);
-  // phi-perf 12-20: the terminal host is a Rust binary built from the release's own source (cached by hash in ~/.phi/bin);
-  // built here so a crate that does not build fails the release, never a user's first terminal tab.
-  log("terminal host: build or reuse the binary");
-  const host = spawnSync(process.execPath, ["-e", "import('./plugins/remote/hub/term-bin.ts').then(m => m.termHostBinary()).then(b => console.log(b))"], { cwd: dir, stdio: "inherit", timeout: 600_000 });
+  // phi-perf 12-20: the terminal host and the hub supervisor are Rust binaries built from the release's own source (cached
+  // by hash in ~/.phi/bin); built here so a crate that does not build fails the release, never the hub's start or a tab.
+  log("Rust binaries: build or reuse (phi-term-host, phi-hub)");
+  const bins = spawnSync(process.execPath, [join(dir, "scripts/rust-build.mjs")], { cwd: dir, stdio: "inherit", timeout: 900_000 });
   const refuse = why => {
     kvSet("release-failed", sha, phiHome);
     kvSet("release-refusal", { sha, why, at: Date.now() }, phiHome);
   };
-  if (host.status !== 0) { refuse("terminal host build failed"); log(`NOT released: ${sha}: the terminal host did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
+  if (bins.status !== 0) { refuse("a Rust binary did not build"); log(`NOT released: ${sha}: a Rust binary did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
   // brook 2026-12-21 (reload-cache): compile the candidate's extensions into jiti's cache now, so neither the checks
   // nor a session reloading onto it after the flip pays it (234 of 584 modules per release; scripts/jiti-warm.mjs).
   if (existsSync(join(dir, "scripts/jiti-warm.mjs"))) { const w = spawnSync("nice", ["-n", "10", process.execPath, join(dir, "scripts/jiti-warm.mjs"), dir], { encoding: "utf8", timeout: 180_000 }); log((w.stdout || w.stderr || `jiti warm: exit ${w.status}`).trim().split("\n").pop()); }
@@ -420,15 +459,29 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // The sessions reporting just before the flip: the watch after it (scripts/release-watch.mjs) compares against them.
   const { sessionsSnapshot } = await import("./release-watch.mjs");
   const before = process.env.PHI_RELEASE_HOME ? null : await sessionsSnapshot().catch(e => { log(`watch: no session snapshot (${e.message}); not watching`); return null; });
+  // tools 12-20: a release that changes the hub supervisor restarts it, so it flips only in a quiet window. Checked again
+  // right before the flip (the build and checks take minutes; brook may have come back meanwhile); held = exit, and the
+  // next --follow tick tries again (the candidate is built once: the window check comes before any build after that).
+  const supChange = cur && !process.env.PHI_RELEASE_HOME && await supervisorChanged(cur, dir);
+  if (supChange && !process.env.PHI_RELEASE_NO_GATE && await holdForSupervisor(sha, { kvGet, kvSet })) process.exit(0);
   if (cur) flip(prevLink, cur);
   flip(live, dir);
   kvDel("release-refusal", phiHome);
+  // tools 12-20: a new hub supervisor (apps/phi-hub, or the first release with it) takes over by exiting the running one;
+  // the supervisor is what keeps the hub up, so a guard rolls back by itself if the hub then stops answering.
+  if (supChange) {
+    log("hub supervisor changes with this release: hub-guard watches /api/ping and rolls back if the hub stays down 60 s");
+    spawn(process.execPath, [join(dir, "scripts/hub-guard.mjs"), "--previous", cur], { detached: true, stdio: ["ignore", openSync(join(phiHome, "logs/release.log"), "a"), openSync(join(phiHome, "logs/release.log"), "a")] }).unref();
+  }
   kvSet("release-flipped-at", Date.now(), phiHome);
   if (!process.env.PHI_RELEASE_HOME) {
     for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
     if (setPiRetry()) log("Pi settings: network retry budget set");
   }
   prune([dir, cur].filter(Boolean));
+  // phi-perf 12-20: binaries of releases no longer on disk, and the cargo build dirs, go too.
+  try { const { pruneBinaries } = await import("../plugins/remote/hub/rust-bin.ts"); const gone = pruneBinaries(readdirSync(releases).map(n => join(releases, n))); if (gone.length) log(`prune: binaries ${gone.join(", ")}`); }
+  catch (e) { log(`prune binaries: ${e.message}`); }
   if (!process.env.PHI_RELEASE_HOME) restartLive();
   log(`live -> ${sha} in ${((Date.now() - t0) / 1000).toFixed(0)} s (rollback: node scripts/release.mjs --rollback)`);
   if (before && cur) {

@@ -4,5 +4,7 @@
 import glassDark from "./glass-dark.ottytheme";
 // @ts-expect-error text module
 import glassLight from "./glass-light.ottytheme";
+// @ts-expect-error text module
+import floatingCard from "./floating-card.ottytheme";
 
-export const themeTexts: Record<string, string> = { "glass-dark": glassDark, "glass-light": glassLight };
+export const themeTexts: Record<string, string> = { "glass-dark": glassDark, "glass-light": glassLight, "floating-card": floatingCard };

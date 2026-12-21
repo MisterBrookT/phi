@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // brook (2026-12-11): "Worktrees pile up: 35 phi-* worktrees took 6.7 GB. Make cleanup automatic instead of a prose rule."
-// The nightly calls cleanWorktrees for phi and phi-personal: every worktree in `git worktree list` (also /tmp ones) goes when
+// The nightly calls cleanWorktrees for configured repositories: every worktree in `git worktree list` (also /tmp ones) goes when
 // its branch is merged into origin/main, its PR is merged or closed, or it is detached and older than 24 h, and nothing in
 // it changed in the last 2 h (a running worker is safe). Uncommitted changes are saved first (`git diff HEAD`) to
 // ~/.phi/old-worktree-patches/<name>-<date>.patch. Then prune and delete merged local branches. One log line per run.
@@ -82,13 +82,21 @@ export function cleanRepo(repo, { now = Date.now(), prs = prState, home = homedi
 	return out;
 }
 
-/** Repos to clean: the checkout and every sibling phi-personal* checkout, as their main worktree, once each. */
-export function repoList(root) {
-	const seen = new Set(), list = [];
-	for (const d of [root, ...readdirSync(dirname(root)).filter(n => /^phi-personal/.test(n)).map(n => join(dirname(root), n))]) {
-		try { const main = worktrees(d)[0].path; if (!seen.has(main)) { seen.add(main); list.push(main); } } catch {}
+// A release may fetch over HTTPS while its local checkout uses SSH.
+const remoteId = url => url.replace(/^git@([^:]+):/, "$1/").replace(/^https:\/\//, "").replace(/\.git$/, "");
+
+/** Never clean an unrelated sibling just because its folder name matches a package. */
+export function repoList(root, packages = []) {
+	const main = worktrees(root)[0].path, repos = new Set([main]);
+	for (const { repo } of packages) {
+		const id = remoteId(repo), name = basename(id);
+		if (!name || name === "." || name === "..") continue;
+		const dir = join(dirname(main), name);
+		try {
+			if (remoteId(git(dir, "remote", "get-url", "origin")) === id && worktrees(dir)[0].path === dir) repos.add(dir);
+		} catch { /* A release package need not have a local checkout. */ }
 	}
-	return list;
+	return [...repos];
 }
 
 /** One log line over all repos. */

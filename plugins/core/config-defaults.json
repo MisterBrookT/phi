@@ -60,6 +60,10 @@
     "loadPerCpu": 2
   },
   "inspector": {
+    "cron": {
+      "running": true,
+      "finished": false
+    },
     "tabs": [
       {
         "name": "Info",

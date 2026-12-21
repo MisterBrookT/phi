@@ -3,7 +3,7 @@
 // web-open: a Mac localhost link is granted to the pin proxy (read-only, a day, like a session's link: pin-proxy.ts) and opens
 // through /pin/<port>/; any other link gets the frame check (X-Frame-Options, CSP frame-ancestors), so the page picks frame or reader.
 // preview: the same previews as a session's files (preview/core.ts), for any allowed path under home.
-import { frameCheck } from "./remote-frame.ts";
+import { frameCheck } from "../preview/remote-frame.ts";
 import { AUTO_LINK_HOURS } from "./pin-proxy.ts";
 import { servePreview } from "../preview/core.ts";
 import { clampWidth } from "../preview/shared.ts";

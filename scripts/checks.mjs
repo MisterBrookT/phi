@@ -9,7 +9,8 @@
 //   types      the repo's tsconfig.json (a package extends the base's), tests/types-baseline.json
 // Only the repo's own files count: a package's linked base folders (symlinks into .base or a release) are skipped.
 //   eslint-typed  eslint.typed.config.mjs (PR gate only, not in the default four)
-//   node scripts/checks.mjs [--dir <repo>] [--changed] [eslint|eslint-typed|file-size|knip|types ...]   default: cwd, the four
+//   boundaries  the repo's .dependency-cruiser.cjs, tests/boundary-baseline.json (a repo without that file has none)
+//   node scripts/checks.mjs [--dir <repo>] [--changed] [eslint|eslint-typed|file-size|knip|types|boundaries ...]   default: cwd, the five
 // brook 2026-12-21 (dev-loop): `--changed` (a package's `npm run check` and pre-commit) scopes the per-file checks (eslint,
 // file-size) to the files changed vs the merge base with origin/main (uncommitted and untracked included); knip and types
 // read the whole repo, so they stay whole but reuse a cache in node_modules/.cache (knip --cache, tsc incremental). CI runs
@@ -111,6 +112,32 @@ export function typesCheck(dir, opts) {
 	return bad;
 }
 
+// tools 2026-12-21: nothing inside plugins/remote was checked, so its folders grew imports both ways and import cycles.
+// Rule: the findings of the rules named in tests/boundary-baseline.json (remote-direction, no-circular) are listed there
+// and the list only shrinks: a new finding fails, and so does a fixed one still listed.
+/** dependency-cruiser's JSON result of the repo's plugins (its .dependency-cruiser.cjs). */
+export function cruise(dir) {
+	const r = spawnSync(process.execPath, [bin(dir, "dependency-cruiser", "bin/dependency-cruiser.mjs"), "plugins", "--config", ".dependency-cruiser.cjs", "--output-type", "json"], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+	if (!r.stdout.trim().startsWith("{")) throw new Error(`dependency-cruiser: ${r.stderr || r.stdout}`);
+	return JSON.parse(r.stdout);
+}
+/** A cruise result -> sorted "rule: from -> to" lines for `rules`; a cycle starts at its first file by name, so it has one line. */
+export function boundaryFindings(graph, rules) {
+	const line = v => {
+		if (!v.cycle?.length) return `${v.from} -> ${v.to}`;
+		const names = v.cycle.map(c => c.name ?? c), at = names.indexOf([...names].sort()[0]), turn = [...names.slice(at), ...names.slice(0, at)];
+		return [...turn, turn[0]].join(" -> ");
+	};
+	return [...new Set(graph.summary.violations.filter(v => rules.includes(v.rule.name)).map(v => `${v.rule.name}: ${line(v)}`))].sort();
+}
+/** Boundary findings vs tests/boundary-baseline.json -> {added, fixed}; no baseline file = nothing to check. */
+export function boundaryCheck(dir, graph = undefined) {
+	const file = join(dir, "tests/boundary-baseline.json");
+	if (!existsSync(file)) return { added: [], fixed: [] };
+	const b = JSON.parse(readFileSync(file, "utf8")), now = boundaryFindings(graph ?? cruise(dir), b.rules);
+	return { added: now.filter(x => !b.findings.includes(x)), fixed: b.findings.filter(x => !now.includes(x)) };
+}
+
 /** The changed files that tests/file-size-baseline.json lists (none: nothing for file-size to measure). */
 export const baselined = (dir, files) => { try { const b = JSON.parse(readFileSync(join(dir, "tests/file-size-baseline.json"), "utf8")); return files.filter(f => f in b); } catch { return files; } };
 /** One check -> its failure lines. `files` = the changed files (local) or undefined (all); `cache` = local caches. */
@@ -121,6 +148,7 @@ const CHECKS = {
 	"file-size": async (dir, files) => { if (files && !baselined(dir, files).length) return []; const { check } = await import("./file-size.mjs"); return (await check(files, dir)).map(x => `file-size: ${x}`); },
 	"knip": (dir, _f, cache) => { const { added, fixed } = knipCheck(dir, cache); return [...added.length ? [`knip: new dead code (remove it, or add a real entry point to knip.json):\n${added.join("\n")}`] : [], ...fixed.length ? [`knip: fixed, delete from tests/knip-baseline.json:\n${fixed.join("\n")}`] : []]; },
 	"types": (dir, _f, cache) => typesCheck(dir, cache).map(x => `types: ${x}`),
+	"boundaries": dir => { const { added, fixed } = boundaryCheck(dir); return [...added.length ? [`boundaries: new import across a boundary or new cycle (.dependency-cruiser.cjs):\n${added.join("\n")}`] : [], ...fixed.length ? [`boundaries: fixed, delete from tests/boundary-baseline.json:\n${fixed.join("\n")}`] : []]; },
 };
 
 /** Run the named checks on dir. `changed` = local mode (see the head). -> list of failures (empty = ok). */
@@ -129,7 +157,7 @@ const CHECKS = {
  *  run them here (`checks.mjs --changed knip types`). */
 export const LOCAL = ["eslint", "file-size"];
 export async function runChecks(dir, names = undefined, { changed = false } = {}) {
-	names ??= changed ? LOCAL : ["eslint", "file-size", "knip", "types"];
+	names ??= changed ? LOCAL : ["eslint", "file-size", "knip", "types", "boundaries"];
 	const bad = [], files = changed ? changedFiles(dir) : undefined, cache = { cache: changed, incremental: changed };
 	for (const n of names) {
 		if (!CHECKS[n]) throw new Error(`unknown check ${n}`);
@@ -144,6 +172,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 	if (ci >= 0) a.splice(ci, 1);
 	const t0 = Date.now(), bad = await runChecks(dir, a.length ? a : undefined, { changed: ci >= 0 });
 	for (const b of bad) console.error(b);
-	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir} (${((Date.now() - t0) / 1000).toFixed(1)} s${ci >= 0 ? ", changed files" : ""})${ci >= 0 && !a.length ? "; knip and types left to CI (name them to run here)" : ""}`);
+	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir} (${((Date.now() - t0) / 1000).toFixed(1)} s${ci >= 0 ? ", changed files" : ""})${ci >= 0 && !a.length ? "; knip, types and boundaries left to CI (name them to run here)" : ""}`);
 	process.exit(bad.length ? 1 : 0);
 }

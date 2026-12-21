@@ -22,9 +22,11 @@ export function frameAllowed(headers: { get(name: string): string | null }): Fra
 export function privateAddress(ip: string): boolean {
 	const v = ip.toLowerCase().replace(/^::ffff:/, "");
 	const m = v.match(/^(\d+)\.(\d+)\.\d+\.\d+$/);
-	if (m) { const a = +m[1], b = +m[2]; return a === 127 || a === 10 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127); }
-	return v === "::1" || v === "::" || /^f[cd]/.test(v) || /^fe[89ab]/.test(v);
+	if (m) return privateIpv4(+m[1], +m[2]);
+	return privateIpv6(v);
 }
+const privateIpv4 = (a: number, b: number) => a === 127 || a === 10 || a === 0 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
+const privateIpv6 = (v: string) => v === "::1" || v === "::" || /^f[cd]/.test(v) || /^fe[89ab]/.test(v);
 const privateName = (h: string) => /(^|\.)(localhost|local|ts\.net|internal|lan|home\.arpa)$/i.test(h);
 const dnsLookup: Lookup = async h => (await (await import("node:dns")).promises.lookup(h, { all: true })).map(a => a.address);
 

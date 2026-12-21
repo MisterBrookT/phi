@@ -16,8 +16,10 @@
 // brook 2026-12-14 (a local run matches CI): load the hermetic env here too, so a bare `node --test` never sees this Mac's ~/.phi.
 import '../../helpers/hermetic.mjs';
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { defaultsTable, rgba, themeCss, themeVars } from "../../../plugins/remote/web/core/css/00-theme.ts";
@@ -39,15 +41,19 @@ const pageVars = [...new Set([...cssPieces, ...jsPieces].flatMap(p => [...p[2].m
 // Variables the page sets itself at run time (layout widths, keyboard, per-item hue), not theme values.
 const runtime = new Set(["--size", "--h", "--text-x", "--keyboard-offset", "--side-w", "--files-w", "--insp-w", "--web-w", "--set-card", "--set-ctl", "--set-sep", "--you", "--doing", "--depth"]); // --depth: a nested sidebar row (core/js/07-side-model.ts)
 
-test("only glass-light and glass-dark ship, phi's own files (no Otty copies), and the Worker list matches the folder", () => {
+test("exactly Glass Light, Glass Dark and Floating Card ship, with the Worker list matching", () => {
 	for (const t of Object.values(themeTexts)) assert.doesNotMatch(t, /author\s*=\s*"Otty"/, "brook 12-09: Otty's themes have no license");
-	assert.deepEqual(files, ["glass-dark", "glass-light"]);
+	assert.deepEqual(files, ["floating-card", "glass-dark", "glass-light"]);
 	assert.deepEqual(Object.keys(themeFiles).sort(), files);
+	assert.equal(themeFiles["floating-card"].meta.name, "Floating Card");
 	const worker = readFileSync(new URL("files.worker.ts", dir), "utf8");
 	assert.deepEqual([...worker.matchAll(/from "\.\/([\w-]+)\.ottytheme"/g)].map(m => m[1]).sort(), files, "themes/files.worker.ts imports every .ottytheme");
 	assert.deepEqual([...worker.matchAll(/"([\w-]+)": \w+/g)].map(m => m[1]).sort(), files);
 	assert.ok(Object.values(themeTexts).every(x => x.includes("[meta]")));
-	assert.equal(themeFiles["glass-light"].meta.mode, "light"); assert.equal(themeFiles["glass-dark"].meta.mode, "dark");
+	assert.equal(themeFiles["glass-light"].meta.mode, "light"); assert.equal(themeFiles["glass-dark"].meta.mode, "dark"); assert.equal(themeFiles["floating-card"].meta.mode, "light");
+	const dark = themeVars(themeFiles["glass-dark"]), card = themeVars(themeFiles["floating-card"]);
+	assert.equal(dark["--mac-card-radius"], "0px"); assert.equal(dark["--mac-card-shadow"], "none");
+	assert.equal(card["--mac-card-radius"], "12px"); assert.notEqual(card["--mac-card-shadow"], "none"); assert.equal(themeFiles["floating-card"].meta.mode, "light");
 	assert.deepEqual(readdirSync(dir).filter(f => f.endsWith(".json")), [], "no JSON theme path left");
 });
 
@@ -64,7 +70,7 @@ test("each theme (and an empty one, and the fixture) defines every theme variabl
 });
 
 test("glass themes: sidebar and details panel paint the window surface with no divider; the fixture keeps its own colours", () => {
-	for (const n of files) {
+	for (const n of ["glass-light", "glass-dark"]) {
 		const v = themeVars(themeFiles[n]);
 		assert.equal(v["--sidebar-background"], v["--window-surface"], n); assert.equal(v["--details-background"], v["--window-surface"], n);
 		assert.equal(v["--sidebar-border"], "none", n); assert.equal(v["--details-border"], "none", n);
@@ -162,7 +168,7 @@ for (const viewport of [{ width: 402, height: 874 }, { width: 1180, height: 820 
 	});
 }
 
-test("Settings > Appearance: Auto, Glass Light, Glass Dark; a choice sticks; Auto targets come from the Mac", async t => {
+test("Settings > Appearance: Auto, Glass Light, Glass Dark, Floating Card; a choice sticks; Auto targets come from the Mac", async t => {
 	const { page, base, tk } = await open(t, { width: 1180, height: 820 }, "light");
 	assert.deepEqual(await (await fetch(`${base}/api/theme`, { headers: { authorization: `Bearer ${tk}` } })).json(), autoThemes(), "the hub serves Auto's pair");
 	await page.evaluate(() => showAppearance());
@@ -170,7 +176,7 @@ test("Settings > Appearance: Auto, Glass Light, Glass Dark; a choice sticks; Aut
 	await sheet.locator('[data-set-nav="look"]').click();
 	// 12-13 shared Settings restyle: the theme is Otty's select pill.
 	const pick = sheet.getByRole("combobox", { name: "Theme" });
-	assert.deepEqual(await pick.locator("option").allInnerTexts(), ["Auto", "Glass Dark", "Glass Light"]);
+	assert.deepEqual(await pick.locator("option").allInnerTexts(), ["Auto", "Floating Card", "Glass Dark", "Glass Light"]);
 	assert.equal(await sheet.getByRole("radiogroup", { name: "Light or dark" }).count(), 0, "the theme carries its mode");
 	assert.equal(await pick.inputValue(), "auto");
 	await pick.selectOption("glass-dark");
@@ -178,6 +184,24 @@ test("Settings > Appearance: Auto, Glass Light, Glass Dark; a choice sticks; Aut
 	await page.reload(); await page.waitForFunction(() => document.documentElement.dataset.theme === "glass-dark");
 	await page.evaluate(() => { delete localStorage.phiTheme; autoThemes = { light: "glass-dark", dark: "glass-light" }; applyAppearance(); });
 	assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "glass-dark", "Auto uses the configured light theme");
+});
+
+test("an open page applies shared settings and local theme edits without reloading", async t => {
+	const previous = process.env.PHI_HOME, h = mkdtempSync(join(tmpdir(), "phi-theme-"));
+	process.env.PHI_HOME = h;
+	t.after(() => { process.env.PHI_HOME = previous; rmSync(h, { recursive: true, force: true }); });
+	const dir = join(h, "config", "themes"); mkdirSync(dir, { recursive: true });
+	const { page } = await open(t, { width: 1180, height: 820 }, "light");
+	await page.evaluate(() => { window.samePage = true; sideConfigAdd({id:"shared",levels:[],parts:["name"]}); });
+	writeFileSync(join(h, "config", "settings.json"), '{"theme":{"light":"custom"}}');
+	writeFileSync(join(h, "config", "sidebar.json"), '{"layout":"shared"}');
+	const theme = join(dir, "custom.ottytheme");
+	writeFileSync(theme, '[meta]\nname="Custom"\n[token]\nforeground="#123456"');
+	await page.waitForFunction(() => document.documentElement.dataset.theme === "custom" && sideConfigV1().id === "shared");
+	assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--text")), "#123456");
+	writeFileSync(theme, '[token]\nforeground="#345678"');
+	await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--text") === "#345678");
+	assert.equal(await page.evaluate(() => window.samePage), true);
 });
 
 assert.ok(remoteAppHtml.length > 0);

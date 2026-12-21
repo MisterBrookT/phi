@@ -1,3 +1,4 @@
+// User request (2026-02-14): restartProcess sets PHI_RESTARTING immediately before shutdown and fresh processes do not inherit it.
 // @area relay/pins @speed commit
 // @passes-on-base config PR 2a: fixture moved from the old accounts.json/knobs form to config.json (strict schema), behavior unchanged
 import assert from "node:assert/strict";
@@ -5,7 +6,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createAutoReload, phiCodeVersion } from "../../../plugins/remote/session/remote-autoreload.ts";
+import { createAutoReload, phiCodeVersion, restartProcess } from "../../../plugins/remote/session/remote-autoreload.ts";
 import { setKnobs, tempKnobsHome } from "../../helpers/knobs-file.mjs";
 tempKnobsHome();
 import { BACKGROUND_STATE_QUERY, backgroundState } from "../../../plugins/core/background-state.ts";
@@ -142,6 +143,30 @@ test("a reload onto a new release restarts the process; the same code reloads in
 
 // phi-perf 12-20: the heap limits a Pi was started with (launch.ts PI_NODE_FLAGS) must survive the execve restart, or every
 // Pi went back to Node's default sizing (~780 MB idle on a long session) after its first reload onto a new release.
+test("restart marks shutdown immediately, but execve gets a fresh env without the marker", () => {
+  const previous = process.env.PHI_RESTARTING;
+  const originalExecve = process.execve;
+  const originalListeners = process.listeners("exit");
+  const calls = [];
+  try {
+    process.env.PHI_RESTARTING = "old";
+    process.execve = (...args) => calls.push(args);
+    let shutDownMarker;
+    restartProcess({ shutdown: () => { shutDownMarker = process.env.PHI_RESTARTING; } }, ["/bin/pi"]);
+    assert.equal(shutDownMarker, "1", "shutdown sees the restart marker immediately");
+    const listener = process.listeners("exit").find(fn => !originalListeners.includes(fn));
+    assert.ok(listener, "restart installs an execve exit handler");
+    listener();
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0][2].PHI_RESTARTING, undefined, "fresh process does not inherit the marker");
+  } finally {
+    process.execve = originalExecve;
+    for (const listener of process.listeners("exit")) if (!originalListeners.includes(listener)) process.removeListener("exit", listener);
+    if (previous === undefined) delete process.env.PHI_RESTARTING;
+    else process.env.PHI_RESTARTING = previous;
+  }
+});
+
 test("a restart keeps node's own flags and adds Phi's heap limits a Pi lacks", async () => {
 	const { restartArgv } = await import("../../../plugins/remote/session/remote-autoreload.ts");
 	const { PI_NODE_FLAGS } = await import("../../../plugins/core/launch.ts");

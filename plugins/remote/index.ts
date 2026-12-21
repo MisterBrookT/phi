@@ -16,11 +16,11 @@ import { Container, Image, Text } from "@earendil-works/pi-tui";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { kindInjector } from "../core/inject.ts";
 import { messageKindOf } from "../core/message-kinds.ts";
-import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteSnapshot } from "./hub/remote-hub.ts";
+import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteSnapshot } from "./hub/types/remote.ts";
 // Not from hub/remote-hub.ts: that loads the hub server and phone page into every Pi (tests/remote/flow-startup-imports.test.mjs).
 import { multiQuestions } from "./hub/hub-input.ts";
 import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
-import { sessionOutputs } from "./session/outputs.ts";
+import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
@@ -31,12 +31,14 @@ import { inspectorHelpers, runningHelpers } from "./session/remote-helpers.ts";
 import { currentSubagentRows } from "../core/subagent-line.ts";
 import { currentLiveSession } from "../core/live-session.ts";
 import { screenKey } from "../core/live-line.ts";
+import { registerServices } from "./session/services.ts";
 import { codeVersion, createAutoReload, phiCodeVersion, movedRelease, restartProcess, restoreDraft, runReload } from "./session/remote-autoreload.ts";
 import { QUESTION_ANSWER, QUESTION_CLOSE, QUESTION_OPEN, cancelQuestions, openQuestions } from "../core/question-events.ts";
 import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts";
 import remend from "remend";
 import { openPairingQR } from "./transports/pair.ts";
-import { enabledTransports, type Transport } from "./transports/index.ts";
+import { enabledTransports } from "./transports/index.ts";
+import type { Transport } from "./transports/types.ts";
 import { deletableSessionFile, remoteSessionsDir } from "./mac/remote-mac.ts";
 import { bypassProxyForLoopback } from "./session/remote-loopback.ts";
 import { macCommand, macControlsHub, macControlsRelayAllowed, readControls } from "./mac/mac-controls.ts";
@@ -89,6 +91,7 @@ const reloadResume: Map<string, true> = ((globalThis as any).__phiRemoteReloadRe
 const nextSession = "__next";
 
 export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions = {}) {
+  registerServices(pi);
   // Mac cover and keep-awake: manual toggles in phone Settings (and their shortcuts).
   registerHubPlugin("mac-controls", macControlsHub(), macControlsRelayAllowed);
   registerHubPlugin("code", codeServerHub(), codeRelayAllowed);
@@ -435,30 +438,30 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
 
   // keep: a /reload, the same Pi process comes right back; the hub keeps its row (and its children's group) instead of
   // dropping it for a moment (brook 12-19, hub-stability). Quitting still unregisters.
-  const disconnect = async (keep = false) => {
-    if (!connected) return;
+  const disconnect = async (keep = false, pending = false) => {
+    if (!connected && !pending) return;
     connected = false;
     polling?.abort();
     clearInterval(heartbeat); clearInterval(liveWatch); onScreenChange("remote-push", undefined);
     clearTimeout(pushTimer);
     pushTimer = undefined;
-    if (!keep) try { await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal: AbortSignal.timeout(1_000) }); } catch {}
+    if (!keep && sessionId && token) try { await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal: AbortSignal.timeout(1_000) }); } catch {}
     ctx?.ui.setStatus("phi-remote", undefined);
     await cleanupPairing?.();
     cleanupPairing = undefined;
   };
 
-  const connect = async (next: ExtensionContext) => {
+  const connect = async (next: ExtensionContext, phase = (_name: string) => {}) => {
     ctx = next;
-    token ||= await readRemoteToken(options.tokenPath);
-    await ensureHub();
-    sessionId = next.sessionManager.getSessionId();
+    phase("token"); token ||= await readRemoteToken(options.tokenPath);
+    phase("hub"); await ensureHub();
+    phase("setup"); sessionId = next.sessionManager.getSessionId();
     writePidFile(sessionId, undefined, undefined, loaded);
     uploadedMedia.clear(); lastPut = "";
     busy = !next.isIdle();
     connected = true;
-    await push();
-    heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(push); autoReload?.tick(); }, heartbeatMs);
+    phase("snapshot"); await push();
+    phase("watchers"); heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(push); autoReload?.tick(); }, heartbeatMs);
     heartbeat.unref?.();
     { const s = currentLiveSession(pi, busy, pendingNow()); lastLive = screenKey(s); }
     // brook 11-14 "the filter in iPhone or iPad is not consistent with what is shown in Mac": only the live line was
@@ -515,6 +518,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   pi.on("session_info_changed", (e, next) => { track(e, next); schedulePush(); });
   pi.on("model_select", (e, next) => { track(e, next); schedulePush(); });
   pi.on("thinking_level_select", (e, next) => { track(e, next); schedulePush(); });
+  const resume = remoteResume(connect, disconnect, logRelay, (next, phase) => next.ui.notify(`Remote control could not resume after reload (${phase}). Run /rc to turn it on.`, "warning"));
   // /reload replaces this extension instance; remember "remote on" so the new instance resumes it.
   // Quitting or switching sessions still turns remote off.
   pi.on("session_start", async (event, next) => { if (next.hasUI) setTimeout(quietly(() => restoreDraft(next.ui)), 0);
@@ -538,20 +542,19 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       return;
     }
     const key = event.reason === "new" ? nextSession : next.sessionManager.getSessionId();
-    const resume = reloadResume.get(key);
+    const shouldResume = reloadResume.get(key);
     reloadResume.delete(key);
-    if ((event.reason !== "reload" && event.reason !== "new") || !resume || connected) return;
-    try {
-      await connect(next);
-    } catch (error) {
-      await disconnect();
-      next.ui.notify(`Remote control could not resume after reload: ${error instanceof Error ? error.message : String(error)}`, "warning");
+    if (!shouldResume || connected) return;
+    if (event.reason === "reload") { sessionId = key; await resume.start(next); }
+    else if (event.reason === "new") try { await connect(next); } catch (error) {
+      await disconnect(); next.ui.notify(`Remote control could not resume after reload: ${error instanceof Error ? error.message : String(error)}`, "warning");
     }
   });
   pi.on("session_shutdown", async (event) => {
+    const pending = await resume.cancel();
     if (event.reason !== "reload") removePidFile();
-    if (event.reason === "reload" && connected && sessionId) reloadResume.set(sessionId, true);
-    await disconnect(event.reason === "reload");
+    if (event.reason === "reload" && (connected || pending) && sessionId) reloadResume.set(sessionId, true);
+    await disconnect(event.reason === "reload", pending);
     if (deleteOnShutdown !== undefined) {
       const file = await deletableSessionFile(deleteOnShutdown, sessionId, options.sessionsDir ?? remoteSessionsDir);
       deleteOnShutdown = undefined;
@@ -592,7 +595,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
         return;
       }
       if (action === "off") {
-        await disconnect();
+        await disconnect(false, await resume.cancel());
         next.ui.notify("Remote control is off for this session.", "info");
         return;
       }
@@ -609,6 +612,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       const list = transports(), primary = list[0];
       const showPairing = shouldShowRemotePairing(action, list.some(t => t.paired()));
       try {
+        await resume.cancel();
         if (!connected) await connect(next);
         else await ensureHub();
       } catch (error) {

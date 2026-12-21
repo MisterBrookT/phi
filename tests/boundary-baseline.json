@@ -1,0 +1,11 @@
+{
+	"//": "tests/flow-depcruise.test.mjs: findings of these .dependency-cruiser.cjs rules today; only shrink, delete a line with its fix.",
+	"rules": [
+		"remote-direction",
+		"no-circular"
+	],
+	"findings": [
+		"remote-direction: plugins/remote/transports/cloudflare/relay-agent.ts -> plugins/remote/hub/term-proxy.ts",
+		"remote-direction: plugins/remote/transports/cloudflare/share-links.ts -> plugins/remote/hub/pin-proxy.ts"
+	]
+}

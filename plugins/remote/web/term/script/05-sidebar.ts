@@ -19,7 +19,7 @@ function sideRender(){
     if(t.session)d.dataset.session=t.session.id;if(r.head){d.dataset.group=r.group;d.classList.add('head')}
     /* brook 12-19 (hub-stability): a session the hub marks stale (its Pi alive but quiet) keeps its place and its children, dim. */
     if(t.session&&sideBoard?.sessions?.some(x=>x.id===t.session.id&&x.stale)){d.classList.add('stale');d.style.opacity='.5';d.title=d.title||'Not responding: its Pi is still running'}
-    d.title=t.outside?'Running outside this page: open it here':'';
+    d.title=t.outside?'Running outside this page: open it here':tabTitle(t,ui);
     const part={icon:()=>KIND_ICONS[t.kind]?'<span class="kind-ic">'+svg(KIND_ICONS[t.kind],14)+'</span>':'',name:()=>'<span class="title">'+esc(tabTitle(t,ui))+'</span>',
       busy:()=>t.running?'<span class="badge spin" title="Running"></span>':attention?'<span class="badge dot" title="Finished"></span>':''};
     d.innerHTML=(r.children?'<span class="twisty'+(r.collapsed?' collapsed':'')+'">'+svg('chevron-right',10)+'</span>':'')+r.parts.map(p=>part[p.k]?part[p.k]():sidePartHtml(p)).join('');
@@ -63,5 +63,5 @@ function mountSidebar(){
   draggable($('#rows'),'.row[draggable=true]',(fromKey,beforeKey)=>{if(sideItems.find(t=>'tab:'+t.id===fromKey)?.outside)return;const ids=tabOrder(sideItems.filter(t=>!t.outside),ui).map(t=>t.id),id=fromKey.slice(4),rest=ids.filter(x=>x!==id);
     const at=beforeKey?rest.indexOf(beforeKey.slice(4)):rest.length;rest.splice(at<0?rest.length:at,0,id);ui.order=rest;ui.sort='manual';saveUi(['order','sort']);sideRender()})}
 /* Sidebar data: the page's tabs, and pi sessions the hub's state shows running outside the page (Otty, tmux). */
-function sideSet(meta){sideItems=[...(meta.tabs||[]),...kindsHere().flatMap(k=>k.rows?.()||[]),...(meta.sessions||[]).map(s=>({id:s.id,outside:true,created:s.started||0,updated:s.started||0,cwd:s.cwd,folder:(s.cwd||'').split('/').pop(),program:'pi',running:!!s.busy,doneAt:0,session:{id:s.id,name:s.name,parent:s.parent}}))];sideRender()}
+function sideSet(meta){sideItems=[...(meta.tabs||[]),...kindsHere().flatMap(k=>k.rows?.()||[]),...(meta.sessions||[]).map(s=>{const b=sideBoard?.sessions?.find(x=>x.id===s.id);return {id:s.id,outside:true,created:s.started||0,updated:s.started||0,cwd:s.cwd,folder:(s.cwd||'').split('/').pop(),program:'pi',running:!!s.busy,doneAt:0,session:{id:s.id,name:s.name,parent:s.parent||b?.parent,role:b?.role,repo:b?.repo,area:b?.area}}})];sideRender()}
 `;

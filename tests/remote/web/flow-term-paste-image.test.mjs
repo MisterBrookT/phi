@@ -15,6 +15,7 @@ import test from "node:test";
 import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-paste-"));
+process.env.SHELL = "/bin/bash";
 process.env.STATE_EVENTS = join(dir, "events");
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
 const { termRelayAllowed } = await import("../../../plugins/remote/hub/term-proxy.ts");
