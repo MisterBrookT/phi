@@ -14,12 +14,12 @@ function stepText(down){const now=fontSizeValue()||themeFontSize(),i=fontSizes.i
 keyRun.textBigger=()=>stepText(false);keyRun.textSmaller=()=>stepText(true);
 /* Theme (brook 12-05): Auto (system light/dark -> the Mac's remote.theme.light / remote.theme.dark, default glass-light /
    glass-dark, from GET /api/theme) or one .ottytheme by name. Stored per device in localStorage phiTheme. */
-const phiThemes=${JSON.stringify(Object.entries(themeFiles).map(([n,t])=>[n,themeLabel(n,t),themeMode(t)]))};
+let phiThemes=${JSON.stringify(Object.entries(themeFiles).map(([n,t])=>[n,themeLabel(n,t),themeMode(t)]))};
 let autoThemes={light:'${AUTO_LIGHT}',dark:'${AUTO_DARK}'};try{Object.assign(autoThemes,JSON.parse(localStorage.phiAutoThemes||'{}'))}catch{}
 function themeValue(){try{const v=localStorage.phiTheme;return phiThemes.some(t=>t[0]===v)?v:'auto'}catch{return 'auto'}}
 function themeNow(){const v=themeValue();if(v!=='auto')return v;const n=autoThemes[matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'];return phiThemes.some(t=>t[0]===n)?n:(matchMedia('(prefers-color-scheme: dark)').matches?'${AUTO_DARK}':'${AUTO_LIGHT}')}
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(themeValue()==='auto')applyAppearance()});
-async function loadAutoThemes(){/* brook 12-06: no token yet (login page) = no call; connect() asks again. */if(!token)return;try{const r=await api('/api/theme');if(r&&r.light&&r.dark){autoThemes={light:r.light,dark:r.dark};try{localStorage.phiAutoThemes=JSON.stringify(autoThemes)}catch{}applyAppearance()}}catch{}}
+async function loadAutoThemes(){/* brook 12-06: no token yet (login page) = no call; connect() asks again. */if(!token)return;try{const r=await api('/api/theme?ui');if(r&&r.light&&r.dark){if(Array.isArray(r.themes))phiThemes=r.themes;applySharedUi(r);autoThemes={light:r.light,dark:r.dark};try{localStorage.phiAutoThemes=JSON.stringify(autoThemes)}catch{}applyAppearance()}}catch{}}
 // The Theme and Font size rows live in Settings (features/settings/js/20-settings.ts), shared with the new page.
-applyAppearance();loadAutoThemes();
+applyAppearance();loadAutoThemes();setInterval(loadAutoThemes,5000);
 `;

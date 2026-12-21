@@ -4,18 +4,19 @@
 // Code writes the file only through writeKey: `accounts` (accounts-cli and the phone's Remove) and `inspector` (Settings > Inspector).
 // Code-written state is in phi.db (core/phidb.ts). Cached by mtime, so a hand edit applies within seconds.
 import crypto from "node:crypto";
-import { mkdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { lstatSync, realpathSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { phiHome } from "./phi-home.ts";
 import DEFAULTS from "./config-defaults.json" with { type: "json" };
 import { SCHEMA, type PLACES } from "./config-schema.ts";
-import { check, merge, type DAYS, type ModelRef } from "./config-nodes.ts";
+import { check, merge, obj, str, type DAYS, type ModelRef } from "./config-nodes.ts";
 import { installedConfig } from "./installed-config.ts";
 
 type Day = typeof DAYS[number];
 export type { ModelRef };
 export interface AccountEntry { id: string; label: string; email?: string; provider?: "claude" | "codex"; configDir?: string; dir?: string; disabled?: boolean }
 export interface InspectorTab { name: string; icon: string; sections: string[] }
+export interface InspectorCron { running: boolean; finished: boolean }
 export interface PhiConfig {
 	knobs: {
 		health: { evening: { from: string; until: string }; days: Day[] };
@@ -25,7 +26,8 @@ export interface PhiConfig {
 	};
 	models: Record<string, ModelRef>;
 	accounts: AccountEntry[];
-	inspector: { tabs: InspectorTab[] };
+	sidebar?: { layout?: string };
+	inspector: { cron: InspectorCron; tabs: InspectorTab[] };
 	release: { packages: { name: string; repo: string }[]; everyMin: number; activeMin: number; night: { from: string; until: string }; loadPerCpu: number };
 	remote: { transports: ("cloudflare" | "tailscale")[]; cloudflare: { origin?: string }; tailscale: { socket?: string; owner?: string }; theme: { light: string; dark: string } };
 }
@@ -66,20 +68,44 @@ export function parseConfig(raw: unknown): PhiConfig {
 	return c;
 }
 
-let cache: { path: string; mtime: number; file: Record<string, unknown>; config?: PhiConfig; error?: string } | undefined;
+const uiNames = ["settings", "inspector", "sidebar"] as const;
+const uiPath = (h: string, name: typeof uiNames[number]) => join(h, "config", `${name}.json`);
+const fields = SCHEMA.t === "obj" ? SCHEMA.fields : {};
+const remote = fields.remote;
+const uiSchemas = {
+	settings: obj({ theme: remote.t === "obj" ? remote.fields.theme : obj({}) }),
+	inspector: fields.inspector,
+	sidebar: obj({ layout: str(/^[a-z0-9][a-z0-9_-]*$/, "layout ID", "the default sidebar layout") }),
+};
+
+let cache: { path: string; stamp: string; file: Record<string, unknown>; config?: PhiConfig; error?: string } | undefined;
 /** The last config that loaded per path: a typo made while Phi runs keeps it (the health check names the problem). */
 const lastGood = new Map<string, PhiConfig>();
 function load(h: string) {
 	const p = configPath(h);
-	let mtime = -1; try { mtime = statSync(p).mtimeMs; } catch { /* absent: the defaults */ }
-	if (cache && cache.path === p && cache.mtime === mtime) return cache;
+	const paths = [p, ...uiNames.map(name => uiPath(h, name))];
+	const inputs = paths.map(path => { try { return { text: readFileSync(path, "utf8") }; } catch (e) {
+		const error = e as NodeJS.ErrnoException;
+		if (error.code === "ENOENT") { try { lstatSync(path); } catch { return {}; } }
+		return { error: `${path}: ${error.code ?? error.message}` };
+	} });
+	const stamp = JSON.stringify(inputs);
+	if (cache?.path === p && cache.stamp === stamp) return cache;
 	let file: Record<string, unknown> = {}, config: PhiConfig | undefined, error: string | undefined;
 	try {
-		if (mtime >= 0) { try { file = JSON.parse(readFileSync(p, "utf8")); } catch (e) { const at = /position \d+/.exec((e as Error).message)?.[0]; throw new Error(`${p} is not valid JSON${at ? ` (at ${at})` : ""}`); } }
-		config = parseConfig(file);
+		const raw = inputs.map((input, i) => {
+			if (input.error) throw new Error(input.error);
+			try { return JSON.parse(input.text ?? "{}"); } catch { throw new Error(`${paths[i]} is not valid JSON`); }
+		});
+		file = raw[0];
+		const legacy = parseConfig(file), [settings, inspector, sidebar] = raw.slice(1);
+		for (const [i, name] of uiNames.entries()) {
+			try { check(uiSchemas[name], raw[i + 1], ""); } catch (e) { throw new Error(`${paths[i + 1]}: ${(e as Error).message.replace(/^config.json /, "")}`); }
+		}
+		config = { ...legacy, remote: { ...legacy.remote, theme: merge(legacy.remote.theme, settings.theme) as PhiConfig["remote"]["theme"] }, inspector: merge(legacy.inspector, inspector) as PhiConfig["inspector"], sidebar };
 	} catch (e) { error = (e as Error).message; }
 	if (config) lastGood.set(p, config);
-	cache = { path: p, mtime, file, config, error };
+	cache = { path: p, stamp, file, config, error };
 	return cache;
 }
 /** The config, typed and complete. A file that is unreadable or breaks the schema throws, unless this process already
@@ -95,17 +121,33 @@ export function readConfig(h = home()): PhiConfig {
 export const configProblem = (h = home()): string | undefined => load(h).error;
 
 /** brook 12-06: a clean edit of one top-level key (checked first), keeping every other key as brook wrote it. */
-function writeKey(key: "accounts" | "inspector", value: unknown, h: string): void {
+function writeKey(key: "accounts", value: unknown, h: string): void {
 	const c = load(h);
 	if (c.error) throw new Error(`${c.error}; fix it, nothing was changed`);
 	const next = { ...c.file, [key]: value };
 	parseConfig(next);
-	mkdirSync(h, { recursive: true });
-	const p = configPath(h), tmp = `${p}.${process.pid}.${crypto.randomUUID()}.tmp`;
+	writeConfigFile(configPath(h), next);
+}
+function writeConfigFile(path: string, next: unknown) {
+	mkdirSync(dirname(path), { recursive: true });
+	let p = path;
+	let link;
+	try { link = lstatSync(path); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+	if (link?.isSymbolicLink()) p = realpathSync(path);
+	const tmp = `${p}.${process.pid}.${crypto.randomUUID()}.tmp`;
 	try { writeFileSync(tmp, JSON.stringify(next, null, 2) + "\n", { mode: 0o600, flag: "wx" }); renameSync(tmp, p); }
 	finally { try { unlinkSync(tmp); } catch { /* renamed */ } }
 	cache = undefined;
 }
 export const writeAccounts = (list: AccountEntry[], h = home()) => writeKey("accounts", list, h);
 /** brook 12-13: Settings > Inspector saves the tabs. */
-export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => writeKey("inspector", { tabs }, h);
+export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => {
+	const problem = configProblem(h);
+	if (problem) throw new Error(problem);
+	const p = uiPath(h, "inspector");
+	let current = {};
+	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+	const next = { ...current, tabs };
+	check(uiSchemas.inspector, next, "");
+	writeConfigFile(p, next);
+};

@@ -1,6 +1,11 @@
 # Phi data model
 
-**Principle:** hand-edited -> one config file, `~/.phi/config.json`. Everything code writes -> SQLite: `~/.phi/phi.db` (core, `plugins/core/phidb.ts`: `kv`, `log`, `usage`), `~/.phi/history.db`, and the personal repo's `foryou.db`. Exceptions: plain-text logs, about-me `.md`, the hand-edited 4u round prompt, and secret files (`~/.pi/agent/phi-remote/token`, `relay-key`). No new state files, no `.bak` copies. Checked by `phi-personal:tests/core/flow-data-principle.test.mjs` and `tests/flow-one-owner.test.mjs` (one writer per file).
+**Principle:** hand-edited operational config lives in `~/.phi/config.json`; shared UI overrides are separate. Everything code writes -> SQLite: `~/.phi/phi.db` (core, `plugins/core/phidb.ts`: `kv`, `log`, `usage`), `~/.phi/history.db`, and the personal repo's `foryou.db`. Exceptions: plain-text logs, about-me `.md`, the hand-edited 4u round prompt, and secret files (`~/.pi/agent/phi-remote/token`, `relay-key`). No new state files, no `.bak` copies. Checked by `phi-personal:tests/core/flow-data-principle.test.mjs` and `tests/flow-one-owner.test.mjs` (one writer per file).
+
+UI overrides live under `~/.phi/config/`: `settings.json` holds `theme.light` and `theme.dark`; `inspector.json` holds `tabs` and `cron`; `sidebar.json` holds the default `layout` ID. Per-device choices stay on the device. Missing keys inherit legacy `config.json` UI values, then shipped defaults. Operational settings and secrets stay where they were. Settings > Inspector saves to `inspector.json`, atomically updating a symlink's target when linked. Invalid config names the file and keeps the last valid values in a running process.
+
+Put `.ottytheme` overrides in `~/.phi/config/themes/`, named by slug. An existing slug inherits its shipped theme; new slugs use the theme defaults. Open pages refresh shared theme and sidebar settings without reloading.
+
 
 Loading is strict: an unknown key, a wrong value or unreadable JSON is refused, naming the key; a plugin adds its keys through `plugins/<name>/config.ts`. The table is printed from the schema by `node scripts/config-docs.mjs`; `tests/core/config-schema.test.mjs` fails when it is stale.
 
@@ -27,6 +32,8 @@ Loading is strict: an unknown key, a wrong value or unreadable JSON is refused, 
 | `remote.tailscale.owner` | login | absent | the Tailscale login trusted without the token (absent = the Self user) |
 | `remote.theme.light` | theme name | `"glass-light"` | the theme Auto uses on a light device (plugins/remote/web/themes/*.ottytheme) |
 | `remote.theme.dark` | theme name | `"glass-dark"` | the theme Auto uses on a dark device |
+| `inspector.cron.running` | true or false | `true` | show running cron jobs in the inspector |
+| `inspector.cron.finished` | true or false | `false` | show finished cron jobs in the inspector |
 | `inspector.tabs[].name` | text | absent | the tab name shown in the picker |
 | `inspector.tabs[].icon` | icon name | absent | the tab icon (info, folder, list, bolt, star, bell, doc, check) |
 | `inspector.tabs[].sections` | a list of section key | absent | the sections shown, in order |

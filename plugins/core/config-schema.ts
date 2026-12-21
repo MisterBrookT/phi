@@ -56,6 +56,10 @@ export const SCHEMA = obj({
 	// brook 12-13 (inspector PR 3): the inspector's tabs, each an ordered list of section keys (sections are code; a key no
 	// installed plugin draws is skipped on the page).
 	inspector: obj({
+		cron: obj({
+			running: bool("show running cron jobs in the inspector"),
+			finished: bool("show finished cron jobs in the inspector"),
+		}),
 		tabs: list(obj({
 			name: str(/^.{1,40}$/, "text", "the tab name shown in the picker"),
 			icon: str(/^[a-z][a-z0-9-]{0,30}$/, "icon name", "the tab icon (info, folder, list, bolt, star, bell, doc, check)"),
