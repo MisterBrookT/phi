@@ -1,5 +1,6 @@
 // @area tools @speed commit
 // Role changes can leave a resumed session missing tools. Restore only named defaults within the applied role.
+import "../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { SessionManager, createEventBus } from "@earendil-works/pi-coding-agent";
