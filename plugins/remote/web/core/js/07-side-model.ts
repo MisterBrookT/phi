@@ -18,7 +18,13 @@
 // The board (GET /api/groups, event `groups`, plugins/remote/hub/groups.ts) is the one source of truth: its parent
 // (brook's drag included) wins over the item's own.
 export default String.raw`
-let sideBoard=null;const sideConfigs=new Map();
+let sideBoard=null,sharedSideLayout=null;
+function applySharedUi(r){
+  if(r.problem)console.warn(r.problem);
+  if(typeof r.css==='string'){let el=document.getElementById('local-theme-css');if(!el){el=document.createElement('style');el.id='local-theme-css';document.head.append(el)}if(el.textContent!==r.css)el.textContent=r.css}
+  if(sharedSideLayout!==r.sidebar){sharedSideLayout=r.sidebar??null;sideSpaceRedraw()}
+}
+const sideConfigs=new Map();
 /* brook 12-20 (two worker rows both read "phi-personal"): a session brook did not name, with a task label on the board
    (board.labels, hub groups.ts: its helper task), shows the label; a named session keeps its name. Both pages. */
 function sideName(id,name,named,board=sideBoard){const l=!named&&id?board?.labels?.[id]:'';return l||name||''}

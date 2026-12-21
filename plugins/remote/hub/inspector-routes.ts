@@ -17,12 +17,12 @@ export const inspectorHub = (opts: { run?: Run } = {}): HubPlugin => ctx => {
 	return {
 		route(method, path, body) {
 			if (path === "/api/inspector") {
-				if (method === "GET") return { status: 200, body: { tabs: readConfig().inspector.tabs } };
+				if (method === "GET") { const c = readConfig().inspector; return { status: 200, body: { tabs: c.tabs, cron: c.cron } }; }
 				if (method !== "POST") return undefined;
 				return (async () => {
 					const b = await body();
 					try { writeInspectorTabs(b?.tabs as InspectorTab[]); } catch (e) { return { status: 400, body: { error: (e as Error).message } }; }
-					return { status: 200, body: { tabs: readConfig().inspector.tabs } };
+					const c = readConfig().inspector; return { status: 200, body: { tabs: c.tabs, cron: c.cron } };
 				})();
 			}
 			if (path !== "/api/reveal" || method !== "POST") return undefined;

@@ -21,7 +21,7 @@ const groupOf=(t,ui)=>ui.group==='project'?projectOf(t):ui.group==='date'?dateLa
    (sideConfigAdd) replaces it when picked in the group menu, or when it is marked default and nothing is picked. */
 const SIDE_PHI={id:'phi',label:'Phi',levels:[{key:t=>groupOf(t,sideUi)},{key:t=>t.session?.repo||projectOf(t)}],nest:(t,x)=>!!(x.info(t)?.parent||t.session?.parent),parts:['icon','name','busy']};
 let sideUi={};
-const sideConfig=ui=>sidePick('v2',ui.side)||SIDE_PHI;
+const sideConfig=ui=>sidePick('v2',ui.side??sharedSideLayout??undefined)||SIDE_PHI;
 function sideRows(items,ui){sideUi=ui;return sideModel(tabOrder(items,ui),sideConfig(ui),{collapsed:ui.collapsed,board:sideBoard})}
 /* Icons are Lucide (core/js/01b-lucide.ts, lucideSvg), as in Otty. A row shows an icon only when it says something: a web or file tab
    its kind; a terminal or pi session row is its plain name (brook 12-13: "no meaningless icons in the sidebar"). */

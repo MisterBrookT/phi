@@ -27,11 +27,14 @@ test("reveal and open run only for the session's own cwd", async () => {
 	assert.equal(inspectorRelayAllowed("/api/reveal", "POST"), false, "the relay never forwards it");
 });
 
-test("GET /api/inspector gives the default tabs; POST saves a checked list into config.json", async () => {
+test("GET /api/inspector gives the default tabs; POST saves a checked list into config/inspector.json", async () => {
 	const { p } = rig();
-	assert.deepEqual((await p.route("GET", "/api/inspector")).body.tabs.map(t => t.name), ["Info", "Board", "Files"]);
+	const initial = (await p.route("GET", "/api/inspector")).body;
+	assert.deepEqual(initial.tabs.map(t => t.name), ["Info", "Board", "Files"]);
+	assert.deepEqual(initial.cron, { running: true, finished: false });
 	const tabs = [{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }];
 	assert.equal((await p.route("POST", "/api/inspector", async () => ({ tabs }))).status, 200);
-	assert.deepEqual(JSON.parse(readFileSync(join(H, "config.json"), "utf8")).inspector.tabs, tabs);
+	assert.deepEqual(JSON.parse(readFileSync(join(H, "config", "inspector.json"), "utf8")).tabs, tabs);
+	assert.deepEqual((await p.route("GET", "/api/inspector")).body.cron, { running: true, finished: false });
 	assert.equal((await p.route("POST", "/api/inspector", async () => ({ tabs: [{ name: "", icon: "x", sections: [] }] }))).status, 400, "a bad list is refused");
 });

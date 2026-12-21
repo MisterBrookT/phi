@@ -16,8 +16,10 @@
 // brook 2026-12-14 (a local run matches CI): load the hermetic env here too, so a bare `node --test` never sees this Mac's ~/.phi.
 import '../../helpers/hermetic.mjs';
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readdirSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { chromium } from "playwright";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { defaultsTable, rgba, themeCss, themeVars } from "../../../plugins/remote/web/core/css/00-theme.ts";
@@ -182,6 +184,24 @@ test("Settings > Appearance: Auto, Glass Light, Glass Dark, Floating Card; a cho
 	await page.reload(); await page.waitForFunction(() => document.documentElement.dataset.theme === "glass-dark");
 	await page.evaluate(() => { delete localStorage.phiTheme; autoThemes = { light: "glass-dark", dark: "glass-light" }; applyAppearance(); });
 	assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), "glass-dark", "Auto uses the configured light theme");
+});
+
+test("an open page applies shared settings and local theme edits without reloading", async t => {
+	const previous = process.env.PHI_HOME, h = mkdtempSync(join(tmpdir(), "phi-theme-"));
+	process.env.PHI_HOME = h;
+	t.after(() => { process.env.PHI_HOME = previous; rmSync(h, { recursive: true, force: true }); });
+	const dir = join(h, "config", "themes"); mkdirSync(dir, { recursive: true });
+	const { page } = await open(t, { width: 1180, height: 820 }, "light");
+	await page.evaluate(() => { window.samePage = true; sideConfigAdd({id:"shared",levels:[],parts:["name"]}); });
+	writeFileSync(join(h, "config", "settings.json"), '{"theme":{"light":"custom"}}');
+	writeFileSync(join(h, "config", "sidebar.json"), '{"layout":"shared"}');
+	const theme = join(dir, "custom.ottytheme");
+	writeFileSync(theme, '[meta]\nname="Custom"\n[token]\nforeground="#123456"');
+	await page.waitForFunction(() => document.documentElement.dataset.theme === "custom" && sideConfigV1().id === "shared");
+	assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue("--text")), "#123456");
+	writeFileSync(theme, '[token]\nforeground="#345678"');
+	await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--text") === "#345678");
+	assert.equal(await page.evaluate(() => window.samePage), true);
 });
 
 assert.ok(remoteAppHtml.length > 0);

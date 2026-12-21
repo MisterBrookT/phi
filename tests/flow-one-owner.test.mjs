@@ -3,7 +3,7 @@
 // the single source file under plugins/ that writes it (writeFileSync/appendFileSync/renameSync and async writeFile/
 // appendFile/rename). Other code calls the owner's function. tests/one-owner.json names the owner of each data file
 // (same-named files are told apart by a directory hint); a second writer fails here unless it is allowlisted with a reason.
-// @passes-on-base config PR 2b: only the scanner example changed (paths() has no config key now)
+// @passes-on-base Track calls to the new atomic config writer; the previous direct writes already passed ownership checks.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -48,7 +48,7 @@ export function writtenNames(src) {
 		return [{ at: before.at, text: arrow ? before.text.slice(arrow[0].length) : before.text }];
 	};
 	const names = new Set();
-	for (const m of code.matchAll(/\b(writeFileSync|appendFileSync|renameSync|writeFile|appendFile|rename)\(/g)) {
+	for (const m of code.matchAll(/\b(writeFileSync|appendFileSync|renameSync|writeFile|appendFile|rename|writeConfigFile)\(/g)) {
 		const start = m.index + m[0].length, args = [{ at: m.index, text: firstArg(code, start) }];
 		if (/rename/.test(m[1])) args.push({ at: m.index, text: firstArg(code, start + args[0].text.length + 1) });
 		const seen = new Set(), queue = [...args];

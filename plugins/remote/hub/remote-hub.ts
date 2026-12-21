@@ -25,7 +25,7 @@ import { clampWidth } from "../preview/shared.ts";
 import { webFrameHtml, webFrameHeaders } from "../web/web-frame.ts";
 import { mediaThumbnail, remoteThumbnail } from "../files/remote-thumb.ts";
 import { remoteIconPng, remoteIconSvg, remoteManifest } from "../web/remote-web.ts";
-import { pageHtml, localBuild } from "./page-pick.ts"; import { autoThemes } from "../web/themes/theme-hub.ts";
+import { pageHtml, localBuild } from "./page-pick.ts"; import { autoThemes, uiAppearance } from "../web/themes/theme-hub.ts";
 import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly, quietlyVoid } from "../../core/stale.ts";
 import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
@@ -388,7 +388,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (req.method === "GET" && path === "/api/sessions") return send(res, 200, summary()); // An image pasted into a terminal tab (the new page): saved like the chat page's large files; the page pastes its path.
       if (req.method === "POST" && path === "/api/term/upload") { const { status, ...result } = saveUploadChunk(await body(req), options.uploadsDir ?? remoteUploadsDir); return send(res, status, result); }
       if (path.startsWith("/api/term/")) return await term.route(req, res, path);
-      if (req.method === "GET" && path === "/api/extras") return send(res, 200, extras()); if (req.method === "GET" && path === "/api/theme") return send(res, 200, autoThemes());
+      if (req.method === "GET" && path === "/api/extras") return send(res, 200, extras()); if (req.method === "GET" && path === "/api/theme") return send(res, 200, url.searchParams.has("ui") ? uiAppearance() : autoThemes());
       for (const p of hubPlugins) {
         const r = await p.route?.(req.method ?? "GET", path, () => body(req));
         if (r) return send(res, r.status, r.body);

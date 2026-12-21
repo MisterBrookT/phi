@@ -36,5 +36,6 @@ function applyTheme(){const c=themeChoice(),name=c==="auto"?autoThemes[darkMq.ma
 /* brook 11-02: the window top (status bar, iPadOS windowed) takes theme-color; keep it the page background in every theme. */
 function syncThemeColor(){const bg=getComputedStyle(document.body||document.documentElement).backgroundColor;if(!bg)return;let m=document.querySelector('meta[name="theme-color"]');if(!m){m=document.createElement('meta');m.name='theme-color';document.head.appendChild(m)}m.content=bg}
 darkMq.addEventListener?.("change",applyTheme);applyTheme();
-async function loadAutoThemes(){try{const t=await api("/api/theme");if(t?.light&&t?.dark){autoThemes=t;localStorage.phiAutoThemes=JSON.stringify(t);applyTheme()}}catch{}}
+setInterval(()=>loadAutoThemes(),5000);
+async function loadAutoThemes(){if(!token)return;try{const t=await api("/api/theme?ui");if(t?.light&&t?.dark){applySharedUi(t);autoThemes={light:t.light,dark:t.dark};localStorage.phiAutoThemes=JSON.stringify(autoThemes);applyTheme()}}catch{}}
 `;
