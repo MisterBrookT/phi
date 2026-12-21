@@ -63,5 +63,5 @@ function mountSidebar(){
   draggable($('#rows'),'.row[draggable=true]',(fromKey,beforeKey)=>{if(sideItems.find(t=>'tab:'+t.id===fromKey)?.outside)return;const ids=tabOrder(sideItems.filter(t=>!t.outside),ui).map(t=>t.id),id=fromKey.slice(4),rest=ids.filter(x=>x!==id);
     const at=beforeKey?rest.indexOf(beforeKey.slice(4)):rest.length;rest.splice(at<0?rest.length:at,0,id);ui.order=rest;ui.sort='manual';saveUi(['order','sort']);sideRender()})}
 /* Sidebar data: the page's tabs, and pi sessions the hub's state shows running outside the page (Otty, tmux). */
-function sideSet(meta){sideItems=[...(meta.tabs||[]),...kindsHere().flatMap(k=>k.rows?.()||[]),...(meta.sessions||[]).map(s=>({id:s.id,outside:true,created:s.started||0,updated:s.started||0,cwd:s.cwd,folder:(s.cwd||'').split('/').pop(),program:'pi',running:!!s.busy,doneAt:0,session:{id:s.id,name:s.name,parent:s.parent}}))];sideRender()}
+function sideSet(meta){sideItems=[...(meta.tabs||[]),...kindsHere().flatMap(k=>k.rows?.()||[]),...(meta.sessions||[]).map(s=>{const b=sideBoard?.sessions?.find(x=>x.id===s.id);return {id:s.id,outside:true,created:s.started||0,updated:s.started||0,cwd:s.cwd,folder:(s.cwd||'').split('/').pop(),program:'pi',running:!!s.busy,doneAt:0,session:{id:s.id,name:s.name,parent:s.parent||b?.parent,role:b?.role,repo:b?.repo,area:b?.area}}})];sideRender()}
 `;

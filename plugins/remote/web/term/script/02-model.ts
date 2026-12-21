@@ -19,7 +19,7 @@ const groupOf=(t,ui)=>ui.group==='project'?projectOf(t):ui.group==='date'?dateLa
    brook 12-13: the rows come from the shared sidebar model (core/js/07-side-model.ts); this is phi's own config, today's look:
    By Project / By Date headers (the group menu), workers nested, the kind icon, the name, a spinner. A plugin's config
    (sideConfigAdd) replaces it when picked in the group menu, or when it is marked default and nothing is picked. */
-const SIDE_PHI={id:'phi',label:'Phi',levels:[{key:t=>groupOf(t,sideUi)},{key:t=>t.session?.repo||projectOf(t)}],nest:(t,x)=>!!x.info(t)?.parent,parts:['icon','name','busy']};
+const SIDE_PHI={id:'phi',label:'Phi',levels:[{key:t=>groupOf(t,sideUi)},{key:t=>t.session?.repo||projectOf(t)}],nest:(t,x)=>!!(x.info(t)?.parent||t.session?.parent),parts:['icon','name','busy']};
 let sideUi={};
 const sideConfig=ui=>sidePick('v2',ui.side)||SIDE_PHI;
 function sideRows(items,ui){sideUi=ui;return sideModel(tabOrder(items,ui),sideConfig(ui),{collapsed:ui.collapsed,board:sideBoard})}
