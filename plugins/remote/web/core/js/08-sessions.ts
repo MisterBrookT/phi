@@ -20,7 +20,10 @@ function renderList(){queueMicrotask(()=>{if(document.body.classList.contains('c
 sideSpaceEvents($("sessions"),()=>active);
 $("sessions").addEventListener('click',e=>{const h=e.target.closest('.row-group[data-key]');if(!h||!sideConfigV1().nest)return;sideCollapsed[h.dataset.key]=!sideCollapsed[h.dataset.key];try{localStorage.phiSideCollapsed=JSON.stringify(sideCollapsed)}catch{}renderList()});
 sideGroupDrop($("sessions"),renderList);
-/* The board (hub event 'groups', plugins/remote/hub/groups.ts) feeds the sidebar's parents and row parts. */hooks.on('stream',ev=>ev.addEventListener('groups',e=>{sideBoard=JSON.parse(e.data);renderList()}));
+/* The board (hub event 'groups', plugins/remote/hub/groups.ts) feeds the sidebar's parents and row parts. Equal
+   snapshots are common at SSE connect (initial board, then the first hub tick). Do not redraw for them: Otty's stable
+   list has the same invariant, and an unnecessary redraw can disturb drawer/layout work. */
+let sideBoardJson='';hooks.on('stream',ev=>ev.addEventListener('groups',e=>{if(e.data===sideBoardJson)return;sideBoardJson=e.data;sideBoard=JSON.parse(e.data);renderList()}));
 new MutationObserver(()=>{if(isMacApp())document.title=$('title').textContent||'Phi'}).observe($('title'),{childList:true,characterData:true,subtree:true});
 const seenSessions=new Map();
 let uiMoves=0;
