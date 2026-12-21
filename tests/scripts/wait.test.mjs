@@ -4,7 +4,7 @@
 // release is live, and ends at once with the reason when a PR closes, its check fails, or the release is refused.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { liveVerdict, prState, prVerdict, wantedId } from "../../scripts/wait.mjs";
+import { liveVerdict, liveWant, prState, prVerdict, wantedId } from "../../scripts/wait.mjs";
 
 const pr = (state, failed = [], url = `https://github.com/o/r/pull/${state}`) => ({ state, failed, url });
 
@@ -26,4 +26,19 @@ test("liveVerdict: live = main's release id; a NOT released line for that id fai
 	assert.equal(liveVerdict({ want, live: want }), "ok");
 	assert.equal(liveVerdict({ want, live: "old", log: "[release] NOT released: other failed\n[release] building " + want }), "wait");
 	assert.match(liveVerdict({ want, live: "old", log: `[release] building ${want}\n[release] NOT released: ${want} failed its check; live stays old` }), /^fail: NOT released: 6d8b/);
+});
+
+// tools 2026-12-21: `wait.mjs live` run from ~/.phi/live asked git about the release folder (an archive, not a repo) and
+// said "not known yet" for 13 min; and it wanted phi main's head while the release builds the commit the overlay pins.
+// Rule: the wanted id needs no phi checkout, and its phi part is the pinned commit when a package pins one.
+test("liveWant: phi's url from package.json, the phi commit a package pins even when main is ahead", () => {
+	const manifest = { name: "@example/base", repository: { url: "git+https://example.test/base.git" } };
+	const heads = { "https://example.test/base.git": "aaaaaaaaaaaa1111", "https://example.test/other.git": "bbbbbbbbbbbb2222" };
+	const asked = [], head = url => { asked.push(url); return heads[url]; };
+	const list = [{ name: "other", repo: "https://example.test/other.git" }];
+	const pinned = () => JSON.stringify({ dependencies: { "@example/base": "git+https://example.test/base.git#cccccccccccc3333" } });
+	assert.equal(liveWant({ manifest, list, head, show: pinned }), "cccccccccccc+other-bbbbbbbb");
+	assert.deepEqual(asked, ["https://example.test/other.git", "https://example.test/base.git"]);
+	assert.equal(liveWant({ manifest, list, head, show: () => "{}" }), "aaaaaaaaaaaa+other-bbbbbbbb");
+	assert.throws(() => liveWant({ manifest, list, head, show: () => { throw Error("bad object"); } }), /bad object/);
 });

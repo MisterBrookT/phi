@@ -5,8 +5,9 @@
 //   node scripts/wait.mjs pr <n|url> [<n|url> ...] [--repo owner/name] [--then "<cmd>"]
 //        exits 0 when every PR merged, 1 at once when one closes unmerged or its required check fails
 //   node scripts/wait.mjs live [<pr> ...] [--repo owner/name]
-//        (with PRs: first they merge) exits 0 when ~/.phi/live holds main's head of phi and of every release package
-//        (config.json release.packages), 1 at once when release.log says that release was NOT released
+//        (with PRs: first they merge) exits 0 when ~/.phi/live holds main's head of every release package
+//        (config.json release.packages) on the phi commit they pin (phi main's head when none pins one), 1 at once when
+//        release.log says that release was NOT released. Runs from a release too: it needs no phi checkout.
 //   --then "<cmd>"   run a shell command after success (e.g. `wt rm <name>`); its exit code is the script's
 //   --every <s>      seconds between checks (default 30); --max <min> gives up after (default 180), exit 2
 // One line per change of state, so a job's output stays short.
@@ -17,6 +18,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { failedChecks, recordOwner } from './build-alert.mjs';
+import { packageBasePin, pinnedBaseSha } from './release.mjs';
 export { scanBuilds } from './build-alert.mjs';
 const phiHome = process.env.PHI_HOME ?? join(homedir(), ".phi");
 const sh = (cmd, args, opt = {}) => execFileSync(cmd, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"], ...opt }).trim();
@@ -37,8 +39,17 @@ export function prVerdict(states) {
 	return states.every(s => s.state === "MERGED") ? "ok" : "wait";
 }
 
-/** The release id main's heads make (the same as release.mjs releaseId): <phi sha 12>+<pkg>-<sha 8>... */
-export function wantedId(phiSha, pkgs) { return [phiSha.slice(0, 12), ...pkgs.map(p => `${p.name}-${p.sha.slice(0, 8)}`)].join("+"); }
+/** The release id main's heads make (the same as release.mjs): <phi sha 12>+<pkg>-<sha 8>... The phi sha is the commit the
+ * packages pin (pkgs[].basePin), which can be behind phi main; without a pin it is phi main's head. */
+export function wantedId(phiSha, pkgs) { return [pinnedBaseSha(phiSha.slice(0, 12), pkgs), ...pkgs.map(p => `${p.name}-${p.sha.slice(0, 8)}`)].join("+"); }
+
+/** The release id to wait for, read without a phi checkout (a release is an archive, not a git repo): phi's url comes from
+ * the package.json beside this script, each package's head from its remote, and its pin from the mirror release.mjs keeps
+ * (~/.phi/packages/<name>.git). A head the mirror does not hold yet throws: the release has not fetched it, so not known. */
+export function liveWant({ manifest, list, head, show }) {
+	const pkgs = list.map(p => { const sha = head(p.repo), basePin = packageBasePin(show(p.name, sha), manifest.name); return { name: p.name, sha, ...(basePin ? { basePin } : {}) }; });
+	return wantedId(head(manifest.repository.url.replace(/^git\+/, "")), pkgs);
+}
 
 /** -> "wait" | "ok" | "fail: <why>": live is `want`, or release.log's last line about `want` says NOT released. */
 export function liveVerdict({ want, live, log = "" }) {
@@ -51,7 +62,8 @@ const mainHead = url => sh("git", ["ls-remote", url, "refs/heads/main"]).split(/
 function releasePackages() {
 	try { return JSON.parse(readFileSync(join(phiHome, "config.json"), "utf8")).release?.packages ?? []; } catch { return []; }
 }
-const phiRepo = () => process.env.PHI_RELEASE_REPO ?? fileURLToPath(new URL("..", import.meta.url));
+const manifest = () => JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"));
+const mirrorShow = (name, sha) => sh("git", ["-C", join(phiHome, "packages", `${name}.git`), "show", `${sha}:package.json`]);
 
 async function main(argv) {
 	const [what, ...rest] = argv, opt = {}, prs = [];
@@ -79,7 +91,7 @@ async function main(argv) {
 	}
 	if (what === "live") {
 		const v = await loop(() => {
-			const want = wantedId(sh("git", ["-C", phiRepo(), "ls-remote", "origin", "refs/heads/main"]).split(/\s/)[0], releasePackages().map(p => ({ name: p.name, sha: mainHead(p.repo) })));
+			const want = liveWant({ manifest: manifest(), list: releasePackages(), head: mainHead, show: mirrorShow });
 			let live = ""; try { live = basename(readlinkSync(join(phiHome, "live"))); } catch {}
 			let log = ""; const f = join(phiHome, "logs/release.log"); if (existsSync(f)) log = readFileSync(f, "utf8").slice(-200_000);
 			say(`want ${want}, live ${live}`);
