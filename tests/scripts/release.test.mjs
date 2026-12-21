@@ -168,6 +168,11 @@ test("released packages: placed in the release at their sha, in the release id, 
   const { execFileSync } = await import("node:child_process");
   const { existsSync, readFileSync, realpathSync } = await import("node:fs");
   const { addPackages, packageBasePin, packageShas, pinnedBaseSha, releaseId, listInPiSettings } = await import("../../scripts/release.mjs");
+  const sha = "a".repeat(40), legacy = "b".repeat(40), url = "git+https://github.com/MisterBrookT/phi.git";
+  const manifest = { phi: { base: `${url}#${sha}` }, devDependencies: { base: `${url}#${legacy}` } };
+  assert.equal(packageBasePin(JSON.stringify(manifest), "base"), sha, "metadata takes precedence");
+  assert.equal(packageBasePin(JSON.stringify({ phi: manifest.phi }), "base"), sha, "no dependency required");
+  assert.equal(packageBasePin(JSON.stringify({ ...manifest, phi: { base: `${url}#short` } }), "base"), legacy);
   const d = mkdtempSync(join(tmpdir(), "rel-pkg-")), src = join(d, "personal-src");
   const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { encoding: "utf8" }).trim();
   mkdirSync(join(src, "plugins/foryou"), { recursive: true }); mkdirSync(join(src, "scripts"));

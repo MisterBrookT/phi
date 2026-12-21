@@ -191,10 +191,11 @@ export const releasePackages = async () => {
   return raw.packages ?? [];
 };
 export const releaseId = (sha, pkgs = []) => [sha, ...pkgs.map(p => `${p.name}-${p.sha.slice(0, 8)}`)].join("+");
+export const metadataBasePin = value => typeof value === "string" ? /^git\+https:\/\/github\.com\/MisterBrookT\/phi\.git#([0-9a-f]{40})$/i.exec(value)?.[1] : undefined;
 export const packageBasePin = (text, baseName) => {
   try {
     const pkg = JSON.parse(text), deps = { ...pkg.dependencies, ...pkg.devDependencies }, value = deps[baseName];
-    return typeof value === "string" && /\.git#[0-9a-f]{7,40}$/i.test(value) ? value.split("#").pop() : undefined;
+    return metadataBasePin(pkg.phi?.base) ?? (typeof value === "string" && /\.git#[0-9a-f]{7,40}$/i.test(value) ? value.split("#").pop() : undefined);
   } catch { return undefined; }
 };
 

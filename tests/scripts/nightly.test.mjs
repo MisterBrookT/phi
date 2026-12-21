@@ -328,6 +328,13 @@ test("pinned: reads and moves the base sha of a git dependency on phi", async ()
 	assert.equal(pinned(pkg).sha, "aaa111");
 	assert.equal(JSON.parse(pinned(pkg).to("bbb222")).dependencies["@brooktang/pi-x"], "git+ssh://git@github.com/MisterBrookT/phi.git#bbb222");
 	assert.equal(pinned("{}").sha, undefined);
+	const from = "a".repeat(40), to = "b".repeat(40), url = "git+https://github.com/MisterBrookT/phi.git";
+	const manifest = { ...JSON.parse(pkg), phi: { base: `${url}#${from}`, other: true } };
+	const metadata = pinned(JSON.stringify(manifest));
+	assert.equal(metadata.sha, from);
+	assert.deepEqual(metadata.files, ["package.json"]);
+	assert.deepEqual(JSON.parse(metadata.to(to)), { ...manifest, phi: { ...manifest.phi, base: `${url}#${to}` } });
+	assert.deepEqual(pinned(pkg).files, ["package.json", "package-lock.json"]);
 });
 
 // brook 2026-12-19 (perf-bench): the night runs the perf step; a metric +20% over its 7-day median is a red log line

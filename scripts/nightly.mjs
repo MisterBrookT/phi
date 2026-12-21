@@ -16,7 +16,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bisect, failureList, failureText, prOf } from "./culprit.mjs";
 import { cleanWorktrees, repoList } from "./worktree-cleanup.mjs";
-import { linkPackageBase } from "./release.mjs";
+import { linkPackageBase, metadataBasePin } from "./release.mjs";
 import { parseJunit, suiteEnv, suitePreload } from "./ratchet.mjs";
 import { FULL_RUN_REFUSED, TEST_FLAGS, TIMINGS, budgetVerdict, fullRunAllowed, logTiming } from "./test-run.mjs";
 import { addQuarantine, closeQuarantinePrs, nightTally } from "./quarantine.mjs";
@@ -139,10 +139,15 @@ export function autoMergePr({ branch, title, files, run = (cmd, a) => execFileSy
 	} finally { run("git", ["worktree", "remove", "--force", wt]); }
 }
 
-/** The phi base pinned in a package's package.json (a git dependency `...phi.git#<sha>`). -> {sha, dep, to(sha) = new text}. */
+/** Read a package's base pin and describe the files a bump needs to update. */
 export function pinned(text) {
-	const j = JSON.parse(text), deps = j.dependencies ?? {}, dep = Object.keys(deps).find(k => /\/phi\.git#/.test(deps[k]));
-	return { dep, sha: dep ? deps[dep].split("#")[1] : undefined, to: sha => JSON.stringify({ ...j, dependencies: { ...deps, [dep]: deps[dep].replace(/#.*$/, `#${sha}`) } }, null, 2) + "\n" };
+	const j = JSON.parse(text), base = j.phi?.base, sha = metadataBasePin(base);
+	const json = value => JSON.stringify(value, null, 2) + "\n";
+	const move = (value, next) => value.replace(/#.*$/, `#${next}`);
+	if (sha) return { sha, files: ["package.json"], to: next => json({ ...j, phi: { ...j.phi, base: move(base, next) } }) };
+	const section = ["devDependencies", "dependencies"].find(k => Object.values(j[k] ?? {}).some(v => /\/phi\.git#/.test(v)));
+	const deps = j[section] ?? {}, dep = Object.keys(deps).find(k => /\/phi\.git#/.test(deps[k]));
+	return { dep, sha: dep ? deps[dep].split("#")[1] : undefined, files: ["package.json", "package-lock.json"], to: next => json({ ...j, [section]: { ...deps, [dep]: move(deps[dep], next) } }) };
 }
 
 /** brook 12-09: github fetches flake through the Mac proxy (SSL_ERROR_SYSCALL). 3 tries with backoff; then one red line
@@ -262,10 +267,10 @@ const realDeps = async () => {
 		},
 		// brook 12-10: the package's pin moves to tonight's base (its tests just passed on it) through an auto-merge PR in its repo.
 		bumpPin: async ({ name, dir: pd }) => {
-			const to = git("rev-parse", "HEAD"), pj = join(pd, "package.json"), { to: next } = pinned(readFileSync(pj, "utf8"));
+			const to = git("rev-parse", "HEAD"), pj = join(pd, "package.json"), { to: next, files } = pinned(readFileSync(pj, "utf8"));
 			writeFileSync(pj, next(to));
-			execFileSync("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pd, stdio: "inherit", timeout: 600_000 });
-			return autoMergePr({ branch: `nightly/base-${to.slice(0, 12)}`, title: `deps: base ${to.slice(0, 12)} (nightly pin bump, ${name} tests green on it)`, files: ["package.json", "package-lock.json"],
+			if (files.includes("package-lock.json")) execFileSync("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pd, stdio: "inherit", timeout: 600_000 });
+			return autoMergePr({ branch: `nightly/base-${to.slice(0, 12)}`, title: `deps: base ${to.slice(0, 12)} (nightly pin bump, ${name} tests green on it)`, files,
 				run: (cmd, a) => execFileSync(cmd, a, { cwd: pd, encoding: "utf8" }).trim(), copy: (f, wt) => copyFileSync(join(pd, f), join(wt, f)) });
 		},
 		head: () => { try { return git("rev-parse", "HEAD"); } catch { return "unknown"; } },
