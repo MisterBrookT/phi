@@ -10,6 +10,7 @@ Adapted from hub [skills/code/testing.md](https://github.com/MisterBrookT/my-age
 |---|---|---|
 | Every rule here names its incident and its check; every check file named here exists | manual (review) | `tests/flow-code-quality.test.mjs` |
 | A plugin imports only itself and `core/` (a lazy `import()` is allowed; rule `plugin-imports-plugin`); core holds only what 2+ plugins use | 9 single-user files had piled up in core (8cab3f2c); cross-plugin imports kept plugins from loading alone (158ec69a) | dependency-cruiser (`.dependency-cruiser.cjs`), `tests/flow-depcruise.test.mjs` |
+| A folder of `plugins/remote` imports only the folders its row allows (rule `remote-direction`), and no files import each other in a cycle (`no-circular`); today's findings only shrink | nothing inside `plugins/remote` was checked, so `session/` and `transports/` came to import `hub/`, and 6 cycles grew (2026-12-21 count: 5 and 6) | `.dependency-cruiser.cjs`, `tests/flow-depcruise.test.mjs` + `tests/boundary-baseline.json` (`scripts/checks.mjs boundaries`) |
 | One writer per data file | the 4u inbox had two writers; migrateFlat rewrote it (384da714) | `tests/flow-one-owner.test.mjs` + `tests/one-owner.json` |
 | Every plugin loads alone | a plugin switched off in `pi config` broke another (158ec69a) | `tests/flow-plugins-standalone.test.mjs` |
 | No patches on node_modules | patched upstream packages broke on upgrade; now owned in the plugin that uses it (209abd02) | `tests/core/flow-no-patches.test.mjs` |
