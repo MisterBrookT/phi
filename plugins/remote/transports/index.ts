@@ -11,7 +11,7 @@ import { tailscale } from "./tailscale/index.ts";
 
 /** What the hub lends a transport when it starts it. */
 export type { Transport, TransportDeploy, TransportFactory, TransportHub, TransportProbe, TransportStatus } from "./types.ts";
-import type { Transport, TransportFactory } from "./types.ts";
+import type { Transport, TransportDeploy, TransportFactory, TransportHub, TransportProbe } from "./types.ts";
 const registry = (): Map<string, TransportFactory> => ((globalThis as any).__phiTransports ??= new Map<string, TransportFactory>([["cloudflare", cloudflare], ["tailscale", tailscale]]));
 /** Plug a transport in (or replace one, in tests). */
 export function registerTransport(name: string, factory: TransportFactory) { registry().set(name, factory); }
