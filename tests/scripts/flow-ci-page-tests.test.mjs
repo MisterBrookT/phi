@@ -63,12 +63,26 @@ test("naming a browser helper in a string does not make a browser file", async (
 // main was seen only as "red on the base too" inside a pull request. Rule: a dispatched run runs every page file with no
 // base to excuse a failure; a pull request still selects by its change and compares with its base.
 test("a dispatched run runs every page file, with no base; a pull request is unchanged", () => {
-	const every = pageSelection([], page, { all: true });
-	assert.deepEqual(every, pageSelection(["plugins/remote/web/remote-web.ts"], page));
-	assert.ok(every.length);
+	const every = pageSelection([], page, { all: true }), byChange = pageSelection(["plugins/remote/web/remote-web.ts"], page);
+	assert.ok(byChange.length && byChange.every(f => every.includes(f)));
 	assert.equal(parseArgs(["--page", "--ci", "--all"]).all, true);
 	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8"), job = y.slice(y.indexOf("\n  page:"), y.indexOf("\n  mac-app:"));
 	assert.doesNotMatch(job, /\n    if: github\.event_name == 'pull_request'/);
 	assert.match(job, /--page --ci --shard \$\{\{ matrix\.shard \}\} \$\{\{ github\.event_name == 'pull_request' && format\('--base \{0\}', github\.event\.pull_request\.base\.sha\) \|\| '--all' \}\}/);
 	assert.match(job, /--page --ci \$\{\{ github\.event_name != 'pull_request' && '--all' \|\| '' \}\} --list/);
+});
+
+// tools 2026-12-21 (main green): a dispatched run had two browser paths. The `slow` input ran the pr tier with browser
+// files in the pr jobs, which install no browser: 124 files failed on a missing executable, none of them a real failure.
+// Rule: one path. The page shards (the only jobs with chromium) run every chromium file of the pr tier on a dispatched
+// run, whatever its area; webkit files stay on the Mac nightly; the pr jobs never run a browser file.
+test("one browser path on a dispatched run: the page shards run every chromium file of the pr tier", async () => {
+	const { filesFor, usesBrowser } = await import("../../scripts/test-run.mjs");
+	const every = new Set(pageSelection([], page, { all: true }));
+	const left = filesFor({ tier: "pr", ci: true, withQuarantined: true }).filter(f => usesBrowser(f) && !every.has(f));
+	assert.ok(every.has("tests/remote/hub/flow-send-status.test.mjs"), "a chromium file outside the page areas");
+	assert.deepEqual(left.filter(f => !/\bwebkit\b/.test(readFileSync(join(root, f), "utf8"))), [], "chromium files no dispatched job runs");
+	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8");
+	assert.doesNotMatch(y, /inputs\.slow|^      slow:/m);
+	for (const line of y.split("\n").filter(l => /test-run\.mjs --tier pr/.test(l))) assert.match(line, /--no-browser/);
 });
