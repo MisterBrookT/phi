@@ -1,6 +1,6 @@
 // Terminal page script: the details panel (Otty's inspector): Info, Git, Files, plus custom views (a command in a small
 // terminal). The tab list is ui.views [{id, name, hidden, cmd?}], saved with the layout. A plugin adds a view through
-// hooks.on('detailsViews', () => [{id, name, render(el)}]).
+// hooks.on('detailsViews', () => [{id, name, render(tabId), requiresTab?}]); plugin views are global unless requiresTab is true.
 export default String.raw`
 const BUILTIN_VIEWS=[{id:'info',name:'Info'},{id:'board',name:'Board'},{id:'git',name:'Git'},{id:'files',name:'Files'}];
 const VIEW_ICON={info:'info',board:'users',git:'git-branch',files:'folder'};
@@ -66,8 +66,8 @@ async function customView(v,id){const cwd=(await api('/api/term/tabs/'+id)).cwd,
   if(!t){t={el:document.createElement('div')};t.el.className='vterm';viewTerms.set(key,t);void mountViewTerm(t.el,v.cmd,cwd)}return[t.el]}
 async function mountViewTerm(el,cmd,cwd){const {id}=await api('/api/term/tabs',{method:'POST',body:{cmd,cwd,view:true}}),{t,fit}=await makeTerm(11);
   const tab={id,el,t,fit,view:true};t.open(el);t.onData(d=>sendInput(tab,d));connectTab(tab);new ResizeObserver(()=>sendSize(tab)).observe(el)}
-async function detailsRefresh(){const id=active;if(!id||!detailsView)return $('#dbody').replaceChildren();
-  const my=++detailsSeq,v=allViews().find(x=>x.id===detailsView),p=pluginViews().find(x=>x.id===v.id);
+async function detailsRefresh(){const id=active,my=++detailsSeq,v=allViews().find(x=>x.id===detailsView),p=pluginViews().find(x=>x.id===detailsView);
+  if(!v||(!id&&(!p||p.requiresTab))){const b=$('#dbody');delete b.dataset.view;return b.replaceChildren()}
   let nodes;try{nodes=p?[await p.render(id)]:v.cmd?await customView(v,id):await{info:infoView,board:boardView,git:gitView,files:filesView}[v.id](id)}catch{return}
   /* The same nodes again (a plugin view that keeps its own): leave them, so a textarea in it keeps focus (12-19). */
   if(my===detailsSeq){const b=$('#dbody');b.dataset.view=v.id;if(nodes.length===b.childNodes.length&&nodes.every((n,i)=>b.childNodes[i]===n))return;b.replaceChildren(...nodes)}}
