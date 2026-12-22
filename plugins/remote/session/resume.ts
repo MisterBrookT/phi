@@ -12,7 +12,8 @@ export function remoteResume<T>(connect: (ctx: T, phase: (name: string) => void)
     try { await connect(ctx, name => { phase = name; }); }
     catch {
       log(`resume ${retry ? "retry" : "initial"} failed: ${phase}`);
-      await disconnect(cancelled || !retry, retry);
+      try { await disconnect(cancelled || !retry, retry); }
+      catch { log("resume cleanup failed"); }
       if (cancelled) return;
       if (retry) warn(ctx, phase);
       else timer = setTimeout(quietly(() => {

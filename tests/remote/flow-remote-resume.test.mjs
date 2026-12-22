@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base lifecycle compatibility coverage for fresh snapshots with active jobs; cleanup fault regression is in flow-resume-cancel.test.mjs.
 import assert from "node:assert/strict";
 import { sessionHub } from "../helpers/session-hub.mjs";
 import { tmpdir } from "node:os";
@@ -16,7 +17,7 @@ test("/rc mirrors a real Pi session and delivers phone prompts into it", async (
 	const tokenPath = join(dir, "token");
 	// Reserve a free port, then let /rc start its own hub there.
 	const probe = await sessionHub(t, tokenPath), port = probe.port;
-	let faults = 0, failures = 0;
+	let faults = 0, failures = 0, jobs = 0;
 	const h = await piSession(t, ({ context }) => say(`echo: ${context.messages.at(-1).content.map((p) => p.text).join("")}`), {
 		tools: [], extensions: [(pi) => {
 			const getName = pi.getSessionName.bind(pi);
@@ -24,6 +25,7 @@ test("/rc mirrors a real Pi session and delivers phone prompts into it", async (
 				if (faults) { faults--; failures++; throw new Error("injected snapshot failure"); }
 				return getName();
 			};
+			pi.events.on("phi:background-state:query", state => { state.running = jobs; });
 			registerRemote(pi, { port, tokenPath, transports: [] });
 		}],
 	});
@@ -54,6 +56,7 @@ test("/rc mirrors a real Pi session and delivers phone prompts into it", async (
 	await h.session.prompt("/rc");
 	assert.equal((await (await fetch(`${base}/api/sessions`, { headers })).json()).length, 1);
 	await h.session.reload();
+	jobs = 1;
 	await h.session.prompt("healthy reload");
 	await waitFor(s => s.messages?.some(m => m.text === "echo: healthy reload"));
 	// A one-time snapshot exception must not delete the row or require a manual /rc.
@@ -63,6 +66,9 @@ test("/rc mirrors a real Pi session and delivers phone prompts into it", async (
 	assert.ok((await (await fetch(`${base}/api/sessions`, { headers })).json()).some(s => s.id === id), "reload preserves the existing row");
 	await h.session.prompt("after reload");
 	await waitFor(s => s.messages?.some(m => m.text === "echo: after reload"));
+	const fresh = async () => (await (await fetch(`${base}/api/sessions`, { headers })).json()).find(s => s.id === id);
+	assert.equal((await fresh()).waiting, 1, "the fresh snapshot includes the active job");
+	assert.equal((await fresh()).stale, undefined);
 	// Persistent failure stops after the single retry and removes the stale row.
 	faults = 3;
 	await h.session.reload();

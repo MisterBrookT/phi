@@ -431,7 +431,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       } catch {
         if (controller.signal.aborted) return;
         await new Promise((resolve) => setTimeout(resolve, 1_000));
-        await push();
+        if (!controller.signal.aborted) await quietAsync(push);
       }
     }
   };
@@ -446,9 +446,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     clearTimeout(pushTimer);
     pushTimer = undefined;
     if (!keep && sessionId && token) try { await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal: AbortSignal.timeout(1_000) }); } catch {}
-    ctx?.ui.setStatus("phi-remote", undefined);
-    await cleanupPairing?.();
-    cleanupPairing = undefined;
+    const cleanup = cleanupPairing; cleanupPairing = undefined;
+    try { ctx?.ui.setStatus("phi-remote", undefined); } finally { await cleanup?.(); }
   };
 
   const connect = async (next: ExtensionContext, phase = (_name: string) => {}) => {
@@ -463,7 +462,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     phase("snapshot"); await push();
     phase("watchers"); heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(push); autoReload?.tick(); }, heartbeatMs);
     heartbeat.unref?.();
-    { const s = currentLiveSession(pi, busy, pendingNow()); lastLive = screenKey(s); }
+    lastLive = ""; // Sample on the safety tick, not during connection setup.
     // brook 11-14 "the filter in iPhone or iPad is not consistent with what is shown in Mac": only the live line was
     // watched, so a new plan, 4u rows or status row waited for the 8 s heartbeat (and an unchanged-looking heartbeat
     // skipped). The whole screen (rows + footer, the very parts the Mac draws) is watched now.

@@ -37,7 +37,7 @@ export async function sessionsSnapshot(hub = hubOf(), runDir) {
 	const res = await fetch(`${hub.base}/api/sessions`, { headers: { authorization: `Bearer ${hub.token}` }, signal: AbortSignal.timeout(5_000) });
 	if (!res.ok) throw Error(`hub /api/sessions HTTP ${res.status}`);
 	const pids = sessionPids(runDir);
-	return (await res.json()).filter(s => !s.unregistered).map(s => ({ id: s.id, ...(s.name ? { name: s.name } : {}), ...(pids[s.id] ? { pid: pids[s.id] } : {}) }));
+	return (await res.json()).filter(s => !s.unregistered).map(s => ({ id: s.id, ...(s.name ? { name: s.name } : {}), ...(s.stale ? { stale: true } : {}), ...(pids[s.id] ? { pid: pids[s.id] } : {}) }));
 }
 
 /** Failed checks in a row before a roll back. */
@@ -59,14 +59,23 @@ function isReporting(sessions) {
 	return s => ids.has(s.id) || (!!s.pid && pids.has(s.pid));
 }
 
+// An already-stale row is neutral until it recovers, but still must not disappear while its Pi is alive.
+function reportStatus(sessions, recovered) {
+	const any = isReporting(sessions), fresh = isReporting(sessions.filter(s => !s.stale));
+	return s => {
+		if (fresh(s)) { recovered.add(s.id); return true; }
+		return s.stale && !recovered.has(s.id) && any(s);
+	};
+}
+
 /** What is wrong now, or "": the hub answers, the page loads, and no session of `before` has been missing for `missingMs`.
  *  `missing` (id -> first seen missing, ms) carries across checks; a session back is removed from it. */
-export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = alive, missing = new Map(), now = Date.now(), missingMs = MISSING_MS }) {
+export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = alive, missing = new Map(), recovered = new Set(), now = Date.now(), missingMs = MISSING_MS }) {
 	let sessions;
 	try { sessions = await sessionsSnapshot(hub, runDir); } catch (e) { return `the phi hub does not answer (${e.message})`; }
 	const page = await pageProblem(hub);
 	if (page) return page;
-	const reporting = isReporting(sessions);
+	const reporting = reportStatus(sessions, recovered);
 	for (const s of before) {
 		if (reporting(s) || !isAlive(s.pid)) missing.delete(s.id); // back, or exited on its own: not counted
 		else if (!missing.has(s.id)) missing.set(s.id, now);
@@ -119,14 +128,14 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 	// brook 12-12: one slow answer rolled back a healthy release (the hub was busy with the relay deploy and the deploy
 	// gate's browser run). A failure must hold for STRIKES checks in a row (~1 min) before it counts.
 	let strikes = 0, last = now();
-	const missing = new Map();
+	const missing = new Map(), recovered = new Set();
 	while (now() < end) {
 		await sleep(everyMs);
 		if (target(live) !== release) { log(`${basename(release)} is no longer live; watch ends`); return "replaced"; }
 		const over = busy();
 		if (over) { end = Math.min(start + maxMs, end + (now() - last)); last = now(); log(`not judging: ${over}`); continue; }
 		last = now();
-		const why = await judged(await checkOnce({ hub, before, runDir, isAlive, missing, missingMs }), busy);
+		const why = await judged(await checkOnce({ hub, before, runDir, isAlive, missing, recovered, missingMs, now: now() }), busy);
 		if (!why) { strikes = 0; continue; }
 		if (++strikes < STRIKES) { log(`check ${strikes} of ${STRIKES} failed: ${why}; checking again`); continue; }
 		if (!previous || !existsSync(previous)) { log(`FAIL ${basename(release)}: ${why}; no previous release to roll back to`); return "failed"; }
