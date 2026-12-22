@@ -99,7 +99,7 @@ Log: `~/.phi/logs/release.log`. Status: `node scripts/release.mjs --status`.
 
 ## Pair evidence shadow
 
-`node scripts/release-pair.mjs BASE_REPO OVERLAY_REPO WORKFLOW_ID RUN_ID RUN_ATTEMPT (--first | PREVIOUS_PROOF)` verifies one explicitly selected Actions attempt and prints a JSON proof. Use trusted GitHub `owner/repo` values with protected `main` branches and the numeric ID of the overlay's `.github/workflows/pair.yml`. Use `--first` only to start a new shadow history; for subsequent checks, pass the last accepted proof kept by the caller. A failed or missing check produces no proof and does not reset that history.
+`node scripts/release-pair.mjs BASE_REPO OVERLAY_REPO WORKFLOW_ID RUN_ID RUN_ATTEMPT (--first | PREVIOUS_PROOF)` verifies one explicitly selected Actions attempt and prints a JSON proof. Use trusted GitHub `owner/repo` values with protected `main` branches and the numeric ID of the overlay repository’s `pair.yml` Actions workflow. Use `--first` only to start a new shadow history; for subsequent checks, pass the last accepted proof kept by the caller. A failed or missing check produces no proof and does not reset that history.
 
 The successful main push or manual run must publish `phi-release-pair-<runId>-<runAttempt>`, a ZIP containing only `pair.json` with `version: 1`, full `baseSha` and `overlaySha`, and numeric `runId` and `runAttempt`. The verifier checks the repository, workflow, attempt, overlay run head, and artifact digest. It fetches both commits into temporary Git stores at their configured origins, checks main ancestry, and rejects older attempts and regressions on either source. The existing overlay pin is not evidence for a new pair.
 
