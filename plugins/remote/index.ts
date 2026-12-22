@@ -23,7 +23,7 @@ import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
 import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
-import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
+import { sessionBranch, sessionEntries } from "../core/session-cache.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
 import { AUTO_KEY, effectiveAutoModel, modelLabel } from "../core/model-auto.ts";
@@ -46,7 +46,7 @@ import { registerHubPlugin } from "../core/hub-plugin.ts"; import { agentFields,
 import { recordToolRenderers } from "../core/shown-renderers.ts";
 import { codeServerHub, codeRelayAllowed } from "./hub/code-server.ts";
 import { planFromResult, planItems } from "../core/plan-state.ts";
-import { modelKey, cycleScopedModel } from "./session/remote-models.ts";
+import { modelKey, cycleScopedModel, modelCatalog, remoteContextUsage, REMOTE_HEARTBEAT_MS } from "./session/remote-models.ts";
 
 /** True when brook has typed something not yet sent in the Mac input box (a reload would lose it). */
 export function hasDraft(ctx: { hasUI?: boolean; ui?: { getEditorText?: () => string } } | undefined) {
@@ -54,7 +54,6 @@ export function hasDraft(ctx: { hasUI?: boolean; ui?: { getEditorText?: () => st
 }
 
 const messageLimit = 200;
-const heartbeatMs = 8_000;
 /** Safety net only: screen changes push on onScreenChange; this catches a part changed without it (brook 11-14). */
 const SCREEN_SAFETY_MS = 5_000;
 
@@ -243,7 +242,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       .filter(c => c.name && !seen.has(c.name) && (seen.add(c.name), true));
   };
   const contextUsage = () => {
-    const u = ctx && sessionContextUsage(ctx);
+    const u = ctx && remoteContextUsage(ctx);
     return u ? { tokens: u.tokens, window: u.contextWindow, percent: u.percent } : undefined;
   };
   // update_plan (or the old todo tool) stores the whole plan in each result; the newest one on this branch is current.
@@ -264,7 +263,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       model: current ? { id: modelKey(current), name: current.name || current.id } : undefined,
       selectedModel: ctx.model ? modelKey(ctx.model) : AUTO_KEY,
       thinking: pi.getThinkingLevel(),
-      models: [{ id: AUTO_KEY, name: modelLabel({ provider: "phi-auto", id: "auto" }, current) }, ...ctx.modelRegistry.getAvailable().filter(m => modelKey(m) !== AUTO_KEY).map(m => ({ id: modelKey(m), name: m.name || m.id }))],
+      ...modelCatalog(ctx, modelLabel({ provider: "phi-auto", id: "auto" }, current)),
       modelLabel: modelLabel(ctx.model, current, pi.getThinkingLevel()),
       thinkingLevels: levels,
     };
@@ -460,7 +459,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     busy = !next.isIdle();
     connected = true;
     phase("snapshot"); await push();
-    phase("watchers"); heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(push); autoReload?.tick(); }, heartbeatMs);
+    phase("watchers"); heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(push); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
     heartbeat.unref?.();
     lastLive = ""; // Sample on the safety tick, not during connection setup.
     // brook 11-14 "the filter in iPhone or iPad is not consistent with what is shown in Mac": only the live line was

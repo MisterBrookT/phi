@@ -1,11 +1,12 @@
 // brook 11-09 (typing was slow in a 34K-entry session): getEntries() copies the whole session, getBranch() walks it and
 // getContextUsage() projects the whole branch. Every keystroke repaints the footer and widgets, so render paths and
-// timers read the session only through here: each read runs again only when the session's leaf (or the model) moves.
+// timers read the session through here: reads refresh when the leaf (or model) moves. Remote Auto snapshots may also
+// refresh context usage on a bounded cadence because physical limits can change under the same virtual model.
 // tests/footer/flow-typing-perf.test.mjs fails any other call site that is not on its allow-list.
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
 type Session = Pick<ExtensionContext, "sessionManager"> & Partial<Pick<ExtensionContext, "model" | "getContextUsage">>;
-type Memo = { entries?: { leaf: unknown; value: any[] }; branch?: { leaf: unknown; value: any[] }; context?: { leaf: unknown; model: string; value: ReturnType<ExtensionContext["getContextUsage"]> } };
+type Memo = { entries?: { leaf: unknown; value: any[] }; branch?: { leaf: unknown; value: any[] }; context?: { leaf: unknown; model: string; at: number; value: ReturnType<ExtensionContext["getContextUsage"]> } };
 
 const memos = new WeakMap<object, Memo>();
 const memoOf = (ctx: Session): Memo => {
@@ -28,10 +29,12 @@ export function sessionBranch(ctx: Session): any[] {
 	return m.branch.value;
 }
 
-/** Context usage; recomputed only when the leaf or the model (provider/id/window) changes. */
-export function sessionContextUsage(ctx: Session): ReturnType<ExtensionContext["getContextUsage"]> {
+/** Context usage keyed by leaf and model; an optional max age bounds remote Auto refresh without changing footer reads. */
+export function sessionContextUsage(ctx: Session, refresh?: { now: number; maxAge: number }): ReturnType<ExtensionContext["getContextUsage"]> {
 	const m = memoOf(ctx), leaf = ctx.sessionManager.getLeafId();
 	const model = `${ctx.model?.provider}/${ctx.model?.id}/${ctx.model?.contextWindow}`;
-	if (m.context?.leaf !== leaf || m.context.model !== model) m.context = { leaf, model, value: ctx.getContextUsage?.() };
+	if (!m.context || m.context.leaf !== leaf || m.context.model !== model || (refresh && refresh.now - m.context.at >= refresh.maxAge)) {
+		m.context = { leaf, model, at: refresh?.now ?? Date.now(), value: ctx.getContextUsage?.() };
+	}
 	return m.context.value;
 }
