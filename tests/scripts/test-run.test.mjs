@@ -273,6 +273,18 @@ test("the pr CI jobs run on ubuntu-latest; the DGX only by dispatch input", () =
 // brook 2026-12-06 (jobs): no fixed Mac cap; on macOS the hub `jobs <key>` helper gives the worker count (missing or
 // broken helper: cores - 1; brook 12-08: not macOS (CI): 2 per core; brook 2026-12-09 (Goal 2, "a measured run under 3 min"): 3 per core, hosted shards' files wait ~70% of their time) and the run's biggest file peak RSS is recorded back (`jobs record`).
 // brook 2026-12-03 (dev loop): --tier pr is CI's (on the Mac only the nightly may); --tier nightly only the nightly.
+test("jobs uses the installed helper, not a checkout", async () => {
+	const { jobsBin } = await import("../../scripts/test-run.mjs");
+	const home = mkdtempSync(join(tmpdir(), "jobs-home-"));
+	mkdirSync(join(home, "workspace/hub/bin"), { recursive: true });
+	writeFileSync(join(home, "workspace/hub/bin/jobs"), "fixture");
+	assert.equal(jobsBin(home), undefined);
+	mkdirSync(join(home, ".local/bin"), { recursive: true });
+	const installed = join(home, ".local/bin/jobs");
+	writeFileSync(installed, "fixture");
+	assert.equal(jobsBin(home), installed);
+});
+
 test("worker count from `jobs` on macOS; --tier pr and nightly are refused on the Mac outside the nightly", async () => {
 	const { jobsFor, recordPeak, refused, NIGHTLY_JOB } = await import("../../scripts/test-run.mjs");
 	const dir = mkdtempSync(join(tmpdir(), "jobs-")), bin = join(dir, "jobs"), log = join(dir, "log");
