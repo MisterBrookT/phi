@@ -6,11 +6,11 @@
 // `no-circular`: no import cycle between files. Today's findings of both are in tests/boundary-baseline.json, which only
 // shrinks (scripts/checks.mjs, check `boundaries`).
 const REMOTE = {
-	hub: ["session", "mac", "web", "transports", "preview", "files", "push"], // the hub wires the others together
+	hub: ["api", "session", "mac", "web", "transports", "preview", "files", "push"], // the hub wires the others together
 	transports: ["web"], // the relay Worker serves the same page as the hub
 	preview: ["files"],
 	session: ["files"],
-	files: [], mac: [], push: [], web: [],
+	files: [], mac: [], push: [], web: ["api"], api: [],
 };
 const inRemote = names => `^plugins/remote/(${names.join("|")})/`;
 const remoteDirection = [

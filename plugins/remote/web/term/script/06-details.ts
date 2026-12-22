@@ -35,7 +35,7 @@ async function infoView(id){const d=await api('/api/term/tabs/'+id+'/info'),out=
     s.append(action('copy','Copy Session ID',()=>navigator.clipboard?.writeText(d.session.id)));out.push(s)}
   /* brook 12-20 (outputs): what the session made (session/outputs.ts, from the hub's snapshot); hidden when empty. A file opens in
      the file tab (hooks 'openPath'), a link through the page's link path (termLink: the web tab). */
-  const outs=d.session?(await api('/api/sessions/'+encodeURIComponent(d.session.id)+'?outputs=1').catch(()=>null))?.outputs||[]:[];
+  const outs=d.session?(await api(sessionPath('read',d.session.id)+'?outputs=1').catch(()=>null))?.outputs||[]:[];
   if(outs.length){const o=section('Outputs');o.dataset.sec='outputs';for(const x of outs){const r=document.createElement('div');r.className='frow out';r.dataset.kind=x.kind;r.title=x.url||x.path||'';
     r.innerHTML='<span class="chev"></span>'+svg(x.url?'globe':'file',13)+'<span>'+esc(x.title)+'</span>';
     r.onclick=e=>x.url?termLink(x.url,e):hooks.run('openPath',x.path);o.append(r)}out.push(o)}
