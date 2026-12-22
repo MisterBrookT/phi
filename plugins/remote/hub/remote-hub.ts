@@ -6,7 +6,7 @@ import type { Transport } from "../transports/types.ts";
 import { recordProbes } from "./path-probe.ts"; import { countUse } from "../../core/usage.ts";
 import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteQuestion, RemoteSnapshot } from "./types/remote.ts";
 const ACTIONS: readonly RemoteAction["action"][] = ["reload", "new", "compact", "close", "delete", "model", "cycleModel", "thinking", "answer", "rewind"];
-import { pageRoutes } from "./page-routes.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
+import { matchSessionRoute } from "../api/session-routes.ts"; import { pageRoutes } from "./page-routes.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
 import { pinProxy, sessionPorts } from "./pin-proxy.ts"; import { termProxy } from "./term-proxy.ts"; import { parentField } from "../../core/session-parent.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -343,7 +343,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     res.once("finish", quietly(() => logAccess({ method: req.method, path: req.url ?? "/", status: res.statusCode, ms: performance.now() - t0 }, options.accessLog)));
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      const path = url.pathname;
+      const path = url.pathname; const route = (key: Parameters<typeof matchSessionRoute>[0]) => matchSessionRoute(key, req.method, path);
       // One auth check for every route (page, API, event stream, push): the token, or a transport that vouches for the request.
       const trusted = !!await trustedBy(transports, req);
       if (req.method === "GET" && /^\/(index\.html|v[12]\/?)?$/.test(path)) return send(res, 200, pageHtml(path, req.headers.cookie, trusted), "text/html");
@@ -385,7 +385,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         req.on("close", quietly(() => phones.delete(res)));
         return;
       }
-      if (req.method === "GET" && path === "/api/sessions") return send(res, 200, summary()); // An image pasted into a terminal tab (the new page): saved like the chat page's large files; the page pastes its path.
+      if (route("list")) return send(res, 200, summary()); // An image pasted into a terminal tab (the new page): saved like the chat page's large files; the page pastes its path.
       if (req.method === "POST" && path === "/api/term/upload") { const { status, ...result } = saveUploadChunk(await body(req), options.uploadsDir ?? remoteUploadsDir); return send(res, status, result); }
       if (path.startsWith("/api/term/")) return await term.route(req, res, path);
       if (req.method === "GET" && path === "/api/extras") return send(res, 200, extras()); if (req.method === "GET" && path === "/api/theme") return send(res, 200, url.searchParams.has("ui") ? uiAppearance() : autoThemes());
@@ -450,8 +450,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         const file = await readMemory(url.searchParams.get("path"), options.memoryRoot);
         return file ? send(res, 200, { path: file.path, html: renderRemoteMarkdown(file.text) }) : send(res, 404, { error: "file unavailable" });
       }
-      const mediaGet = path.match(/^\/api\/sessions\/([^/]+)\/media\/([a-f0-9]{64})$/);
-      if (req.method === "GET" && mediaGet) {
+      const mediaGet = route("media");
+      if (mediaGet) {
         const id = decodeURIComponent(mediaGet[1]);
         if (!sessions.has(id)) return send(res, 404, { error: "session is no longer connected" });
         const media = mediaBySession.get(id)?.get(mediaGet[2]);
@@ -462,19 +462,19 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       }
       // Mac files named in chat or browsed in the Files panel; remote-files.ts checks every path.
       // Phone editor: open and save existing Markdown/text files; saveEditable refuses stale overwrites.
-      const makeMatch = path.match(/^\/api\/sessions\/([^/]+)\/file\/(create|image|upload|chunk)$/);
-      if (makeMatch && req.method === "POST") {
+      const makeKey = (["create", "image", "upload", "chunk"] as const).find(k => route(k)); const makeMatch = makeKey && route(makeKey);
+      if (makeMatch) {
         if (!sessions.has(decodeURIComponent(makeMatch[1]))) return send(res, 404, { error: "session is no longer connected" });
         const roots = { home: options.home, hubRoot: options.memoryRoot };
         const input = await body(req);
-        const { status, ...result } = makeMatch[2] === "create" ? createEditable(input, roots) : makeMatch[2] === "chunk" ? saveUploadChunk(input, options.uploadsDir ?? remoteUploadsDir) : makeMatch[2] === "upload" ? saveUpload(input, options.uploadsDir ?? remoteUploadsDir) : saveMarkdownImage(input, roots);
+        const { status, ...result } = makeKey === "create" ? createEditable(input, roots) : makeKey === "chunk" ? saveUploadChunk(input, options.uploadsDir ?? remoteUploadsDir) : makeKey === "upload" ? saveUpload(input, options.uploadsDir ?? remoteUploadsDir) : saveMarkdownImage(input, roots);
         return send(res, status, result);
       }
-      const editMatch = path.match(/^\/api\/sessions\/([^/]+)\/file\/(source|save)$/);
-      if (editMatch && (req.method === "GET" && editMatch[2] === "source" || req.method === "POST" && editMatch[2] === "save")) {
+      const editKey = (["source", "save"] as const).find(k => route(k)); const editMatch = editKey && route(editKey);
+      if (editMatch) {
         if (!sessions.has(decodeURIComponent(editMatch[1]))) return send(res, 404, { error: "session is no longer connected" });
         const roots = { home: options.home, hubRoot: options.memoryRoot };
-        const { status, ...result } = editMatch[2] === "source" ? readEditable(url.searchParams.get("path"), roots) : saveEditable(await body(req), roots);
+        const { status, ...result } = editKey === "source" ? readEditable(url.searchParams.get("path"), roots) : saveEditable(await body(req), roots);
         return send(res, status, result);
       }
       // Phone only: a Mac-local dev link (localhost/LAN) becomes a transport's https URL for that port (Tailscale Serve, tailnet-only).
@@ -486,17 +486,17 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (req.method === "POST" && path === "/api/pin-proxy") { const r = await pinProxy(await body(req), { autoPorts: () => new Set([...sessionPorts([...sessions.values()].flatMap(x => x.messages), Date.now(), [Number((server.address() as AddressInfo | null)?.port)]), ...links.ports()]), blocked: [Number((server.address() as AddressInfo | null)?.port)] }); return send(res, r.status, r.body); }
       { const r = await links.route(req.method ?? "", path, url.searchParams, { hubPort: Number((server.address() as AddressInfo | null)?.port), home: options.home, memoryRoot: options.memoryRoot }); if (r) return send(res, r.status, r.body); } // page-routes.ts
       // Mac files and links on the phone: the folder list, album thumbnails, and every preview through preview/core.ts.
-      const fileMatch = path.match(/^\/api\/sessions\/([^/]+)\/(files|file\/thumb|preview)$/);
-      if (req.method === "GET" && fileMatch) {
+      const fileKey = (["files", "thumb", "preview"] as const).find(k => route(k)); const fileMatch = fileKey && route(fileKey);
+      if (fileMatch) {
         const session = sessions.get(decodeURIComponent(fileMatch[1]));
         if (!session) return send(res, 404, { error: "session is no longer connected" });
         const roots = { home: options.home, hubRoot: options.memoryRoot };
         const target = url.searchParams.get("path");
-        if (fileMatch[2] === "files") {
+        if (fileKey === "files") {
           const list = listRemoteFiles(target || (checkRemotePath(session.cwd, roots)?.dir ? session.cwd : ""), roots);
           return list ? send(res, 200, list) : send(res, 404, { error: "folder unavailable" });
         }
-        if (fileMatch[2] === "file/thumb") {
+        if (fileKey === "thumb") {
           const { status, ...result } = await remoteThumbnail(target, roots);
           return send(res, status, result);
         }
@@ -506,22 +506,22 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         return send(res, r.status, r.body);
       }
       // brook 11-25 workspace: a helper's conversation (read-only) and a job's log by byte offset.
-      const wsMatch = req.method === "GET" ? path.match(/^\/api\/sessions\/([^/]+)\/(helper|job)\/([^/]+)$/) : null;
+      const wsKey = (["helper", "job"] as const).find(k => route(k)); const wsMatch = wsKey && route(wsKey);
       if (wsMatch) {
-        const session = sessions.get(decodeURIComponent(wsMatch[1])), item = decodeURIComponent(wsMatch[3]);
+        const session = sessions.get(decodeURIComponent(wsMatch[1])), item = decodeURIComponent(wsMatch[2]);
         if (!session) return send(res, 404, { error: "session is no longer connected" });
-        if (wsMatch[2] === "helper") { const h = session.helpers?.find(x => x.id === item); return h ? send(res, 200, await helperTranscript(h)) : send(res, 404, { error: "helper not found" }); }
+        if (wsKey === "helper") { const h = session.helpers?.find(x => x.id === item); return h ? send(res, 200, await helperTranscript(h)) : send(res, 404, { error: "helper not found" }); }
         const j = session.jobList?.find(x => x.id === item);
         return j ? send(res, 200, await jobLog(j, Number(url.searchParams.get("from") ?? -1))) : send(res, 404, { error: "job not found" });
       }
-      const sessionMatch = path.match(/^\/api\/sessions\/([^/]+)(\/prompt|\/abort|\/action|\/command)?$/);
+      const sessionKey = (["read", "prompt", "abort", "action", "command"] as const).find(k => route(k)); const sessionMatch = sessionKey && route(sessionKey);
       if (sessionMatch) {
         const session = sessions.get(decodeURIComponent(sessionMatch[1]));
         // A session that went quiet a moment ago (Pi reconnecting, reloading) still takes a message: it waits for its return.
-        const away = !session && req.method === "POST" && sessionMatch[2] === "/prompt" ? queue.away(decodeURIComponent(sessionMatch[1])) : undefined;
+        const away = !session && sessionKey === "prompt" ? queue.away(decodeURIComponent(sessionMatch[1])) : undefined;
         if (away) { const r = queue.add({ id: decodeURIComponent(sessionMatch[1]), prompts: away.prompts }, await body(req), false); if (r[0] < 300) away.at = Date.now(); return send(res, ...r); }
         if (!session) return send(res, 404, { error: "session is no longer connected" });
-        if (req.method === "GET" && !sessionMatch[2]) {
+        if (sessionKey === "read") {
           // Field selector: ?outputs=1 is only what the session made (v2's Info, brook 12-20).
           if (url.searchParams.get("outputs") === "1") return send(res, 200, { outputs: session.outputs ?? [] });
           // Field selector: ?tool=<id> is one tool row's full input and output (the read shows Pi's short preview).
@@ -533,13 +533,13 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           }
           return send(res, 200, since(session, Number(url.searchParams.get("after")) || 0, url.searchParams.get("all") === "1"));
         }
-        if (req.method === "POST" && sessionMatch[2] === "/abort") {
+        if (sessionKey === "abort") {
           await body(req);
           session.prompts.push({ abort: true });
           wake(session)
           return send(res, 202, { queued: true });
         }
-        if (req.method === "POST" && sessionMatch[2] === "/command") {
+        if (sessionKey === "command") {
           // brook 11-09: a phone "/command" runs the session's registered command, like the Mac's editor; never a chat message.
           const input = await body(req), text = typeof input.text === "string" ? input.text.trim().slice(0, 10_000) : "";
           const name = /^\/(\S+)/.exec(text)?.[1];
@@ -548,7 +548,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           wake(session)
           return send(res, 202, { queued: true });
         }
-        if (req.method === "POST" && sessionMatch[2] === "/action") {
+        if (sessionKey === "action") {
           const input = await body(req), action = input.action as RemoteAction["action"], value = typeof input.value === "string" ? input.value : undefined;
           if (!ACTIONS.includes(action)) return send(res, 400, { error: "unknown action" });
           // Only offer what this session listed, so the phone cannot pick arbitrary models.
@@ -562,7 +562,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           wake(session)
           return send(res, 202, { queued: true });
         }
-        if (req.method === "POST" && sessionMatch[2] === "/prompt") {
+        if (sessionKey === "prompt") {
           const r = queue.add(session, await body(req), true);
           if (r[0] < 300) { wake(session); if (advance(session.id)) publish("sessions", summary()); }
           return send(res, ...r);

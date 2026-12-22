@@ -3,13 +3,13 @@ export default String.raw`const fileIcons={};
 {const h=document.querySelector('#fileView header');if(h){const c=$('closeFile');c.textContent='Close';c.classList.add('file-action');c.classList.remove('icon');const ins=$('insertImage');ins.textContent='Photo';ins.classList.remove('icon-action')}}
 const fmtSize=b=>b<1024?b+' B':b<1048576?Math.round(b/1024)+' KB':(b/1048576).toFixed(b<10485760?1:0)+' MB';
 const documentStyle=document.createElement('style');documentStyle.textContent='.document-page{margin:0 0 20px}.document-page figcaption{color:var(--muted);font-size:var(--size);margin:8px 0}.document-page img{display:block;width:100%;height:auto;background:var(--palette-white);border:1px solid var(--line);border-radius:4px}.document-page button{padding:12px;border:1px solid var(--line);border-radius:10px}.document-page img,#messages img[data-open-path]:not(.md-pdf),#messages .image-card img{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}.document-page .page-hold{aspect-ratio:8.5/11;background:var(--line);border-radius:4px;opacity:.35}';document.head.append(documentStyle);
-const fileApi=(what,path,extra='')=>api('/api/sessions/'+encodeURIComponent(current.id)+'/'+what+'?path='+encodeURIComponent(path)+extra);
+const fileApi=(what,path,extra='')=>api(sessionPath(what,current.id)+'?path='+encodeURIComponent(path)+extra);
 /* One viewer for every file and link (brook 11-23 redesign; Mac side: plugins/remote/preview/core.ts). A tap shows the Mac's
    quick preview (poster frame, first page, screenshot, small image) at once, then the full content: video and audio play in
    the phone's own <video>/<audio> from /phi-media/, which the service worker serves with real Range answers (206) from
    1 MB pieces, so playback starts at once and seeking works. Pieces and quick previews are kept in Cache Storage by
    path + mtime + size (300 MB, least recently used goes first), so a second open is instant. Download original is one button. */
-const pvApi=(q,extra='')=>api('/api/sessions/'+encodeURIComponent(current.id)+'/preview?'+q+extra);
+const pvApi=(q,extra='')=>api(sessionPath('preview',current.id)+'?'+q+extra);
 const pvQ=t=>t.url?'url='+encodeURIComponent(t.url):'path='+encodeURIComponent(t.path);
 const PIECE=1048576,PV_CAP=300*1048576;let fileJob=0,fileOpen=null;
 const pvCache=()=>typeof caches!=='undefined'?caches.open('phi-preview-v1').catch(()=>null):Promise.resolve(null);
@@ -83,14 +83,14 @@ $('closeFile').onclick=closeFile;
 let editor=null;
 function saveState(t){$('saveState').textContent=t}
 async function startEdit(){const path=$('editFile').dataset.path;if(!path||!current)return;const job=fileJob;saveState('Opening…');
-try{const src=await fileApi('file/source',path);if(job!==fileJob)return;editor={path,kind:src.kind,hash:src.hash,saved:src.text,timer:0,saving:null};
+try{const src=await fileApi('source',path);if(job!==fileJob)return;editor={path,kind:src.kind,hash:src.hash,saved:src.text,timer:0,saving:null};
 $('fileBody').innerHTML='<textarea class="editor'+(src.kind==='markdown'?' prose':'')+'" id="editor" aria-label="Edit '+esc(src.name)+'" spellcheck="true" autocapitalize="sentences"></textarea>';const ta=$('editor');ta.value=src.text;
 ta.oninput=()=>{saveState('Edited');clearTimeout(editor.timer);editor.timer=setTimeout(()=>void saveEdit(),1500)};
 $('editFile').textContent='Done';$('shareFile').hidden=true;$('insertImage').hidden=src.kind!=='markdown';saveState('');ta.focus();ta.setSelectionRange(0,0);$('fileScroll').scrollTop=0}
 catch(err){saveState('');composerStatus(err.message||'Could not open for editing')}}
 async function saveEdit(force=false){if(!editor)return true;const ed=editor;clearTimeout(ed.timer);const text=$('editor')?.value??ed.saved;if(text===ed.saved&&!force){saveState('Saved');return true}
 if(ed.saving)await ed.saving.catch(()=>{});if(editor!==ed)return true;
-ed.saving=api('/api/sessions/'+encodeURIComponent(current.id)+'/file/save',{method:'POST',body:JSON.stringify({path:ed.path,text,hash:ed.hash,force})});saveState('Saving…');
+ed.saving=sessionApi('save',[current.id],'',{body:JSON.stringify({path:ed.path,text,hash:ed.hash,force})});saveState('Saving…');
 try{const r=await ed.saving;ed.hash=r.hash;ed.saved=text;if(editor===ed)saveState($('editor')?.value===text?'Saved':'Edited');return true}
 catch(err){if(err.status===409){saveState('Changed on Mac');if(confirm('This file changed on the Mac since you opened it.\n\nOK keeps your phone version and overwrites the Mac. Cancel keeps editing without saving.'))return saveEdit(true);return false}
 saveState('Not saved');composerStatus(err.message||'Could not save');return false}finally{ed.saving=null}}
@@ -109,14 +109,14 @@ document.addEventListener('dblclick',e=>{const im=e.target.closest(zoomSel);if(!
 async function loadDocImages(root,job){for(const img of root.querySelectorAll('img[data-src-path]')){try{const {blob}=await fetchFileBlob(img.dataset.srcPath,job);if(job!==fileJob)return;img.src=URL.createObjectURL(blob);img.removeAttribute('data-src-path')}catch{if(job!==fileJob)return;img.replaceWith(Object.assign(document.createElement('span'),{className:'image-reference',textContent:'Image: '+(img.alt||'missing')}))}}}
 // New file: asks for a name, creates it in the folder shown, and opens it for editing.
 $('newFile').onclick=async()=>{if(!current||!filesPath)return;const name=prompt('New Markdown file in '+shortPath(filesPath),'untitled.md');if(!name){$('input').blur();soon(()=>focusIn($('filesPanel'),'.file-row'));return}
-try{const r=await api('/api/sessions/'+encodeURIComponent(current.id)+'/file/create',{method:'POST',body:JSON.stringify({dir:filesPath,name})});await showFiles(filesPath);await openFile(r.path,r.kind);if(!$('editFile').hidden)await startEdit()}catch(err){alert(err.status===404&&/older than the phone/.test(err.message||'')?'phi on the Mac is still starting the new version. Try again in half a minute.':err.message||'Could not create the file');$('input').blur();soon(()=>focusIn($('filesPanel'),'.file-row'))}};
+try{const r=await sessionApi('create',[current.id],'',{body:JSON.stringify({dir:filesPath,name})});await showFiles(filesPath);await openFile(r.path,r.kind);if(!$('editFile').hidden)await startEdit()}catch(err){alert(err.status===404&&/older than the phone/.test(err.message||'')?'phi on the Mac is still starting the new version. Try again in half a minute.':err.message||'Could not create the file');$('input').blur();soon(()=>focusIn($('filesPanel'),'.file-row'))}};
 // Insert photo while editing Markdown: saved beside the file in name.assets/ (Typora's layout), linked at the cursor.
 $('insertImage').onclick=()=>$('mdImageFile').click();
 $('mdImageFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';const ta=$('editor');if(!file||!editor||!ta)return;const ed=editor,at=ta.selectionStart,end=ta.selectionEnd;saveState('Adding photo…');
 try{const bitmap=await createImageBitmap(file);const scale=Math.min(1,2000/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);
 let data='';for(const q of [.86,.75,.62,.5]){data=canvas.toDataURL('image/jpeg',q).split(',')[1];if(data.length*.75<1100000)break}
 const base=(file.name||'photo').replace(/\.[^.]+$/,'').replace(/[^\w\u4e00-\u9fff-]+/g,'-').replace(/^-+|-+$/g,'').slice(0,60)||'photo';
-const r=await api('/api/sessions/'+encodeURIComponent(current.id)+'/file/image',{method:'POST',body:JSON.stringify({path:ed.path,name:(base==='image'?'photo-'+Date.now():base)+'.jpg',data})});if(editor!==ed)return;
+const r=await sessionApi('image',[current.id],'',{body:JSON.stringify({path:ed.path,name:(base==='image'?'photo-'+Date.now():base)+'.jpg',data})});if(editor!==ed)return;
 const v=ta.value,before=v.slice(0,at),pre=before&&!before.endsWith('\n')?'\n\n':'',md=pre+r.markdown+'\n';ta.focus();ta.setSelectionRange(at,end);if(!document.execCommand('insertText',false,md)){ta.value=before+md+v.slice(end);ta.selectionStart=ta.selectionEnd=at+md.length}ta.dispatchEvent(new Event('input'))}catch(err){saveState('Photo not added');alert(err.message||'Could not add the photo')}};
 $('editFile').onclick=async()=>{if(!editor)return startEdit();if(!await saveEdit())return;const path=editor.path,kind=editor.kind;editor=null;$('insertImage').hidden=true;saveState('');$('editFile').textContent='Edit';await openFile(path,kind)};
 let filesPath='';
