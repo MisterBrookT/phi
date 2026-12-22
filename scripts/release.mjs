@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
-// PHI_RELEASE_REPO: set by the re-exec below, so a runner copy still fetches and builds from the checkout's git.
+// PHI_RELEASE_REPO and PHI_RELEASE_HEAD identify the runner's object store and exact advertised commit.
 const repo = process.env.PHI_RELEASE_REPO ?? dirname(dirname(fileURLToPath(import.meta.url)));
 const phiHome = process.env.PHI_RELEASE_HOME ?? join(homedir(), ".phi");
 const releases = join(phiHome, "releases"), live = join(phiHome, "live"), prevLink = join(phiHome, "live.previous");
@@ -38,13 +38,20 @@ export function shouldSkip({ sha, live, failed, follow, held }) {
  *  and a good fetch resets the count. Returns the new count and whether it reached the alert line now. */
 export const FETCH_ALERT_AT = 5;
 /** brook 12-09 (Goal 2): launchd starts --follow every 15 s. One `git ls-remote` (a few hundred bytes) asks for origin's
- *  main; only a sha that differs from the local origin/main costs a fetch. -> {fetched, err}. */
-export function syncMain({ lsRemote, localSha, fetch }) {
+ *  main; only a missing object costs a fetch. Never write the checkout's shared tracking refs. */
+export function fetchMainObject(git, sha) {
+  if (!/^[\da-f]{40}$/.test(sha)) throw Error("Invalid advertised main commit");
+  return git(["fetch", "-q", "--refmap=", "--no-write-fetch-head", "--no-tags", "--no-prune", "--no-auto-maintenance", "origin", sha]);
+}
+export function syncMain({ lsRemote, hasCommit, fetch }) {
   try {
-    const remote = lsRemote().trim().split(/\s/)[0];
-    if (remote && remote === localSha().trim()) return { fetched: false, err: "" };
-    fetch();
-    return { fetched: true, err: "" };
+    const match = /^([\da-f]{40})\s+refs\/heads\/main$/.exec(lsRemote().trim());
+    if (!match) throw Error("Invalid advertised main commit");
+    const sha = match[1];
+    if (hasCommit(sha)) return { sha, fetched: false, err: "" };
+    fetch(sha);
+    if (!hasCommit(sha)) return { fetched: true, err: "Advertised main commit is unavailable after fetch" };
+    return { sha, fetched: true, err: "" };
   } catch (e) { return { fetched: false, err: String(e.stderr || e.message || e).trim().split("\n").pop().slice(0, 200) }; }
 }
 export function fetchFailStep(prev, ok) {
@@ -344,14 +351,14 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     log(`rolled back: live -> ${basename(prev)}`); process.exit(0);
   }
   const follow = process.argv.includes("--follow");
-  if (follow) {
+  let followSha = process.env.PHI_RELEASE_REPO ? process.env.PHI_RELEASE_HEAD : undefined;
+  const git = args => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
+  const hasCommit = sha => { try { return git(["cat-file", "-t", sha]).trim() === "commit"; } catch { return false; } };
+  if (follow && followSha && (!/^[\da-f]{40}$/.test(followSha) || !hasCommit(followSha))) throw Error("Invalid release runner head");
+  if (follow && !followSha) {
     const { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
-    const git = args => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
-    const { err } = syncMain({
-      lsRemote: () => git(["ls-remote", "origin", "refs/heads/main"]),
-      localSha: () => { try { return git(["rev-parse", "origin/main"]); } catch { return ""; } },
-      fetch: () => git(["fetch", "-q", "origin", "main"]),
-    });
+    const { err, sha: head } = syncMain({ lsRemote: () => git(["ls-remote", "origin", "refs/heads/main"]), hasCommit, fetch: sha => fetchMainObject(git, sha) });
+    followSha = head;
     const step = fetchFailStep(Number(kvGet("release-fetch-fails", "0", phiHome)) || 0, !err);
     kvSet("release-fetch-fails", String(step.count), phiHome);
     if (err) {
@@ -363,18 +370,18 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // release.mjs ran old code and #271's upgrade check never ran. After the fetch, run origin/main's own scripts: archive
   // them to ~/.phi/release-runner/<sha> (node_modules linked from the checkout) and re-exec from there.
   if (follow && !process.env.PHI_RELEASE_REPO) {
-    const main = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", "origin/main"], { encoding: "utf8" }).trim();
+    const main = followSha;
     const runner = join(phiHome, "release-runner", main);
     if (!existsSync(join(runner, "scripts/release.mjs"))) {
       rmSync(runner, { recursive: true, force: true }); mkdirSync(runner, { recursive: true });
-      execFileSync("sh", ["-c", `git -C '${repo}' archive origin/main | tar -x -C '${runner}'`]);
+      execFileSync("sh", ["-c", `git -C '${repo}' archive ${followSha} | tar -x -C '${runner}'`]);
       if (!existsSync(join(runner, "node_modules")) && existsSync(join(repo, "node_modules"))) symlinkSync(join(repo, "node_modules"), join(runner, "node_modules"));
       for (const d of readdirSync(join(phiHome, "release-runner"))) if (d !== main) rmSync(join(phiHome, "release-runner", d), { recursive: true, force: true });
     }
-    const r = spawnSync(process.execPath, [join(runner, "scripts/release.mjs"), ...process.argv.slice(2)], { stdio: "inherit", env: { ...process.env, PHI_RELEASE_REPO: repo } });
+    const r = spawnSync(process.execPath, [join(runner, "scripts/release.mjs"), ...process.argv.slice(2)], { stdio: "inherit", env: { ...process.env, PHI_RELEASE_REPO: repo, PHI_RELEASE_HEAD: followSha } });
     process.exit(r.status ?? 1);
   }
-  const ref = follow ? "origin/main" : process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : "HEAD";
+  const ref = follow ? followSha : process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : "HEAD";
   const requestedSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
   let pkgs = [];
   let pkgRepos = {};
