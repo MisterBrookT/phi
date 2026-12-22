@@ -191,7 +191,7 @@ function mergeFixture(calls, { status = "BLOCKED", checks = [{ status: "IN_PROGR
 		calls.push([cmd, ...args].join(" "));
 		if (cmd === "git" && args.includes("rev-parse")) return nightlyHead;
 		if (cmd === "gh" && args[1] === "create") return "https://x/pull/9";
-		if (cmd === "gh" && args[1] === "view") return JSON.stringify({ headRefOid: head, state: "OPEN", isDraft: false, mergeStateStatus: status, statusCheckRollup: checks });
+		if (cmd === "gh" && args[1] === "view") return JSON.stringify({ headRefOid: head, baseRefName: "main", state: "OPEN", isDraft: false, mergeStateStatus: status, statusCheckRollup: checks });
 		if (cmd === "gh" && args[1] === "checks") return JSON.stringify(required);
 		if (cmd === "gh" && args[1] === "merge" && eof) throw Error("EOF");
 		return "";
@@ -223,6 +223,39 @@ test("nightly merges a verified clean head normally and fails closed without ret
 		assert.throws(() => run(calls, options));
 		assert.equal(calls.filter(c => c.startsWith("gh pr merge ")).length, options.eof ? 1 : 0);
 		assert.match(calls.at(-1), /^git worktree remove/);
+	}
+});
+
+test("nightly refreshes only unsettled status and verifies identity on every read", () => {
+	const unknown = { mergeStateStatus: "UNKNOWN", statusCheckRollup: [] };
+	const blocked = { mergeStateStatus: "BLOCKED", statusCheckRollup: [] };
+	for (const [updates, expected] of [
+		[[unknown, blocked, { mergeStateStatus: "CLEAN" }], "normal"],
+		[[blocked, {}], "auto"],
+		[[unknown, { baseRefName: "old" }], "stop"],
+		[[unknown, { headRefOid: "b".repeat(40) }], "stop"],
+		[[unknown, { state: "CLOSED" }], "stop"],
+		[[unknown, { isDraft: true }], "stop"],
+		[[unknown, Error("EOF")], "stop"],
+		[[unknown, unknown, unknown, unknown, unknown], "timeout"],
+	]) {
+		const calls = [], delays = [], fixture = mergeFixture(calls);
+		let reads = 0;
+		const run = (cmd, args) => {
+			const json = fixture(cmd, args);
+			if (cmd !== "gh" || args[1] !== "view") return json;
+			const next = updates[reads++];
+			if (next instanceof Error) throw next;
+			return JSON.stringify({ ...JSON.parse(json), ...next });
+		};
+		const go = () => autoMergePr({ branch: "nightly/pin", title: "Pin", files: [], run, wait: ms => delays.push(ms), tmp: () => "/t/wt" });
+		if (["normal", "auto"].includes(expected)) assert.equal(go(), "https://x/pull/9");
+		else assert.throws(go, expected === "timeout" ? /did not settle/ : undefined);
+		assert.equal(reads, updates.length);
+		assert.deepEqual(delays, Array(reads - 1).fill(1000));
+		const merges = calls.filter(call => call.startsWith("gh pr merge "));
+		assert.equal(merges.length, Number(expected === "normal" || expected === "auto"));
+		if (merges.length) assert.equal(merges[0].endsWith(" --auto"), expected === "auto");
 	}
 });
 
