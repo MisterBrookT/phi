@@ -11,6 +11,10 @@ import { remoteAppHtml, remoteV2Html } from "../../plugins/remote/web/build.ts";
 const web = new URL("../../plugins/remote/web/", import.meta.url);
 const hub = readFileSync(new URL("../../plugins/remote/hub/remote-hub.ts", import.meta.url), "utf8");
 
+function browserKeys(source) {
+  return [...new Set([...source.matchAll(/(?:sessionApi|sessionPath|fileApi)\('([\w]+)'/g)].map(match => match[1]))].sort();
+}
+
 test("owned session routes have hub handlers and browser consumers, not parallel literals", () => {
   const source = readdirSync(web, { recursive: true }).filter(name => name.endsWith(".ts"))
     .map(name => readFileSync(new URL(name, web), "utf8")).join("\n");
@@ -19,9 +23,12 @@ test("owned session routes have hub handlers and browser consumers, not parallel
   const implemented = [...hub.matchAll(/\broute\("(\w+)"\)|\[("[\w", ]+")\] as const\)\.find\(k => route\(k\)\)/g)]
     .flatMap(([, id, keys]) => id ?? [...keys.matchAll(/"(\w+)"/g)].map(m => m[1]));
   assert.deepEqual(implemented.sort(), Object.keys(sessionRoutes).sort());
-  const browser = [...source.matchAll(/session(?:Api|Path)\('(\w+)'/g)].map(m => m[1]);
-  assert.deepEqual([...new Set([...browser, "files", "source", "thumb", "helper", "job"])].sort(),
-    Object.keys(sessionRoutes).filter(key => !["list", "upload"].includes(key)).sort());
+  const expected = Object.keys(sessionRoutes).filter(key => !["list", "upload"].includes(key)).sort();
+  assert.deepEqual(browserKeys(source), expected);
+  for (const key of ["files", "source", "thumb"]) {
+    const withoutCaller = source.replaceAll(`fileApi('${key}'`, "removed(");
+    assert.deepEqual(browserKeys(withoutCaller), expected.filter(route => route !== key), `${key} must disappear when its actual caller is removed`);
+  }
 });
 
 test("both pages emit the same route methods and encoded parameters as the hub", () => {
