@@ -155,18 +155,21 @@ export async function resumableSession(file: unknown, sessionsDir = remoteSessio
 
 export interface MemoryItem { group: string; name: string; path: string }
 
+const privateMemoryPath = (path: string) => path.split("/").some(part => part.startsWith(".") || part.toLowerCase() === "private");
+
 async function safeMemoryPath(root: string, rel: string): Promise<string | undefined> {
-  if (!rel.endsWith(".md") || rel.includes("\0") || rel.startsWith("/")) return undefined;
+  if (!rel.endsWith(".md") || rel.includes("\0") || rel.startsWith("/") || privateMemoryPath(rel)) return undefined;
   try {
     const realRoot = await realpath(root);
     const real = await realpath(join(realRoot, rel));
-    if (!inside(realRoot, real) || !(await stat(real)).isFile()) return undefined;
+    if (!inside(realRoot, real) || privateMemoryPath(real.slice(realRoot.length + 1)) || !(await stat(real)).isFile()) return undefined;
     return real;
   } catch { return undefined; }
 }
 
 /** AGENTS.md at the root and every .md under skills/, grouped by skill folder. */
 export async function listMemory(root = remoteMemoryRoot()): Promise<MemoryItem[]> {
+  if (!root) return [];
   const items: MemoryItem[] = [];
   if (await safeMemoryPath(root, "AGENTS.md")) items.push({ group: "Hub", name: "AGENTS.md", path: "AGENTS.md" });
   const walk = async (rel: string, depth: number) => {
@@ -174,7 +177,7 @@ export async function listMemory(root = remoteMemoryRoot()): Promise<MemoryItem[
     let entries;
     try { entries = await readdir(join(root, rel), { withFileTypes: true }); } catch { return; }
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (entry.name.startsWith(".")) continue;
+      if (privateMemoryPath(entry.name)) continue;
       const child = rel + "/" + entry.name;
       if (entry.isDirectory()) await walk(child, depth + 1);
       else if (entry.name.endsWith(".md") && await safeMemoryPath(root, child)) {
@@ -188,7 +191,7 @@ export async function listMemory(root = remoteMemoryRoot()): Promise<MemoryItem[
 }
 
 export async function readMemory(rel: unknown, root = remoteMemoryRoot()): Promise<{ path: string; text: string } | undefined> {
-  if (typeof rel !== "string" || !(rel === "AGENTS.md" || rel.startsWith("skills/"))) return undefined;
+  if (!root || typeof rel !== "string" || !(rel === "AGENTS.md" || rel.startsWith("skills/"))) return undefined;
   const real = await safeMemoryPath(root, rel);
   if (!real || (await stat(real)).size > memoryFileLimit) return undefined;
   return { path: rel, text: await readFile(real, "utf8") };

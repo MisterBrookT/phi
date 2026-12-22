@@ -4,7 +4,6 @@ import { createHash } from "node:crypto";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from "node:path";
-import { remoteMemoryRoot } from "../../core/hub-paths.ts";
 
 
 export type RemoteFileKind = "folder" | "pdf" | "word" | "video" | "audio" | "image" | "sheet" | "slides" | "markdown" | "web" | "text" | "other";
@@ -47,14 +46,11 @@ function keynoteDocument(path: string): boolean {
 }
 
 /** True when a home-relative path must never reach the phone. */
-function refusedPath(real: string, home: string, hubRoot: string): boolean {
+function refusedPath(real: string, home: string): boolean {
   const parts = relative(home, real).split(sep).filter(Boolean);
-  if (parts.some(p => p.startsWith(".") || p === "..")) return true;
+  if (parts.some(p => p.startsWith(".") || p.toLowerCase() === "private")) return true;
   if (parts[0] === "Library" && parts[1] === "Keychains") return true;
   if (parts.some((p, i) => secretName.test(p) && !(i === parts.length - 1 && keynoteDocument(real)))) return true;
-  let hub = hubRoot;
-  try { hub = realpathSync(hubRoot); } catch {}
-  if (inside(hub, real) && relative(hub, real).split(sep).includes("private")) return true;
   return false;
 }
 
@@ -65,9 +61,10 @@ export function checkRemotePath(path: unknown, roots: FileRoots = {}): (RemoteFi
   if (typeof path !== "string" || !path || path.includes("\0") || !isAbsolute(path)) return undefined;
   try {
     const home = realpathSync(roots.home ?? homedir());
-    if (path.split(sep).some(p => p.startsWith(".") && p !== "")) return undefined;
+    if (path.split(sep).some(p => p.startsWith("."))) return undefined;
+    if (relative(roots.home ?? homedir(), path).split(sep).some(p => p.toLowerCase() === "private")) return undefined;
     const real = realpathSync(path);
-    if (!inside(home, real) || refusedPath(real, home, roots.hubRoot ?? remoteMemoryRoot())) return undefined;
+    if (!inside(home, real) || refusedPath(real, home)) return undefined;
     const st = statSync(real);
     const dir = st.isDirectory() && !(extname(real).toLowerCase() === ".key" || extname(real).toLowerCase() === ".pages" || extname(real).toLowerCase() === ".numbers");
     if (!dir && !st.isFile()) return undefined;
