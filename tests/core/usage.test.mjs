@@ -34,6 +34,6 @@ test("Enter on a registered slash command in the TUI counts it; other input does
 
 test("one hub route and one page call site", () => {
 	const root = new URL("../..", import.meta.url).pathname;
-	assert.match(readFileSync(join(root, "plugins/remote/hub/remote-hub.ts"), "utf8"), /path === "\/api\/usage"/);
-	assert.match(readFileSync(join(root, "plugins/remote/web/core/js/22-send.ts"), "utf8"), /async function runAction\(action\)\{api\('\/api\/usage'/);
+	assert.match(readFileSync(join(root, "plugins/remote/hub/remote-hub.ts"), "utf8"), /page\("postUsage"\)/);
+	assert.match(readFileSync(join(root, "plugins/remote/web/core/js/22-send.ts"), "utf8"), /async function runAction\(action\)\{pageApi\('postUsage'/);
 });

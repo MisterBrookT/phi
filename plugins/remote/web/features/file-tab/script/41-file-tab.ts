@@ -3,7 +3,7 @@
 // image, media, text, reader, web) through GET /api/preview, the same handlers a session's files use; pvView() draws their
 // "full" answer, and the web kind uses it for its reader fallback. File tabs are saved with the layout (ui.files).
 export default String.raw`
-const pvGet=(q,extra='')=>api('/api/preview?'+q+extra);
+const pvGet=(q,extra='')=>api(pagePath('getPreview')+'?'+q+extra);
 const pvB64=s=>{const b=atob(s),o=new Uint8Array(b.length);for(let i=0;i<b.length;i++)o[i]=b.charCodeAt(i);return o};
 /* The whole file, in the Mac's 1 MB pieces. */
 async function pvBlob(path,mime){const parts=[];for(let s=0,total=1;s<total;){const r=await pvGet('path='+encodeURIComponent(path)+'&what=bytes&start='+s);parts.push(pvB64(r.data));total=r.total;s=r.end;if(r.end<=r.start)break}return new Blob(parts,{type:mime||'application/octet-stream'})}

@@ -1,3 +1,4 @@
+import { matchPageRoute } from "../api/session-routes.ts";
 // VS Code in the browser (brook 11-17): code-server on the Mac, bound to 127.0.0.1 only, started on demand by the hub.
 // The phone page asks POST /api/code {path?, line?}; the hub starts code-server if nothing listens on its port and answers
 // {port, path} — the page frames http://127.0.0.1:<port><path> (directly on the Mac, via /pin/<port>/ when paired).
@@ -64,7 +65,7 @@ export function codeServerHub(opts: { port?: number; spawn?: Spawn; bin?: string
 		})().finally(() => { starting = undefined; });
 		return {
 			route(method, path, body) {
-				if (path !== "/api/code" || method !== "POST") return undefined;
+				if (!matchPageRoute("postCode", method, path)) return undefined;
 				return (async () => {
 					const b = await body().catch(() => ({}));
 					const { path: p, folder } = codePath(b ?? {}, readLast(), opts.isDir);

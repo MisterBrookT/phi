@@ -26,7 +26,7 @@ async function openOutside(s){const r=await api('/api/term/open-session',{method
 /* A pi session as a chat tab (the chat kind), or as its own screen (a terminal). */
 const openSessionAs=(s,kind)=>kind==='chat'&&tabKinds.has('chat')?newTab({session:s.session?.id||s.id,name:s.session?.name||s.name},'chat'):openOutside(s);
 /* The board (GET /api/groups, plugins/remote/hub/groups.ts) comes with each poll: parents (brook's drag), roles, runs, todos. */
-async function poll(){const [m,b]=await Promise.all([api('/api/term/meta').catch(()=>null),api('/api/groups').catch(()=>null)]);if(b)sideBoard=b;if(m)sideSet(m)}
+async function poll(){const [m,b]=await Promise.all([api('/api/term/meta').catch(()=>null),pageApi('getGroups').catch(()=>null)]);if(b)sideBoard=b;if(m)sideSet(m)}
 window.__openSessionAs=openSessionAs;
 
 /* Keys: the shared keymap (core/js/14-keymap.ts) runs these; the terminal hands every key it does not keep to it. */

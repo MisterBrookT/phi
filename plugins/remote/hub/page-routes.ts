@@ -1,3 +1,4 @@
+import { matchPageRoute } from "../api/session-routes.ts";
 // Links and files on the page, by URL (not tied to a session): GET /api/frame-check (today's web pane), and for the new page's
 // web and file tabs (brook 12-12, docs/page-plugins.md) GET /api/web-open and GET /api/preview.
 // web-open: a Mac localhost link is granted to the pin proxy (read-only, a day, like a session's link: pin-proxy.ts) and opens
@@ -24,13 +25,13 @@ export function pageRoutes() {
 	const ports = (now = Date.now()) => [...granted].filter(([, at]) => now - at < AUTO_LINK_HOURS * 3600_000).map(([p]) => p);
 	async function route(method: string, path: string, q: URLSearchParams, o: PageRouteOptions): Promise<{ status: number; body: unknown } | undefined> {
 		if (method !== "GET") return undefined;
-		if (path === "/api/frame-check") return { status: 200, body: await frameCheck(q.get("url") ?? "") };
-		if (path === "/api/web-open") {
+		if (matchPageRoute("getFrameCheck", method, path)) return { status: 200, body: await frameCheck(q.get("url") ?? "") };
+		if (matchPageRoute("getWebOpen", method, path)) {
 			const target = q.get("url") ?? "", port = localPort(target);
 			if (port && port !== o.hubPort) { granted.set(port, Date.now()); return { status: 200, body: { ok: true, pin: port } }; }
 			return { status: 200, body: await frameCheck(target) };
 		}
-		if (path === "/api/preview") {
+		if (matchPageRoute("getPreview", method, path)) {
 			const roots = { home: o.home, hubRoot: o.memoryRoot }, page = Number(q.get("page"));
 			return servePreview(q, { roots, width: clampWidth(q.get("width")), page: Number.isInteger(page) && page > 0 ? page : undefined,
 				markdown: (text, dir) => renderRemoteMarkdown(text, { home: o.home, hubRoot: o.memoryRoot, dirs: [dir] }) });

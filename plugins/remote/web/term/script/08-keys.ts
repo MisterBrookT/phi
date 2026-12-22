@@ -17,7 +17,7 @@ const keyTabItems=()=>sideRows(sideItems,ui).filter(r=>r.kind==='row').map((r,i)
 /* The folder: the front tab's when it is a terminal, else the terminal tab used last. */
 let keyLastTerm=null;hooks.on('activated',id=>{if(tabs.get(id)?.kind==='terminal')keyLastTerm=id});
 const keyFolder=()=>sideItems.find(x=>x.id===(tabs.get(active)?.kind==='terminal'?active:keyLastTerm))?.cwd||'';
-const keyOqCtx=()=>{const cwd=keyFolder();return{files:cwd?'/api/open/folder/'+encodeURIComponent(cwd):'',noFolder:'Open a terminal tab first',
+const keyOqCtx=()=>{const cwd=keyFolder();return{files:cwd?pagePath('getOpenFolderItem',cwd):'',noFolder:'Open a terminal tab first',
   live:sideItems.filter(x=>x.session).map(x=>({id:x.session.id,name:tabTitle(x,ui),cwd:x.cwd,open:()=>void(x.outside?openOutside(x):activate(x.id))})),
   openFile:p=>void hooks.run('openPath',p),resume:f=>oqResume(f).then(()=>composerStatus('Resuming…'),err=>composerStatus(err.message||'Could not resume'))}};
 keyRun.openQuickly=()=>{if(typeof paletteOpen!=='function')return false;oqReset();
@@ -69,14 +69,14 @@ keyRun.findPrev=e=>keyTerm()?void find($('#search input').value,true):keyToChat(
 keyRun.clear=e=>{const t=keyTerm();if(!t)return keyToChat('clear',e);t.t.clear();sendInput(t,'\x0c')};
 const keyFont=v=>{ui.font=v;void saveUi(['font']);for(const t of tabs.values())if(t.t&&!t.view)try{t.t.options.fontSize=v||termFontSize()}catch{}for(const t of tabs.values())t.resize?.()};
 keyRun.textBigger=()=>keyFont(Math.min(32,(ui.font||termFontSize())+1));keyRun.textSmaller=()=>keyFont(Math.max(9,(ui.font||termFontSize())-1));keyRun.textReset=()=>keyFont(0);
-keyRun.clip=e=>{const t=keyTerm();if(!t)return keyToChat('clip',e);void api('/api/clipboard').then(r=>{if(r?.text)sendInput(t,String(r.text))}).catch(()=>{})};
+keyRun.clip=e=>{const t=keyTerm();if(!t)return keyToChat('clip',e);void pageApi('getClipboard').then(r=>{if(r?.text)sendInput(t,String(r.text))}).catch(()=>{})};
 /* ⌘⇧F: every terminal tab searched at once; a hit opens its tab with the find box on it. */
 keyRun.searchAll=()=>{if(typeof paletteOpen!=='function')return false;const q=prompt('Search every tab');if(!q)return;const out=[];
   for(const t of tabs.values()){if(!t.t)continue;const b=t.t.buffer.active;for(let y=0;y<b.length&&out.length<80;y++){const s=b.getLine(y)?.translateToString(true)||'';
     if(s.toLowerCase().includes(q.toLowerCase()))out.push({id:t.id+':'+y,title:s.trim().slice(0,120),section:titleOf(t.id)||'tab '+t.id,handler:()=>{activate(t.id);$('#search input').value=q;openSearch();find(q,false)}})}}
   void paletteOpen(out.length?out:[{id:'none',title:'No match for '+q,section:'',handler:()=>{}}])};
 /* Mac actions the old page's Settings owns: the same hub calls. */
-const keyMac=k=>api('/api/mac').then(m=>api('/api/mac',{method:'POST',body:{[k]:!m?.[k]}})).then(d=>composerStatus((k==='cover'?'Mac cover ':'Keep awake ')+(d?.[k]?'on':'off'))).catch(()=>{});
+const keyMac=k=>pageApi('getMac').then(m=>pageApi('postMac',[],'',{body:{[k]:!m?.[k]}})).then(d=>composerStatus((k==='cover'?'Mac cover ':'Keep awake ')+(d?.[k]?'on':'off'))).catch(()=>{});
 keyRun.cover=()=>{void keyMac('cover')};keyRun.awake=()=>{void keyMac('awake')};
 addEventListener('resize',keySplitPaint);
 `;

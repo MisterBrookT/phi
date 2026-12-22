@@ -6,7 +6,7 @@ import type { Transport } from "../transports/types.ts";
 import { recordProbes } from "./path-probe.ts"; import { countUse } from "../../core/usage.ts";
 import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteQuestion, RemoteSnapshot } from "./types/remote.ts";
 const ACTIONS: readonly RemoteAction["action"][] = ["reload", "new", "compact", "close", "delete", "model", "cycleModel", "thinking", "answer", "rewind"];
-import { matchSessionRoute } from "../api/session-routes.ts"; import { pageRoutes } from "./page-routes.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
+import { matchPageRoute, matchSessionRoute } from "../api/session-routes.ts"; import { pageRoutes } from "./page-routes.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
 import { pinProxy, sessionPorts } from "./pin-proxy.ts"; import { termProxy } from "./term-proxy.ts"; import { parentField } from "../../core/session-parent.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -343,7 +343,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     res.once("finish", quietly(() => logAccess({ method: req.method, path: req.url ?? "/", status: res.statusCode, ms: performance.now() - t0 }, options.accessLog)));
     try {
       const url = new URL(req.url ?? "/", "http://localhost");
-      const path = url.pathname; const route = (key: Parameters<typeof matchSessionRoute>[0]) => matchSessionRoute(key, req.method, path);
+      const path = url.pathname; const page = (key: Parameters<typeof matchPageRoute>[0]) => matchPageRoute(key, req.method, path); const route = (key: Parameters<typeof matchSessionRoute>[0]) => matchSessionRoute(key, req.method, path);
       // One auth check for every route (page, API, event stream, push): the token, or a transport that vouches for the request.
       const trusted = !!await trustedBy(transports, req);
       if (req.method === "GET" && /^\/(index\.html|v[12]\/?)?$/.test(path)) return send(res, 200, pageHtml(path, req.headers.cookie, trusted), "text/html");
@@ -355,15 +355,15 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       // The empty sandboxed frame an HTML preview's bundle is written into (same shell the relay Worker serves).
       if (req.method === "GET" && path === "/phi-frame") { res.writeHead(200, webFrameHeaders); return res.end(webFrameHtml); }
       // Path probe (brook 12-04): no token, only the Mac time; page origins of the enabled transports may read it.
-      if (path === "/api/ping" && (req.method === "GET" || req.method === "OPTIONS")) {
+      if (page("getPing") || page("optionsPing")) {
         res.writeHead(req.method === "GET" ? 200 : 204, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...probeCors(transports, req.headers.origin), "x-content-type-options": "nosniff" });
         return res.end(req.method === "GET" ? JSON.stringify({ t: Date.now() }) : undefined);
       }
       const bearer = req.headers.authorization?.replace(/^Bearer /, "");
       if (!trusted && !sameToken(bearer ?? url.searchParams.get("token"), token)) return send(res, 401, { error: "unauthorized" });
 
-      if (path === "/api/push" && req.method === "GET") return push ? send(res, 200, { publicKey: await push.publicKey(), phones: await push.count() }) : send(res, 404, { error: "notifications are off" });
-      if (path === "/api/push" && req.method === "POST") {
+      if (page("getPush")) return push ? send(res, 200, { publicKey: await push.publicKey(), phones: await push.count() }) : send(res, 404, { error: "notifications are off" });
+      if (page("postPush")) {
         if (!push) return send(res, 404, { error: "notifications are off" });
         const input = await body(req);
         if (typeof input?.presence === "string" && typeof input.endpoint === "string" && input.endpoint.length < 1000) {
@@ -377,7 +377,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (input.test) await push.notify({ title: "phi", body: "Notifications are on", tag: "phi-test" });
         return send(res, 200, { ok: true });
       }
-      if (req.method === "GET" && path === "/api/events") {
+      if (page("getEvents")) {
         res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
         res.write(`event: sessions\ndata: ${JSON.stringify(summary())}\n\n`);
         for (const [event, data] of extras()) res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
@@ -386,19 +386,19 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         return;
       }
       if (route("list")) return send(res, 200, summary()); // An image pasted into a terminal tab (the new page): saved like the chat page's large files; the page pastes its path.
-      if (req.method === "POST" && path === "/api/term/upload") { const { status, ...result } = saveUploadChunk(await body(req), options.uploadsDir ?? remoteUploadsDir); return send(res, status, result); }
+      if (page("postTermUpload")) { const { status, ...result } = saveUploadChunk(await body(req), options.uploadsDir ?? remoteUploadsDir); return send(res, status, result); }
       if (path.startsWith("/api/term/")) return await term.route(req, res, path);
-      if (req.method === "GET" && path === "/api/extras") return send(res, 200, extras()); if (req.method === "GET" && path === "/api/theme") return send(res, 200, url.searchParams.has("ui") ? uiAppearance() : autoThemes());
+      if (page("getExtras")) return send(res, 200, extras()); if (page("getTheme")) return send(res, 200, url.searchParams.has("ui") ? uiAppearance() : autoThemes());
       for (const p of hubPlugins) {
         const r = await p.route?.(req.method ?? "GET", path, () => body(req));
         if (r) return send(res, r.status, r.body);
       }
-      if (req.method === "GET" && path === "/api/folders") {
+      if (page("getFolders")) {
         const browse = await listFolders(url.searchParams.get("path") ?? "", options.home);
         if (!browse) return send(res, 404, { error: "folder unavailable" });
         return send(res, 200, { ...browse, recent: url.searchParams.get("path") ? undefined : await recentFolders(options.sessionsDir) });
       }
-      if (req.method === "POST" && path === "/api/launch") {
+      if (page("postLaunch")) {
         if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
         const b = await body(req), dir = await launchableFolder(b?.path, options.home, options.sessionsDir);
         if (!dir) return send(res, 400, { error: "choose a folder in your home directory" });
@@ -409,7 +409,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         return send(res, 202, { started: true, path: dir });
       }
       // brook 11-15: the learn session (hub/learn-session.ts) opens idle in ~, learn skill on; a live one is just shown.
-      if (req.method === "POST" && path === "/api/learn") {
+      if (page("postLearn")) {
         // One learn session only (11-15: five fast taps before it joined made five tabs): a start in flight counts as live.
         if (sessions.has(LEARN_ID) || Date.now() - learnStartedAt < 60_000) return send(res, 200, { started: false, id: LEARN_ID });
         learnStartedAt = Date.now();
@@ -419,10 +419,10 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         return send(res, 202, { started: true, id: LEARN_ID });
       }
       // Reopen a saved session, like `pi -r` on the Mac. Live sessions are already in the list.
-      if (req.method === "GET" && path === "/api/past") return send(res, 200, await pastSessions(options.sessionsDir, new Set(sessions.keys())));
+      if (page("getPast")) return send(res, 200, await pastSessions(options.sessionsDir, new Set(sessions.keys())));
       // brook 12-18 (tmux-owner): also by session id, so the lead can move a live session into the hub's tmux server: same
       // file and id; its name and parent (PI_SESSION_ID) are kept when given. Body: { path } or { id, name?, parent? }.
-      if (req.method === "POST" && path === "/api/resume") {
+      if (page("postResume")) {
         if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
         const b = await body(req);
         const target = await resumableSession(typeof b?.id === "string" && /^[\w-]{1,100}$/.test(b.id) ? await sessionFileById(b.id, options.sessionsDir) : b?.path, options.sessionsDir);
@@ -432,21 +432,21 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         return send(res, 202, { started: true, path: target.cwd });
       }
       // Callers outside the hub (a pi in Otty, a Settings tab) never start Phi's tmux server: they ask here, then run `tmux -N`.
-      if (req.method === "POST" && path === "/api/tmux") {
+      if (page("postTmux")) {
         if (!options.ensureTmux) return send(res, 404, { error: "tmux is unavailable" });
         const socket = (await body(req))?.socket ?? "phi";
         if (typeof socket !== "string" || !/^[\w-]{1,64}$/.test(socket)) return send(res, 400, { error: "bad socket" });
         try { await options.ensureTmux(socket); } catch (error) { return send(res, 500, { error: `Could not start tmux: ${error instanceof Error ? error.message : String(error)}` }); }
         return send(res, 200, { socket });
       }
-      if (req.method === "GET" && path === "/api/clipboard") {
+      if (page("getClipboard")) {
         // What an agent copied on the Mac (pbcopy), so brook can take it on the phone. Text only, capped.
         try { const text = await (options.readClipboard ?? (async () => execFileSync("pbpaste", { encoding: "utf8", timeout: 3000, maxBuffer: 1 << 20 })))(); return send(res, 200, { text: String(text).slice(0, 200_000) }); }
         catch { return send(res, 500, { error: "Could not read the Mac clipboard" }); }
       }
-      if (req.method === "GET" && path === "/api/links") return send(res, 200, await readRemoteLinks(options.linksPath));
-      if (req.method === "GET" && path === "/api/memory") return send(res, 200, await listMemory(options.memoryRoot));
-      if (req.method === "GET" && path === "/api/memory/file") {
+      if (page("getLinks")) return send(res, 200, await readRemoteLinks(options.linksPath));
+      if (page("getMemory")) return send(res, 200, await listMemory(options.memoryRoot));
+      if (page("getMemoryFile")) {
         const file = await readMemory(url.searchParams.get("path"), options.memoryRoot);
         return file ? send(res, 200, { path: file.path, html: renderRemoteMarkdown(file.text) }) : send(res, 404, { error: "file unavailable" });
       }
@@ -478,12 +478,12 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         return send(res, status, result);
       }
       // Phone only: a Mac-local dev link (localhost/LAN) becomes a transport's https URL for that port (Tailscale Serve, tailnet-only).
-      if (req.method === "GET" && path === "/api/web-map") { const web = await (options.devPages ?? (() => transports.find(t => t.devPages)?.devPages?.() ?? Promise.resolve(undefined)))(); const previews = options.webPreviews ? options.webPreviews() : readPreviews(); return send(res, 200, { ...(web ?? { ports: [] }), local: web?.local?.length ? web.local : localHosts(), previews }); }
+      if (page("getWebMap")) { const web = await (options.devPages ?? (() => transports.find(t => t.devPages)?.devPages?.() ?? Promise.resolve(undefined)))(); const previews = options.webPreviews ? options.webPreviews() : readPreviews(); return send(res, 200, { ...(web ?? { ports: [] }), local: web?.local?.length ? web.local : localHosts(), previews }); }
       // /rc status: each enabled transport's state, the primary first.
-      if (req.method === "GET" && path === "/api/transports") return send(res, 200, await Promise.all(transports.map(async t => ({ name: t.name, label: t.label, ...await t.status().catch(e => ({ state: "down", detail: String(e?.message ?? e) })) }))));
-      if (req.method === "GET" && path === "/api/ping/config") return send(res, 200, { paths: await probePaths(transports) });
-      if (req.method === "POST" && path === "/api/usage") return send(res, 200, { ok: countUse((await body(req))?.name, Date.now(), options.phiHome) }); if (req.method === "POST" && path === "/api/ping/log") return send(res, 200, { ok: true, n: recordProbes(await body(req), options.phiHome) });
-      if (req.method === "POST" && path === "/api/pin-proxy") { const r = await pinProxy(await body(req), { autoPorts: () => new Set([...sessionPorts([...sessions.values()].flatMap(x => x.messages), Date.now(), [Number((server.address() as AddressInfo | null)?.port)]), ...links.ports()]), blocked: [Number((server.address() as AddressInfo | null)?.port)] }); return send(res, r.status, r.body); }
+      if (page("getTransports")) return send(res, 200, await Promise.all(transports.map(async t => ({ name: t.name, label: t.label, ...await t.status().catch(e => ({ state: "down", detail: String(e?.message ?? e) })) }))));
+      if (page("getPingConfig")) return send(res, 200, { paths: await probePaths(transports) });
+      if (page("postUsage")) return send(res, 200, { ok: countUse((await body(req))?.name, Date.now(), options.phiHome) }); if (page("postPingLog")) return send(res, 200, { ok: true, n: recordProbes(await body(req), options.phiHome) });
+      if (page("postPinProxy")) { const r = await pinProxy(await body(req), { autoPorts: () => new Set([...sessionPorts([...sessions.values()].flatMap(x => x.messages), Date.now(), [Number((server.address() as AddressInfo | null)?.port)]), ...links.ports()]), blocked: [Number((server.address() as AddressInfo | null)?.port)] }); return send(res, r.status, r.body); }
       { const r = await links.route(req.method ?? "", path, url.searchParams, { hubPort: Number((server.address() as AddressInfo | null)?.port), home: options.home, memoryRoot: options.memoryRoot }); if (r) return send(res, r.status, r.body); } // page-routes.ts
       // Mac files and links on the phone: the folder list, album thumbnails, and every preview through preview/core.ts.
       const fileKey = (["files", "thumb", "preview"] as const).find(k => route(k)); const fileMatch = fileKey && route(fileKey);

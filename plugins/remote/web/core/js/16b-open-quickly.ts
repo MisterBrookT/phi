@@ -14,13 +14,13 @@ let oqData={},oqTextTimer=0,oqTextSeq=0,oqTextHits=null;
 function oqReset(){oqData={};oqTextHits=null;clearTimeout(oqTextTimer)}
 function oqLoad(key,get,again){if(oqData[key]===undefined){oqData[key]=null;get().then(v=>{oqData[key]=v},err=>{oqData[key]={error:err.message||'Could not load'}}).finally(()=>again?.())}return oqData[key]}
 /* A saved session resumes in its own folder; the page's session list shows it once it starts. */
-function oqResume(file){return api('/api/resume',{method:'POST',body:JSON.stringify({path:file})})}
+function oqResume(file){return pageApi('postResume',[],'',{body:JSON.stringify({path:file})})}
 function oqQuery(scope,q,ctx,again){
   if(scope==='files'||scope==='folders'){if(!ctx.files)return{items:[],note:ctx.noFolder||'Open a session first'};
     const t=oqLoad('tree:'+ctx.files,()=>api(ctx.files),again);if(!t||t.error)return{items:[],note:t?.error||'Loading…'};
     const dir=scope==='folders',list=t.entries.filter(e=>e.dir===dir),hits=q?oqRank(list,e=>Math.max(fuzzy(q,e.name)*2,fuzzy(q,e.rel))):list;
     return{items:hits.slice(0,50).map(e=>({id:scope+':'+e.path,icon:dir?'folder':'file',title:e.name,sub:oqDir(e.rel)||oqShort(t.root),run:()=>ctx.openFile(e.path,e.kind)})),note:dir?'No folder matches':'No file matches'}}
-  if(scope==='conversations'){const past=oqLoad('past',()=>api('/api/past'),again);
+  if(scope==='conversations'){const past=oqLoad('past',()=>pageApi('getPast'),again);
     const live=ctx.live.map(s=>({id:'live:'+s.id,icon:'app-window',title:s.name,sub:oqShort(s.cwd),words:[s.name,oqBase(s.cwd)],run:s.open}));
     const saved=(Array.isArray(past)?past:[]).map(p=>({id:'past:'+p.path,icon:'history',title:p.name||p.firstMessage||p.id,sub:oqShort(p.cwd),words:[p.name||'',p.firstMessage||'',oqBase(p.cwd)],run:()=>ctx.resume(p.path)}));
     const all=[...live,...saved];
@@ -28,7 +28,7 @@ function oqQuery(scope,q,ctx,again){
   /* Text: what was said, from history.db (POST so the words stay out of the access log), 200 ms after the last key. */
   clearTimeout(oqTextTimer);if([...q].length<3)return{items:[],note:'Type 3 or more letters to search what was said'};
   if(oqTextHits?.q===q)return oqTextHits.r;
-  const seq=++oqTextSeq;oqTextTimer=setTimeout(()=>{api('/api/open/text',{method:'POST',body:JSON.stringify({q})}).then(r=>{if(seq!==oqTextSeq)return;
+  const seq=++oqTextSeq;oqTextTimer=setTimeout(()=>{pageApi('postOpenText',[],'',{body:JSON.stringify({q})}).then(r=>{if(seq!==oqTextSeq)return;
       oqTextHits={q,r:{items:r.hits.map(h=>{const live=ctx.live.find(s=>s.id===h.session);return{id:'text:'+h.file,icon:'search',title:live?.name||h.name||'Untitled',sub:h.snippet,run:live?live.open:()=>ctx.resume(h.file)}}),note:'No conversation mentions “'+q+'”'}};again?.()},
     err=>{if(seq!==oqTextSeq)return;oqTextHits={q,r:{items:[],note:err.message||'Search failed'}};again?.()})},200);
   return{items:[],note:'Searching conversations for “'+q+'”…'}}

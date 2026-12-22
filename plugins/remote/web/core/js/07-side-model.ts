@@ -79,7 +79,7 @@ function sideGroupDrop(box,redraw){let from='';
   box.addEventListener('dragover',e=>{const h=from&&e.target.closest?.('[data-group]');box.querySelectorAll('.drop-in').forEach(x=>x!==h&&x.classList.remove('drop-in'));if(!h||h.dataset.group===from)return;e.preventDefault();h.classList.add('drop-in')});
   box.addEventListener('drop',e=>{const h=from&&e.target.closest?.('[data-group]');if(!h)return;e.preventDefault();e.stopImmediatePropagation();const session=from;from='';h.classList.remove('drop-in');
     if(h.dataset.group!==session)void sideSetParent(session,h.dataset.group).then(redraw)})}
-async function sideSetParent(session,parent){try{sideBoard=await api('/api/groups/parent',{method:'POST',body:JSON.stringify({session,parent,caller:'web'})})}catch(e){(typeof composerStatus==='function'?composerStatus:console.warn)(String(e?.message||e))}}
+async function sideSetParent(session,parent){try{sideBoard=await pageApi('postGroupsParent',[],'',{body:JSON.stringify({session,parent,caller:'web'})})}catch(e){(typeof composerStatus==='function'?composerStatus:console.warn)(String(e?.message||e))}}
 /* brook 12-18 (Otty's Spaces): named sets of sessions from the board (sideBoard.spaces, hub groups.ts). A strip on top
    switches the list to one space (localStorage phiSpace, '' = all); + makes a space with the open session in it; a
    double-click renames one; a session's ⋯ menu moves it. An empty space says how to bring a session in. One copy for both pages
@@ -90,11 +90,11 @@ function spaceStripHtml(){const sp=sideSpaces();if(!sp.length&&!sideSpace)return
   const tab=(n,l)=>'<button type="button" role="tab" class="space'+(n===sideSpace?' on':'')+'" aria-selected="'+(n===sideSpace)+'" data-space="'+esc(n)+'">'+esc(l)+'</button>';
   return '<div class="spaces" role="tablist" aria-label="Spaces">'+tab('','All')+sp.map(s=>tab(s.name,s.name)).join('')+'<button type="button" class="space-add" data-space-add aria-label="New space" title="New space with this session">+</button></div>'}
 function inSpace(s){if(!sideSpace)return true;return sideSpaces().find(x=>x.name===sideSpace)?.members.includes(s.id)}
-async function sideMoveSpace(session,space){try{sideBoard=await api('/api/groups/space',{method:'POST',body:JSON.stringify({session,space})});sideSpaceRedraw()}catch(e){composerStatus(String(e?.message||e))}}
+async function sideMoveSpace(session,space){try{sideBoard=await pageApi('postGroupsSpace',[],'',{body:JSON.stringify({session,space})});sideSpaceRedraw()}catch(e){composerStatus(String(e?.message||e))}}
 function pickSpace(n){sideSpace=n;try{localStorage.phiSpace=n}catch{}sideSpaceRedraw()}
 /* The strip's clicks on a page's list box: a space picks it, + makes one with the page's open session in it, a double-click renames. */
 function sideSpaceEvents(box,current){box.addEventListener('click',e=>{const t=e.target.closest('[data-space]');if(t){e.stopImmediatePropagation();return pickSpace(t.dataset.space)}
   if(e.target.closest('[data-space-add]')){e.stopImmediatePropagation();const n=(prompt('New space name')||'').trim(),id=current();if(n&&id){sideSpace=n;try{localStorage.phiSpace=n}catch{}void sideMoveSpace(id,n)}}},true);
   box.addEventListener('dblclick',async e=>{const t=e.target.closest('[data-space]');if(!t||!t.dataset.space)return;const to=(prompt('Rename space',t.dataset.space)||'').trim();if(!to||to===t.dataset.space)return;
-    try{sideBoard=await api('/api/groups/space',{method:'POST',body:JSON.stringify({from:t.dataset.space,to})});pickSpace(to)}catch(err){composerStatus(String(err?.message||err))}})}
+    try{sideBoard=await pageApi('postGroupsSpace',[],'',{body:JSON.stringify({from:t.dataset.space,to})});pickSpace(to)}catch(err){composerStatus(String(err?.message||err))}})}
 `;

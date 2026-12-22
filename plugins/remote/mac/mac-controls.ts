@@ -1,3 +1,4 @@
+import { matchPageRoute } from "../api/session-routes.ts";
 // Mac controls brook sets from the phone (Settings or a shortcut); only autoAwake acts on its own (it follows the sessions):
 // - cover: the privacy cover over the Mac's displays (privacy-cover.swift reads phi.db kv "mac-controls"; real Mac input turns it off).
 // brook 11-20: code-written, so it lives in ~/.phi/phi.db kv "mac-controls" (was mac-controls.json). `home` = the Phi home.
@@ -49,7 +50,7 @@ export const macControlsHub = (opts: { file?: string; caffeinate?: Caffeinate; f
 	const follow = singleInterval(`mac-controls:${file}`, () => apply(readControls(file)), opts.followMs ?? 2000);
 	return {
 		route(method, path, body) {
-			if (path !== "/api/mac") return undefined;
+			if (!matchPageRoute("getMac", method, path) && !matchPageRoute("postMac", method, path)) return undefined;
 			if (method === "GET") return { status: 200, body: apply(readControls(file)) };
 			if (method !== "POST") return undefined;
 			return (async () => {

@@ -10,7 +10,7 @@ const webInvoke=(cmd,args)=>window.__TAURI_INTERNALS__.invoke(cmd,args).catch(e=
 const webHost=u=>{try{return new URL(u).host.replace(/^www\./,'')}catch{return u}};
 /* The pin proxy needs the service worker in control of this page; it asks the page, the page asks the Mac. */
 navigator.serviceWorker?.addEventListener('message',e=>{const q=e.data?.phiPin;if(!q||!e.ports[0])return;
-  api('/api/pin-proxy',{method:'POST',body:q}).then(r=>e.ports[0].postMessage(r),err=>e.ports[0].postMessage({status:err.status||502,error:err.message||'Mac did not answer'}))});
+  pageApi('postPinProxy',[],'',{body:q}).then(r=>e.ports[0].postMessage(r),err=>e.ports[0].postMessage({status:err.status||502,error:err.message||'Mac did not answer'}))});
 async function pinReady(){const sw=navigator.serviceWorker;if(!sw)return false;if(sw.controller)return true;sw.register('/sw.js').catch(()=>null);
   await Promise.race([new Promise(r=>sw.addEventListener('controllerchange',r,{once:true})),new Promise(r=>setTimeout(r,10000))]);return !!sw.controller}
 async function openWeb(url,title){let u;try{u=new URL(url)}catch{return false}if(!/^https?:$/.test(u.protocol))return false;
@@ -18,7 +18,7 @@ async function openWeb(url,title){let u;try{u=new URL(url)}catch{return false}if
 window.__openWeb=openWeb;
 hooks.on('termLink',uri=>{void openWeb(uri);return true});
 /* Browser: frame, pin frame, or the reader. */
-async function webShow(box,info){const url=info.url;let r={ok:true};try{r=await api('/api/web-open?url='+encodeURIComponent(url))}catch{}
+async function webShow(box,info){const url=info.url;let r={ok:true};try{r=await api(pagePath('getWebOpen')+'?url='+encodeURIComponent(url))}catch{}
   const frame=src=>{const f=document.createElement('iframe');f.className='web-frame';f.title=info.title||url;f.src=src;box.append(f);return f};
   if(r.pin){const u=new URL(url);if(!await pinReady()){box.append(Object.assign(document.createElement('p'),{className:'pv-note',textContent:'The page is still starting up; open the link again in a moment.'}));return}
     return void frame('/pin/'+r.pin+u.pathname+u.search+u.hash)}

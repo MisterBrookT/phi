@@ -9,7 +9,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { sessionRoutes } from "../../../../plugins/remote/api/session-routes.ts";
+import { sessionRoutes, pageRoutes } from "../../../../plugins/remote/api/session-routes.ts";
 import { relayAllowed } from "../../../../plugins/remote/transports/cloudflare/relay-agent.ts";
 import { registerHubPlugin } from "../../../../plugins/core/hub-plugin.ts";
 
@@ -21,6 +21,7 @@ const ROUTERS = {
 	"plugins/remote/mac/mac-controls.ts": "macControlsRelayAllowed",
 	"plugins/remote/hub/inspector-routes.ts": "inspectorRelayAllowed",
 	"plugins/remote/hub/groups.ts": "groupsRelayAllowed",
+	"plugins/remote/hub/open-quickly.ts": "openQuicklyRelayAllowed",
 	"plugins/foryou/hub.ts": "forYouRelayAllowed",
 	"plugins/account/hub.ts": "relay",
 };
@@ -41,7 +42,7 @@ const sample = { "[^/]+": "s1", "[a-f0-9]{64}": "a".repeat(64) };
 /** Concrete paths for a route regex source: groups expanded (alternatives, optional), wildcards filled in. */
 function expand(src) {
 	let s = src.replace(/^\^/, "").replace(/\$$/, "").replace(/\\\//g, "/");
-	s = s.replace(/\[A-Za-z0-9_-\]\{\d+,\d+\}/g, "x1").replace(/\[a-f0-9\]\{64\}/g, sample["[a-f0-9]{64}"]).replace(/\[\^\/\]\+/g, "s1");
+	s = s.replace(/\[A-Za-z0-9_-\]\{\d+,\d+\}/g, "x1").replace(/\[a-f0-9\]\{64\}/g, sample["[a-f0-9]{64}"]).replace(/\[\^\/\]\+/g, "s1").replace("[a-zA-Z0-9_-]+", "s1");
 	const m = s.match(/\(([^()]*)\)(\?)?/);
 	if (!m) return [s];
 	const alts = m[1].split("|").concat(m[2] ? [""] : []);
@@ -50,6 +51,7 @@ function expand(src) {
 function hubRoutes() {
 	const file = "plugins/remote/api/session-routes.ts";
 	const out = Object.values(sessionRoutes).map(([method, path]) => ({ file, method, path: "/api/sessions" + path.replace(/:hash/g, "a".repeat(64)).replace(/:(?:id|item)/g, "s1") }));
+	for (const [method, path] of Object.values(pageRoutes)) if (method !== "OPTIONS") out.push({ file, method, path: path.replace(/:(?:id|item)/g, "s1") });
 	for (const file of present) {
 		const src = readFileSync(new URL(file, root), "utf8");
 		for (const [, p] of src.matchAll(/"(\/api\/[^"?]*[^/"])"/g)) out.push({ file, path: p });

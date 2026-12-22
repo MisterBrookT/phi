@@ -22,7 +22,7 @@ function switcherScopeSet(id){switcherScope=id;const sc=SWITCH_SCOPES.find(x=>x[
 function switcherScopeStep(d){const i=SWITCH_SCOPES.findIndex(x=>x[0]===switcherScope);switcherScopeSet(SWITCH_SCOPES[(i+d+SWITCH_SCOPES.length)%SWITCH_SCOPES.length][0])}
 function switcherResume(file){pendingNew={at:Date.now()+30000,known:new Set(sessions.map(s=>s.id))};oqResume(file).then(()=>composerStatus(''),err=>{pendingNew=null;composerStatus(err.message||'Could not resume')})}
 hooks.on('switcherRender',q=>{if(switcherScope==='sessions')return false;
-  const ctx={files:current?'/api/open/files/'+encodeURIComponent(current.id):'',live:orderedSessions(sessions).map(s=>({id:s.id,name:s.name,cwd:s.cwd,open:()=>void open(s.id)})),
+  const ctx={files:current?pagePath('getOpenFilesId',current.id):'',live:orderedSessions(sessions).map(s=>({id:s.id,name:s.name,cwd:s.cwd,open:()=>void open(s.id)})),
     openFile:(p,kind)=>void openFile(p,kind),resume:switcherResume};
   const r=oqQuery(switcherScope,q,ctx,()=>{if(!$('switcher').hidden)renderSwitcher()});
   switcherItems=r.items.map(x=>({kind:'item',...x}));switcherNote=r.note;switcherIndex=0;paintSwitcher();return true});

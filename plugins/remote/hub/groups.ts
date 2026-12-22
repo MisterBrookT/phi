@@ -1,3 +1,4 @@
+import { matchPageRoute } from "../api/session-routes.ts";
 // brook 12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar", step 5): the board's data, the one source
 // of truth the sidebar and the inspector's Board tab show. GET /api/groups answers it, the `groups` event sends it again
 // whenever it changes, POST /api/groups/parent {session, parent} sets a session's parent (phi.db kv "session-parents",
@@ -305,14 +306,14 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 		close: () => clearInterval(timer),
 		route(method, path, body) {
 			// Relink first: a session that just came back under a new id (a /reload) keeps its children in this answer too.
-			if (path === "/api/groups" && method === "GET") { relink(); return { status: 200, body: board() }; }
-			if (path === "/api/groups/space" && method === "POST") return (async () => {
+			if (matchPageRoute("getGroups", method, path)) { relink(); return { status: 200, body: board() }; }
+			if (matchPageRoute("postGroupsSpace", method, path)) return (async () => {
 				const r = setSpace(spaces(), (await body()) ?? {});
 				if (typeof r === "string") return { status: 400, body: { error: r } };
 				kvSet("session-spaces", r, o.phiHome);
 				return { status: 200, body: check() };
 			})();
-			if (path !== "/api/groups/parent" || method !== "POST") return undefined;
+			if (!matchPageRoute("postGroupsParent", method, path)) return undefined;
 			return setParent(body);
 		},
 	};

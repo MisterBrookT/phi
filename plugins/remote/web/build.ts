@@ -1,4 +1,4 @@
-import { sessionRouteScript } from "../api/session-routes.ts";
+import { sessionRouteScript, pageRouteScript } from "../api/session-routes.ts";
 // The phone page html: core shell + feature pieces (features.json).
 import { body, foot, head } from "./core/shell.ts";
 import * as v2 from "./term/shell.ts";
@@ -35,7 +35,7 @@ export const allJs = withPlugins(jsPieces, v1Pieces(installedWeb.flatMap(w => w.
 export const buildPage = (sw: Switches = features) => {
 	const join = (list: [string, string, string][]) => list.filter(([f]) => on(f, sw)).map(p => p[2]).join("");
 	const stubs = Object.keys(offStubs).filter(f => !on(f, sw)).map(f => offStubs[f]).join("");
-	return head + join(allCss) + body + sessionRouteScript + "\n" + stubs + join(allJs) + foot;
+	return head + join(allCss) + body + pageRouteScript + "\n" + sessionRouteScript + "\n" + stubs + join(allJs) + foot;
 };
 export const remoteAppHtml = buildPage();
 // The new page (brook 12-12, docs/page-plugins.md): the frame and its tab kinds, served at /v2/ and at / when the device's
@@ -43,7 +43,7 @@ export const remoteAppHtml = buildPage();
 const v2Css = withPlugins(v2CssPieces, installedWeb.flatMap(w => w.css).filter(p => v2CssPieces.some(b => b[1] === p.after)));
 const v2Js = withPlugins(v2JsPieces, installedWeb.flatMap(w => w.js).filter(p => v2JsPieces.some(b => b[1] === p.after)));
 const join = (list: Piece[], sw: Switches) => list.filter(([f]) => on(f, sw)).map(p => p[2]).join("");
-export const remoteV2Html = v2.head.replace('<html lang="en">', '<html lang="en" data-page="v2">') + join(v2Css, features) + v2.body + sessionRouteScript + "\n" + join(v2Js, features) + v2.foot;
+export const remoteV2Html = v2.head.replace('<html lang="en">', '<html lang="en" data-page="v2">') + join(v2Css, features) + v2.body + pageRouteScript + "\n" + sessionRouteScript + "\n" + join(v2Js, features) + v2.foot;
 /** Which page a request for / gets: the device's cookie phiPage (v1|v2) wins, else the config default. */
 export function pageFor(cookie: string | undefined, v2Default: boolean): "v1" | "v2" {
 	const c = /(?:^|;\s*)phiPage=(v1|v2)\b/.exec(cookie ?? "")?.[1];
