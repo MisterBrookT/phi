@@ -2,7 +2,8 @@
 import { randomBytes } from "node:crypto";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { dirname, join } from "node:path";
+import { lstatSync, realpathSync, statSync } from "node:fs";
+import { basename, dirname, isAbsolute, join } from "node:path";
 
 export const remoteHost = "127.0.0.1";
 export const remoteDefaultPort = 8787;
@@ -33,4 +34,15 @@ export async function readRemoteToken(path = remoteTokenPath): Promise<string> {
   return token;
 }
 
-export const remoteMemoryRoot = () => process.env.PHI_REMOTE_MEMORY_ROOT || join(homedir(), "workspace/hub");
+export function remoteMemoryRoot({ home = homedir(), env = process.env } = {}): string | undefined {
+  if (env.PHI_REMOTE_MEMORY_ROOT) return isAbsolute(env.PHI_REMOTE_MEMORY_ROOT) ? env.PHI_REMOTE_MEMORY_ROOT : undefined;
+  const agent = env.PI_CODING_AGENT_DIR || join(home, ".pi/agent");
+  if (!isAbsolute(agent)) return undefined;
+  const link = join(agent, "AGENTS.md");
+  try {
+    if (!lstatSync(link).isSymbolicLink()) return undefined;
+    const target = realpathSync(link), root = dirname(target);
+    if (basename(target) === "AGENTS.md" && statSync(target).isFile() && lstatSync(join(root, "skills")).isDirectory()) return root;
+  } catch { /* A broken or incomplete install must not expose an unrelated cwd. */ }
+  return undefined;
+}
