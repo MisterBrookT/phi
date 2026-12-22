@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <!-- Source copy of ~/Library/LaunchAgents/dev.brook.phi-release.plist (brook 11-25: "whenever code changes, phi updates").
-     Every 15 s: release.mjs --follow asks for origin main (ls-remote), fetches it when it moved and, if it is not live, runs the whole-chain check and flips
-     ~/.phi/live; a red commit is checked once. Install: npm run release:install. -->
+     Every 15 s: the managed detached checkout runs release.mjs to fetch and check the next release.
+     Stage a replacement with npm run release:install; staging does not change the loaded job. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>
@@ -21,7 +21,9 @@
 	<array>
 		<string>/bin/sh</string>
 		<string>-c</string>
-		<string>for f in "$HOME/.mlschedule/net-init.sh" "$HOME/.mlkit/net-init.sh"; do [ -f "$f" ] &amp;&amp; . "$f" &amp;&amp; break; done; exec /opt/homebrew/bin/node __REPO__/scripts/release.mjs --follow</string>
+		<string>for f in "$HOME/.mlschedule/net-init.sh" "$HOME/.mlkit/net-init.sh"; do [ -f "$f" ] &amp;&amp; . "$f" &amp;&amp; break; done; exec /opt/homebrew/bin/node "$1" --follow</string>
+		<string>phi-release</string>
+		<string>__REPO__/scripts/release.mjs</string>
 	</array>
 	<key>StartInterval</key>
 	<integer>15</integer>

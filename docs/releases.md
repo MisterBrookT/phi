@@ -11,8 +11,11 @@ The Mac never runs the code you edit. It runs a checked copy.
 
 ## One release
 
-Every 15 s, launchd (`dev.brook.phi-release`) runs `scripts/release.mjs --follow` from the checkout, which only fetches and then re-execs origin/main's own `release.mjs` from `~/.phi/release-runner/<sha>` (a `git archive`, one kept), so a stale or dirty checkout never decides what a release does (12-12: a checkout 2 commits behind skipped the upgrade check and watchdog). The plist needs no change. The nightly already runs from `~/.phi/live`, a release of main. It asks GitHub for main's sha
-(`git ls-remote`, cheap) and fetches and builds only when it moved:
+Every 15 s, launchd (`dev.brook.phi-release`) runs `scripts/release.mjs --follow`. The managed job starts from a clean, detached clone under `~/.phi/release-bootstrap/` with its own Git history and lockfile-installed dependencies. It asks origin for main's SHA, fetches that commit if missing without updating tracking refs, then runs its committed release code from `~/.phi/release-runner/<sha>`. The developer checkout is not used. The nightly still runs from `~/.phi/live`.
+
+`npm run release:install` stages a fresh managed clone and prints the path to its validated plist. It does not touch the installed plist or the running service. Keep the prior plist and checkout for rollback. Cutover requires a confirmed drain: stop new interval starts without interrupting an active run, wait for the old service to become idle, then unload the old job before loading the staged plist under the same label. Restore the old plist and enabled state if loading fails. `launchctl disable` is documented to prevent loading a disabled job, not to drain an already-loaded timer; do not assume an idle `launchctl print` alone makes replacement safe. After an approved cutover, check `launchctl print` for the managed path and confirm a successful scheduled poll. This is separate from rolling back `~/.phi/live`.
+
+The follower builds and checks only when needed:
 
 ```mermaid
 sequenceDiagram

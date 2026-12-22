@@ -42,7 +42,7 @@
     "sim": "scripts/sim",
     "test:perf": "node --test --test-reporter=spec tests/remote/hub/flow-perf.test.mjs",
     "nightly:install": "sed -e \"s#__HOME__#$HOME#g\" -e \"s#__REPO__#$PWD#g\" scripts/dev.brook.phi-nightly.plist > ~/Library/LaunchAgents/dev.brook.phi-nightly.plist && (launchctl bootout gui/$(id -u)/dev.brook.phi-nightly 2>/dev/null; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.brook.phi-nightly.plist)",
-    "release:install": "sed -e \"s#__HOME__#$HOME#g\" -e \"s#__REPO__#$PWD#g\" scripts/dev.brook.phi-release.plist > ~/Library/LaunchAgents/dev.brook.phi-release.plist && (launchctl bootout gui/$(id -u)/dev.brook.phi-release 2>/dev/null; launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.brook.phi-release.plist)"
+    "release:install": "node scripts/release-install.mjs"
   },
   "dependencies": {
     "@fontsource/jetbrains-mono": "^5.3.1",
