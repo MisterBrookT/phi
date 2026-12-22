@@ -23,7 +23,9 @@ test("the launchd plist sources are templates: install writes this Mac's $HOME a
 		assert.match(p, /__HOME__/, f);
 	}
 	const pkg = JSON.parse(execSync("cat package.json", { cwd: root, encoding: "utf8" })).scripts;
-	for (const k of ["nightly:install", "release:install"]) assert.match(pkg[k], /sed .*__HOME__.*\$HOME.*__REPO__/, k);
+	assert.match(pkg["nightly:install"], /sed .*__HOME__.*\$HOME.*__REPO__/);
+	// The release install flow tests the staged template using a temporary home and managed checkout.
+	assert.equal(pkg["release:install"], "node scripts/release-install.mjs");
 });
 
 test("the base holds no Kaji copy and no personal 4u prompt, WeChat groups or seed lines", () => {
