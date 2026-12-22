@@ -92,8 +92,10 @@ export function yieldToHub(pid = process.pid) {
 }
 // brook 2026-12-06: no fixed Mac cap. `jobs <key>` (hub bin/jobs, rows in phi.db worker_memory) answers on macOS; elsewhere,
 // or when the helper is missing, cores - 1 (the memory gate in runFiles still holds files back when memory runs short).
-export const JOBS_BIN = [join(homedir(), ".local/bin/jobs"), join(homedir(), "workspace/hub/bin/jobs")];
-const jobsBin = () => JOBS_BIN.find(p => existsSync(p));
+export function jobsBin(home = homedir()) {
+  const installed = join(home, ".local/bin/jobs");
+  return existsSync(installed) ? installed : undefined;
+}
 export const MAC_FLOOR = 4;
 export function jobsFor(key, { platform = process.platform, bin = jobsBin(), cores = availableParallelism() } = {}) {
   const fallback = Math.max(2, cores - 1);
