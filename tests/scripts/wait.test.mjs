@@ -4,7 +4,34 @@
 // release is live, and ends at once with the reason when a PR closes, its check fails, or the release is refused.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { liveVerdict, liveWant, prState, prVerdict, wantedId } from "../../scripts/wait.mjs";
+import { checkLive, liveVerdict, liveWant, prState, prVerdict, wantedId } from "../../scripts/wait.mjs";
+
+// A merged base PR is not live just because yesterday's pinned pair is still both latest and live.
+test("live PR waits use immutable merge SHAs, not moving heads, and require stability", () => {
+	const oid = "a".repeat(40), url = "https://github.com/o/r/pull/1";
+	const merged = prState(1, "o/r", () => JSON.stringify({ state: "MERGED", url, mergeCommit: { oid } }));
+	assert.equal(merged.merge, oid);
+	const manifest = { repository: { url: "git+https://github.com/o/r.git" } };
+	const live = "bbbbbbbbbbbb+other-aaaaaaaa", status = { live, stability: "stable" };
+	const run = (relation, extra = {}) => checkLive({ prs: [merged], status: { ...status, ...extra }, manifest, list: [],
+		read: name => name ? "aaaaaaaaaaaa" : "bbbbbbbbbbbb", compare(repo, merge, sha) {
+			assert.deepEqual([repo, merge, sha], ["o/r", oid, "bbbbbbbbbbbb"]);
+			return relation;
+		} });
+	assert.equal(run("behind"), "wait");
+	assert.equal(run("unknown"), "wait");
+	assert.match(run("diverged"), /superseded/);
+	assert.equal(run("ahead", { stability: "awaiting stability" }), "wait");
+	assert.equal(run("ahead", { stability: "unknown" }), "wait");
+	assert.equal(run("ahead", { candidate: "cccccccccccc" }), "ok");
+	assert.match(run("behind", { held: "aaaaaaaaaaaa+other-aaaaaaaa" }), /rolled back/);
+	const list = [{ name: "other", repo: "git@github.com:o/other.git" }];
+	const overlay = { ...merged, url: "https://github.com/o/other/pull/2" };
+	const opts = { prs: [merged, overlay], manifest, list, status, read: name => name ? "aaaaaaaaaaaa" : "bbbbbbbbbbbb" };
+	assert.equal(checkLive({ ...opts, compare: repo => repo === "o/r" ? "ahead" : "behind" }), "wait");
+	assert.equal(checkLive({ ...opts, compare: () => "identical" }), "ok");
+	assert.equal(checkLive({ ...opts, read: () => "bbbbbbbbbbbb", compare: () => "ahead" }), "wait");
+});
 
 const pr = (state, failed = [], url = `https://github.com/o/r/pull/${state}`) => ({ state, failed, url });
 
@@ -20,12 +47,12 @@ test("prState reads gh's state and its failed checks", () => {
 	assert.deepEqual(prState(7, "o/r", gh), { state: "OPEN", failed: ["pr 2/3", "ext"], url: "u" });
 });
 
-test("liveVerdict: live = main's release id; a NOT released line for that id fails; an older refusal does not", () => {
+test("liveVerdict: a prior failure is not evidence against a stable release or another target", () => {
 	const want = wantedId("6d8b6c83d700aaaa", [{ name: "personal", sha: "09cfe7acffff" }]);
 	assert.equal(want, "6d8b6c83d700+personal-09cfe7ac");
-	assert.equal(liveVerdict({ want, live: want }), "ok");
-	assert.equal(liveVerdict({ want, live: "old", log: "[release] NOT released: other failed\n[release] building " + want }), "wait");
-	assert.match(liveVerdict({ want, live: "old", log: `[release] building ${want}\n[release] NOT released: ${want} failed its check; live stays old` }), /^fail: NOT released: 6d8b/);
+	assert.equal(liveVerdict(want, { live: want, failed: want, stability: "stable" }), "ok");
+	assert.equal(liveVerdict(want, { live: "old", failed: "other" }), "wait");
+	assert.match(liveVerdict(want, { live: "old", failed: want }), /^fail: NOT released: 6d8b/);
 });
 
 // tools 2026-12-21: `wait.mjs live` run from ~/.phi/live asked git about the release folder (an archive, not a repo) and

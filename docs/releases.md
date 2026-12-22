@@ -9,6 +9,12 @@ The Mac never runs the code you edit. It runs a checked copy.
 | `~/.phi/live` | A link to the release that runs. Pi loads Phi from here (`~/.pi/agent/settings.json` packages). |
 | `~/.phi/live.previous` | A link to the one before, for rollback: `node scripts/release.mjs --rollback` (the sha it leaves is held; `--follow` waits for a new commit). |
 
+## Is a change live?
+
+`node scripts/release.mjs --status` and `/prompt-recap` read the same local state. The candidate is the last pair the follower evaluated, not the running terminal. A gate time is the next opportunity while active, not a promised deployment. A flip starts the stability watch. Only a successful watch of that exact flip counts as stable. If evidence is missing, the result is unknown.
+
+Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It compares each merge commit to the corresponding live `RELEASE` commit. A newer release counts only if it includes the merge. A pin behind the merge keeps waiting. Without PRs, the command tracks the latest pinned pair. Both forms wait for stability and do not change the release.
+
 ## One release
 
 Every 15 s, launchd (`dev.brook.phi-release`) runs `scripts/release.mjs --follow` from the checkout, which only fetches and then re-execs origin/main's own `release.mjs` from `~/.phi/release-runner/<sha>` (a `git archive`, one kept), so a stale or dirty checkout never decides what a release does (12-12: a checkout 2 commits behind skipped the upgrade check and watchdog). The plist needs no change. The nightly already runs from `~/.phi/live`, a release of main. It asks GitHub for main's sha

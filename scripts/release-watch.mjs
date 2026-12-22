@@ -154,5 +154,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
 	const { loadPerCpu } = await releaseKnobs().catch(() => ({ loadPerCpu: 2 }));
 	const out = await watch({ phiHome, release: arg("--release"), previous: arg("--previous"), before: JSON.parse(arg("--before") ?? "[]"),
 		busy: () => overloaded({ perCpu: loadPerCpu }), restart: process.env.PHI_RELEASE_HOME ? undefined : restartLive });
+	if (arg("--flip") && (out === "ok" || out === "failed")) {
+		const { watchResult } = await import("../plugins/core/release-status.ts");
+		watchResult(phiHome, basename(arg("--release")), out === "ok" ? "stable" : "failed", arg("--flip"));
+	}
 	process.exit(out === "ok" || out === "replaced" ? 0 : 1);
 }
