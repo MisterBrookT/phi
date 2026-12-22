@@ -162,3 +162,22 @@ test("a session that reloads under a new id in the same process is back", async 
 	assert.equal(await checkOnce(at(4)), "");
 	assert.equal(await checkOnce(at(6)), `1 of 2 sessions not back within 2 min (ml ${ml})`);
 });
+
+test("a retained stale row is not recovery; preexisting stale rows still count if missing", async t => {
+  const { checkOnce } = await import("../../scripts/release-watch.mjs");
+  let rows = [{ id: "healthy", stale: true }, { id: "old", stale: true }];
+  const server = createServer((req, res) => res.end(req.url === "/api/sessions" ? JSON.stringify(rows) : "<html></html>"));
+  await new Promise(ok => server.listen(0, "127.0.0.1", ok));
+  t.after(() => server.close());
+  const recovered = new Set();
+  const at = () => checkOnce({ hub: { base: `http://127.0.0.1:${server.address().port}`, token: "" }, before: [{ id: "healthy" }, { id: "old", stale: true }], recovered, isAlive: () => true, missingMs: 0 });
+  assert.match(await at(), /1 of 2.*healthy/);
+  rows = [{ id: "healthy" }];
+  assert.match(await at(), /1 of 2.*old/);
+  rows.push({ id: "old", stale: true });
+  assert.equal(await at(), "");
+  rows[1].stale = false;
+  assert.equal(await at(), "");
+  rows[1].stale = true;
+  assert.match(await at(), /1 of 2.*old/);
+});
