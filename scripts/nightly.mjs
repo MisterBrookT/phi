@@ -121,8 +121,21 @@ export async function runNightly(d) {
 }
 
 // brook 12-01: main has a ruleset (PR + green required checks, no bypass) and GitHub native auto-merge, so the nightly
+function mergeMode(pr, url, run) {
+	if (pr.mergeStateStatus === "CLEAN") {
+		const required = JSON.parse(run("gh", ["pr", "checks", url, "--required", "--json", "bucket"]));
+		if (!Array.isArray(required) || !required.length || required.some(check => check?.bucket !== "pass")) throw Error("Nightly PR required checks are not verified successful");
+		return false;
+	}
+	const waiting = new Set(["QUEUED", "IN_PROGRESS", "PENDING", "REQUESTED", "WAITING", "EXPECTED"]);
+	const failed = new Set(["FAILURE", "CANCELLED", "TIMED_OUT", "ACTION_REQUIRED", "STARTUP_FAILURE", "STALE", "ERROR"]);
+	const checks = pr.statusCheckRollup;
+	if (["BLOCKED", "UNSTABLE"].includes(pr.mergeStateStatus) && Array.isArray(checks) && checks.some(check => waiting.has(check?.status ?? check?.state)) && !checks.some(check => failed.has(check?.conclusion ?? check?.state))) return true;
+	throw Error("Nightly PR is not clean or waiting for checks");
+}
+
 // never commits on the checkout: it copies the changed files into a fresh worktree off origin/main, pushes a branch and
-// opens a PR with `gh pr merge --auto --squash`. -> the PR url.
+// opens a PR and requests squash merge only for the exact pushed head. -> the PR url.
 export function autoMergePr({ branch, title, files, run = (cmd, a) => execFileSync(cmd, a, { cwd: root, encoding: "utf8" }).trim(),
 	copy = (f, wt) => copyFileSync(join(dir, f), join(wt, f)), tmp = () => mkdtempSync(join(tmpdir(), "phi-nightly-")) }) {
 	const wt = tmp();
@@ -132,9 +145,14 @@ export function autoMergePr({ branch, title, files, run = (cmd, a) => execFileSy
 		for (const f of files) copy(f, wt);
 		run("git", ["-C", wt, "add", "--", ...files]);
 		run("git", ["-C", wt, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", title]);
-		run("git", ["-C", wt, "push", "-q", "-f", "--no-verify", "origin", `${branch}:refs/heads/${branch}`]);
-		const url = run("gh", ["pr", "create", "--head", branch, "--base", "main", "--title", title, "--body", "Opened by scripts/nightly.mjs (full run green); GitHub auto-merges it when the required checks pass."]);
-		run("gh", ["pr", "merge", url, "--auto", "--squash"]);
+		const head = run("git", ["-C", wt, "rev-parse", "HEAD"]);
+		if (!/^[\da-f]{40}$/.test(head)) throw Error("Cannot verify nightly PR head");
+		run("git", ["-C", wt, "push", "-q", "--no-verify", "origin", `${head}:refs/heads/${branch}`]);
+		const url = run("gh", ["pr", "create", "--head", branch, "--base", "main", "--title", title, "--body", "Automated update proposed by scripts/nightly.mjs. GitHub checks apply before merge."]);
+		const pr = JSON.parse(run("gh", ["pr", "view", url, "--json", "state,isDraft,headRefOid,mergeStateStatus,statusCheckRollup"]));
+		if (pr.headRefOid !== head || pr.state !== "OPEN" || pr.isDraft !== false) throw Error("Nightly PR is not open at the pushed head");
+		const auto = mergeMode(pr, url, run);
+		run("gh", ["pr", "merge", url, "--squash", "--match-head-commit", head, ...(auto ? ["--auto"] : [])]);
 		return url;
 	} finally { run("git", ["worktree", "remove", "--force", wt]); }
 }

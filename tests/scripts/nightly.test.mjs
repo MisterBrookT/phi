@@ -185,18 +185,45 @@ test("flaky files: the log names them and kv nightly keeps them", async () => {
 // anything that pushes directly to main will now fail ... make them open PRs with auto-merge". The nightly's own
 // commits (pi bump, quarantine) go to a fresh branch off origin/main and a PR with `gh pr merge --auto --squash`,
 // never a commit on the checkout's branch.
+const nightlyHead = "a".repeat(40);
+function mergeFixture(calls, { status = "BLOCKED", checks = [{ status: "IN_PROGRESS" }], head = nightlyHead, required = [{ bucket: "pass" }], eof = false } = {}) {
+	return (cmd, args) => {
+		calls.push([cmd, ...args].join(" "));
+		if (cmd === "git" && args.includes("rev-parse")) return nightlyHead;
+		if (cmd === "gh" && args[1] === "create") return "https://x/pull/9";
+		if (cmd === "gh" && args[1] === "view") return JSON.stringify({ headRefOid: head, state: "OPEN", isDraft: false, mergeStateStatus: status, statusCheckRollup: checks });
+		if (cmd === "gh" && args[1] === "checks") return JSON.stringify(required);
+		if (cmd === "gh" && args[1] === "merge" && eof) throw Error("EOF");
+		return "";
+	};
+}
 test("nightly writes become an auto-merge PR off origin/main, not a local commit", () => {
 	const calls = [];
 	const url = autoMergePr({ branch: "nightly/pi-1.7.0", title: "deps: pi 1.7.0", files: ["package.json", "package-lock.json"],
-		run: (cmd, args) => { calls.push([cmd, ...args].join(" ")); return cmd === "gh" && args[1] === "create" ? "https://x/pull/9" : ""; },
+		run: mergeFixture(calls),
 		copy: (f, wt) => calls.push(`copy ${f} -> ${wt}`), tmp: () => "/t/wt" });
 	assert.equal(url, "https://x/pull/9");
 	assert.ok(calls.some(c => c.startsWith("git worktree add -B nightly/pi-1.7.0 /t/wt origin/main")));
 	assert.ok(calls.some(c => c.startsWith("git -C /t/wt push") && c.includes("nightly/pi-1.7.0")));
-	assert.ok(calls.includes("gh pr merge https://x/pull/9 --auto --squash"));
+	assert.ok(calls.includes(`gh pr merge https://x/pull/9 --squash --match-head-commit ${nightlyHead} --auto`));
+	assert.ok(calls.some(c => c.includes(`${nightlyHead}:refs/heads/nightly/`)));
+	assert.ok(!calls.some(c => c.includes("full run green")));
 	assert.ok(calls.at(-1).startsWith("git worktree remove"));
 	assert.ok(!calls.some(c => /push .*\bmain\b/.test(c) && !c.includes("nightly/")), "never pushes main");
 	assert.ok(!/execFileSync\("git", \["commit"/.test(readFileSync(join(root, "scripts/nightly.mjs"), "utf8")), "no commit on the checkout");
+});
+
+test("nightly merges a verified clean head normally and fails closed without retrying", () => {
+	const run = (calls, options) => autoMergePr({ branch: "nightly/pin", title: "Pin", files: [], run: mergeFixture(calls, options), tmp: () => "/t/wt" });
+	const clean = [];
+	assert.equal(run(clean, { status: "CLEAN" }), "https://x/pull/9");
+	assert.ok(clean.includes(`gh pr merge https://x/pull/9 --squash --match-head-commit ${nightlyHead}`));
+	for (const options of [{ head: "b".repeat(40) }, { status: "DIRTY" }, { status: "CLEAN", required: [] }, { status: "CLEAN", required: [{ bucket: "pending" }] }, { checks: [{ status: "IN_PROGRESS" }, { status: "COMPLETED", conclusion: "FAILURE" }] }, { eof: true }]) {
+		const calls = [];
+		assert.throws(() => run(calls, options));
+		assert.equal(calls.filter(c => c.startsWith("gh pr merge ")).length, options.eof ? 1 : 0);
+		assert.match(calls.at(-1), /^git worktree remove/);
+	}
 });
 
 // brook 2026-12-03 (test tiers): "Nightly 4u card: 3 numbers: commit and pr tier wall time (p90 over last 7 days), flaky
