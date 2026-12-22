@@ -18,6 +18,7 @@ import { tailscale } from "../../../plugins/remote/transports/tailscale/index.ts
 import { relayAllowed } from "../../../plugins/remote/transports/cloudflare/relay-agent.ts";
 import probeScript from "../../../plugins/remote/web/features/path-probe/js/37-path-probe.ts";
 import { remoteAppHtml } from "../../../plugins/remote/web/build.ts";
+import { pageRouteScript, sessionRouteScript } from "../../../plugins/remote/api/session-routes.ts";
 
 test("hub: /api/ping answers without a token with only the time; CORS only for the relay and tailnet origins; /api/ping/log stores rows", async t => {
   const phiHome = mkdtempSync(join(tmpdir(), "probe-")), token = "probe-token-1234567890abcdef";
@@ -47,7 +48,7 @@ const page = ({ relayOk = true, tailOk = true, paths = [{ path: "relay" }, { pat
     relayApi: async p => { if (!relayOk) throw Error("Mac did not respond"); return { t: 1 }; },
     fetch: async u => { fetched.push(u); if (!tailOk) throw TypeError("Load failed"); return { ok: true, json: async () => ({ t: 1 }) }; },
     api: async (p, o) => { if (p === "/api/ping/config") return { paths }; posted.push([p, JSON.parse(o.body)]); return { ok: true }; } };
-  vm.createContext(ctx); vm.runInContext(probeScript + ";this.probeOnce=probeOnce;this.probeOn=probeOn", ctx);
+  vm.createContext(ctx); vm.runInContext(pageRouteScript + sessionRouteScript + probeScript + ";this.probeOnce=probeOnce;this.probeOn=probeOn", ctx);
   return { ctx, posted, fetched, store };
 };
 

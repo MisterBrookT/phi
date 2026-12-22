@@ -8,7 +8,6 @@ export const sessionRoutes = {
   chunk: ["POST", "/:id/file/chunk"], save: ["POST", "/:id/file/save"],
   prompt: ["POST", "/:id/prompt"], abort: ["POST", "/:id/abort"], action: ["POST", "/:id/action"], command: ["POST", "/:id/command"],
 } as const satisfies Record<string, readonly ["GET" | "POST", string]>;
-export type SessionRoute = keyof typeof sessionRoutes;
 
 type RouteSpec = readonly ["GET" | "POST" | "OPTIONS", string];
 function routeMatcher<K extends string>(routes: Record<K, RouteSpec>, prefix: string) {
