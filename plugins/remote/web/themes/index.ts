@@ -1,5 +1,5 @@
 import { parse } from "smol-toml";
-// @ts-expect-error package.json "imports": node reads the folder, the relay Worker imports each file as text.
+// package.json "imports": Node reads the folder; the relay Worker imports each file as text.
 import { themeTexts as texts } from "#otty-themes";
 
 // Themes are .ottytheme files (TOML, Otty's theme format), written for phi (brook 12-09: no unlicensed copies). Parsed with smol-toml.
