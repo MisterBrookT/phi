@@ -82,13 +82,23 @@ async function rig(t) {
 const show = (page, path, kind) => page.evaluate(([p, k]) => openFile(p, k), [path, kind]);
 const close = page => page.evaluate(() => { closeFile(); $('imageViewer').hidden = true; });
 
-test('iPad 1180: every common format opens with its real content', { timeout: 240000 }, async t => {
+test('iPad 1180: relay HTML preview loads its sandboxed iframe and assets', { timeout: 90000 }, async t => {
   const { dir, open } = await rig(t);
   const page = await open(1180);
   const body = page.locator('#fileBody');
 
-  await show(page, join(dir, 'site/page.html'), 'web');
-  await body.locator('iframe.web-page:visible').waitFor({ timeout: 30000 });
+  await page.evaluate(() => {
+    const quick = pvQuick;
+    pvQuick = async (...args) => { await new Promise(resolve => { window.releaseQuickPreview = resolve; }); return quick(...args); };
+  });
+  // A delayed screenshot must not block the authoritative HTML frame from mounting.
+  await page.evaluate(path => { void openFile(path, 'web'); }, join(dir, 'site/page.html'));
+  const iframe = body.locator('iframe.web-page');
+  try { await iframe.waitFor({ state: 'visible', timeout: 30000 }); }
+  catch (error) {
+    const status = await body.evaluate(el => ({ note: el.querySelector('.pv-note')?.textContent, frameMounted: !!el.querySelector('iframe.web-page') }));
+    throw new Error(`Relay HTML preview did not become visible: ${JSON.stringify(status)}`, { cause: error });
+  }
   const frame = page.frameLocator('#fileBody iframe.web-page');
   await frame.locator('body[data-marker="fixture-module-ok"]').waitFor({ timeout: 30000 });
   assert.match(await frame.locator('#h').innerText(), /module ran: fixture-module-ok module-ok/, 'importmap prefix target loads too');
@@ -98,8 +108,14 @@ test('iPad 1180: every common format opens with its real content', { timeout: 24
   assert.equal(await frame.locator('body').evaluate(() => { try { return String(localStorage.phiSecretProbe); } catch { return 'blocked'; } }), 'blocked', 'the page cannot read the app storage');
   assert.equal(await frame.locator('body').evaluate(() => { try { return String(parent.document.title); } catch { return 'blocked'; } }), 'blocked');
   assert.equal(await body.getByText('same network').count(), 0);
+  await page.evaluate(() => window.releaseQuickPreview());
   await close(page);
+});
 
+test('iPad 1180: relay non-HTML formats open with their real content', { timeout: 240000 }, async t => {
+  const { dir, open } = await rig(t);
+  const page = await open(1180);
+  const body = page.locator('#fileBody');
   await show(page, join(dir, 'sample.docx'), 'word');
   await body.getByText('The trawler Blue Gull left port at dawn.').waitFor({ timeout: 20000 });
   await close(page);
