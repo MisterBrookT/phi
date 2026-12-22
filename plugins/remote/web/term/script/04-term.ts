@@ -86,7 +86,7 @@ function sendSize(tab){if(!tab?.t)return;try{tab.fit.fit()}catch{}tab.sock?.send
    pieces) and its path pasted, as a Mac terminal does with a dropped file, so pi reads it. */
 async function termUpload(file){const size=800000,parts=Math.max(1,Math.ceil(file.size/size)),upload=Date.now().toString(36)+Math.random().toString(36).slice(2,10);let r;
   for(let i=0;i<parts;i++){const data=await new Promise((ok,no)=>{const fr=new FileReader();fr.onload=()=>ok(String(fr.result).split(',')[1]||'');fr.onerror=()=>no(fr.error);fr.readAsDataURL(file.slice(i*size,(i+1)*size))});
-    r=await api('/api/term/upload',{method:'POST',body:{upload,index:i,last:i===parts-1,name:file.name||'image.png',size:file.size,data}})}return r.path}
+    r=await pageApi('postTermUpload',[],'',{body:{upload,index:i,last:i===parts-1,name:file.name||'image.png',size:file.size,data}})}return r.path}
 function termPasteImage(e,tab){const files=[...(e.clipboardData?.files||[])].filter(f=>/^image\//.test(f.type));if(!files.length)return;e.preventDefault();e.stopImmediatePropagation();
   composerStatus('Pasting image…');void(async()=>{try{const paths=[];for(const f of files)paths.push((await termUpload(f)).replace(/([ '"()\\&;$\x60])/g,'\\$1'));
     const text=paths.join(' ');try{tab.t.paste(text)}catch{sendInput(tab,text)}composerStatus('')}catch(err){composerStatus('Could not paste the image: '+(err?.message||err))}})()}

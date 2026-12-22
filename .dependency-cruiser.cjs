@@ -10,7 +10,7 @@ const REMOTE = {
 	transports: ["web"], // the relay Worker serves the same page as the hub
 	preview: ["files"],
 	session: ["files"],
-	files: [], mac: [], push: [], web: ["api"], api: [],
+	files: [], mac: ["api"], push: [], web: ["api"], api: [],
 };
 const inRemote = names => `^plugins/remote/(${names.join("|")})/`;
 const remoteDirection = [

@@ -59,7 +59,7 @@ async function filesView(id){const tree=document.createElement('div');tree.class
   await fill(tree,'.',0);return[tree]}
 /* brook 12-13 (phi-personal docs/agents.md step 6): Board: the selected tab's session's group as a tree (core/js/07b-board-tree.ts, the
    same as today's page), with roles, run states, todos and what waits on brook; a plain terminal tab shows every group. */
-async function boardView(id){const b=sideBoard||await api('/api/groups').catch(()=>null),t=sideItems.find(x=>x.id===id),el=document.createElement('div');el.className='board-tree';
+async function boardView(id){const b=sideBoard||await pageApi('getGroups').catch(()=>null),t=sideItems.find(x=>x.id===id),el=document.createElement('div');el.className='board-tree';
   el.innerHTML=b?boardTreeHtml(boardTree(b,t?.session?.id)):'<div class="muted">No board</div>';
   el.onclick=e=>{const r=e.target.closest('[data-session]'),row=r&&sideItems.find(x=>x.session?.id===r.dataset.session);if(row)row.outside?openOutside(row):activate(row.id)};return[el]}
 async function customView(v,id){const cwd=(await api('/api/term/tabs/'+id)).cwd,key=v.id+':'+cwd;let t=viewTerms.get(key);

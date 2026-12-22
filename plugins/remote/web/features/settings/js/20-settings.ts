@@ -48,17 +48,17 @@ function pushHtml(){const help=pushSt.note||'Push to this '+(innerWidth<700?'pho
   if(pushSt.why)return '<div class="set-row" id="pushRow">'+setLbl('push-l','This device',esc(pushSt.why))+'</div>';
   return '<div class="set-row" id="pushRow">'+setLbl('push-l','This device',esc(help))+(pushSt.reg?setToggle('data-push="1"'+(pushSt.busy?' disabled':''),'push-l',pushSt.on):'')+'</div>'}
 const paintPush=()=>{const r=document.getElementById('pushRow');if(r)r.outerHTML=pushHtml()};
-async function pushPresence(){if(!pushSt.on||!token)return;try{const sub=await pushSt.reg.pushManager.getSubscription();if(sub)await api('/api/push',{method:'POST',body:JSON.stringify({presence:document.visibilityState==='visible'?'visible':'hidden',endpoint:sub.endpoint})})}catch{}}
+async function pushPresence(){if(!pushSt.on||!token)return;try{const sub=await pushSt.reg.pushManager.getSubscription();if(sub)await pageApi('postPush',[],'',{body:JSON.stringify({presence:document.visibilityState==='visible'?'visible':'hidden',endpoint:sub.endpoint})})}catch{}}
 async function pushInit(){const standalone=matchMedia('(display-mode: standalone)').matches||navigator.standalone;
   if(!('serviceWorker' in navigator)||!('PushManager' in window)){pushSt.why=standalone?'Notifications need iOS 16.4 or later':'Add phi to the Home Screen first to get notifications here';return paintPush()}
   pushSt.reg=await navigator.serviceWorker.register('/sw.js').catch(()=>null);if(!pushSt.reg){pushSt.why='Not available in this browser';return paintPush()}
   const sub=await pushSt.reg.pushManager.getSubscription().catch(()=>null);pushSt.on=!!sub&&Notification.permission==='granted';paintPush();
-  if(pushSt.on){try{await api('/api/push',{method:'POST',body:JSON.stringify({subscription:sub.toJSON()})})}catch{}void pushPresence()}}
+  if(pushSt.on){try{await pageApi('postPush',[],'',{body:JSON.stringify({subscription:sub.toJSON()})})}catch{}void pushPresence()}}
 async function pushToggle(){if(!pushSt.reg||pushSt.busy)return;pushSt.busy=true;pushSt.note='';paintPush();const reg=pushSt.reg;
-  try{if(pushSt.on){const sub=await reg.pushManager.getSubscription();if(sub){await api('/api/push',{method:'POST',body:JSON.stringify({unsubscribe:sub.endpoint})}).catch(()=>{});await sub.unsubscribe()}pushSt.on=false}
+  try{if(pushSt.on){const sub=await reg.pushManager.getSubscription();if(sub){await pageApi('postPush',[],'',{body:JSON.stringify({unsubscribe:sub.endpoint})}).catch(()=>{});await sub.unsubscribe()}pushSt.on=false}
     else if(await Notification.requestPermission()!=='granted')pushSt.note='Blocked in the system settings';
-    else{const {publicKey}=await api('/api/push');const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(publicKey)});
-      await api('/api/push',{method:'POST',body:JSON.stringify({subscription:sub.toJSON(),test:true})});pushSt.on=true;void pushPresence()}}
+    else{const {publicKey}=await pageApi('getPush');const sub=await reg.pushManager.getSubscription()||await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64u(publicKey)});
+      await pageApi('postPush',[],'',{body:JSON.stringify({subscription:sub.toJSON(),test:true})});pushSt.on=true;void pushPresence()}}
   catch(e){pushSt.note='Could not turn '+(pushSt.on?'off':'on')+': '+(e.message||e)}
   pushSt.busy=false;paintPush();document.querySelector('#pushRow [data-push]')?.focus()}
 document.addEventListener('click',e=>{if(e.target.closest?.('[data-push]'))void pushToggle()});
@@ -66,9 +66,9 @@ document.addEventListener('visibilitychange',()=>void pushPresence());setInterva
 setTimeout(()=>void pushInit(),0);
 function notifyHtml(){if(!macData)return pushHtml()+setRow('ntf-none',macFailed?'Not available':'Loading','');return pushHtml()+notifyKnobs.map(([k,l,help])=>setRow('ntf-'+k,l,help,setToggle('data-notify="'+k+'"','ntf-'+k,macData.notify?.[k]))).join('')}
 const paintMac=()=>{const el=document.getElementById('macRows');if(el)el.innerHTML=macHtml();const n=document.getElementById('notifyRows');if(n)n.innerHTML=notifyHtml()};
-document.addEventListener('click',e=>{const b=e.target.closest?.('[data-notify]');if(!b)return;const k=b.dataset.notify;api('/api/mac',{method:'POST',body:JSON.stringify({notify:{[k]:b.getAttribute('aria-checked')!=='true'}})}).then(d=>{macData=d;paintMac();document.querySelector('#notifyRows [data-notify="'+k+'"]')?.focus()}).catch(()=>loadMac())});
-async function loadMac(){try{macData=await api('/api/mac');macFailed=false}catch{macFailed=!macData}paintMac()}
-async function setMac(key,value){try{macData=await api('/api/mac',{method:'POST',body:JSON.stringify({[key]:value})});paintMac();return macData}catch{loadMac()}}
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-notify]');if(!b)return;const k=b.dataset.notify;pageApi('postMac',[],'',{body:JSON.stringify({notify:{[k]:b.getAttribute('aria-checked')!=='true'}})}).then(d=>{macData=d;paintMac();document.querySelector('#notifyRows [data-notify="'+k+'"]')?.focus()}).catch(()=>loadMac())});
+async function loadMac(){try{macData=await pageApi('getMac');macFailed=false}catch{macFailed=!macData}paintMac()}
+async function setMac(key,value){try{macData=await pageApi('postMac',[],'',{body:JSON.stringify({[key]:value})});paintMac();return macData}catch{loadMac()}}
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-mac]');if(b)void setMac(b.dataset.mac,b.getAttribute('aria-checked')!=='true').then(()=>document.querySelector('#macRows [data-mac="'+b.dataset.mac+'"]')?.focus())});
 async function macToggle(k){if(!macData)await loadMac();const d=await setMac(k,!macData?.[k]);if(d)composerStatus((k==='cover'?'Mac cover ':'Keep awake ')+(d[k]?'on':'off'))}
 if(typeof keyRun!=='undefined'){keyRun.cover=()=>{void macToggle('cover')};keyRun.awake=()=>{void macToggle('awake')}}

@@ -1,3 +1,4 @@
+import { pageRoutes } from "../api/session-routes.ts";
 import { relayCryptoScript, relayKeyStoreScript } from "./remote-relay-web.ts";
 import { previewWorker } from "./features/files/preview-sw.ts";
 const relayKeyStoreScriptText = () => relayKeyStoreScript.replace(/<\/script/gi, "<\\/script");
@@ -22,7 +23,7 @@ f.onsubmit=async e=>{e.preventDefault();const k=keyOf(document.getElementById("k
 if(await host()){if(Date.now()-Number(sessionStorage.phiPinTry||0)>8000)return go();s.textContent="The Mac did not answer. Check that phi is running on the Mac, or paste a new pairing link.";f.hidden=false;return}
 s.textContent="Paste the pairing link from /rc pair once, or open pi-rc in this browser.";f.hidden=false;
 const t=setInterval(async()=>{if(await host()){clearInterval(t);go()}},1500)})()</script>`;
-const pinProxyWorker = `const PIN_SIGNIN=${JSON.stringify(pinSigninHtml)};\n` + relayKeyStoreScript + relayCryptoScript + String.raw`
+const pinProxyWorker = `const PIN_SIGNIN=${JSON.stringify(pinSigninHtml)}, PIN_PROXY=${JSON.stringify(pageRoutes.postPinProxy)};\n` + relayKeyStoreScript + relayCryptoScript + String.raw`
 const pinRe=/^\/pin\/(\d{2,5})(\/.*)?$/;
 /* Decide synchronously, and only take pin requests: everything else must stay a plain network request (no respondWith). */
 const pinClients=new Map();
@@ -47,7 +48,7 @@ async function pinLink(port){const secret=await phiKeyGet()||await phiShareGet(p
 async function pinViaRelay(q){const link=await pinLink(q.port);if(!link)return null;clearTimeout(pinIdle);
   const id=crypto.randomUUID();relayKey=(await relayIdentity(link.secret)).key;
   const m=await new Promise(async res=>{const timer=setTimeout(()=>{pinWait.delete(id);res(null)},20000);pinWait.set(id,x=>{clearTimeout(timer);res(x)});
-    link.ws.send(await relaySeal({kind:"request",id,path:"/api/pin-proxy",method:"POST",body:JSON.stringify(q)}))});
+    link.ws.send(await relaySeal({kind:"request",id,path:PIN_PROXY[1],method:PIN_PROXY[0],body:JSON.stringify(q)}))});
   pinIdle=setTimeout(()=>{try{link.ws.close()}catch{}},60000);
   if(!m)return {status:504,type:"text/plain",error:"Mac did not answer"};
   return m.status>=200&&m.status<300?m.body:{status:m.status,error:m.error||"Request failed"}}

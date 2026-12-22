@@ -11,7 +11,7 @@ const h='<p class="insp-path" title="'+esc(cwd)+'">'+esc(shortPath(cwd))+'</p>'+
 if(inspInfo.innerHTML!==h)inspInfo.innerHTML=h;inspInfo.dataset.cwd=cwd}
 wsWatch(renderInfo);hooks.on('model',renderInfo);
 inspInfo.addEventListener('click',e=>{const b=e.target.closest('[data-info]');if(!b||!current)return;const k=b.dataset.info,cwd=inspInfo.dataset.cwd;
-if(k==='copy')copyText(cwd);else if(k==='sid')copyText(current.id);else api('/api/reveal',{method:'POST',body:JSON.stringify({session:current.id,how:k,path:cwd})}).catch(err=>composerStatus(err.message||'Could not open'))});
+if(k==='copy')copyText(cwd);else if(k==='sid')copyText(current.id);else pageApi('postReveal',[],'',{body:JSON.stringify({session:current.id,how:k,path:cwd})}).catch(err=>composerStatus(err.message||'Could not open'))});
 /* brook 12-13 (phi-personal docs/agents.md step 6): the 'board' section: the selected session's group as a tree (core/js/07b-board-tree.ts,
    the same as the new page's Board tab), from the board the sidebar also reads (sideBoard, event 'groups'). A session row opens it. */
 const inspBoard=(()=>{const d=document.createElement('div');d.id='inspBoardBox';d.className='board-tree';inspSection('board','Board','inspBoard',d);return d})();

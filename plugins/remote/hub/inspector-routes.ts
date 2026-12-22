@@ -1,3 +1,4 @@
+import { matchPageRoute } from "../api/session-routes.ts";
 // brook 12-13 (inspector PR 3, Otty-like): the inspector's tabs come from ~/.phi/config.json `inspector.tabs`;
 // GET /api/inspector reads them, POST saves them (Settings > Inspector). POST /api/reveal {session, how, path} runs
 // `open -R <path>` (Finder) or `open -a "Visual Studio Code" <path>` on the Mac, only for that session's own cwd; the relay never
@@ -16,7 +17,7 @@ export const inspectorHub = (opts: { run?: Run } = {}): HubPlugin => ctx => {
 	const run = opts.run ?? realRun;
 	return {
 		route(method, path, body) {
-			if (path === "/api/inspector") {
+			if (matchPageRoute("getInspector", method, path) || matchPageRoute("postInspector", method, path)) {
 				if (method === "GET") { const c = readConfig().inspector; return { status: 200, body: { tabs: c.tabs, cron: c.cron } }; }
 				if (method !== "POST") return undefined;
 				return (async () => {
@@ -25,7 +26,7 @@ export const inspectorHub = (opts: { run?: Run } = {}): HubPlugin => ctx => {
 					const c = readConfig().inspector; return { status: 200, body: { tabs: c.tabs, cron: c.cron } };
 				})();
 			}
-			if (path !== "/api/reveal" || method !== "POST") return undefined;
+			if (!matchPageRoute("postReveal", method, path)) return undefined;
 			return (async () => {
 				const b = await body(), s = ctx.liveSessions().find(x => x.id === b?.session);
 				if (!s || typeof b?.path !== "string" || b.path !== s.cwd) return { status: 403, body: { error: "only the session's own folder" } };

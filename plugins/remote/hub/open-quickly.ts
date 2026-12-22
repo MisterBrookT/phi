@@ -1,3 +1,4 @@
+import { matchPageRoute } from "../api/session-routes.ts";
 // Open Quickly scopes (brook 12-18, Otty's Open Quickly): the switcher's Files, Folders and Text tabs. Sessions and
 // Conversations need nothing new (the session list, GET /api/past, POST /api/resume).
 // GET /api/open/files/<session>: every file and folder under the session's folder, through listRemoteFiles (the Files
@@ -71,11 +72,12 @@ export const openQuicklyHub = (opts: { home?: string; historyDb?: string } = {})
 	const historyDb = () => opts.historyDb ?? process.env.PHI_HISTORY_DB ?? join(phiHome(), "history.db");
 	return {
 		route(method, path, body) {
-			const m = method === "GET" ? path.match(/^\/api\/open\/(files|folder)\/([^/]+)$/) : null;
+			const files = matchPageRoute("getOpenFilesId", method, path);
+			const m = files ?? matchPageRoute("getOpenFolderItem", method, path);
 			if (m) {
 				let cwd: string;
-				try { cwd = decodeURIComponent(m[2]); } catch { return { status: 400, body: { error: "bad folder" } }; }
-				if (m[1] === "files") {
+				try { cwd = decodeURIComponent(m[1]); } catch { return { status: 400, body: { error: "bad folder" } }; }
+				if (files) {
 					const s = ctx.liveSessions().find(x => x.id === cwd);
 					if (!s) return { status: 404, body: { error: "session is no longer connected" } };
 					cwd = s.cwd;
@@ -86,7 +88,7 @@ export const openQuicklyHub = (opts: { home?: string; historyDb?: string } = {})
 				if (!t || Date.now() - t.at > CACHE_MS) trees.set(root.path, t = { at: Date.now(), entries: folderTree(root.path, opts.home) });
 				return { status: 200, body: { root: root.path, entries: t.entries } };
 			}
-			if (method !== "POST" || path !== "/api/open/text") return undefined;
+			if (!matchPageRoute("postOpenText", method, path)) return undefined;
 			return (async () => {
 				const q = (await body())?.q;
 				return { status: 200, body: { hits: typeof q === "string" ? searchText(historyDb(), q.slice(0, 200)) : [] } };

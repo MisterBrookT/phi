@@ -16,7 +16,7 @@ const inspCfgTab=id=>inspCfg.find(t=>inspId(t)===id);
 function inspApply(tabs){if(Array.isArray(tabs)&&tabs.length)inspCfg=tabs;INSP_TABS.length=0;INSP_TABS.push(...inspCfg.map(inspId));
 insp.querySelector('.insp-tabs').innerHTML=inspCfg.map(t=>'<button type="button" role="tab" data-insp-tab="'+esc(inspId(t))+'" data-icon="'+esc(t.icon)+'">'+esc(t.name)+'</button>').join('');if(typeof wsChanged==='function')wsChanged()}
 inspApply();
-async function loadInspector(){try{const r=await api('/api/inspector');if(r?.tabs)inspApply(r.tabs);if(r?.cron){inspCron=r.cron;if(typeof wsChanged==='function')wsChanged()}}catch{} }setTimeout(loadInspector,0);
+async function loadInspector(){try{const r=await pageApi('getInspector');if(r?.tabs)inspApply(r.tabs);if(r?.cron){inspCron=r.cron;if(typeof wsChanged==='function')wsChanged()}}catch{} }setTimeout(loadInspector,0);
 /* The shown tab's sections, in its order; the others are off. */
 function inspLayout(tab){const t=inspCfgTab(tab),w=$('inspWork'),q=$('inspQuiet');w.hidden=!t;if(!t)return;const keys=inspKeys(t);for(const s of w.querySelectorAll(':scope>section')){const i=keys.indexOf(s.dataset.inspSec);s.classList.toggle('insp-off',i<0);s.style.order=i<0?'':String(i)}q.style.order='999'}
 /* A plugin adds a section (heading + its box) through inspSection; it shows in the tabs whose config names its key, while the box does. */
