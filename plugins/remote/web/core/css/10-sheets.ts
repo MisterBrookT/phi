@@ -1,5 +1,6 @@
 // Phone page CSS, verbatim, in page order (split, brook 11-10).
 export default String.raw`
+.model-sheet [data-model-scope][aria-pressed="true"]{font-weight:700;text-decoration:underline;text-underline-offset:.25em}
 .model-sheet [data-model][aria-checked="true"] b::after{content:"  ✓";color:var(--muted)}
 .levels{display:flex;flex-wrap:wrap;gap:8px;padding:4px 16px 16px}
 .actions .levels button{display:inline-block;width:auto;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:16px;font-size:var(--size)}

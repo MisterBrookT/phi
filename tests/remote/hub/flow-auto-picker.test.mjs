@@ -40,8 +40,8 @@ for (const [layout, width, height] of [['iPhone',402,874],['iPad',1180,820],['mo
     const base=`http://127.0.0.1:${hub.port}`, headers={authorization:`Bearer ${token}`,'content-type':'application/json'};
     // brook 11-10 (core step 4e, cb9ba90): the phone footer shows only the Mac's shipped footer.right, so the snapshot ships it.
     const snapshot=name=>({modelLabel:'Auto: '+name+', low',footer:{right:'Auto: '+name+', low'},name:'Auto test',cwd:'/tmp',busy:false,model:{id:'physical/current',name},models:[{id:'physical/current',name},{id:'other/fallback',name:'Fallback'}],thinking:'high',thinkingLevels:['high'],messages:[{role:'user',text:'hi'}]});
-    const put=async name=>fetch(`${base}/agent/s1`,{method:'PUT',headers,body:JSON.stringify(snapshot(name))});
-    await put('GPT-6.1 Sol');
+    const put=async (name, scopedModels)=>fetch(`${base}/agent/s1`,{method:'PUT',headers,body:JSON.stringify({...snapshot(name),scopedModels})});
+    await put('GPT-6.1 Sol', [{id:'other/fallback',name:'Fallback'},{id:'physical/current',name:'GPT-6.1 Sol'}]);
     const page=await browser.newPage({viewport:{width,height},hasTouch:layout!=='monitor'});
     await page.goto(`${base}/#token=${token}`);
     await page.waitForSelector('#messages .msg');
@@ -52,7 +52,14 @@ for (const [layout, width, height] of [['iPhone',402,874],['iPad',1180,820],['mo
     assert.equal(await page.locator('[data-model]').count(),2);
     assert.equal(await page.locator('[data-model]').first().textContent(),'GPT-6.1 Sol');
     assert.equal(await page.locator('[data-model]').first().getAttribute('data-model'),'physical/current');
-    await put('Claude Opus');
+    const actions=[];page.on('request',r=>{if(r.method()==='POST'&&r.url().endsWith('/action'))actions.push(r.postDataJSON());});
+    await page.locator('[data-model-scope="scoped"]').click();
+    assert.deepEqual(await page.locator('[data-model]').allTextContents(),['Fallback','GPT-6.1 Sol']);
+    assert.equal(await page.locator('[data-model-scope="scoped"]').getAttribute('aria-pressed'),'true');
+    await put('Claude Opus', []);
+    await page.waitForFunction(()=>document.getElementById('modelList').textContent.includes('No scoped models'));
+    await page.locator('[data-model-scope="all"]').click();
+    assert.deepEqual(actions, []);
     await page.waitForFunction(()=>document.querySelector('[data-model]')?.textContent==='Claude Opus');
     await page.screenshot({path:`.shots/auto-picker-${layout}.png`});
     const migrated=snapshot('Claude Opus');
@@ -62,6 +69,7 @@ for (const [layout, width, height] of [['iPhone',402,874],['iPad',1180,820],['mo
     await page.locator('[data-model]').click();
     const next=await(await fetch(`${base}/agent/s1/next`,{headers,signal:AbortSignal.timeout(1000)})).json();
     assert.deepEqual(next.prompts,[{action:'model',value:'phi-auto/auto'}]);
+    assert.deepEqual(actions,[{action:'model',value:'phi-auto/auto'}]);
     await page.evaluate(()=>document.getElementById('newSession').click());
     await page.waitForSelector('[data-new-model-open]',{state:'attached'});
     await page.evaluate(()=>document.querySelector('[data-new-model-open]').click());
