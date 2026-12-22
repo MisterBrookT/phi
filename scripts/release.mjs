@@ -296,11 +296,11 @@ export async function supervisorChanged(from, to) {
   return hash(from) !== hash(to);
 }
 /** True (and logged once per reason) when a release that restarts the hub supervisor must wait for a quiet window. */
-async function holdForSupervisor(sha, { kvGet, kvSet }) {
+async function holdForSupervisor(sha, report) {
   const { supervisorWindowWhy } = await import("./release-gate.mjs");
   const why = supervisorWindowWhy();
   if (!why) return false;
-  if (kvGet("release-gate-why", "", phiHome) !== `supervisor: ${why}`) { kvSet("release-gate-why", `supervisor: ${why}`, phiHome); log(`holding ${sha}: it restarts the hub supervisor and ${why}`); }
+  report(`it restarts the hub supervisor and ${why}`);
   return true;
 }
 export const LIVE_SERVICES = ["dev.brook.phi-proactive"];
@@ -340,7 +340,14 @@ export function prune(keep, { dir = releases, inUse = () => releasesInUse(dir) }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   mkdirSync(releases, { recursive: true });
-  if (process.argv.includes("--status")) { log(`live: ${target(live) ?? "(none)"}; previous: ${target(prevLink) ?? "(none)"}`); process.exit(0); }
+  if (process.argv.includes("--status")) {
+    const { releaseStatus } = await import("./release-status.ts");
+    const state = releaseStatus(phiHome);
+    log(`live: ${state.live || "(none)"} (${state.stability}); previous: ${target(prevLink) ?? "(none)"}`);
+    if (state.candidate) log(`candidate: ${state.candidate}: ${state.reason}`);
+    if (state.held) log(`rolled back: ${state.held}`);
+    process.exit(0);
+  }
   if (process.argv.includes("--rollback")) {
     const prev = target(prevLink), cur = target(live);
     if (!prev || !existsSync(prev)) { log("no previous release to roll back to"); process.exit(1); }
@@ -394,10 +401,15 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const sha = releaseId(baseSha, pkgs);
   const cur = target(live);
   const { kvGet, kvSet, kvDel } = await import("../plugins/core/phidb.ts");
+  const { recordCandidate, watchResult } = await import("./release-status.ts");
+  const report = reason => {
+    if (recordCandidate(phiHome, basename(cur ?? ""), sha, reason)) log(`candidate ${sha}: ${reason}`);
+  };
   const failed = kvGet("release-failed", "", phiHome);
   const skip = shouldSkip({ sha, live: cur ? basename(cur) : "", failed, follow, held: kvGet("release-held", "", phiHome) });
   if (skip) {
     if (!follow) log(`${sha} ${skip}`);
+    if (follow) report(skip);
     if (follow && sha === basename(cur ?? "")) await followDeploys(sha, cur, "", { kvGet, kvSet });
     process.exit(0);
   }
@@ -415,13 +427,12 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     let lastFlipAt = Number(kvGet("release-flipped-at", 0, phiHome)) || 0;
     if (!lastFlipAt) try { lastFlipAt = lstatSync(live).mtimeMs; } catch {}
     const why = gateWhy({ lastFlipAt, activeAt: lastActivity(), urgent, knobs });
-    const kind = why.replace(/[\d.:]+/g, "#");
-    if (kind !== kvGet("release-gate-why", "", phiHome)) { kvSet("release-gate-why", kind, phiHome); log(why ? `waiting with ${sha}: ${why}` : `${sha}: gate open${urgent ? " (urgent)" : ""}`); }
-    if (why) process.exit(0);
+    if (why) { report(why); process.exit(0); }
   }
   // A candidate already built and checked, held for the supervisor window: wait here, no rebuild or recheck per tick.
   const ready = join(releases, sha);
-  if (cur && existsSync(join(ready, ".release-ok")) && !process.env.PHI_RELEASE_NO_GATE && await supervisorChanged(cur, ready) && await holdForSupervisor(sha, { kvGet, kvSet })) process.exit(0);
+  if (cur && existsSync(join(ready, ".release-ok")) && !process.env.PHI_RELEASE_NO_GATE && await supervisorChanged(cur, ready) && await holdForSupervisor(sha, report)) process.exit(0);
+  report("building and checking");
   const t0 = Date.now();
   log(`building ${sha}`);
   const dir = build(baseSha, { dir: join(releases, sha) });
@@ -431,6 +442,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   log("Rust binaries: build or reuse (phi-term-host, phi-hub)");
   const bins = spawnSync(process.execPath, [join(dir, "scripts/rust-build.mjs")], { cwd: dir, stdio: "inherit", timeout: 900_000 });
   const refuse = why => {
+    report(`refused: ${why}`);
     kvSet("release-failed", sha, phiHome);
     kvSet("release-refusal", { sha, why, at: Date.now() }, phiHome);
   };
@@ -470,7 +482,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // right before the flip (the build and checks take minutes; brook may have come back meanwhile); held = exit, and the
   // next --follow tick tries again (the candidate is built once: the window check comes before any build after that).
   const supChange = cur && !process.env.PHI_RELEASE_HOME && await supervisorChanged(cur, dir);
-  if (supChange && !process.env.PHI_RELEASE_NO_GATE && await holdForSupervisor(sha, { kvGet, kvSet })) process.exit(0);
+  if (supChange && !process.env.PHI_RELEASE_NO_GATE && await holdForSupervisor(sha, report)) process.exit(0);
   if (cur) flip(prevLink, cur);
   flip(live, dir);
   kvDel("release-refusal", phiHome);
@@ -496,8 +508,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     mkdirSync(join(phiHome, "logs"), { recursive: true });
     const out = openSync(join(phiHome, "logs/release.log"), "a");
     const watcher = watcherFor(dir, cur);
-    if (watcher) spawn(process.execPath, [watcher, "--release", dir, "--previous", cur, "--before", JSON.stringify(before)], { detached: true, stdio: ["ignore", out, out] }).unref();
-    log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
+    if (watcher) {
+      const flipId = watchResult(phiHome, sha, "awaiting stability");
+      spawn(process.execPath, [watcher, "--release", dir, "--previous", cur, "--before", JSON.stringify(before), "--flip", flipId ?? ""], { detached: true, stdio: ["ignore", out, out] }).unref();
+      log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
+    }
   }
   if (follow) await followDeploys(sha, dir, cur ? basename(cur).split("+")[0] : "", { kvGet, kvSet });
 }

@@ -48,7 +48,7 @@ The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live 
 | `node scripts/test-run.mjs --tier commit` | Every commit-tier test |
 | `npm test` | <= 10 s on the Mac: the tests that import or name a changed file (vs the merge base), minus those that start a browser, hub, Pi or tmux or ran > 2 s (`scripts/test-fast.mjs`, detected from the test and its helpers); prints what it left to CI. CI runs every file the branch can affect, smoke set and folder neighbours included |
 | `npm run test:slow` | The affected files `npm test` left out, here, under the machine-wide heavy lock (`scripts/heavy-lock.mjs`, shared with phi-personal; also `npm run test:page`) |
-| `node scripts/wait.mjs pr <n>...` / `wait.mjs live [<pr>...]` | As a background job (never `sleep` in a turn): ends when the PRs merge or the release is live, at once with the reason on a closed PR, a red check or a refused release; `--then <cmd>` after |
+| `node scripts/wait.mjs pr <n>...` / `wait.mjs live [<pr>...]` | As a background job (never `sleep` in a turn): ends when the PRs merge or the live watch confirms a release containing the requested merges, at once with the reason on a closed PR, a red check or a refused release; `--then <cmd>` after |
 | `npm run ratchet` | Full suite with coverage; nightly launchd job only |
 
 ## Runs
