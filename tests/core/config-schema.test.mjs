@@ -1,4 +1,5 @@
 // @area health @speed commit
+// @passes-on-base import the Cloudflare setting reader from its owning module; schema behavior stays the same.
 // brook 2026-12-06 (handoff "routing + config" PR 2, approved): "One schema for ~/.phi/config.json: strict loading, one
 // defaults file in the repo checked against the schema, the docs table generated from the schema, a test per key that
 // flips it". Items: 1 knobs are nested typed keys with fixed value sets (no dotted string keys); 2 models are
@@ -61,7 +62,7 @@ const FLIPS = {
 	...Object.fromEntries(S.ROLES.map(r => [`models.${r}`, [{ provider: "x-prov", family: "zeta", version: "zeta-9" }, async () => C.readConfig().models[r]]])),
 	"accounts": [[{ id: "z", label: "Z" }], async () => C.readConfig().accounts.map(a => a.id), ["z"]],
 	"remote.transports": [["tailscale"], async () => (await import("../../plugins/remote/transports/index.ts")).remoteConfig().transports],
-	"remote.cloudflare.origin": ["https://rc.example", async () => (await import("../../plugins/remote/transports/cloudflare/index.ts")).cloudflareOrigin()],
+	"remote.cloudflare.origin": ["https://rc.example", async () => (await import("../../plugins/remote/transports/cloudflare/origin.ts")).cloudflareOrigin()],
 	"remote.tailscale.socket": ["/tmp/ts.sock", async () => (await import("../../plugins/remote/transports/tailscale/cli.ts")).tailscaleSocket(C.readConfig().remote.tailscale)],
 	"remote.tailscale.owner": ["me@example.com", async () => C.readConfig().remote.tailscale.owner],
 	"remote.theme.light": ["glass-dark", async () => (await import("../../plugins/remote/web/themes/theme-hub.ts")).autoThemes().light],

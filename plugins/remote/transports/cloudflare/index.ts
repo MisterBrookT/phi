@@ -10,7 +10,6 @@ import { startShareAgents } from "./share-links.ts";
 /** What the Worker bundles: a change here redeploys it (release --follow, post-commit). */
 export const RELAY_INPUTS = /^(plugins\/remote\/transports\/cloudflare\/worker\/|plugins\/remote\/web\/|plugins\/[a-z-]+\/web\.ts$|plugins\/[a-z-]+\/web\/|plugins\/core\/installed\.ts$|plugins\/core\/(subagent-line|live-line|strip-line|hub-plugin)\.ts$|plugins\/core\/config-defaults\.json$)/;
 
-export { cloudflareOrigin } from "./origin.ts";
 
 export function cloudflare(settings: Record<string, unknown>, keyPath = (settings.keyPath as string | undefined) ?? relayKeyPath): Transport {
   let agents: ReturnType<typeof startRelayAgents> | undefined, shares: ReturnType<typeof startShareAgents> | undefined, last = "";

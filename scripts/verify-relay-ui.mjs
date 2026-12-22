@@ -1,6 +1,6 @@
 // Acceptance against the deployed public relay, with a deterministic LOCAL Pi fixture.
 // No real transcript or production pairing key is exposed to this test.
-import { cloudflareOrigin } from "../plugins/remote/transports/cloudflare/index.ts";
+import { cloudflareOrigin } from "../plugins/remote/transports/cloudflare/origin.ts";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { mkdir } from "node:fs/promises";

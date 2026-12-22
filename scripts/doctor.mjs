@@ -101,9 +101,10 @@ export async function subagentLines(c) {
 /** The live slot from the router's /slots (blue/green relay). c.readLive is a test seam. */
 export async function relay(c) {
 	const { readLive } = await import("./deploy-relay.mjs");
-	const { cloudflareOrigin, cloudflare } = await import("../plugins/remote/transports/cloudflare/index.ts");
+	const { cloudflare } = await import("../plugins/remote/transports/cloudflare/index.ts");
 	const { remoteConfig } = await import("../plugins/remote/transports/index.ts");
 	if (!remoteConfig().transports.includes(cloudflare({}).name)) return ok("relay", "off (cloudflare not in remote.transports)");
+	const { cloudflareOrigin } = await import("../plugins/remote/transports/cloudflare/origin.ts");
 	const origin = c.origin ?? cloudflareOrigin();
 	const live = await (c.readLive ?? readLive)(origin);
 	if (!live) return bad("relay", `could not read the live slot from ${origin || "(no origin)"}/slots; see ${c.home}/relay-deploy.out`);
