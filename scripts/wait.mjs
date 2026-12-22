@@ -17,7 +17,7 @@ import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { failedChecks, recordOwner } from './build-alert.mjs';
-import { releaseStatus } from "../plugins/core/release-status.ts";
+import { releaseStatus } from "./release-status.ts";
 import { packageBasePin, pinnedBaseSha, releaseId } from './release.mjs';
 export { scanBuilds } from './build-alert.mjs';
 const phiHome = process.env.PHI_HOME ?? join(homedir(), ".phi");

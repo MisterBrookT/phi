@@ -341,7 +341,7 @@ export function prune(keep, { dir = releases, inUse = () => releasesInUse(dir) }
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   mkdirSync(releases, { recursive: true });
   if (process.argv.includes("--status")) {
-    const { releaseStatus } = await import("../plugins/core/release-status.ts");
+    const { releaseStatus } = await import("./release-status.ts");
     const state = releaseStatus(phiHome);
     log(`live: ${state.live || "(none)"} (${state.stability}); previous: ${target(prevLink) ?? "(none)"}`);
     if (state.candidate) log(`candidate: ${state.candidate}: ${state.reason}`);
@@ -401,7 +401,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const sha = releaseId(baseSha, pkgs);
   const cur = target(live);
   const { kvGet, kvSet, kvDel } = await import("../plugins/core/phidb.ts");
-  const { recordCandidate, watchResult } = await import("../plugins/core/release-status.ts");
+  const { recordCandidate, watchResult } = await import("./release-status.ts");
   const report = reason => {
     if (recordCandidate(phiHome, basename(cur ?? ""), sha, reason)) log(`candidate ${sha}: ${reason}`);
   };

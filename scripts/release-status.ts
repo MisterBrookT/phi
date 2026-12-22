@@ -2,8 +2,8 @@
 // back to the same release after rollback, invalidates old gate and watch evidence.
 import { lstatSync, readlinkSync } from "node:fs";
 import { basename, join } from "node:path";
-import { kvGet, kvSet } from "./phidb.ts";
-import { phiHome } from "./phi-home.ts";
+import { kvGet, kvSet } from "../plugins/core/phidb.ts";
+import { phiHome } from "../plugins/core/phi-home.ts";
 
 type Candidate = { flip: string; sha: string; reason: string };
 type Stability = "awaiting stability" | "stable" | "failed" | "unknown";

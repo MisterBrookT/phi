@@ -6,7 +6,7 @@ import { mkdtempSync, mkdirSync, rmSync, symlinkSync, unlinkSync } from "node:fs
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { kvSet } from "../../plugins/core/phidb.ts";
-import { recordCandidate, releaseStatus, watchResult } from "../../plugins/core/release-status.ts";
+import { recordCandidate, releaseStatus, watchResult } from "../../scripts/release-status.ts";
 
 test("status follows the target, not a normalized reason, and a watch proves only its own flip", t => {
 	const home = mkdtempSync(join(tmpdir(), "release-status-"));
