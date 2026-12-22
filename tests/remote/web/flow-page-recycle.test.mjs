@@ -5,6 +5,7 @@
 // Runs the real page-recycle script on a fake page; `invokes` are the page_recycle calls to the app.
 import test from "node:test";
 import assert from "node:assert/strict";
+import termScript from "../../../plugins/remote/web/term/script/04-term.ts";
 import { pageRecycleScript } from "../../../plugins/remote/web/page-recycle.ts";
 
 function page({ mac = true, tauri = true, hidden = true, store = {}, session = {}, typing = false, sending = false, follow = true, top = true, extra = {} } = {}) {
@@ -72,7 +73,7 @@ test("off with the setting, a custom threshold, and only in the Mac app", () => 
 test("saves session, tab, chat scroll, terminal scroll and draft; the new view puts them back", () => {
   const store = { phiRemoteSession: "s1" }, drafts = [];
   const p = page({ store, follow: false, extra: { anchor: () => ({ key: "m42", offset: 17 }), draftKey: () => "s1", drafts: () => JSON.parse(store.phiDrafts || "{}"), saveDraft: sid => { drafts.push(sid); store.phiDrafts = JSON.stringify({ [sid]: { t: "draft", s: 1, e: 3 } }); } } });
-  p.g.addEventListener("pagehide", () => { p.session.phiTermScroll = '{"t7":120}'; });
+  p.g.window.phiCaptureTermScroll = () => p.session.phiTermScroll = '{"t7":120}';
   p.doc.getElementById("input").value = "draft";
   p.after(11);
   const saved = JSON.parse(store.phiRecycled);
@@ -123,7 +124,27 @@ test("unverified draft or marker leaves the view intact and retries when safe", 
     assert.equal(hides, 0, fault);
     broken = false; attachments.length = 0;
     assert.equal(p.after(1), 1, fault);
-    assert.equal(hides, 1, fault);
+    assert.equal(hides, 0, fault);
+  }
+});
+
+test("recycle refuses stale terminal storage and retries with fresh or cleared scroll", () => {
+  for (const fault of ["throw", "ignore"]) {
+    let blocked = true;
+    const session = new Proxy({ phiTermScroll: '{"t7":33}' }, { set(target, key, value) {
+      if (blocked) { if (fault === "throw") throw Error("fixture"); return true; }
+      return Reflect.set(target, key, value);
+    } });
+    const p = page({ session });
+    let offset = 120;
+    const capture = termScript.split('\n').find(line => line.startsWith('window.phiCaptureTermScroll='));
+    new Function('window', 'sessionStorage', 'tabs', 'termUp', capture)(p.g.window, session, new Map([["t7", { id: "t7", t: {} }]]), () => offset);
+    assert.equal(p.after(11), 0, fault);
+    assert.equal(p.store.phiRecycled, undefined);
+    blocked = false;
+    if (fault === "ignore") offset = 0;
+    assert.equal(p.after(1), 1);
+    assert.equal(JSON.parse(p.store.phiRecycled).term, offset ? '{"t7":120}' : '{}');
   }
 });
 

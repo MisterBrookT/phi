@@ -21,7 +21,9 @@ window.phiRecycleComposerSafe=composerSafe;
 const marker=s=>{try{const json=JSON.stringify(s);localStorage.phiRecycled=json;return localStorage.phiRecycled===json}catch{return false}};
 const save=()=>{try{if(!composerSafe())return;for(const frame of document.querySelectorAll("iframe.chat-frame"))if(frame.contentWindow?.phiRecycleComposerSafe?.()!==true)return;
   const s={url:location.pathname+location.search,at:Date.now()};if(typeof anchor==="function"&&typeof follow!=="undefined"&&!follow)s.chat=anchor();
-  if(!marker(s))return;dispatchEvent(new Event("pagehide"));s.term=sessionStorage.phiTermScroll||"";if(marker(s))return s;
+  delete localStorage.phiRecycled;if(localStorage.phiRecycled!==undefined)return;
+  if(typeof window.phiCaptureTermScroll==="function"){s.term=window.phiCaptureTermScroll();if(typeof s.term!=="string")return}
+  if(marker(s))return s;delete localStorage.phiRecycled;
 }catch{}};
 const check=()=>{if(!due())return false;const s=save();if(!s)return false;asked=true;window.__TAURI_INTERNALS__.invoke("page_recycle",{url:location.origin+s.url}).catch(()=>{asked=false});return true};
 document.addEventListener("visibilitychange",()=>{hiddenAt=document.visibilityState==="visible"?0:Date.now()});

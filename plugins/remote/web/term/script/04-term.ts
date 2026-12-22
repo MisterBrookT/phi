@@ -70,7 +70,8 @@ const tabs=new Map();let active=null;window.__tabs=tabs;window.__engine=ENGINE;
    away, scrolled back once the replay has settled (no output for 250 ms). */
 const termUp=t=>ENGINE==='xterm'?t.buffer.active.baseY-t.buffer.active.viewportY:(t.viewportY|0);
 const termScrollSaved=(()=>{try{return JSON.parse(sessionStorage.phiTermScroll||'{}')}catch{return{}}})();
-addEventListener('pagehide',()=>{const o={};for(const tab of tabs.values())if(tab.t&&!tab.view){const up=termUp(tab.t);if(up>0)o[tab.id]=up}try{sessionStorage.phiTermScroll=JSON.stringify(o)}catch{}});
+window.phiCaptureTermScroll=()=>{try{const o={};for(const tab of tabs.values())if(tab.t&&!tab.view){const up=termUp(tab.t);if(up>0)o[tab.id]=up}const current=JSON.stringify(o);sessionStorage.phiTermScroll=current;return sessionStorage.phiTermScroll===current?current:undefined}catch{}};
+addEventListener('pagehide',()=>window.phiCaptureTermScroll());
 function termRestoreScroll(tab){const up=termScrollSaved[tab.id];if(!up)return;clearTimeout(tab.restoreT);
   tab.restoreT=setTimeout(()=>{delete termScrollSaved[tab.id];try{tab.t.scrollToBottom?.();tab.t.scrollLines(-up)}catch{}},250)}
 function connectTab(tab){let first=true;
