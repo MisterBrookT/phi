@@ -17,6 +17,7 @@ async function github(args) {
 export const failedChecks = pr => (pr.statusCheckRollup ?? []).filter(c => ['FAILURE','TIMED_OUT','CANCELLED','ERROR'].includes(c.conclusion ?? c.state));
 function problem(pr) {
  if (pr.isDraft) return;
+ if (pr.headRefName?.startsWith('nightly/base-') && (pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY')) return {kind:'DIRTY'};
  const failed = failedChecks(pr);
  if (failed.length) return {kind:'red',check:failed.find(c=>c.detailsUrl && !/locked/.test(c.name)) ?? failed[0]};
  if (pr.mergeable === 'CONFLICTING' || pr.mergeStateStatus === 'DIRTY') return {kind:'DIRTY'};
@@ -32,6 +33,10 @@ async function detail(repo, check, gh) {
  } catch (e) { console.warn(`build log ${job}: ${e.message.split('\n')[0]}`); }
  return `log unavailable: ${check.detailsUrl}`;
 }
+function conflict(pr, age) {
+ if (!pr.headRefName?.startsWith('nightly/base-')) return 'merge conflict; rebase required';
+ return `${pr.url} (${pr.headRefName}): merge conflict observed for ${Math.floor(age / 60_000)} min; later pins are waiting. Resolve against main, test and push without force.`;
+}
 async function scanPr(ctx,repo,pr) {
  const id = `${repo}#${pr.number}`, p = problem(pr);
  if (!p) return;
@@ -39,12 +44,12 @@ async function scanPr(ctx,repo,pr) {
  const state = `${pr.headRefOid}:${p.kind}:${label}`, last = ctx.previous[id];
  const row = ctx.next[id] = last?.state === state ? {...last} : {state,since:ctx.now};
  if (row.sent || ctx.now-row.since < grace) return;
- const why = p.check ? await detail(repo,p.check,ctx.gh) : p.kind === 'DIRTY' ? 'merge conflict; rebase required' : 'merge blocked by branch rules';
+ const why = p.check ? await detail(repo,p.check,ctx.gh) : p.kind === 'DIRTY' ? conflict(pr, ctx.now - row.since) : 'merge blocked by branch rules';
  await ctx.notify({repo,number:pr.number,owner:ctx.owner(repo,pr.number),kind:p.kind,text:`${id} ${label}: ${why}`,run:`${state}:${row.since}`});
  row.sent = true;
 }
 async function scanRepo(ctx, repo) {
- const fields = 'number,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup';
+ const fields = 'number,url,headRefName,headRefOid,isDraft,mergeable,mergeStateStatus,statusCheckRollup';
  let prs;
  try { prs = await ctx.gh(['pr','list','-R',repo,'--state','open','--limit','100','--json',fields]); }
  catch (e) {

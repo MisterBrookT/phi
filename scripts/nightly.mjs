@@ -146,12 +146,54 @@ function readMergeState(run, url, head, wait) {
 	throw Error("Nightly PR status did not settle");
 }
 
+// Both pin producers compete for one ref derived from the *installed* pin. A normal
+// push cannot replace another candidate. Never copy files onto a newer package snapshot.
+function pinClaim(run) {
+	const base = run("git", ["rev-parse", "HEAD"]);
+	if (run("git", ["rev-parse", "origin/main"]) !== base) throw Error("Package main moved; retry with fresh inputs");
+	const text = run("git", ["show", "HEAD:package.json"]);
+	const old = pinned(text);
+	if (!/^[a-f0-9]{40}$/.test(old.sha ?? "")) throw Error("Cannot verify previous package pin");
+	const branch = "nightly/base-from-" + old.sha.slice(0, 12);
+	const rows = JSON.parse(run("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "headRefName,url"]));
+	const open = rows.find(p => p.headRefName.startsWith("nightly/base-"));
+	if (open) throw Error(`Pin update already open: ${open.url}`);
+	const ref = "refs/heads/" + branch;
+	const head = run("git", ["ls-remote", "origin", ref]).split(/\s/)[0];
+	if (!head) return { branch };
+	return recoverPin({ run, branch, ref, base, old, head });
+}
+
+// A producer can die after pushing and before opening its PR. Only adopt an exact
+// metadata-only edit from this package snapshot, with no prior PR or unrelated changes.
+function recoverPin({ run, branch, ref, base, old, head }) {
+	const refuse = () => { throw Error(`Cannot adopt unverified pin branch ${branch}`); };
+	if (!/^[a-f0-9]{40}$/.test(head) || old.files.length !== 1) refuse();
+	const history = JSON.parse(run("gh", ["pr", "list", "--state", "all", "--head", branch, "--json", "url"]));
+	if (history.length) refuse();
+	run("git", ["fetch", "-q", "origin", ref]);
+	if (run("git", ["rev-parse", head + "^"]) !== base || run("git", ["diff", "--name-only", base, head]) !== "package.json") refuse();
+	const text = run("git", ["show", head + ":package.json"]), next = pinned(text).sha;
+	if (!next || old.to(next).trim() !== text || next === old.sha) refuse();
+	// Reject a downgrade or an unrelated commit, even on a branch with the expected name.
+	const slug = /^git\+https:\/\/github\.com\/(.+)\.git#/.exec(JSON.parse(text).phi?.base)?.[1];
+	if (!slug) refuse();
+	const compare = (base, tip) => run("gh", ["api", `repos/${slug}/compare/${base}...${tip}`, "--jq", ".status"]);
+	if (compare(old.sha, next) !== "ahead" || !["ahead", "identical"].includes(compare(next, "main"))) refuse();
+	return { branch, head, title: `deps: base ${next.slice(0, 12)} (recovered pin update)` };
+}
+
 // Nightly writes go to a fresh worktree off origin/main, not the checkout. It pushes a branch and
 // opens a PR and requests squash merge only for the exact pushed head. -> the PR url.
 export function autoMergePr({ branch, title, files, run = (cmd, a) => execFileSync(cmd, a, { cwd: root, encoding: "utf8" }).trim(),
 	copy = (f, wt) => copyFileSync(join(dir, f), join(wt, f)), tmp = () => mkdtempSync(join(tmpdir(), "phi-nightly-")), wait = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) }) {
-	const wt = tmp();
 	run("git", ["fetch", "-q", "origin", "main"]);
+	if (branch.startsWith("nightly/base-")) {
+		const claim = pinClaim(run);
+		branch = claim.branch;
+		if (claim.head) return openUpdate({ ...claim, run, wait });
+	}
+	const wt = tmp();
 	run("git", ["worktree", "add", "-B", branch, wt, "origin/main"]);
 	try {
 		for (const f of files) copy(f, wt);
@@ -160,12 +202,16 @@ export function autoMergePr({ branch, title, files, run = (cmd, a) => execFileSy
 		const head = run("git", ["-C", wt, "rev-parse", "HEAD"]);
 		if (!/^[\da-f]{40}$/.test(head)) throw Error("Cannot verify nightly PR head");
 		run("git", ["-C", wt, "push", "-q", "--no-verify", "origin", `${head}:refs/heads/${branch}`]);
-		const url = run("gh", ["pr", "create", "--head", branch, "--base", "main", "--title", title, "--body", "Automated update proposed by scripts/nightly.mjs. GitHub checks apply before merge."]);
-		const pr = readMergeState(run, url, head, wait);
-		const auto = mergeMode(pr, url, run);
-		run("gh", ["pr", "merge", url, "--squash", "--match-head-commit", head, ...(auto ? ["--auto"] : [])]);
-		return url;
+		return openUpdate({ branch, title, head, run, wait });
 	} finally { run("git", ["worktree", "remove", "--force", wt]); }
+}
+
+function openUpdate({ branch, title, head, run, wait }) {
+	const url = run("gh", ["pr", "create", "--head", branch, "--base", "main", "--title", title, "--body", "Automated update proposed by scripts/nightly.mjs. GitHub checks apply before merge."]);
+	const pr = readMergeState(run, url, head, wait);
+	const auto = mergeMode(pr, url, run);
+	run("gh", ["pr", "merge", url, "--squash", "--match-head-commit", head, ...(auto ? ["--auto"] : [])]);
+	return url;
 }
 
 /** Read a package's base pin and describe the files a bump needs to update. */

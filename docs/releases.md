@@ -15,6 +15,10 @@ The Mac never runs the code you edit. It runs a checked copy.
 
 Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It compares each merge commit to the corresponding live `RELEASE` commit. A newer release counts only if it includes the merge. A pin behind the merge keeps waiting. Without PRs, the command tracks the latest pinned pair. Both forms wait for stability and do not change the release.
 
+## Concurrent pin updates
+
+The nightly and health checks propose one update per installed base pin. Both push to the same branch without force. If a PR is already open, later commits wait. After merge, the next health check takes the newest base. An interrupted push can resume only for a verified, manifest-only pin change with no prior PR. A conflict or any other edits require review; never overwrite a candidate to clear the queue.
+
 ## One release
 
 Every 15 s, launchd (`dev.brook.phi-release`) runs `scripts/release.mjs --follow`. The managed job starts from a clean, detached clone under `~/.phi/release-bootstrap/` with its own Git history and lockfile-installed dependencies. It asks origin for main's SHA, fetches that commit if missing without updating tracking refs, then runs its committed release code from `~/.phi/release-runner/<sha>`. The developer checkout is not used. The nightly still runs from `~/.phi/live`.
