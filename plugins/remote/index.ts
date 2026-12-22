@@ -255,7 +255,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     return undefined;
   };
 
-  const modelChoices = () => {
+  const modelChoices = (): Pick<RemoteSnapshot, "model" | "thinking" | "models" | "scopedModels" | "modelLabel" | "thinkingLevels"> & { selectedModel?: string } => {
     if (!ctx) return {};
     const current = effectiveAutoModel(pi, ctx);
     const levels: string[] = current ? getSupportedThinkingLevels(current) : ["off"];
