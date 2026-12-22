@@ -55,7 +55,7 @@ export async function readLive(origin, fetcher = fetch) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const relay = new URL("../plugins/remote/transports/cloudflare/worker/", import.meta.url).pathname, scripts = new URL("./", import.meta.url).pathname;
   const log = m => console.log(`[relay deploy] ${m}`);
-  const { cloudflareOrigin } = await import("../plugins/remote/transports/cloudflare/index.ts");
+  const { cloudflareOrigin } = await import("../plugins/remote/transports/cloudflare/origin.ts");
   const origin = cloudflareOrigin();
   const live = await readLive(origin);
   // Unreadable /slots (network blip, slow edge): stop, nothing changed. There is no fallback deploy.

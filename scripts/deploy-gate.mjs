@@ -7,7 +7,7 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import { logTiming, TIMINGS } from "./test-run.mjs";
-import { cloudflareOrigin } from "../plugins/remote/transports/cloudflare/index.ts";
+import { cloudflareOrigin } from "../plugins/remote/transports/cloudflare/origin.ts";
 
 // ---- The real checks: what the phone and iPad need ----
 const pr = join(homedir(), ".pi/agent/phi-remote");

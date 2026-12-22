@@ -1,5 +1,6 @@
 // Real Pi session + deployed relay acceptance. The model is scripted; no private transcript leaves this fixture.
-import { cloudflare, cloudflareOrigin } from "../plugins/remote/transports/cloudflare/index.ts";
+import { cloudflare } from "../plugins/remote/transports/cloudflare/index.ts";
+import { cloudflareOrigin } from "../plugins/remote/transports/cloudflare/origin.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";

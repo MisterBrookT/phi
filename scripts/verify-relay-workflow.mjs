@@ -1,5 +1,6 @@
 // Actual Pi tool execution + deployed relay + phone-sized browser. Only fixture text leaves this test.
-import { cloudflare, cloudflareOrigin } from "../plugins/remote/transports/cloudflare/index.ts";
+import { cloudflare } from "../plugins/remote/transports/cloudflare/index.ts";
+import { cloudflareOrigin } from "../plugins/remote/transports/cloudflare/origin.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";

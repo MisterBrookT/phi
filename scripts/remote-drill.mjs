@@ -5,7 +5,7 @@
 // Checks: page opens, session list loads, a session paints, link comes back after the drop, no reload, errors logged.
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
-import { cloudflareOrigin } from "../plugins/remote/transports/cloudflare/index.ts";
+import { cloudflareOrigin } from "../plugins/remote/transports/cloudflare/origin.ts";
 const key = readFileSync(process.env.HOME + "/.pi/agent/phi-remote/relay-key", "utf8").trim();
 const browser = await chromium.launch();
 const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true });
