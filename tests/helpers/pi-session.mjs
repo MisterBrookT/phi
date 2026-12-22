@@ -4,10 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AssistantMessageEventStream, InMemoryCredentialStore, getCurrentSystemPrompt, getCurrentTools, normalizeContext } from "@earendil-works/pi-ai";
-import { createAgentSession, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { createAgentSession, createAgentSessionFromServices, createAgentSessionServices, DefaultResourceLoader, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
 
 /** Real Pi sessions, tools and lifecycle; only the provider's replies are scripted. */
-export async function piSession(t, script, { sessionManager, extensions = [], tools = ["bash"], settings, settingsManager: givenSettings, extensionPath } = {}) {
+export async function piSession(t, script, { sessionManager, resume = false, extensions = [], tools = ["bash"], settings, settingsManager: givenSettings, extensionPath } = {}) {
 	const dir = await mkdtemp(join(tmpdir(), "phi-session-runtime-"));
 	t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
 	const settingsManager = givenSettings ?? SettingsManager.inMemory(settings ?? { compaction: { enabled: false }, retry: { enabled: false } });
@@ -35,14 +35,14 @@ export async function piSession(t, script, { sessionManager, extensions = [], to
 				});
 				const reply = await Promise.race([script({ index, context, signal: options.signal, model: _model, options }), aborted]);
 				const message = {
-					role: "assistant", api: model.api, provider: model.provider, model: model.id,
+					role: "assistant", api: _model.api, provider: _model.provider, model: _model.id,
 					content: reply.content, stopReason: reply.stopReason ?? (reply.content.some((part) => part.type === "toolCall") ? "toolUse" : "stop"), timestamp: Date.now(),
 					usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
 				};
 				stream.push({ type: "done", reason: message.stopReason, message });
 			} catch (error) {
 				const reason = options.signal?.aborted ? "aborted" : "error";
-				stream.push({ type: "error", reason, error: { role: "assistant", api: model.api, provider: model.provider, model: model.id, content: [], stopReason: reason, errorMessage: String(error), timestamp: Date.now(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } });
+				stream.push({ type: "error", reason, error: { role: "assistant", api: _model.api, provider: _model.provider, model: _model.id, content: [], stopReason: reason, errorMessage: String(error), timestamp: Date.now(), usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } } });
 			} finally {
 				if (abort) options.signal?.removeEventListener("abort", abort);
 				stream.end();
@@ -50,9 +50,21 @@ export async function piSession(t, script, { sessionManager, extensions = [], to
 		})();
 		return stream;
 	};
-	const loader = new DefaultResourceLoader({ cwd: dir, agentDir: dir, settingsManager, noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, additionalExtensionPaths: extensionPath ? [extensionPath] : [], extensionFactories: extensions });
-	await loader.reload();
-	const { session, extensionsResult } = await createAgentSession({ cwd: dir, agentDir: dir, model, modelRuntime: runtime, resourceLoader: loader, settingsManager, sessionManager: sm, tools: tools ?? undefined });
+	const resourceLoaderOptions = { noExtensions: true, noSkills: true, noPromptTemplates: true, noThemes: true, noContextFiles: true, additionalExtensionPaths: extensionPath ? [extensionPath] : [], extensionFactories: extensions };
+	const options = { cwd: dir, agentDir: dir, modelRuntime: runtime, settingsManager };
+	const sessionOptions = { sessionManager: sm, tools: tools ?? undefined };
+	const create = async () => {
+		if (resume) {
+			// Register extension models before the SDK resolves the saved selection, as the CLI does.
+			const services = await createAgentSessionServices({ ...options, resourceLoaderOptions });
+			assert.deepEqual(services.diagnostics.filter(d => d.type === "error"), []);
+			return createAgentSessionFromServices({ services, ...sessionOptions });
+		}
+		const resourceLoader = new DefaultResourceLoader({ ...options, ...resourceLoaderOptions });
+		await resourceLoader.reload();
+		return createAgentSession({ ...options, ...sessionOptions, resourceLoader, model });
+	};
+	const { session, extensionsResult } = await create();
 	assert.deepEqual(extensionsResult.errors, []);
 	const extensionErrors = [];
 	let settledCount = 0;
