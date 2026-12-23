@@ -13,7 +13,7 @@ The Mac never runs the code you edit. It runs a checked copy.
 
 `node scripts/release.mjs --status` and `/prompt-recap` read the same local state. The candidate is the last pair the follower evaluated, not the running terminal. A gate time is the next opportunity while active, not a promised deployment. A flip starts the stability watch. Only a successful watch of that exact flip counts as stable. If evidence is missing, the result is unknown.
 
-Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It compares each merge commit to the corresponding live `RELEASE` commit. A newer release counts only if it includes the merge. A pin behind the merge keeps waiting. Without PRs, the command tracks the latest pinned pair. Both forms wait for stability and do not change the release.
+Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It compares each merge commit to the corresponding live `RELEASE` commit. A newer release counts only if it includes the merge. Without PRs, the command tracks the newest pair (both mains). Both forms wait for stability and do not change the release.
 
 ## Concurrent pin updates
 
@@ -63,7 +63,17 @@ A check that only runs out of time (the release check's 60 s, or a wait inside i
 
 A waiting sha is logged once (`waiting with <sha>: ...`), not every tick.
 
-An overlay can pin the base with `phi.base` in `package.json`: `git+https://github.com/MisterBrookT/phi.git#<40 hex>`. This metadata takes precedence over a legacy Git dependency pin. Nightly bumps a metadata pin by changing only `package.json`; legacy dependency bumps still refresh the lockfile.
+## The pair
+
+A release is the newest main of phi and the newest main of each package in config `release.packages` (pi-x), checked together. Its id is `<phi sha>+<package>-<sha>`. A package does not choose the phi commit.
+
+| The check says | What happens |
+|---|---|
+| passes | the pair goes live; the 10 min watch and the rollback apply |
+| a step failed | refused at once; the last good pair stays live; not tried again until either main moves. The refusal names the side that moved (`moved: personal 1a2b3c4d -> 5e6f7a8b`) |
+| it ran out of time, no step failed | no verdict: checked again later, refused the third time (see "When live may move" above) |
+
+A break should show before the merge: pi-x's CI tests against phi's main, and phi's CI runs the pi-x tests a PR's files reach (`scripts/package-tests.mjs`, jobs `pi-x n/3`).
 
 ## Warm before the flip
 
@@ -98,7 +108,7 @@ Log: `~/.phi/logs/release.log`. Status: `node scripts/release.mjs --status`.
 
 - PRs (brook 12-01, GitHub native auto-merge): open every PR with `pr` (hub/bin/pr: push + gh pr create + `gh pr merge --auto --squash`; `pr --draft` = not ready, no auto-merge until `gh pr ready` and `pr` again). Ruleset `main`: PR required, squash only, required check `test (locked)`, no bypass (admins too); GitHub merges when they are green and rejects any direct push to main. The nightly's own changes (pi bump, quarantine) also go through an auto-merge PR (`scripts/nightly.mjs` `autoMergePr`).
 - Phone transports (docs/method/remote.md): config `remote.transports` (default cloudflare then tailscale). The phone page is served by the relay Worker (`plugins/remote/transports/cloudflare/worker/`), not the Mac. While cloudflare is enabled, a post-commit hook (`scripts/git-hooks/post-commit` -> `scripts/deploy-commit.mjs`, enabled by `npm install` via `core.hooksPath`) deploys the relay through the gate (`mls gate --checks phi`) whenever a commit touches its inputs (`RELAY_INPUTS` in `plugins/remote/transports/cloudflare/index.ts`: the Worker, `plugins/remote/web/`, a plugin's `web.ts` and `web/`, `plugins/core/installed.ts`, `plugins/core/{subagent-line,live-line,strip-line,hub-plugin}.ts`). After a merge on GitHub (no local commit), `scripts/release.mjs --follow` deploys the relay from the live release (the gate's phi checks run there too: `PHI_DIR`, with that release's node_modules) when the served `/version` build differs from that sha's build (`plugins/remote/transports/cloudflare/worker/src/build-id.ts`); a failed deploy is tried once per sha. Deploy by hand with `npm run deploy:relay`; skip once with `PHI_SKIP_RELAY_DEPLOY=1`.
-- Personal plugins (4u, accounts, phi-anthropic, phi-codex, chat, computer, image-gen, btw, history, health, time) live in the private repo `MisterBrookT/phi-personal`, a Pi package on this base (its package.json pins the base sha; its own CI runs its tests against that pin). Config `release.packages` names it: `release.mjs` puts its main at `~/.phi/live/personal` (release id `<base sha>+personal-<sha>`, so a new main of either releases), links it to that release's base, runs the chain check with both, and lists it in Pi's settings `packages`. The nightly runs its whole suite against tonight's base; red = the night is red. A test of 4u behaviour belongs there, not here.
+- Personal plugins (4u, accounts, phi-anthropic, phi-codex, chat, computer, image-gen, btw, history, health, time) live in the private repo `MisterBrookT/phi-personal`, a Pi package on this base (its CI runs its tests against phi's main). Config `release.packages` names it: `release.mjs` puts its main at `~/.phi/live/personal` (release id `<base sha>+personal-<sha>`, so a new main of either releases), links it to that release's base, runs the chain check with both, and lists it in Pi's settings `packages`. The nightly runs its whole suite against tonight's base; red = the night is red. A test of 4u behaviour belongs there, not here.
 
 
 ## Pair evidence shadow

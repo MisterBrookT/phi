@@ -33,6 +33,14 @@ export function shouldSkip({ sha, live, failed, follow, held }) {
   return "";
 }
 
+/** Which sides of the pair differ from the live one: "phi 1a2b -> 3c4d, personal ...". A refusal names them, so the
+ *  break is looked for in what moved. */
+export function movedSides(sha, live) {
+  const parts = id => Object.fromEntries(String(id).split("+").filter(Boolean).map((x, i) => i ? [x.slice(0, x.lastIndexOf("-")), x.slice(x.lastIndexOf("-") + 1)] : ["phi", x]));
+  const was = parts(live), now = parts(sha);
+  return Object.keys(now).filter(n => was[n] !== now[n]).map(n => `${n} ${was[n]?.slice(0, 8) ?? "(new)"} -> ${now[n].slice(0, 8)}`).join(", ");
+}
+
 /** A check that only ran out of time says nothing about the candidate (tools 2026-12-24: three pairs in a night were refused
  *  with every finished step ok). The same pair is checked again later, on a quiet machine, CHECK_TRIES times in all; then it
  *  is refused. A step that failed for any other reason refuses at once. */
@@ -215,29 +223,17 @@ export const releasePackages = async () => {
 };
 export const releaseId = (sha, pkgs = []) => [sha, ...pkgs.map(p => `${p.name}-${p.sha.slice(0, 8)}`)].join("+");
 export const metadataBasePin = value => typeof value === "string" ? /^git\+https:\/\/github\.com\/MisterBrookT\/phi\.git#([0-9a-f]{40})$/i.exec(value)?.[1] : undefined;
-export const packageBasePin = (text, baseName) => {
-  try {
-    const pkg = JSON.parse(text), deps = { ...pkg.dependencies, ...pkg.devDependencies }, value = deps[baseName];
-    return metadataBasePin(pkg.phi?.base) ?? (typeof value === "string" && /\.git#[0-9a-f]{7,40}$/i.test(value) ? value.split("#").pop() : undefined);
-  } catch { return undefined; }
-};
 
-export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `${name}.git`), baseName, git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] }) } = {}) {
+export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `${name}.git`), git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] }) } = {}) {
   return pkgs.map(({ name, repo: url }) => {
     const m = mirror(name);
     if (!existsSync(m)) { mkdirSync(dirname(m), { recursive: true }); git(["clone", "-q", "--bare", url, m]); }
     git(["fetch", "-q", "origin", "+refs/heads/main:refs/heads/main"], m);
     const sha = git(["rev-parse", "--short=12", "main"], m).trim();
-    let basePin; try { basePin = packageBasePin(git(["show", "main:package.json"], m), baseName); } catch {}
-    return { name, mirror: m, sha, ...(basePin ? { basePin } : {}) };
+    return { name, mirror: m, sha };
   });
 }
 
-export function pinnedBaseSha(requested, pkgs) {
-  const pins = [...new Set(pkgs.map(p => p.basePin).filter(Boolean).map(p => p.slice(0, 12)))];
-  if (pins.length > 1) throw Error(`overlay packages pin different base commits: ${pins.join(", ")}`);
-  return pins[0] ?? requested;
-}
 export function addPackages(dir, pkgs, { install = npmAdd } = {}) {
   for (const p of pkgs) {
     const to = join(dir, p.name);
@@ -386,7 +382,7 @@ export function prune(keep, { dir = releases, inUse = () => releasesInUse(dir) }
   for (const d of dirs.slice(Math.max(0, 3 - keep.length))) if (!used.has(d)) rmSync(d, { recursive: true, force: true }); else log(`prune: kept ${basename(d)} (a running process uses it)`);
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (import.meta.main) {
   mkdirSync(releases, { recursive: true });
   if (process.argv.includes("--status")) {
     const { releaseStatus } = await import("./release-status.ts");
@@ -437,15 +433,13 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     process.exit(r.status ?? 1);
   }
   const ref = follow ? followSha : process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : "HEAD";
-  const requestedSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
+  const baseSha = execFileSync("git", ["-C", repo, "rev-parse", "--short=12", ref], { encoding: "utf8" }).trim();
   let pkgs = [];
   let pkgRepos = {};
   try {
-    const list = await releasePackages(), baseName = JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).name;
-    pkgRepos = Object.fromEntries(list.map(p => [p.name, p.repo])); pkgs = packageShas(list, { baseName });
+    const list = await releasePackages();
+    pkgRepos = Object.fromEntries(list.map(p => [p.name, p.repo])); pkgs = packageShas(list);
   } catch (e) { log(`packages: ${String(e.stderr || e.message || e).trim().split("\n").pop()}`); process.exit(1); }
-  const baseSha = pinnedBaseSha(requestedSha, pkgs);
-  if (baseSha !== requestedSha) log(`overlay pin selects base ${baseSha} instead of ${requestedSha}`);
   const sha = releaseId(baseSha, pkgs);
   const cur = target(live);
   const { kvGet, kvSet, kvDel } = await import("../plugins/core/phidb.ts");
@@ -494,7 +488,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // by hash in ~/.phi/bin); built here so a crate that does not build fails the release, never the hub's start or a tab.
   log("Rust binaries: build or reuse (phi-term-host, phi-hub)");
   const bins = spawnSync(process.execPath, [join(dir, "scripts/rust-build.mjs")], { cwd: dir, stdio: "inherit", timeout: 900_000 });
-  const refuse = why => {
+  const refuse = reason => {
+    const moved = cur && movedSides(sha, basename(cur)), why = moved ? `${reason} (moved: ${moved})` : reason;
     report(`refused: ${why}`);
     kvDel("release-check-late", phiHome);
     kvSet("release-failed", sha, phiHome);

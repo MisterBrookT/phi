@@ -213,7 +213,7 @@ export async function upgradeCheck({ from, to, stepMs = STEP_MS, log = m => cons
 	return { ok: !broke.length, broke, ...(broken ? { broken } : {}) };
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (import.meta.main) {
 	const arg = n => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 	const from = arg("--from"), to = arg("--to");
 	if (!from || !to) { console.error("usage: upgrade-check.mjs --from <live release> --to <candidate>"); process.exit(2); }

@@ -56,16 +56,11 @@ test("liveVerdict: a prior failure is not evidence against a stable release or a
 });
 
 // tools 2026-12-21: `wait.mjs live` run from ~/.phi/live asked git about the release folder (an archive, not a repo) and
-// said "not known yet" for 13 min; and it wanted phi main's head while the release builds the commit the overlay pins.
-// Rule: the wanted id needs no phi checkout, and its phi part is the pinned commit when a package pins one.
-test("liveWant: phi's url from package.json, the phi commit a package pins even when main is ahead", () => {
+// said "not known yet" for 13 min. Rule: the wanted id needs no phi checkout; it is both mains' heads (no-pin, 12-24).
+test("liveWant: phi's url from package.json, the newest main of every side", () => {
 	const manifest = { name: "@example/base", repository: { url: "git+https://example.test/base.git" } };
 	const heads = { "https://example.test/base.git": "aaaaaaaaaaaa1111", "https://example.test/other.git": "bbbbbbbbbbbb2222" };
-	const asked = [], head = url => { asked.push(url); return heads[url]; };
 	const list = [{ name: "other", repo: "https://example.test/other.git" }];
-	const pinned = () => JSON.stringify({ dependencies: { "@example/base": "git+https://example.test/base.git#cccccccccccc3333" } });
-	assert.equal(liveWant({ manifest, list, head, show: pinned }), "cccccccccccc+other-bbbbbbbb");
-	assert.deepEqual(asked, ["https://example.test/other.git", "https://example.test/base.git"]);
-	assert.equal(liveWant({ manifest, list, head, show: () => "{}" }), "aaaaaaaaaaaa+other-bbbbbbbb");
-	assert.throws(() => liveWant({ manifest, list, head, show: () => { throw Error("bad object"); } }), /bad object/);
+	assert.equal(liveWant({ manifest, list, head: url => heads[url] }), "aaaaaaaaaaaa+other-bbbbbbbb");
+	assert.throws(() => liveWant({ manifest, list, head: () => { throw Error("no network"); } }), /no network/);
 });

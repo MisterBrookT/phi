@@ -28,7 +28,7 @@ test("pr.yml: hosted parallel jobs, one aggregate `test (locked)`, cache saved o
 	assert.match(y, /--shard 1\/3/, "the checks job also runs pr shard 1/3");
 	assert.match(y, /shard: \[2\/3, 3\/3\]/);
 	assert.doesNotMatch(y, /\/4\b/, "no fourth shard");
-	assert.equal((y.match(/runs-on:/g) ?? []).length, 5, "jobs: checks (pr 1/3), pr (2/3, 3/3), page (matrix), mac app, test (locked)");
+	assert.equal((y.match(/runs-on:/g) ?? []).length, 6, "jobs: checks (pr 1/3), pr (2/3, 3/3), page (matrix), pi-x (matrix), mac app, test (locked)");
 	// brook 12-09: the Mac app job (macOS) starts only when apps/phi-mac changed.
 	assert.match(y, /needs: checks\n\s+if: needs\.checks\.outputs\.mac != '0'/);
 	// brook 12-09: page shards run the browser only when the PR has page tests (2026-12-16: they count their own files).
