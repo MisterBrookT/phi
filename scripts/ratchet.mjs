@@ -17,7 +17,7 @@
 // Not part of pre-push or post-commit: it takes many minutes.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { createWriteStream, existsSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUDGET, FULL_RUN_REFUSED, TEST_FLAGS, fullRunAllowed, hermeticArgs, yieldToHub } from "./test-run.mjs";
@@ -244,10 +244,28 @@ export function lastRunLine(file = RESULT_FILE) {
  * checks out older commits). */
 export const suitePreload = dir => hermeticArgs(dir);
 
+// The runner owns these fallback homes, including those made for reruns and bisects.
+// Keep the original identity: callers can change env.PHI_HOME or replace a directory.
+const suiteHomes = new Map();
+function suiteHome() {
+	const home = mkdtempSync(join(realpathSync(tmpdir()), "phi-test-home-"));
+	if (!suiteHomes.size) process.once("exit", () => {
+		for (const [path, original] of suiteHomes) {
+			try {
+				const current = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+				if (current?.isDirectory() && current.dev === original.dev && current.ino === original.ino)
+					rmSync(path, { recursive: true, force: true });
+			} catch (error) { console.error(`Cannot clean suite home ${path}: ${error.message}`); }
+		}
+	});
+	suiteHomes.set(home, lstatSync(home, { bigint: true }));
+	return home;
+}
+
 export function suiteEnv(base, v8) {
 	const env = { ...base }; delete env.NODE_TEST_CONTEXT;
 	for (const k of Object.keys(env)) if (k.startsWith("PI_SUBAGENT") || k.startsWith("GIT_")) delete env[k]; // GIT_*: see childEnv in test-run.mjs
-	return { ...env, PHI_PACKAGES: "", PHI_HOME: mkdtempSync(join(tmpdir(), "phi-test-home-")), NODE_V8_COVERAGE: v8 };
+	return { ...env, PHI_PACKAGES: "", PHI_HOME: suiteHome(), NODE_V8_COVERAGE: v8 };
 }
 
 /** brook 12-08: the 12-07 night never ended (launchd kept the job "running", so 12-08's did not start either, until a

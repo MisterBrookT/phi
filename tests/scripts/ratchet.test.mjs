@@ -10,10 +10,10 @@
 // are its rules, on the pure functions (no suite run here).
 import assert from "node:assert/strict";
 import test from "node:test";
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { check, coverageFromV8, errorHead, coverageOf, isSource, isTestPath, lastRunLine, lowered, measure, parseJunit, pathMatches, raised, sourceLines, TEST_GLOBS } from "../../scripts/ratchet.mjs";
 import { tests as doctorTests } from "../../scripts/doctor.mjs";
 
@@ -226,6 +226,45 @@ test("the suite env: no personal package, no live ~/.phi", async () => {
 	assert.equal(e.PHI_PACKAGES, "");
 	assert.notEqual(e.PHI_HOME, "/Users/x/.phi");
 	assert.match(e.PHI_HOME, /phi-test-home-/);
+});
+
+test("the suite env cleans only its own homes on exit, including failed runs", t => {
+	const dir = mkdtempSync(join(tmpdir(), "suite-owner-"));
+	t.after(() => rmSync(dir, { recursive: true, force: true }));
+	const script = `
+		import { suiteEnv } from "./scripts/ratchet.mjs";
+		import { mkdirSync, renameSync, writeFileSync } from "node:fs";
+		import { join } from "node:path";
+		const listeners = process.listenerCount("exit");
+		const homes = new Set();
+		const count = 3;
+		for (let i = 0; i < count; i++) {
+			const env = suiteEnv(process.env, "");
+			homes.add(env.PHI_HOME);
+			writeFileSync(join(env.PHI_HOME, "fixture"), String(i));
+			env.PHI_HOME = process.env.PHI_HOME;
+		}
+		if (homes.size !== count || process.listenerCount("exit") > listeners + 1) throw Error("expected isolated homes and one cleanup");
+		const replaced = suiteEnv(process.env, "").PHI_HOME;
+		renameSync(replaced, join(process.env.PHI_HOME, "moved"));
+		mkdirSync(replaced);
+		writeFileSync(join(replaced, "keep"), "replacement");
+		process.stdout.write(replaced);
+		process.exitCode = Number(process.argv[1]);
+	`;
+	for (const status of [0, 1]) {
+		const scratch = mkdtempSync(join(dir, "case-"));
+		const keep = mkdtempSync(join(scratch, "phi-test-home-"));
+		writeFileSync(join(keep, "keep"), "caller");
+		const result = spawnSync(process.execPath, ["--input-type=module", "-e", script, String(status)], {
+			cwd: root, encoding: "utf8", env: { ...process.env, TMPDIR: scratch, PHI_HOME: keep },
+		});
+		assert.equal(result.status, status, result.stderr);
+		const replaced = basename(result.stdout);
+		assert.deepEqual(readdirSync(scratch).sort(), [basename(keep), replaced].sort());
+		assert.equal(readFileSync(join(scratch, replaced, "keep"), "utf8"), "replacement");
+		assert.equal(readFileSync(join(keep, "keep"), "utf8"), "caller");
+	}
 });
 
 // brook 2026-12-14 (audit): the nightly's worktree is in $TMPDIR (/var/folders/...), node's junit names files by their real
