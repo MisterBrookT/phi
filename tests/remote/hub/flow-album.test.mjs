@@ -1,5 +1,6 @@
 // @area ui-phone @speed pr @mac
 // @passes-on-base Files moved from ⌘⇧F to ⌘E (brook 12-13, Otty keys); ⌘E was already its second key, so only the key pressed changed
+// @passes-on-base 12-24: only the fixture changed, it registers with a pid so the hub keeps it on a slow Mac
 // @mac: makes its fixture with macOS sips (Linux runner has none)
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -24,7 +25,8 @@ test("a folder with more than 3 images shows a 4-tile album with +N; the viewer 
   const hub = await startRemoteHub({ token, port: 0, home });
   t.after(() => hub.close());
   const base = `http://127.0.0.1:${hub.port}`;
-  await fetch(`${base}/agent/s1`, { method: "PUT", headers: auth, body: JSON.stringify({ name: "phi", cwd: dir, messages: [{ id: "a", role: "user", text: "hi" }] }) });
+  // With a pid: the hub drops a session without one after 20 quiet seconds, and on a slow Mac that was mid-test (404 for the list or the thumbnails).
+  await fetch(`${base}/agent/s1`, { method: "PUT", headers: auth, body: JSON.stringify({ name: "phi", cwd: dir, pid: process.pid, messages: [{ id: "a", role: "user", text: "hi" }] }) });
   const browser = await chromium.launch({ headless: true });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });

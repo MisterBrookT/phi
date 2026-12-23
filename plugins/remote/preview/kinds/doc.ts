@@ -1,5 +1,5 @@
 // Documents (brook 11-23 redesign): PDF and slides as page images (LibreOffice turns pptx into PDF, Poppler renders pages),
-// Word/RTF/ODT as sanitized HTML (textutil), spreadsheets as tables (LibreOffice HTML). quick: the first page from macOS
+// Word/RTF/ODT as sanitized HTML (textutil), Excel sheets as tables from Quick Look (other sheets: LibreOffice). quick: the first page from macOS
 // Quick Look, at once. full: one ready-to-show version.
 import { quietly } from "../../../core/stale.ts";
 import { execFile as execFileCallback } from "node:child_process";
@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, copyFile, readFile, rm, stat } from "node:fs/promises";
 import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { checkRemotePath, type FileRoots } from "../../files/remote-files.ts";
@@ -156,8 +156,33 @@ export async function pdfPages(path: string, slides: boolean, page: unknown, run
   } catch (error) { return { status: 415, error: error instanceof Error ? error.message : "This document cannot be previewed" }; }
 }
 
-/** Spreadsheets (.xlsx/.xls/.ods/.numbers) as plain tables (brook 11-23): LibreOffice writes HTML, every sheet one table, sanitized. */
-async function previewSheet(path: unknown, roots: FileRoots = {}, runner: Runner = defaultRunner) {
+/** Quick Look stops at this many rows and columns per sheet without saying so. */
+const quickLookRows = 4096, quickLookColumns = 256;
+/** An Excel file as Quick Look's own tables, one per sheet under its name; undefined when it has none or may have cut one off. */
+async function quickLookSheets(source: string, directory: string, runner: Runner): Promise<string | undefined> {
+  try { await runner("qlmanage", ["-p", "-o", directory, source], { timeout: 20_000, maxBuffer: 1_000_000 }); } catch { return undefined; }
+  const out = join(directory, `${basename(source)}.qlpreview`), page = (name: string) => readFile(join(out, basename(name)), "utf8").catch(() => "");
+  const main = await page("Preview.html");
+  const tabs = [...main.matchAll(/<div class="TabHeader">([^<]*)<\/div><a href="([^"]+)">/g)];
+  const sheets = tabs.length ? await Promise.all(tabs.map(async m => ({ title: `<h3>${m[1]}</h3>`, html: await page(m[2]!) }))) : [{ title: "", html: main }];
+  for (const { html } of sheets) {
+    if (!/<table\b/.test(html)) return undefined;
+    if ((html.match(/<tr\b/g) ?? []).length >= quickLookRows || (html.match(/<col\b/g) ?? []).length >= quickLookColumns) return undefined;
+  }
+  return sheets.map(s => s.title + s.html).join("\n");
+}
+
+async function libreOfficeSheets(source: string, directory: string, runner: Runner): Promise<string> {
+  const args = [`-env:UserInstallation=${pathToFileURL(join(directory, 'profile')).href}`, '--headless', '--convert-to', 'html', '--outdir', directory, source];
+  try { await runner('/Applications/LibreOffice.app/Contents/MacOS/soffice', args, { timeout: 90_000, maxBuffer: 1_000_000 }); }
+  catch (error) { if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') failure(error, 'LibreOffice'); await run(runner, 'soffice', args, 90_000); }
+  return readFile(join(directory, "source.html"), "utf8").catch(() => { throw Error("Cannot preview this spreadsheet: LibreOffice produced no table"); });
+}
+
+/** Spreadsheets as plain sanitized tables, every sheet one table (brook 11-23). Excel files come from Quick Look: LibreOffice
+ *  took 10 to 93 s on a Mac short of memory, over its 90 s limit (12-24). It still does .numbers and .csv, and sheets Quick Look would cut.
+ *  @public the runner is a test seam */
+export async function previewSheet(path: unknown, roots: FileRoots = {}, runner: Runner = defaultRunner) {
   const file = checkRemotePath(path, roots);
   if (!file || file.dir || file.kind !== "sheet") return { status: 404, error: "no preview for this file" };
   if (file.size > 10 * 1024 * 1024) return { status: 413, error: "File is too large to preview on the phone" };
@@ -166,10 +191,7 @@ async function previewSheet(path: unknown, roots: FileRoots = {}, runner: Runner
     const ext = file.path.match(/\.[^.]+$/)?.[0].toLowerCase() ?? ".xlsx";
     const source = join(directory, "source" + ext);
     await copyFile(file.path, source);
-    const args = [`-env:UserInstallation=${pathToFileURL(join(directory, 'profile')).href}`, '--headless', '--convert-to', 'html', '--outdir', directory, source];
-    try { await runner('/Applications/LibreOffice.app/Contents/MacOS/soffice', args, { timeout: 90_000, maxBuffer: 1_000_000 }); }
-    catch (error) { if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') failure(error, 'LibreOffice'); await run(runner, 'soffice', args, 90_000); }
-    const raw = await readFile(join(directory, "source.html"), "utf8").catch(() => { throw Error("Cannot preview this spreadsheet: LibreOffice produced no table"); });
+    const raw = (/^\.xlsx?$/.test(ext) ? await quickLookSheets(source, directory, runner) : undefined) ?? await libreOfficeSheets(source, directory, runner);
     const html = sanitizeDocumentHtml(raw.replace(/<a [^>]*>|<\/a>/gi, ""));
     if (Buffer.byteLength(html) > 1_000_000) return { status: 413, error: "Preview is too large; download the original" };
     return { status: 200, path: file.path, name: file.name, html };
