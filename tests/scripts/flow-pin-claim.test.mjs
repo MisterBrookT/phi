@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base only the gh mock changed (it answers `gh api user`); flow-nightly-noreply.test.mjs checks the new rule
 // Two triggers used to publish conflicting pin updates on different branches.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -28,6 +29,7 @@ function world() {
 				if (w.race) { w.orphan = pushed; throw Error("non-fast-forward"); }
 				w.orphan = pushed;
 			}
+			if (line.startsWith("gh api user ")) return "42+octo-cat";
 			if (line.startsWith("gh api ")) return w.relation ?? "ahead";
 			if (line.startsWith("gh pr list")) return JSON.stringify(w.open);
 			if (line.startsWith("gh pr create")) {

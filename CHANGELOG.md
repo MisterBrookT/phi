@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-23
+
+- Nightly PR commits (pi bump, quarantine, file sizes, package pin) use the signed-in GitHub user's noreply address as author and committer, read from `gh api user`; without it nothing is committed, and the nightly log says why no PR was opened.
+
 ## 2026-12-22
 
 - `/tool restore <tool...>` (tools desk 12-22): a resumed session replays its own record of declared tools, so a default tool that was missing when the record was written (or added since) stayed missing. The command turns the named ones back on for this session only with `pi.setActiveTools`: it adds to the current set, never writes shared settings or the session, skips a tool the user turned off or set to auto in /tool, one that is not on by default (on-demand specialists, optional built-ins) and one that is not registered, and keeps a role's allowlist. The role is read from the session's newest `phi-agent` entry and the role's limits from the `phi:role-tools:query` event; with no answer, a role or subagent session enables nothing. Test: `tests/core/tool-restore.test.mjs`.
