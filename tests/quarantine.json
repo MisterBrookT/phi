@@ -36,6 +36,12 @@
       "at": "2026-12-23",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
+    },
+    {
+      "file": "tests/remote/hub/net-env.test.mjs",
+      "at": "2026-12-23",
+      "pr": 241,
+      "why": "flaky in the gate: Error: timed out waiting for the session continued by itself"
     }
   ]
 }
