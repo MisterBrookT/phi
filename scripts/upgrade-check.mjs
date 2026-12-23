@@ -13,6 +13,7 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { isTimeout, LATE } from "./release-check.mjs";
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
 const piCli = dir => join(dir, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
@@ -217,7 +218,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
 	if (!from || !to) { console.error("usage: upgrade-check.mjs --from <live release> --to <candidate>"); process.exit(2); }
 	const t0 = Date.now(), { ok, broke, broken } = await upgradeCheck({ from, to });
 	if (broken) { console.error(`[upgrade-check] BROKEN: ${broken} (${broke.join("; ")})`); process.exit(3); }
-	if (!ok) { console.error(`[upgrade-check] FAIL: ${broke.join("; ")}`); process.exit(1); }
+	if (!ok) { console.error(`[upgrade-check] FAIL: ${broke.join("; ")}`); process.exit(broke.every(isTimeout) ? LATE : 1); }
 	console.log(`[upgrade-check] passed in ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 	process.exit(0);
 }

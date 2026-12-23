@@ -13,7 +13,7 @@
 // nothing. The last 3 releases stay on disk for rollback.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { availableParallelism, homedir, loadavg } from "node:os";
 import { basename, dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -31,6 +31,21 @@ export function shouldSkip({ sha, live, failed, follow, held }) {
   if (follow && sha === failed) return "failed its check; waiting for a new commit";
   if (follow && sha === held) return "was rolled back; waiting for a new commit";
   return "";
+}
+
+/** A check that only ran out of time says nothing about the candidate (tools 2026-12-24: three pairs in a night were refused
+ *  with every finished step ok). The same pair is checked again later, on a quiet machine, CHECK_TRIES times in all; then it
+ *  is refused. A step that failed for any other reason refuses at once. */
+export const CHECK_TRIES = 3, CHECK_RETRY_MIN = 5;
+export function lateCheckStep(prev, sha, now = Date.now()) {
+  const tries = prev?.sha === sha ? prev.tries + 1 : 1;
+  return { row: { sha, tries, next: now + CHECK_RETRY_MIN * 60_000 * 2 ** (tries - 1) }, refuse: tries >= CHECK_TRIES };
+}
+/** `perCpu` = config release.loadPerCpu, the load no release flips over; a retry wants less than 0.4 of it (0.8 x CPUs). */
+export function lateCheckWait(row, sha, { now = Date.now(), load = loadavg()[0], cpus = availableParallelism(), perCpu = 2 } = {}) {
+  if (row?.sha !== sha) return "";
+  if (now < row.next) return `check ran out of time (try ${row.tries} of ${CHECK_TRIES}); waiting to retry`;
+  return load > 0.4 * perCpu * cpus ? `check ran out of time (try ${row.tries} of ${CHECK_TRIES}); waiting for a quiet machine` : "";
 }
 
 /** brook 12-02: a dead proxy made `git fetch` fail 860 times in silence and nothing went live for days. Count failures in a row
@@ -119,6 +134,7 @@ export function packagePageChanges(oldPart, newPart, dir, inputs, { diff = (name
 }
 
 async function followDeploys(sha, dir, prevSha, kv) {
+  if (process.env.PHI_RELEASE_HOME) return; // a scratch release home (tests, a rehearsal) never deploys the real relay
   for (const d of await transportDeploys(dir)) await followDeploy(d, sha, dir, prevSha, kv);
 }
 async function followDeploy({ name, inputs, script, kv }, sha, dir, prevSha, { kvGet, kvSet }) {
@@ -445,6 +461,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     if (follow && sha === basename(cur ?? "")) await followDeploys(sha, cur, "", { kvGet, kvSet });
     process.exit(0);
   }
+  const lateRow = follow && !process.env.PHI_RELEASE_NO_GATE && kvGet("release-check-late", null, phiHome);
+  if (lateRow) {
+    const { releaseKnobs } = await import("./release-gate.mjs"), late = lateCheckWait(lateRow, sha, { perCpu: (await releaseKnobs()).loadPerCpu });
+    if (late) { report(late); process.exit(0); }
+  }
   // brook 12-14: the Mac is a stable channel. While brook is active live moves at most once per release.everyMin, at night
   // freely, an urgent change at once; never while the machine is overloaded (scripts/release-gate.mjs). The reason is
   // logged once per change, not every 15 s tick.
@@ -475,8 +496,19 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const bins = spawnSync(process.execPath, [join(dir, "scripts/rust-build.mjs")], { cwd: dir, stdio: "inherit", timeout: 900_000 });
   const refuse = why => {
     report(`refused: ${why}`);
+    kvDel("release-check-late", phiHome);
     kvSet("release-failed", sha, phiHome);
     kvSet("release-refusal", { sha, why, at: Date.now() }, phiHome);
+  };
+  const { LATE } = await import("./release-check.mjs");
+  /** A check that ran out of time: come back for the same pair later; returns only when its tries are used up. */
+  const retryLater = (what, r) => {
+    if (r.status !== LATE && r.error?.code !== "ETIMEDOUT") return;
+    const step = lateCheckStep(kvGet("release-check-late", null, phiHome), sha);
+    if (step.refuse) return;
+    kvSet("release-check-late", step.row, phiHome); dropFailed(dir);
+    log(`${what} of ${sha} ran out of time (try ${step.row.tries} of ${CHECK_TRIES}), no verdict on it; retry after ${new Date(step.row.next).toLocaleTimeString()}; live stays ${cur ? basename(cur) : "(none)"}`);
+    process.exit(0);
   };
   if (bins.status !== 0) { refuse("a Rust binary did not build"); log(`NOT released: ${sha}: a Rust binary did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
   // brook 2026-12-21 (reload-cache): compile the candidate's extensions into jiti's cache now, so neither the checks
@@ -486,6 +518,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   // PHI_PACKAGES: the candidate's packages are the ones checked (their extensions load, their parts are found), not the Mac's settings.
   const check = spawnSync(process.execPath, [join(dir, "scripts/release-check.mjs")], { cwd: dir, encoding: "utf8", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: pkgs.map(p => join(dir, p.name)).join(":") } });
   process.stdout.write(check.stdout ?? ""); process.stderr.write(check.stderr ?? "");
+  retryLater("release check", check);
   if (check.status !== 0) { refuse(`release check: ${/\[release-check\] FAIL[: ]+(.+)/.exec(`${check.stdout}\n${check.stderr}`)?.[1] ?? check.error?.message ?? `exit ${check.status}`}`); log(`NOT released: ${sha} failed its check; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
   // brook 12-12: a release must never break running sessions. A pi on the live release with a background job reloads in
   // place onto the candidate (scripts/upgrade-check.mjs); a lost extension or no PUT after it keeps the candidate out.
@@ -501,6 +534,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
       log(`upgrade check broken (${why}); not a verdict on ${sha}, releasing on the whole-chain check alone`);
       kvSet("release-upgrade-broken", { sha, why, at: Date.now() }, phiHome);
     } else if (up.status !== 0) {
+      retryLater("upgrade check", up);
       const why = /FAIL: (.*)/.exec(up.stderr ?? "")?.[1] ?? (up.error ? String(up.error.message) : `exit ${up.status}`);
       refuse(`upgrade check: ${why}`); log(`NOT released: ${sha} failed its upgrade check (${why}); live stays ${basename(cur)}`);
       dropFailed(dir); process.exit(1);
@@ -517,7 +551,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   if (supChange && !process.env.PHI_RELEASE_NO_GATE && await holdForSupervisor(sha, report)) process.exit(0);
   if (cur) flip(prevLink, cur);
   flip(live, dir);
-  kvDel("release-refusal", phiHome);
+  kvDel("release-refusal", phiHome); kvDel("release-check-late", phiHome);
   // tools 12-20: a new hub supervisor (apps/phi-hub, or the first release with it) takes over by exiting the running one;
   // the supervisor is what keeps the hub up, so a guard rolls back by itself if the hub then stops answering.
   if (supChange) {
@@ -531,7 +565,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   }
   prune([dir, cur].filter(Boolean));
   // phi-perf 12-20: binaries of releases no longer on disk, and the cargo build dirs, go too.
-  try { const { pruneBinaries } = await import("../plugins/remote/hub/rust-bin.ts"); const gone = pruneBinaries(readdirSync(releases).map(n => join(releases, n))); if (gone.length) log(`prune: binaries ${gone.join(", ")}`); }
+  // Not from a scratch release home: the binaries are the live hub's and terminals' (~/.phi/bin, whatever HOME says).
+  if (!process.env.PHI_RELEASE_HOME) try { const { pruneBinaries } = await import("../plugins/remote/hub/rust-bin.ts"); const gone = pruneBinaries(readdirSync(releases).map(n => join(releases, n))); if (gone.length) log(`prune: binaries ${gone.join(", ")}`); }
   catch (e) { log(`prune binaries: ${e.message}`); }
   if (!process.env.PHI_RELEASE_HOME) restartLive();
   log(`live -> ${sha} in ${((Date.now() - t0) / 1000).toFixed(0)} s (rollback: node scripts/release.mjs --rollback)`);

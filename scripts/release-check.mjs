@@ -24,6 +24,10 @@ export function describeError(e) {
 	const cause = e?.cause ? `\ncause: ${e.cause.stack ?? e.cause}` : "";
 	return redact(`${e?.stack ?? e}${cause}${urls.size ? `\nurl: ${[...urls].join(", ")}` : ""}`);
 }
+/** Exit code of a check that only ran out of time: no verdict on the candidate; release.mjs tries the same pair later. */
+export const LATE = 4;
+/** A step's failure that is only a wait running out (ours: "timed out", Playwright's: "Timeout 15000ms exceeded"). */
+export const isTimeout = why => /\btimed out\b|\bTimeout \d+ms exceeded/.test(why);
 export async function startWithRetry(start, { attempts = 2, log = () => {} } = {}) {
 	for (let i = 1; ; i++) {
 		// A start that throws has nothing to stop: startRecordedPi restores env and removes its scratch home itself.
@@ -40,11 +44,22 @@ async function main() {
 // The Pi recorder swaps HOME for a scratch one; Playwright must still find this Mac's browsers.
 process.env.PLAYWRIGHT_BROWSERS_PATH ??= join(process.env.HOME ?? "", "Library/Caches/ms-playwright");
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
-const BUDGET_MS = 60_000, t0 = Date.now(), broke = [];
+const BUDGET_MS = 60_000, t0 = Date.now(), broke = [], running = new Map();
 const log = m => console.log(`[release-check] ${m}`);
-const kill = setTimeout(() => { console.error(`[release-check] FAIL: over ${BUDGET_MS / 1000} s`); process.exit(1); }, BUDGET_MS);
+const secs = since => `${((Date.now() - since) / 1000).toFixed(1)} s`;
+// Out of time: every step that did not finish is named with how long it had run.
+const kill = setTimeout(() => {
+	const open = [...running].map(([name, since]) => `${name} (${secs(since)}, not finished)`);
+	console.error(`[release-check] FAIL: ${[...broke, `over ${BUDGET_MS / 1000} s${open.length ? `: ${open.join(", ")}` : ""}`].join("; ")}`);
+	process.exit(broke.every(isTimeout) ? LATE : 1);
+}, BUDGET_MS);
 const until = async (cond, ms, what) => { const end = Date.now() + ms; for (;;) { const v = await cond(); if (v) return v; if (Date.now() > end) throw Error(`timed out: ${what}`); await new Promise(r => setTimeout(r, 100)); } };
-const step = async (name, fn) => { try { const v = await fn(); log(`ok   ${name}`); return v; } catch (e) { const why = redact(e.message); broke.push(`${name}: ${why}`); log(`FAIL ${name}: ${why}`); } };
+const step = async (name, fn) => {
+	const since = Date.now(); running.set(name, since);
+	try { const v = await fn(); log(`ok   ${name} (${secs(since)})`); return v; }
+	catch (e) { const why = redact(e.message); broke.push(`${name}: ${why}`); log(`FAIL ${name}: ${why} (${secs(since)})`); }
+	finally { running.delete(name); }
+};
 
 // The hub and session resolve their token path at import. Give both a disposable home first.
 const scratch = mkdtempSync(join(realpathSync(tmpdir()), "phi-release-"));
@@ -114,7 +129,7 @@ async function finish() {
 	await hubSvc?.close?.().catch(() => {});
 	clearTimeout(kill);
 	const s = ((Date.now() - t0) / 1000).toFixed(1);
-	if (broke.length) { console.error(`[release-check] FAIL in ${s} s:\n  - ${broke.join("\n  - ")}`); process.exit(1); }
+	if (broke.length) { console.error(`[release-check] FAIL in ${s} s:\n  - ${broke.join("\n  - ")}`); process.exit(broke.every(isTimeout) ? LATE : 1); }
 	log(`passed in ${s} s`); process.exit(0);
 }
 }

@@ -39,7 +39,7 @@ sequenceDiagram
   R->>D: check: hub -> session -> prompt answered -> phone page
   R->>D: upgrade check: a pi on the live release, job running, reloads in place onto it
   alt a check fails
-    R-->>L: no change (that sha is not tried again)
+    R-->>L: no change (that sha is not tried again; a timeout is, twice)
   else check passes
     R->>L: live.previous = old, live = new
     R->>R: deploy the relay if the phone page changed
@@ -58,6 +58,8 @@ Each flip reloads every session and hands the hub over, so `--follow` asks `scri
 | A commit, PR title or PR label with the word `urgent` | now |
 | Night (`night`, 02:00-08:00) or brook away (no Pi session file written for `activeMin`, 30 min) | now |
 | Brook active | at most once per `everyMin` (180 min) since the last flip or rollback |
+
+A check that only runs out of time (the release check's 60 s, or a wait inside it or the upgrade check) is no verdict on the candidate: the same pair is checked again after 5, then 10 min, once the load is under 0.4 x `loadPerCpu` x CPUs (0.8 x CPUs by default), and refused after the third timeout. A step that fails for any other reason refuses at once. Both checks log each step's time.
 
 A waiting sha is logged once (`waiting with <sha>: ...`), not every tick.
 
