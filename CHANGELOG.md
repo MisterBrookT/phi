@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-24
+
+- Release pruning works again: since #234 a nameless descriptor in macOS `lsof` output counted as a broken scan, so every prune was skipped and old releases piled up (10, 4 GB).
+
 ## 2026-12-23
 
 - Nightly PR commits (pi bump, quarantine, file sizes, package pin) use the signed-in GitHub user's noreply address as author and committer, read from `gh api user`; without it nothing is committed, and the nightly log says why no PR was opened.

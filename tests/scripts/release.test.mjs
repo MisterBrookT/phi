@@ -268,6 +268,11 @@ test("prune skips incomplete process scans without failing the release", async t
 		{ stdout: "p12\nn/foo" }, { stdout: "warning\np12\nn/foo\n" },
 	]) keepAll({ ...snapshot, ...issue });
 	assert.deepEqual([...scan(snapshot)], [join(dir, "a")]);
+	// 2026-12-24: macOS lsof prints a bare "n" for a descriptor without a name (162 of 20387). Read as a broken scan, it
+	// skipped every prune: 10 releases, 4 GB.
+	const unnamed = { ...snapshot, stdout: snapshot.stdout.replace("f3\n", "f30\nn\nf3\n") };
+	assert.deepEqual([...scan(unnamed)], [join(dir, "a")]);
+	keepAll({ ...snapshot, stdout: "p12\nf30\nn\n" });
 	const record = join(runDir, "12.json");
 	for (const value of ["{", '{"pid":12}', '{"pid":13,"root":"/other"}']) {
 		writeFileSync(record, value);
