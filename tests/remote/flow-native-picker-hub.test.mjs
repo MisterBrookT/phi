@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base the phone already followed the cap by a timed recount; now by the cache key (tests/core/flow-usage-window.test.mjs)
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
