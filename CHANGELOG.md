@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-24
 
+- Context usage of an idle Auto session follows the real limit (brook 12-24 "context becomes 1M again"): a resumed session's footer read 1.0M until its next turn, because usage was cached on Auto's own window while Pi measures against the model that answered last. The cache key now holds that model's window from the catalog; the phone's own 8 s recount is gone. Test: `tests/core/flow-usage-window.test.mjs`.
 - Release pruning works again: since #234 a nameless descriptor in macOS `lsof` output counted as a broken scan, so every prune was skipped and old releases piled up (10, 4 GB).
 
 ## 2026-12-23

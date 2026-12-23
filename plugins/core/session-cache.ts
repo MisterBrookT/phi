@@ -1,12 +1,12 @@
 // brook 11-09 (typing was slow in a 34K-entry session): getEntries() copies the whole session, getBranch() walks it and
 // getContextUsage() projects the whole branch. Every keystroke repaints the footer and widgets, so render paths and
-// timers read the session through here: reads refresh when the leaf (or model) moves. Remote Auto snapshots may also
-// refresh context usage on a bounded cadence because physical limits can change under the same virtual model.
+// timers read the session through here: reads refresh when the leaf, the model or
+// the window usage is measured against moves.
 // tests/footer/flow-typing-perf.test.mjs fails any other call site that is not on its allow-list.
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 
-type Session = Pick<ExtensionContext, "sessionManager"> & Partial<Pick<ExtensionContext, "model" | "getContextUsage">>;
-type Memo = { entries?: { leaf: unknown; value: any[] }; branch?: { leaf: unknown; value: any[] }; context?: { leaf: unknown; model: string; at: number; value: ReturnType<ExtensionContext["getContextUsage"]> } };
+type Session = Pick<ExtensionContext, "sessionManager"> & Partial<Pick<ExtensionContext, "model" | "modelRegistry" | "getContextUsage">>;
+type Memo = { answered?: { leaf: unknown; provider?: string; model?: string }; entries?: { leaf: unknown; value: any[] }; branch?: { leaf: unknown; value: any[] }; context?: { leaf: unknown; model: string; value: ReturnType<ExtensionContext["getContextUsage"]> } };
 
 const memos = new WeakMap<object, Memo>();
 const memoOf = (ctx: Session): Memo => {
@@ -29,12 +29,24 @@ export function sessionBranch(ctx: Session): any[] {
 	return m.branch.value;
 }
 
-/** Context usage keyed by leaf and model; an optional max age bounds remote Auto refresh without changing footer reads. */
-export function sessionContextUsage(ctx: Session, refresh?: { now: number; maxAge: number }): ReturnType<ExtensionContext["getContextUsage"]> {
+/** The window of the model that answered last, as the catalog says now. Pi measures an Auto session against it, and a
+ * context cap can move it with no turn and no change to Auto itself. One branch walk per leaf, then a catalog lookup. */
+function answeredWindow(ctx: Session): number | undefined {
 	const m = memoOf(ctx), leaf = ctx.sessionManager.getLeafId();
-	const model = `${ctx.model?.provider}/${ctx.model?.id}/${ctx.model?.contextWindow}`;
-	if (!m.context || m.context.leaf !== leaf || m.context.model !== model || (refresh && refresh.now - m.context.at >= refresh.maxAge)) {
-		m.context = { leaf, model, at: refresh?.now ?? Date.now(), value: ctx.getContextUsage?.() };
+	if (m.answered?.leaf !== leaf) {
+		const last = sessionBranch(ctx).findLast(e => e.type === "message" && e.message.role === "assistant" && e.message.stopReason !== "error" && e.message.stopReason !== "aborted")?.message;
+		m.answered = { leaf, provider: last?.provider, model: last?.model };
+	}
+	const { provider, model } = m.answered;
+	return provider && model ? ctx.modelRegistry?.find(provider, model)?.contextWindow : undefined;
+}
+
+/** Context usage keyed by leaf, model and (under Auto) the answering model's window. */
+export function sessionContextUsage(ctx: Session): ReturnType<ExtensionContext["getContextUsage"]> {
+	const m = memoOf(ctx), leaf = ctx.sessionManager.getLeafId();
+	const model = `${ctx.model?.provider}/${ctx.model?.id}/${ctx.model?.contextWindow}/${ctx.model?.provider === "phi-auto" ? answeredWindow(ctx) : ""}`;
+	if (!m.context || m.context.leaf !== leaf || m.context.model !== model) {
+		m.context = { leaf, model, value: ctx.getContextUsage?.() };
 	}
 	return m.context.value;
 }

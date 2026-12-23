@@ -1,6 +1,5 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { AUTO_KEY } from "../../core/model-auto.ts";
-import { sessionContextUsage } from "../../core/session-cache.ts";
 
 export const modelKey = (model: { provider: string; id: string }) => `${model.provider}/${model.id}`;
 
@@ -13,10 +12,6 @@ export function modelCatalog(ctx: Pick<ExtensionContext, "modelRegistry" | "scop
 }
 
 export const REMOTE_HEARTBEAT_MS = 8_000;
-export function remoteContextUsage(ctx: Pick<ExtensionContext, "sessionManager" | "model" | "getContextUsage">, now = Date.now()) {
-  // Pi computes usage against physical limits, which can change without changing the virtual model or leaf.
-  return sessionContextUsage(ctx, ctx.model && modelKey(ctx.model) === AUTO_KEY ? { now, maxAge: REMOTE_HEARTBEAT_MS } : undefined);
-}
 
 // Pi doesn't expose AgentSession.cycleModel to extensions. Follow its scope, auth filter and wraparound.
 function nextModel(ctx: ExtensionContext, direction: "forward" | "backward") {
