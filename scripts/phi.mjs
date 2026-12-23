@@ -8,7 +8,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
-const bundled = join(root, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
+const bundled = join(root, "node_modules/.bin/pi");
 
 /** The installed commands, as Pi reports them: [{ name, description, source }]. */
 export function installedCommands(timeoutMs = 30_000) {

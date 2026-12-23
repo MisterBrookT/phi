@@ -90,6 +90,7 @@
   },
   "pi": {
     "extensions": [
+      "./plugins/core/pi-modules.ts",
       "./plugins/core/single-timer.ts",
       "./plugins/core/capabilities.ts",
       "./plugins/remote/index.ts",

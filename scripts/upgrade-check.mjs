@@ -16,7 +16,8 @@ import { fileURLToPath } from "node:url";
 import { isTimeout, LATE } from "./release-check.mjs";
 
 const repo = dirname(dirname(fileURLToPath(import.meta.url)));
-const piCli = dir => join(dir, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js");
+// .bin/pi is the bundled Pi that sessions run; dist/cli.js is the unbundled build, about twice as slow to start (12-24).
+const piCli = dir => join(dir, "node_modules/.bin/pi");
 
 /** A fake hub that records each session PUT, and a fake model: a job-tool call that starts a long job, then an answer. */
 async function fakeServers(servers) {
