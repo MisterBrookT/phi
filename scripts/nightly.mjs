@@ -183,6 +183,14 @@ function recoverPin({ run, branch, ref, base, old, head }) {
 	return { branch, head, title: `deps: base ${next.slice(0, 12)} (recovered pin update)` };
 }
 
+/** The signed-in GitHub user's noreply address. Throws rather than let a commit carry this Mac's git email. */
+function noreplyEmail(run) {
+	let user, why = "unexpected answer";
+	try { user = run("gh", ["api", "user", "--jq", '"\\(.id)+\\(.login)"']); } catch (e) { why = String(e.stderr || e.message || e).trim().split("\n")[0]; }
+	if (!/^\d+\+[\w-]+(\[bot\])?$/.test(user ?? "")) throw Error(`Cannot read the GitHub noreply address from gh api user (${why}); nothing committed`);
+	return `${user}@users.noreply.github.com`;
+}
+
 // Nightly writes go to a fresh worktree off origin/main, not the checkout. It pushes a branch and
 // opens a PR and requests squash merge only for the exact pushed head. -> the PR url.
 export function autoMergePr({ branch, title, files, run = (cmd, a) => execFileSync(cmd, a, { cwd: root, encoding: "utf8" }).trim(),
@@ -193,12 +201,13 @@ export function autoMergePr({ branch, title, files, run = (cmd, a) => execFileSy
 		branch = claim.branch;
 		if (claim.head) return openUpdate({ ...claim, run, wait });
 	}
-	const wt = tmp();
+	const email = noreplyEmail(run), wt = tmp();
 	run("git", ["worktree", "add", "-B", branch, wt, "origin/main"]);
 	try {
 		for (const f of files) copy(f, wt);
 		run("git", ["-C", wt, "add", "--", ...files]);
-		run("git", ["-C", wt, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", title]);
+		// Set in the environment: it outranks every git config.
+		run("env", [`GIT_AUTHOR_EMAIL=${email}`, `GIT_COMMITTER_EMAIL=${email}`, "git", "-C", wt, "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", title]);
 		const head = run("git", ["-C", wt, "rev-parse", "HEAD"]);
 		if (!/^[\da-f]{40}$/.test(head)) throw Error("Cannot verify nightly PR head");
 		run("git", ["-C", wt, "push", "-q", "--no-verify", "origin", `${head}:refs/heads/${branch}`]);
@@ -265,8 +274,9 @@ const piBump = async () => {
 	sh("npm", ["install", "--save-dev", "--save-exact", ...PI_PKGS.map(p => `${p}@${to}`)]);
 	return { from, to };
 };
+const prFailed = e => console.error(`[nightly] no PR: ${String(e?.message ?? e).split("\n")[0]}`);
 const keepBump = async ({ to }) => {
-	try { autoMergePr({ branch: `nightly/pi-${to}`, title: `deps: pi ${to} (nightly auto-update, full run green)`, files: ["package.json", "package-lock.json"] }); } catch {}
+	try { autoMergePr({ branch: `nightly/pi-${to}`, title: `deps: pi ${to} (nightly auto-update, full run green)`, files: ["package.json", "package-lock.json"] }); } catch (e) { prFailed(e); }
 	try { sh("npm", ["install", "-g", `${PI_PKGS[1]}@${to}`]); } catch {}
 };
 // brook 12-01: a git error here (once: core.bare = true on the checkout) crashed the night; it is reported instead.
@@ -299,7 +309,7 @@ const realDeps = async () => {
 			const at = new Date().toISOString().slice(0, 10);
 			const added = addQuarantine(flaky.map(file => ({ file, at, why: "flaky in the nightly (failed, then passed alone)" })), dir);
 			const { released, changed } = nightTally([...flaky, ...failed].filter(f => !added.includes(f)), dir);
-			if (added.length || changed) try { autoMergePr({ branch: `nightly/quarantine-${at}`, title: `tests: quarantine${added.length ? ` +${added.join(", ")}` : ""}${released.length ? ` -${released.join(", ")} (green nights)` : ""}${!added.length && !released.length ? " green-night counts" : ""}`, files: ["tests/quarantine.json"] }); } catch {}
+			if (added.length || changed) try { autoMergePr({ branch: `nightly/quarantine-${at}`, title: `tests: quarantine${added.length ? ` +${added.join(", ")}` : ""}${released.length ? ` -${released.join(", ")} (green nights)` : ""}${!added.length && !released.length ? " green-night counts" : ""}`, files: ["tests/quarantine.json"] }); } catch (e) { prFailed(e); }
 			// brook 12-20 (quarantine-prs): the gate's quarantine PRs that conflict or whose files are no longer flaky close.
 			try { for (const p of closeQuarantinePrs([...flaky, ...failed], { root: dir, log: console.error })) console.error(`quarantine: closed ${p.url} (${p.why})`); }
 			catch (e) { console.error(`quarantine: could not list the quarantine PRs (${String(e.message ?? e).split("\n")[0]})`); }
@@ -315,7 +325,7 @@ const realDeps = async () => {
 			try {
 				execFileSync(process.execPath, ["scripts/file-size.mjs", "--write"], { cwd: dir, stdio: "inherit" });
 				if (git("status", "--porcelain", "tests/file-size-baseline.json")) autoMergePr({ branch: `nightly/file-size-${new Date().toISOString().slice(0, 10)}`, title: "tests: lower tests/file-size-baseline.json (files shrank)", files: ["tests/file-size-baseline.json"] });
-			} catch {}
+			} catch (e) { prFailed(e); }
 		},
 		// brook 12-06: bisect the real failures' files over lastGreen..head in this worktree, then back to head.
 		culprit: async (files, from, to) => {

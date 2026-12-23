@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base only the gh mock changed (it answers `gh api user`); flow-nightly-noreply.test.mjs checks the new rule
 // brook 2026-11-20 (option A, approved): "a launchd agent runs `nice -n 10 npm run ratchet` at 04:00 daily, logs to
 // ~/.phi/logs/. On failure it adds an item to brook's 4u list (source 'phi nightly', text: 'N tests broke since
 // yesterday; likely commits <shas>')."
@@ -190,6 +191,7 @@ function mergeFixture(calls, { status = "BLOCKED", checks = [{ status: "IN_PROGR
 	return (cmd, args) => {
 		calls.push([cmd, ...args].join(" "));
 		if (cmd === "git" && args.includes("rev-parse")) return nightlyHead;
+		if (cmd === "gh" && args[0] === "api") return "42+octo-cat";
 		if (cmd === "gh" && args[1] === "create") return "https://x/pull/9";
 		if (cmd === "gh" && args[1] === "view") return JSON.stringify({ headRefOid: head, baseRefName: "main", state: "OPEN", isDraft: false, mergeStateStatus: status, statusCheckRollup: checks });
 		if (cmd === "gh" && args[1] === "checks") return JSON.stringify(required);
