@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base only the runner copy gained release-check.mjs, which upgrade-check.mjs now imports
 // brook 2026-12-12: "a release must never break my running sessions again. Last night a release reloaded running
 // sessions in place and they lost their extensions." Rule: before a candidate goes live, a real pi in tmux on the live
 // release, with a background job running, reloads in place onto the candidate (scripts/upgrade-check.mjs). Every tool
@@ -53,7 +54,7 @@ test("the check passes under a proxy env from a release-runner copy; a check tha
 	for (const k of ["http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"]) process.env[k] = "http://127.0.0.1:9"; // a dead proxy
 	delete process.env.NO_PROXY; delete process.env.no_proxy;
 	const runner = join(home, "release-runner/abc"); mkdirSync(join(runner, "scripts"), { recursive: true });
-	cpSync(join(repo, "scripts/upgrade-check.mjs"), join(runner, "scripts/upgrade-check.mjs"));
+	for (const f of ["upgrade-check.mjs", "release-check.mjs"]) cpSync(join(repo, "scripts", f), join(runner, "scripts", f));
 	symlinkSync(join(repo, "node_modules"), join(runner, "node_modules"));
 	const { upgradeCheck: runnerCheck } = await import(join(runner, "scripts/upgrade-check.mjs"));
 	const from = release(home, "v1"), to = release(home, "v2");
