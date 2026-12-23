@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 12-24: the retry case uses a stand-in worker, so a slow Mac no longer fails it; the supervisor is unchanged (checked: it fails when the worker stays stuck)
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // @passes-on-base path update: packages/ is gone (moved to plugins/subagents/backend)
@@ -137,18 +138,39 @@ test("hub handoff: a slow worker load (3 s) still gives the phone no gap over 2 
 // brook 12-14 (relay.log 07:03: "hub handoff failed: no loaded within 60000 ms"): the hub then stayed on the old code until
 // the next code change. A load slower than loadedMs fails the handoff, the old worker keeps answering, and the supervisor
 // retries (backoff retryMs, doubling) until the new code lands.
+// tools 2026-12-24 (nightly-1224): the real worker took 6-28 s to load on a Mac short of memory, so no limit in this test fits
+// it. The rule is the supervisor's, so a stand-in worker speaks its protocol: stuck while options.stuck, else loaded at once.
+const standInWorker = `import { createServer } from "node:http";
+const server = createServer((_q, r) => r.end(String(process.pid))), say = type => process.send({ type });
+const listen = () => server.listen(Number(process.env.PHI_REMOTE_PORT), "127.0.0.1", () => say("up"));
+server.on("error", () => setTimeout(listen, 50)); // the old worker still holds the port
+process.on("disconnect", () => process.exit(0));
+process.on("message", m => {
+	if (m.type === "start" && !m.handoff) listen();
+	else if (m.type === "start" && !m.options.stuck) say("loaded");
+	else if (m.type === "listen") listen();
+	else if (m.type === "release") { server.close(() => say("released")); server.closeAllConnections(); }
+	else if (m.type === "stop") process.exit(0);
+});
+`;
 test("hub handoff: a load slower than loadedMs fails, the old worker keeps serving, and a retry lands the new code", { timeout: 90_000 }, async t => {
-	const { sup, logs, answers, setOptions, stopAsking } = await hubWithPhone(t, { loadedMs: 1_500, retryMs: 1_000 });
+	const live = realpathSync(await mkdtemp(join(tmpdir(), "phi-handoff-")));
+	t.after(() => rm(live, { recursive: true, force: true, maxRetries: 5 }));
+	await mkdir(join(live, "plugins/remote/hub"), { recursive: true });
+	await writeFile(join(live, "package.json"), '{"type":"module"}');
+	await writeFile(join(live, "plugins/remote/hub/hub-service.ts"), standInWorker);
+	const port = await new Promise(r => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
+	const sup = await startSupervisor({ live, env: { PATH: process.env.PATH, HOME: live, PHI_HOME: join(live, ".phi"), PHI_REMOTE_PORT: String(port) }, sup: { loadedMs: 5_000, retryMs: 1_000 } });
+	t.after(() => sup.stop());
+	const serving = async () => Number(await (await fetch(`http://127.0.0.1:${port}/`)).text());
 	const first = sup.worker().pid;
-	setOptions({ loadDelayMs: 4_000 });
+	assert.equal(await serving(), first);
+	sup.setOptions({ stuck: true });
 	await sup.handoff();
-	assert.ok(logs().some(l => /hub handoff failed: no loaded within 1500 ms; old worker keeps serving/.test(l)), logs().join(" | "));
-	assert.equal(sup.worker().pid, first, "the old worker still serves after the failure");
-	const failedAt = Date.now(); await until(() => answers.filter(a => a > failedAt).length >= 3, 5_000);
-	setOptions({ loadDelayMs: 0 }); // the load recovers
-	await until(() => logs().some(l => /hub handoff \d+ -> \d+/.test(l)), 30_000);
+	assert.ok(sup.logs().some(l => /hub handoff failed: no loaded within 5000 ms; old worker keeps serving/.test(l)), sup.logs().join(" | "));
+	assert.equal(await serving(), first, "the old worker still serves after the failure");
+	sup.setOptions({}); // the load recovers
+	await until(() => sup.logs().some(l => /hub handoff \d+ -> \d+/.test(l)), 60_000);
 	assert.notEqual(sup.worker().pid, first, "the retry landed the new worker");
-	const after = Date.now(); await until(() => answers.filter(a => a > after).length >= 3);
-	stopAsking();
-	t.diagnostic(logs().filter(l => /handoff/.test(l)).join(" | "));
+	assert.equal(await serving(), sup.worker().pid, "the new worker answers");
 });
