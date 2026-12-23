@@ -11,33 +11,31 @@
       "file": "tests/remote/preview/flow-pdf-pages.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
-    },
-    {
-      "file": "tests/remote/web/flow-files-tab.test.mjs",
-      "at": "2026-12-21",
-      "pr": 202,
-      "why": "flaky in the gate: ✖ Files is an inspector tab (monitor 1920): ⌘E toggles, Shift+Enter stays a newline, no Links (30564.259157ms)",
-      "green": 2
-    },
-    {
-      "file": "tests/remote/web/flow-inbox.test.mjs",
-      "at": "2026-12-21",
-      "pr": 206,
-      "why": "flaky in the gate: ✖ inbox: what every session is doing, needs you first; a row opens it (monitor 1920) (30387.435818ms)",
-      "green": 2
+      "green": 0
     },
     {
       "file": "tests/core/flow-reload-resources.test.mjs",
       "at": "2026-12-21",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 0
+      "green": 1
     },
     {
       "file": "tests/remote/hub/flow-new-chat.test.mjs",
       "at": "2026-12-21",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 2
+      "green": 0
+    },
+    {
+      "file": "tests/remote/web/flow-term-reload-scroll.test.mjs",
+      "at": "2026-12-23",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
+    },
+    {
+      "file": "tests/scripts/flow-dev-loop.test.mjs",
+      "at": "2026-12-23",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
     }
   ]
 }
