@@ -266,7 +266,7 @@ export function nightlyPlan({ run = (cmd, a, o) => execFileSync(cmd, a, { cwd: r
 let dir = root;
 const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
 const sh = (cmd, a) => execFileSync(cmd, a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
-export const PI_PKGS = ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui"];
+export const PI_PKGS = ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "@earendil-works/pi-agent-core"];
 const piBump = async () => {
 	const from = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).devDependencies[PI_PKGS[1]];
 	let to; try { to = sh("npm", ["view", PI_PKGS[1], "version"]); } catch { return null; }

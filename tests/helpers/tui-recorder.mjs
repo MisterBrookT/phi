@@ -4,7 +4,7 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { InteractiveMode, createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices, ModelRuntime, SessionManager, SettingsManager } from "@earendil-works/pi-coding-agent";
+import { InteractiveMode, createAgentSessionRuntime, createAgentSessionServices, createAgentSessionFromServices, ModelRuntime, SessionManager, SettingsManager } from "../../node_modules/@earendil-works/pi-coding-agent/dist/bundle/index.js"; // the build sessions run
 import { InMemoryCredentialStore, fauxProvider } from "@earendil-works/pi-ai";
 import { VirtualScreen } from "./virtual-screen.mjs";
 
