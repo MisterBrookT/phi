@@ -10,8 +10,8 @@ import { VirtualScreen } from "./virtual-screen.mjs";
 
 export const FULL_CLEAR = /\x1b\[2J|\x1b\[3J/;
 
-export async function startRecordedPi({ columns = 120, rows = 40, history = 0, beforeStart, tools = [], env = {} } = {}) {
-	const home = mkdtempSync(join(tmpdir(), "phi-jitter-"));
+export async function startRecordedPi({ columns = 120, rows = 40, history = 0, beforeStart, tools = [], env = {}, scratchRoot = tmpdir() } = {}) {
+	const home = mkdtempSync(join(scratchRoot, "phi-jitter-"));
 	const saved = { ...process.env };
 	try { return await startIn(home, saved, { columns, rows, history, beforeStart, tools, env }); }
 	// scripts/release-check.mjs retries a failed start: a throw must not leave the scratch HOME in process.env or on disk.

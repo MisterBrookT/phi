@@ -6,7 +6,7 @@
 // candidate's extensions (faux model, scratch home) that must register with that hub, a prompt sent the phone's way
 // (POST /api/sessions/:id/prompt) that the session must answer, and the phone page from that hub listing the session.
 // No relay, no Otty, nothing of the live Mac touched. Exit 0 = the chain works; else one line per break.
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { lstatSync, mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -46,14 +46,19 @@ const kill = setTimeout(() => { console.error(`[release-check] FAIL: over ${BUDG
 const until = async (cond, ms, what) => { const end = Date.now() + ms; for (;;) { const v = await cond(); if (v) return v; if (Date.now() > end) throw Error(`timed out: ${what}`); await new Promise(r => setTimeout(r, 100)); } };
 const step = async (name, fn) => { try { const v = await fn(); log(`ok   ${name}`); return v; } catch (e) { const why = redact(e.message); broke.push(`${name}: ${why}`); log(`FAIL ${name}: ${why}`); } };
 
-// Scratch state for the hub; the Pi session gets its own scratch home from the recorder.
-const scratch = mkdtempSync(join(tmpdir(), "phi-release-"));
-const tokenDir = join(scratch, "phi-remote"); mkdirSync(tokenDir, { recursive: true });
-// The session plugin reads this Mac's token path (fixed at import), so the scratch hub uses the same token value.
-const { readFileSync } = await import("node:fs"); const { homedir } = await import("node:os");
-const token = (() => { try { return readFileSync(join(homedir(), ".pi/agent/phi-remote/token"), "utf8").trim(); } catch { return "r".repeat(32); } })(), tokenPath = join(tokenDir, "token");
-writeFileSync(tokenPath, token, { mode: 0o600 });
-Object.assign(process.env, { PHI_HOME: join(scratch, ".phi"), PHI_PROACTIVE_DIR: join(scratch, "proactive") });
+// The hub and session resolve their token path at import. Give both a disposable home first.
+const scratch = mkdtempSync(join(realpathSync(tmpdir()), "phi-release-"));
+const original = lstatSync(scratch, { bigint: true });
+process.once("exit", () => {
+	const current = lstatSync(scratch, { bigint: true, throwIfNoEntry: false });
+	if (current?.isDirectory() && current.dev === original.dev && current.ino === original.ino)
+		rmSync(scratch, { recursive: true, force: true });
+});
+const agent = join(scratch, ".pi/agent");
+Object.assign(process.env, { HOME: scratch, PI_CODING_AGENT_DIR: agent, PHI_HOME: join(scratch, ".phi"), PHI_PROACTIVE_DIR: join(scratch, "proactive") });
+const { remoteTokenPath: tokenPath, readRemoteToken } = await import("../plugins/core/hub-paths.ts");
+if (tokenPath !== join(agent, "phi-remote/token")) throw Error("release check requires a scratch token path");
+const token = await readRemoteToken(tokenPath);
 
 // The service is started through the ~/.phi/live symlink (svkit). Run that way it must stay up, not exit at once
 // (brook 11-24: a main-guard compared the link path with the real path, so the hub quit with exit 0 in a loop).
@@ -68,14 +73,14 @@ const symlinkCheck = step("hub-service stays up when started through a symlink",
 });
 const { startHubService } = await import(join(root, "plugins/remote/hub/hub-service.ts"));
 const hubSvc = await step("candidate hub starts", () => startHubService({ port: 0, tokenPath, transports: [], ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false, watchCode: false, log: () => {} }));
-if (!hubSvc) finish();
+if (!hubSvc) { await symlinkCheck; return finish(); }
 const base = `http://127.0.0.1:${hubSvc.port}`, headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 const sessions = async () => (await fetch(`${base}/api/sessions`, { headers })).json();
 process.env.PHI_REMOTE_PORT = String(hubSvc.port);
 
 const { startRecordedPi } = await import(join(root, "tests/helpers/tui-recorder.mjs"));
 const { fauxAssistantMessage } = await import("@earendil-works/pi-ai");
-const r = await step("candidate Pi session starts", () => startWithRetry(() => startRecordedPi({ tools: null, env: { PHI_REMOTE_AUTOSTART: "1" }, beforeStart: home => {
+const r = await step("candidate Pi session starts", () => startWithRetry(() => startRecordedPi({ scratchRoot: scratch, tools: null, env: { PHI_REMOTE_AUTOSTART: "1" }, beforeStart: home => {
 	const d = join(home, ".pi/agent/phi-remote"); mkdirSync(d, { recursive: true }); writeFileSync(join(d, "token"), token, { mode: 0o600 });
 } }), { log }));
 let id;
