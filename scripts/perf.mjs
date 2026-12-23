@@ -8,7 +8,7 @@
 //   term  v2 terminal tab on a real pty running `cat`: key to echoed char in the buffer, painted (next frame)
 // Usage: node scripts/perf.mjs [--json] [--append] [--mac <phi-mac binary>]. --append adds tonight's row to ~/.phi/perf.jsonl
 // (trimmed to 60 days) and prints the verdict lines (scripts/perf-rule.mjs). The nightly runs it with --append.
-import { execFileSync, spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -115,19 +115,61 @@ async function termPart(browser) {
 	} finally { await fetch(`${base}/api/term/quit`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {}); await hub.close(); }
 }
 
-function piPart() {
-	const pi = join(root, "node_modules/.bin/pi"), time = args => { const t0 = performance.now(); execFileSync(pi, args, { stdio: "ignore", timeout: 60_000, env: { ...process.env, HOME: realHome, PI_CODING_AGENT_DIR: join(realHome, ".pi/agent"), PHI_HOME: join(realHome, ".phi"), PHI_PACKAGES: undefined } }); return ms(t0); };
-	const v = [], naive = [], phi = [];
-	for (let i = 0; i < RUNS; i++) { v.push(time(["--version"])); naive.push(time(["--no-extensions", "--list-models", "openai-codex"])); phi.push(time(["--list-models", "openai-codex"])); }
-	return { "pi.versionMs": r1(median(v)), "pi.naiveStartMs": r1(median(naive)), "pi.phiStartMs": r1(median(phi)) };
+export function startupCpuMs(text) {
+	const values = [...text.matchAll(/^(user|sys)\s+(\d+(?:\.\d+)?)\s*$/gm)];
+	const user = values.find(m => m[1] === "user"), sys = values.find(m => m[1] === "sys");
+	return user && sys ? r1(1000 * (Number(user[2]) + Number(sys[2]))) : null;
+}
+
+async function timedStartup(pi, args, { cwd, timeout, env }) {
+	const timing = join(cwd, "timing");
+	rmSync(timing, { force: true });
+	const t0 = performance.now();
+	await new Promise((resolve, reject) => {
+		const child = spawn("/usr/bin/time", ["-p", "-o", timing, pi, ...args], { cwd, env: { ...env, LC_ALL: "C" }, stdio: "ignore", detached: true });
+		let timedOut = false;
+		const timer = setTimeout(() => {
+			timedOut = true;
+			try { process.kill(-child.pid, "SIGKILL"); } catch (error) { if (error.code !== "ESRCH") reject(error); }
+		}, timeout);
+		child.once("error", error => { clearTimeout(timer); reject(error); });
+		child.once("close", (code, signal) => {
+			clearTimeout(timer);
+			if (timedOut) reject(new Error("Pi startup timed out"));
+			else if (code !== 0) reject(new Error(`Pi startup failed (${code ?? signal})`));
+			else resolve();
+		});
+	});
+	const wallMs = ms(t0);
+	return { wallMs, cpuMs: existsSync(timing) ? startupCpuMs(readFileSync(timing, "utf8")) : null };
+}
+
+export async function piPart(samples, { runs = RUNS, run = timedStartup } = {}) {
+	const pi = join(root, "node_modules/.bin/pi"), cwd = mkdtempSync(join(tmpdir(), "phi-perf-pi-"));
+	const env = { ...process.env, HOME: realHome, PI_CODING_AGENT_DIR: join(realHome, ".pi/agent"), PHI_HOME: join(realHome, ".phi") };
+	delete env.PHI_PACKAGES;
+	const cases = {
+		"pi.versionMs": ["--version"],
+		"pi.naiveStartMs": ["--no-extensions", "--list-models", "openai-codex"],
+		"pi.phiStartMs": ["--list-models", "openai-codex"],
+	};
+	const wall = Object.fromEntries(Object.keys(cases).map(key => [key, []]));
+	try {
+		for (let i = 0; i < runs; i++) for (const [key, args] of Object.entries(cases)) {
+			const { wallMs, cpuMs } = await run(pi, args, { cwd, timeout: 60_000, env });
+			wall[key].push(wallMs);
+			(samples[key] ??= []).push({ wallMs: r1(wallMs), cpuMs });
+		}
+		return Object.fromEntries(Object.entries(wall).map(([key, values]) => [key, r1(median(values))]));
+	} finally { rmSync(cwd, { recursive: true, force: true }); }
 }
 
 /** Every part; a failed part becomes null metrics plus a note (the nightly skips it). */
 export async function measure({ mac } = {}) {
-	const metrics = {}, notes = [], load = loadavg()[0];
+	const metrics = {}, piSamples = {}, notes = [], load = loadavg()[0];
 	const part = async (name, keys, f) => { if (process.env.PHI_PERF_DEBUG) console.error(`part ${name}`); try { Object.assign(metrics, await f()); } catch (e) { for (const k of keys) metrics[k] = null; notes.push(`${name}: ${String(e?.message ?? e).split("\n")[0]}`); } };
 	const only = process.env.PHI_PERF_ONLY, want = n => !only || only.split(",").includes(n);
-	if (want("pi")) await part("pi", ["pi.versionMs", "pi.naiveStartMs", "pi.phiStartMs"], piPart);
+	if (want("pi")) await part("pi", ["pi.versionMs", "pi.naiveStartMs", "pi.phiStartMs"], () => piPart(piSamples));
 	if (want("mac")) await part("mac", ["mac.runStartMs", "mac.runRssMb"], () => macPart(mac));
 	isolate();
 	if (want("hub")) await part("hub", ["hub.coldStartMs", "hub.startMs", "hub.sessionsP50Ms", "hub.sessionsP95Ms", "hub.groupsP50Ms", "hub.groupsP95Ms", "hub.rssAfter200Mb"], hubPart);
@@ -139,7 +181,7 @@ export async function measure({ mac } = {}) {
 		await hub.close();
 		if (want("term")) await part("term", ["term.keyEchoMs"], () => termPart(browser));
 	} finally { await browser.close(); }
-	return { at: new Date().toISOString(), load: r1(load), loadAfter: r1(loadavg()[0]), runs: RUNS, metrics, notes };
+	return { at: new Date().toISOString(), load: r1(load), loadAfter: r1(loadavg()[0]), runs: RUNS, metrics, notes, ...(want("pi") && { piSamples }) };
 }
 
 /** Append tonight's row, keep 60 days, return the verdict lines. */

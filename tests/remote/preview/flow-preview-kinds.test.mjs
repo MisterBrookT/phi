@@ -9,7 +9,7 @@
 // Rules, iPad 1180 through the local relay (real page, real Mac agent, real hub, service worker on), one test per kind:
 // media: a generated ~6 MB mp4 shows its poster first, starts playing before every piece has crossed, seeking to the middle
 //   sends a Range request answered 206 and fetches the middle piece (not the ones between), playback goes on from there,
-//   and a second open fetches no bytes at all (cache). image, doc, text, web: quick shows before full, then real content.
+//   and a second open fetches no bytes at all (cache). Image, doc and text show quick before full; HTML runs without waiting for a screenshot.
 // link: a frameable page runs live in the frame; a page that sends X-Frame-Options: DENY keeps the screenshot and one
 // "Open in Safari" button. Every kind offers one plain Download original (Open in Safari for links), no icons.
 import test from 'node:test';
@@ -63,7 +63,7 @@ test(`iPad ${W}: video starts before the whole file crossed, seeks with Range, a
   assert.deepEqual(again.filter(l => l.what === 'bytes' && had.has(l.start)).map(l => l.start), [], 'second open: no piece crosses the relay twice');
 });
 
-test(`iPad ${W}: image, doc, text and web pages show the quick preview first, then the real content`, { timeout: 240000 }, async t => {
+test(`iPad ${W}: image, doc and text show quick previews first; HTML runs in the frame`, { timeout: 240000 }, async t => {
   const { dir, open, log } = await rig(t);
   const page = await open(W), body = page.locator('#fileBody');
 
@@ -91,7 +91,8 @@ test(`iPad ${W}: image, doc, text and web pages show the quick preview first, th
   await show(page, join(dir, 'site/page.html'), 'web');
   await body.locator('iframe.web-page:visible').waitFor({ timeout: 60000 });
   await page.frameLocator('#fileBody iframe.web-page').locator('body[data-marker="fixture-module-ok"]').waitFor({ timeout: 30000 });
-  await quickFirst(page); await plainButton(page, 'Download original');
+  // HTML does not wait for a screenshot; flow-file-preview-formats checks this with a held reply.
+  await plainButton(page, 'Download original');
   await close(page);
 });
 

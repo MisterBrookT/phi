@@ -60,9 +60,12 @@ export interface FileRoots { home?: string; hubRoot?: string }
 export function checkRemotePath(path: unknown, roots: FileRoots = {}): (RemoteFileInfo & { dir: boolean }) | undefined {
   if (typeof path !== "string" || !path || path.includes("\0") || !isAbsolute(path)) return undefined;
   try {
-    const home = realpathSync(roots.home ?? homedir());
+    const configuredHome = roots.home ?? homedir();
+    const home = realpathSync(configuredHome);
     if (path.split(sep).some(p => p.startsWith("."))) return undefined;
-    if (relative(roots.home ?? homedir(), path).split(sep).some(p => p.toLowerCase() === "private")) return undefined;
+    // A canonical path returned by the server may differ from the configured home (macOS /var).
+    const lexicalHome = !inside(configuredHome, path) && inside(home, path) ? home : configuredHome;
+    if (relative(lexicalHome, path).split(sep).some(p => p.toLowerCase() === "private")) return undefined;
     const real = realpathSync(path);
     if (!inside(home, real) || refusedPath(real, home)) return undefined;
     const st = statSync(real);

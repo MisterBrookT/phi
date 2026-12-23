@@ -7,12 +7,12 @@
 // "no accounts"); 10 the defaults spread through the code come from the one defaults file.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync, utimesSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync, utimesSync } from "node:fs";
+import { tempDir } from "../helpers/temp-dir.mjs";
 import { join } from "node:path";
 import { execSync } from "node:child_process";
 
-const H = process.env.PHI_HOME = mkdtempSync(join(tmpdir(), "phi-schema-"));
+const H = process.env.PHI_HOME = tempDir("phi-schema-");
 const root = new URL("../../", import.meta.url).pathname;
 const C = await import("../../plugins/core/config.ts");
 const S = await import("../../plugins/core/config-schema.ts");

@@ -6,13 +6,13 @@
 // as static imports.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
+import { tempDir } from "../helpers/temp-dir.mjs";
 import { join } from "node:path";
 import { baseRoot, installed, packageRoots, pluginFiles, settingsPackages } from "../../plugins/core/installed.ts";
 import { installedWebModule } from "../../scripts/deploy-relay.mjs";
 
-const tmp = mkdtempSync(join(tmpdir(), "phi-installed-"));
+const tmp = tempDir("phi-installed-");
 const pkg = (dir, name, plugins) => {
 	mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, "package.json"), JSON.stringify({ name }));
 	for (const [p, files] of Object.entries(plugins)) { mkdirSync(join(dir, "plugins", p), { recursive: true }); for (const [f, src] of Object.entries(files)) writeFileSync(join(dir, "plugins", p, f), src); }

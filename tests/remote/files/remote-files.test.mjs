@@ -46,6 +46,23 @@ async function fixture(t) {
   return { dir, home, hub, folder, roots: { home, hubRoot: hub } };
 }
 
+test("a configured home alias can round-trip canonical file paths without exposing private folders", async t => {
+  const f = await fixture(t);
+  const canonicalHome = join(f.dir, "private", "home");
+  const home = join(f.dir, "alias");
+  await mkdir(canonicalHome, { recursive: true });
+  const note = join(canonicalHome, "notes.md");
+  await writeFile(note, "# Notes");
+  await symlink(canonicalHome, home);
+  const roots = { home };
+  assert.equal(listRemoteFiles("", roots)?.path, canonicalHome);
+  assert.equal(checkRemotePath(join(home, "notes.md"), roots)?.path, note);
+  assert.equal(checkRemotePath(note, roots)?.path, note);
+  await symlink(note, join(canonicalHome, "private"));
+  assert.equal(checkRemotePath(join(home, "private"), roots), undefined);
+  assert.equal(checkRemotePath(join(canonicalHome, "private"), roots), undefined);
+});
+
 test("file safety refuses outside home, hidden segments, secrets, keychains and hub private folders", async t => {
   const f = await fixture(t);
   assert.ok(checkRemotePath(join(f.folder, "notes.md"), f.roots));

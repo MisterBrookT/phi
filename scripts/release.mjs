@@ -320,20 +320,51 @@ export const watcherFor = (dir, cur) => [dir, cur].filter(Boolean).map(d => join
  *  ran from it; its next subagent start failed (ERR_MODULE_NOT_FOUND). A pi session holds no file of its release open
  *  (Node reads a module and closes it), so lsof alone misses it: each session's pid file (~/.phi/run/<pid>.json,
  *  otty-sync.ts) names its code root, and lsof adds any process with a release file or cwd open (hub, cover). */
-export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === "EPERM"; } }, openPaths = lsofPaths } = {}) {
+export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), alive = pidAlive, scan = spawnSync } = {}) {
   const prefix = dir.replace(/\/$/, "") + "/", used = new Set();
-  const add = p => { if (typeof p === "string" && p.startsWith(prefix)) used.add(prefix + p.slice(prefix.length).split("/")[0]); };
-  try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f)) { try { const j = JSON.parse(readFileSync(join(runDir, f), "utf8")); if (alive(Number(j.pid))) add(j.root); } catch {} } } catch {}
-  for (const p of openPaths()) add(p);
+  const add = path => { if (path.startsWith(prefix)) used.add(prefix + path.slice(prefix.length).split("/")[0]); };
+  for (const root of sessionRoots(runDir, alive)) add(root);
+  for (const path of lsofPaths(scan)) add(path);
   return used;
 }
-function lsofPaths() {
-  const r = spawnSync("lsof", ["-nP", "-Fn"], { encoding: "utf8", timeout: 30_000, maxBuffer: 256 << 20 });
-  return (r.stdout ?? "").split("\n").filter(l => l.startsWith("n/")).map(l => l.slice(1));
+function* sessionRoots(runDir, alive) {
+  for (const file of readdirSync(runDir)) {
+    if (!/^\d+\.json$/.test(file)) continue;
+    const pid = Number.parseInt(file, 10);
+    if (!Number.isSafeInteger(pid) || pid <= 0) throw Error(`invalid session record: ${file}`);
+    if (!alive(pid)) continue;
+    const record = JSON.parse(readFileSync(join(runDir, file), "utf8"));
+    if (record?.pid !== pid || typeof record.root !== "string" || !record.root.startsWith("/")) throw Error(`unknown release root: ${file}`);
+    yield normalize(record.root);
+  }
+}
+function* lsofPaths(scan) {
+  const r = scan("lsof", ["-nP", "-Fn"], { encoding: "utf8", timeout: 30_000, maxBuffer: 256 << 20 });
+  if (r.error || r.status !== 0 || r.signal || r.stderr || !r.stdout?.endsWith("\n")) throw Error("incomplete lsof scan");
+  yield* parsePaths(r.stdout);
+}
+function* parsePaths(stdout) {
+  let processSeen = false, pathSeen = false;
+  for (const line of stdout.slice(0, -1).split("\n")) {
+    if (/^p\d+$/.test(line)) { processSeen = true; continue; }
+    if (!processSeen || !/^[fn].+/.test(line)) throw Error("invalid lsof record");
+    if (line.startsWith("n/")) { pathSeen = true; yield line.slice(1); }
+  }
+  if (!pathSeen) throw Error("no file paths in lsof scan");
+}
+function pidAlive(pid) {
+  try { process.kill(pid, 0); return true; }
+  catch (error) {
+    if (error.code === "ESRCH") return false;
+    if (error.code === "EPERM") return true;
+    throw error;
+  }
 }
 /** Keep `keep`, every release in use, and the newest few; delete the rest. Only real folders: a link placed by hand stays. */
 export function prune(keep, { dir = releases, inUse = () => releasesInUse(dir) } = {}) {
-  const used = inUse();
+  let used;
+  try { used = inUse(); }
+  catch (error) { log(`prune skipped: ${error.message}`); return; }
   const dirs = readdirSync(dir).map(n => join(dir, n)).filter(d => !keep.includes(d) && lstatSync(d).isDirectory()).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
   for (const d of dirs.slice(Math.max(0, 3 - keep.length))) if (!used.has(d)) rmSync(d, { recursive: true, force: true }); else log(`prune: kept ${basename(d)} (a running process uses it)`);
 }
