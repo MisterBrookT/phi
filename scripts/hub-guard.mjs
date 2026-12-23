@@ -10,7 +10,6 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync, utimesSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 const log = m => console.log(`${new Date().toISOString()} [hub-guard] ${m}`);
 
@@ -59,7 +58,7 @@ export async function rollBackHub({ previous, phiHome, services, why, kill = pid
 	if (add4u) try { const { addFourU } = await import("./release-watch.mjs"); addFourU({ phiHome, key: `hub-guard-${basename(cur || "x")}`, text: `Phi hub did not answer after the supervisor swap (${why}); rolled back to ${basename(previous)}` }); } catch (e) { log(`4u item not added: ${e.message}`); }
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (import.meta.main) {
 	const arg = (n, d) => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : d; };
 	const phiHome = arg("--home", process.env.PHI_RELEASE_HOME ?? join(homedir(), ".phi"));
 	const previous = arg("--previous");

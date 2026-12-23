@@ -12,7 +12,6 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { fileURLToPath } from "node:url";
 
 export const WATCH_MS = 10 * 60_000, EVERY_MS = 30_000, MISSING_MS = 2 * 60_000, MAX_WATCH_MS = 30 * 60_000;
 const log = m => console.log(`[release-watch] ${m}`);
@@ -146,7 +145,7 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 	return "ok";
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+if (import.meta.main) {
 	const arg = n => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 	const phiHome = process.env.PHI_RELEASE_HOME ?? join(homedir(), ".phi");
 	const { restartLive } = await import("./release.mjs");

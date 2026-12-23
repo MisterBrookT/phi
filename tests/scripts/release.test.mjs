@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base no-pin (2026-12-24): only the cases of the removed phi.base pin went; the new pairing rule is in flow-release-pairing
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base path update: the relay-input path plugins/installed-web.ts moved to plugins/core/installed.ts
 // brook 11-24 ("my iphone and ipad cannot connect ... two slots, one stable one, one new one, ensure the new one is
@@ -167,12 +168,7 @@ test("sameLock ignores optional lockfile entries this platform did not install",
 test("released packages: placed in the release at their sha, in the release id, listed once in Pi settings", async () => {
   const { execFileSync } = await import("node:child_process");
   const { existsSync, readFileSync, realpathSync } = await import("node:fs");
-  const { addPackages, packageBasePin, packageShas, pinnedBaseSha, releaseId, listInPiSettings } = await import("../../scripts/release.mjs");
-  const sha = "a".repeat(40), legacy = "b".repeat(40), url = "git+https://github.com/MisterBrookT/phi.git";
-  const manifest = { phi: { base: `${url}#${sha}` }, devDependencies: { base: `${url}#${legacy}` } };
-  assert.equal(packageBasePin(JSON.stringify(manifest), "base"), sha, "metadata takes precedence");
-  assert.equal(packageBasePin(JSON.stringify({ phi: manifest.phi }), "base"), sha, "no dependency required");
-  assert.equal(packageBasePin(JSON.stringify({ ...manifest, phi: { base: `${url}#short` } }), "base"), legacy);
+  const { addPackages, packageShas, releaseId, listInPiSettings } = await import("../../scripts/release.mjs");
   const d = mkdtempSync(join(tmpdir(), "rel-pkg-")), src = join(d, "personal-src");
   const git = (cwd, ...a) => execFileSync("git", ["-C", cwd, "-c", "user.email=t@t", "-c", "user.name=t", ...a], { encoding: "utf8" }).trim();
   mkdirSync(join(src, "plugins/foryou"), { recursive: true }); mkdirSync(join(src, "scripts"));
@@ -182,8 +178,6 @@ test("released packages: placed in the release at their sha, in the release id, 
   git(src, "init", "-q", "-b", "main"); git(src, "add", "."); git(src, "commit", "-qm", "p");
   const pkgs = packageShas([{ name: "personal", repo: src }], { mirror: n => join(d, "mirrors", `${n}.git`) });
   assert.equal(pkgs[0].sha, git(src, "rev-parse", "--short=12", "main"));
-  assert.equal(packageBasePin(JSON.stringify({ dependencies: { "@example/other-dep": "git+https://example.test/other.git#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "base-package": "git+https://example.test/base.git#1234567890123456789012345678901234567890" } }), "base-package"), "1234567890123456789012345678901234567890", "the declared base dependency wins over another git dependency");
-  assert.equal(pkgs[0].basePin, undefined, "the fixture package has no default base name");
   const rel = join(d, "releases/x"); mkdirSync(join(rel, "plugins/core"), { recursive: true }); mkdirSync(join(rel, "node_modules/base"), { recursive: true }); writeFileSync(join(rel, "node_modules/base/package.json"), "{}");
   addPackages(rel, pkgs, { install: () => {} });
   assert.ok(existsSync(join(rel, "personal/plugins/foryou/index.ts")), "the package is in the release");
@@ -194,9 +188,6 @@ test("released packages: placed in the release at their sha, in the release id, 
   assert.equal(readFileSync(join(rel, "scripts/4u.mjs"), "utf8"), "x", "a package script keeps its release path (~/.phi/live/scripts/4u.mjs)");
   assert.equal(releaseId("abc", pkgs), `abc+personal-${pkgs[0].sha.slice(0, 8)}`);
   assert.equal(releaseId("abc", []), "abc", "no packages: the base sha alone, as before");
-  assert.equal(pinnedBaseSha("abc", [{ basePin: "123456789012" }]), "123456789012", "an overlay pin selects its checked base");
-  assert.equal(pinnedBaseSha("abc", []), "abc", "without overlays, the requested base remains selected");
-  assert.throws(() => pinnedBaseSha("abc", [{ basePin: "111111111111" }, { basePin: "222222222222" }]), /different base commits/);
   const agent = join(d, "agent"); mkdirSync(agent); writeFileSync(join(agent, "settings.json"), JSON.stringify({ packages: ["../live", "npm:x"], theme: "t" }));
   assert.deepEqual(listInPiSettings(["personal"], agent, join(d, "live")), ["../live/personal"]);
   assert.deepEqual(listInPiSettings(["personal"], agent, join(d, "live")), [], "listed once");
