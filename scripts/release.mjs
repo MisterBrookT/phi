@@ -343,11 +343,12 @@ function* lsofPaths(scan) {
   if (r.error || r.status !== 0 || r.signal || r.stderr || !r.stdout?.endsWith("\n")) throw Error("incomplete lsof scan");
   yield* parsePaths(r.stdout);
 }
+// macOS prints a bare "n" for a descriptor without a name; it can hold no release.
 function* parsePaths(stdout) {
   let processSeen = false, pathSeen = false;
   for (const line of stdout.slice(0, -1).split("\n")) {
     if (/^p\d+$/.test(line)) { processSeen = true; continue; }
-    if (!processSeen || !/^[fn].+/.test(line)) throw Error("invalid lsof record");
+    if (!processSeen || !/^(f.+|n.*)$/.test(line)) throw Error("invalid lsof record");
     if (line.startsWith("n/")) { pathSeen = true; yield line.slice(1); }
   }
   if (!pathSeen) throw Error("no file paths in lsof scan");
