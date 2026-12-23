@@ -38,7 +38,7 @@ test("the required check 'test (locked)' runs the page tests with a cached chrom
 // start at once, select their own files, and split 3 ways.
 test("page shards start in parallel with the checks job, 3 of them", () => {
 	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8");
-	const page = y.slice(y.indexOf("\n  page:"), y.indexOf("\n  mac-app:"));
+	const page = y.slice(y.indexOf("\n  page:"), y.indexOf("\n  package:"));
 	assert.doesNotMatch(page, /needs:/);
 	assert.match(page, /shard: \[1\/3, 2\/3, 3\/3\]/);
 });
@@ -66,7 +66,7 @@ test("a dispatched run runs every page file, with no base; a pull request is unc
 	const every = pageSelection([], page, { all: true }), byChange = pageSelection(["plugins/remote/web/remote-web.ts"], page);
 	assert.ok(byChange.length && byChange.every(f => every.includes(f)));
 	assert.equal(parseArgs(["--page", "--ci", "--all"]).all, true);
-	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8"), job = y.slice(y.indexOf("\n  page:"), y.indexOf("\n  mac-app:"));
+	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8"), job = y.slice(y.indexOf("\n  page:"), y.indexOf("\n  package:"));
 	assert.doesNotMatch(job, /\n    if: github\.event_name == 'pull_request'/);
 	assert.match(job, /--page --ci --shard \$\{\{ matrix\.shard \}\} \$\{\{ github\.event_name == 'pull_request' && format\('--base \{0\}', github\.event\.pull_request\.base\.sha\) \|\| '--all' \}\}/);
 	assert.match(job, /--page --ci \$\{\{ github\.event_name != 'pull_request' && '--all' \|\| '' \}\} --list/);

@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base no-pin (2026-12-24): only the cases of the removed phi.base pin went; the new pairing rule is in flow-release-pairing
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base path update: the relay-input path plugins/installed-web.ts moved to plugins/core/installed.ts
 // brook 11-24 ("my iphone and ipad cannot connect ... two slots, one stable one, one new one, ensure the new one is
