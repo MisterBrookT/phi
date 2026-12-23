@@ -5,15 +5,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createServer } from "node:http";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
+import { tempDir } from "../helpers/temp-dir.mjs";
 import { join } from "node:path";
 import { dataFiles, doctor, env, hub, phidb, piVersion, relay, subagentConfig, subagentLines } from "../../scripts/doctor.mjs";
 
 const pin = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).devDependencies["@earendil-works/pi-coding-agent"];
 const fake = () => {
-	const d = mkdtempSync(join(tmpdir(), "phi-doctor-")), home = join(d, "phi"), agent = join(d, "agent");
+	const d = tempDir("phi-doctor-"), home = join(d, "phi"), agent = join(d, "agent");
 	mkdirSync(join(home, "proactive"), { recursive: true }); mkdirSync(join(agent, "extensions/subagent"), { recursive: true });
 	return env({ PHI_HOME: home, PI_CODING_AGENT_DIR: agent, PHI_REMOTE_PORT: "1" }, { token: "", piVersion: pin, daemon: `{\n\t"PID" = 42;\n};` });
 };
