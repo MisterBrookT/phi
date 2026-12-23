@@ -69,12 +69,16 @@
     "zod": "^4.6.7"
   },
   "peerDependencies": {
+    "@earendil-works/pi-agent-core": ">=0.99.1",
     "@earendil-works/pi-ai": ">=0.99.1",
     "@earendil-works/pi-coding-agent": ">=0.99.1",
     "@earendil-works/pi-tui": ">=0.99.1",
     "typebox": "*"
   },
   "peerDependenciesMeta": {
+    "@earendil-works/pi-agent-core": {
+      "optional": true
+    },
     "@earendil-works/pi-ai": {
       "optional": true
     },
@@ -130,6 +134,7 @@
     "@narumitw/pi-lsp"
   ],
   "devDependencies": {
+    "@earendil-works/pi-agent-core": "1.11.0",
     "@earendil-works/pi-ai": "1.11.0",
     "@earendil-works/pi-coding-agent": "1.11.0",
     "@earendil-works/pi-tui": "1.11.0",

@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base 12-24: the PI_PKGS[1] line guards the list's order, which main already has right; adding pi-agent-core at the front would have made the nightly install another package as Pi
 // @passes-on-base only the gh mock changed (it answers `gh api user`); flow-nightly-noreply.test.mjs checks the new rule
 // brook 2026-11-20 (option A, approved): "a launchd agent runs `nice -n 10 npm run ratchet` at 04:00 daily, logs to
 // ~/.phi/logs/. On failure it adds an item to brook's 4u list (source 'phi nightly', text: 'N tests broke since
@@ -9,7 +10,7 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { autoMergePr, newFailures, runNightly } from "../../scripts/nightly.mjs";
+import { autoMergePr, newFailures, PI_PKGS, runNightly } from "../../scripts/nightly.mjs";
 import { fullRunAllowed, FULL_RUN_REFUSED, NIGHTLY_JOB } from "../../scripts/test-run.mjs";
 
 const root = new URL("../..", import.meta.url).pathname;
@@ -39,6 +40,7 @@ test("guard: ratchet and the nightly tier refuse in one line outside the nightly
 test("the nightly runs the full suite (npm run ratchet) and tries the latest pi", () => {
 	const src = readFileSync(join(root, "scripts/nightly.mjs"), "utf8");
 	assert.match(src, /npm", \["view", PI_PKGS\[1\], "version"\]/);
+	assert.equal(PI_PKGS[1], "@earendil-works/pi-coding-agent", "the version read and the global install are Pi itself");
 	assert.match(src, /"npm", "run", "ratchet"/);
 	assert.doesNotMatch(src, /PHI_FULL_RUN/);
 });
