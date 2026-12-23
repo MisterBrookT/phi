@@ -61,7 +61,8 @@ async function rig(t) {
   process.env.PHI_HOME = home;
   const hub = await startRemoteHub({ token, port: 0, home, sessionsDir: join(home, 'sessions'), launch: async () => {} });
   const base = `http://127.0.0.1:${hub.port}`;
-  const r = await fetch(`${base}/agent/fx`, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'fx', name: 'fixtures', cwd: dir, busy: false, messages: [{ id: 'a1', role: 'assistant', text: 'fixture ready', timestamp: Date.now() }] }) });
+  // This process is the fixture's agent. A PID-less registration expires mid-conversion.
+  const r = await fetch(`${base}/agent/fx`, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'fx', name: 'fixtures', cwd: dir, pid: process.pid, busy: false, messages: [{ id: 'a1', role: 'assistant', text: 'fixture ready', timestamp: Date.now() }] }) });
   assert.equal(r.status, 200);
   const relay = await fakeRelay(), secret = randomBytes(32).toString('base64url');
   const agent = startRemoteRelayAgent({ origin: relay.origin + '/', secret, localBase: base, localToken: token, router: { pick: () => 'proxy', ok() {}, fail() {} } });
@@ -116,45 +117,83 @@ test('iPad 1180: relay non-HTML formats open with their real content', { timeout
   const { dir, open } = await rig(t);
   const page = await open(1180);
   const body = page.locator('#fileBody');
-  await show(page, join(dir, 'sample.docx'), 'word');
-  await body.getByText('The trawler Blue Gull left port at dawn.').waitFor({ timeout: 20000 });
+  await page.evaluate(() => {
+    const original = relayApi;
+    window.previewProbe = [];
+    relayApi = async (path, options) => {
+      const u = new URL(path, location.href);
+      if (!u.pathname.endsWith('/preview')) return original(path, options);
+      const entry = { what: u.searchParams.get('what'), page: u.searchParams.get('page'), start: u.searchParams.get('start'), state: 'pending' };
+      window.previewProbe.push(entry);
+      const start = performance.now();
+      try {
+        const response = await original(path, options);
+        Object.assign(entry, { state: 'ok', view: response?.view, error: response?.error });
+        return response;
+      } catch (error) {
+        Object.assign(entry, { state: 'failed', status: error.status, error: error.message });
+        throw error;
+      } finally { entry.ms = Math.round(performance.now() - start); }
+    };
+  });
+  let fixture;
+  const openFixture = async (name, kind) => {
+    fixture = name;
+    await page.evaluate(() => { window.previewProbe.length = 0; });
+    return show(page, join(dir, name), kind);
+  };
+  const wait = async (locator, options) => {
+    try { await locator.waitFor(options); }
+    catch (cause) {
+      const dom = await body.evaluate(el => ({ text: el.innerText.slice(0, 500), pages: el.querySelectorAll('.document-page').length, images: [...el.querySelectorAll('img')].map(i => ({ complete: i.complete, width: i.naturalWidth })), })).catch(() => null);
+      const requests = await page.evaluate(() => window.previewProbe).catch(() => []);
+      throw new Error(`${fixture}: ${JSON.stringify({ dom, requests })}`, { cause });
+    }
+  };
+  await openFixture('sample.docx', 'word');
+  await wait(body.getByText('The trawler Blue Gull left port at dawn.'), { timeout: 20000 });
   await close(page);
 
-  await show(page, join(dir, 'sample.md'), 'markdown');
-  await body.locator('strong', { hasText: 'markdown' }).waitFor();
+  await openFixture('sample.md', 'markdown');
+  await wait(body.locator('strong', { hasText: 'markdown' }));
   await close(page);
 
-  await show(page, join(dir, 'sample.pdf'), 'pdf');
-  await body.locator('.document-page img').first().waitFor({ timeout: 30000 });
+  await openFixture('sample.pdf', 'pdf');
+  await wait(body.locator('.document-page img').first(), { timeout: 30000 });
   assert.equal(await body.locator('.document-page img').first().evaluate(i => i.naturalWidth > 0), true);
   await close(page);
 
   for (const name of ['sample.png', 'sample.jpg']) {
-    await show(page, join(dir, name), 'image');
-    await body.locator('img.pv-image').waitFor();
+    await openFixture(name, 'image');
+    await wait(body.locator('img.pv-image'));
     assert.equal(await body.locator('img.pv-image').evaluate(i => i.complete && i.naturalWidth > 0), true);
     await close(page);
   }
 
-  await show(page, join(dir, 'sample.csv'), 'sheet');
-  await body.locator('table td', { hasText: 'Blue Gull' }).waitFor();
+  await openFixture('sample.csv', 'sheet');
+  await wait(body.locator('table td', { hasText: 'Blue Gull' }));
   await close(page);
 
-  await show(page, join(dir, 'sample.json'), 'text');
-  await body.locator('pre', { hasText: '"vessel":"Blue Gull"' }).waitFor();
+  await openFixture('sample.json', 'text');
+  await wait(body.locator('pre', { hasText: '"vessel":"Blue Gull"' }));
   await close(page);
 
-  await show(page, join(dir, 'sample.js'), 'text');
-  await body.locator('pre', { hasText: 'export const answer = 42;' }).waitFor();
+  await openFixture('sample.js', 'text');
+  await wait(body.locator('pre', { hasText: 'export const answer = 42;' }));
   await close(page);
 
   if (!office) return t.skip('pptx/xlsx previews need LibreOffice');
-  await show(page, join(dir, 'sample.xlsx'), 'sheet');
-  await body.locator('table td', { hasText: 'Sea Wren' }).waitFor({ timeout: 90000 });
+  await openFixture('sample.xlsx', 'sheet');
+  await wait(body.locator('table td', { hasText: 'Sea Wren' }), { timeout: 90000 });
   await close(page);
 
-  await show(page, join(dir, 'sample.pptx'), 'slides');
-  await body.locator('.document-page img').first().waitFor({ timeout: 90000 });
+  await openFixture('sample.pptx', 'slides');
+  for (const slide of [1, 2]) {
+    const image = body.getByRole('img', { name: `Slide ${slide}`, exact: true });
+    await wait(image, { timeout: 90000 });
+    await image.evaluate(el => el.decode());
+    assert.ok(await image.evaluate(el => el.naturalWidth > 0));
+  }
   await close(page);
 });
 
