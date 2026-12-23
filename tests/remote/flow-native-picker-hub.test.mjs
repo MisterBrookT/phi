@@ -20,9 +20,11 @@ test("an idle hub snapshot follows native scope and physical Auto limits without
   const { session } = await piSession(t, () => say("ok"), { tools: [], extensions: [auto, pi => registerRemote(pi, { port, tokenPath, transports: [] })] });
   const physical = session.model;
   await session.setModel(registry.find("phi-auto", "auto"));
-  // Inject the routed model identity at Pi's limits boundary; the real getContextUsage projects against it.
+  // Cap the model that answers in the catalog, where the context cap does it; the real getContextUsage projects against it.
   let cap = 100000;
-  Object.defineProperty(session, "routedModel", { get: () => ({ model: { ...physical, contextWindow: cap } }) });
+  const models = registry.runtime.models, original = models.getModel;
+  models.getModel = (...a) => { const m = original.apply(models, a); return m && m.provider === physical.provider && m.id === physical.id ? { ...m, contextWindow: cap } : m; };
+  await session.prompt("hi");
   session.setScopedModels([{ model: physical }]);
   await session.prompt("/rc");
   const leaf = session.sessionManager.getLeafId(), selected = session.model;

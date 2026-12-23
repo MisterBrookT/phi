@@ -23,7 +23,7 @@ import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
 import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
-import { sessionBranch, sessionEntries } from "../core/session-cache.ts";
+import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
 import { AUTO_KEY, effectiveAutoModel, modelLabel } from "../core/model-auto.ts";
@@ -46,7 +46,7 @@ import { registerHubPlugin } from "../core/hub-plugin.ts"; import { agentFields,
 import { recordToolRenderers } from "../core/shown-renderers.ts";
 import { codeServerHub, codeRelayAllowed } from "./hub/code-server.ts";
 import { planFromResult, planItems } from "../core/plan-state.ts";
-import { modelKey, cycleScopedModel, modelCatalog, remoteContextUsage, REMOTE_HEARTBEAT_MS } from "./session/remote-models.ts";
+import { modelKey, cycleScopedModel, modelCatalog, REMOTE_HEARTBEAT_MS } from "./session/remote-models.ts";
 
 /** True when brook has typed something not yet sent in the Mac input box (a reload would lose it). */
 export function hasDraft(ctx: { hasUI?: boolean; ui?: { getEditorText?: () => string } } | undefined) {
@@ -242,7 +242,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       .filter(c => c.name && !seen.has(c.name) && (seen.add(c.name), true));
   };
   const contextUsage = () => {
-    const u = ctx && remoteContextUsage(ctx);
+    const u = ctx && sessionContextUsage(ctx);
     return u ? { tokens: u.tokens, window: u.contextWindow, percent: u.percent } : undefined;
   };
   // update_plan (or the old todo tool) stores the whole plan in each result; the newest one on this branch is current.
