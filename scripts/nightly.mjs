@@ -10,13 +10,13 @@
 // .ratchet results are copied back to the checkout's .ratchet (doctor reads them) and the worktree is removed.
 // Last night's head and failures live in phi.db kv `nightly`. Log: ~/.phi/logs/nightly.log (launchd stdout/stderr).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, readFileSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { bisect, failureList, failureText, prOf } from "./culprit.mjs";
 import { cleanWorktrees, repoList } from "./worktree-cleanup.mjs";
-import { linkPackageBase, metadataBasePin } from "./release.mjs";
+import { linkPackageBase } from "./release.mjs";
 import { parseJunit, suiteEnv, suitePreload } from "./ratchet.mjs";
 import { FULL_RUN_REFUSED, TEST_FLAGS, TIMINGS, budgetVerdict, fullRunAllowed, logTiming } from "./test-run.mjs";
 import { addQuarantine, closeQuarantinePrs, nightTally } from "./quarantine.mjs";
@@ -63,8 +63,6 @@ export async function runNightly(d) {
 	// brook 12-10 (repo split): each released package's own tests against tonight's base.
 	const pkgs = baseCode === 0 ? await d.packages?.() ?? [] : [], pkgRed = pkgs.filter(p => p.code !== 0);
 	const code = baseCode || (pkgRed.length ? 1 : 0);
-	// brook 12-10: a package green on tonight's base but pinned to an older one gets an auto-merge PR moving its pin here.
-	if (baseCode === 0) for (const p of pkgs) if (p.code === 0 && p.pin && p.pin !== head) { try { d.log(`package ${p.name}: pin ${p.pin.slice(0, 7)} -> ${head.slice(0, 7)}: ${await d.bumpPin?.(p)}`); } catch (e) { d.log(`package ${p.name}: pin bump failed: ${String(e.message ?? e).split("\n")[0]}`); } }
 	const tonight = d.results(), fresh = newFailures(tonight, last?.fails);
 	const fails = tonight.filter(t => t.status === "fail").map(key);
 	let text = "", bump = null, failures, culprit;
@@ -146,43 +144,6 @@ function readMergeState(run, url, head, wait) {
 	throw Error("Nightly PR status did not settle");
 }
 
-// Both pin producers compete for one ref derived from the *installed* pin. A normal
-// push cannot replace another candidate. Never copy files onto a newer package snapshot.
-function pinClaim(run) {
-	const base = run("git", ["rev-parse", "HEAD"]);
-	if (run("git", ["rev-parse", "origin/main"]) !== base) throw Error("Package main moved; retry with fresh inputs");
-	const text = run("git", ["show", "HEAD:package.json"]);
-	const old = pinned(text);
-	if (!/^[a-f0-9]{40}$/.test(old.sha ?? "")) throw Error("Cannot verify previous package pin");
-	const branch = "nightly/base-from-" + old.sha.slice(0, 12);
-	const rows = JSON.parse(run("gh", ["pr", "list", "--state", "open", "--limit", "100", "--json", "headRefName,url"]));
-	const open = rows.find(p => p.headRefName.startsWith("nightly/base-"));
-	if (open) throw Error(`Pin update already open: ${open.url}`);
-	const ref = "refs/heads/" + branch;
-	const head = run("git", ["ls-remote", "origin", ref]).split(/\s/)[0];
-	if (!head) return { branch };
-	return recoverPin({ run, branch, ref, base, old, head });
-}
-
-// A producer can die after pushing and before opening its PR. Only adopt an exact
-// metadata-only edit from this package snapshot, with no prior PR or unrelated changes.
-function recoverPin({ run, branch, ref, base, old, head }) {
-	const refuse = () => { throw Error(`Cannot adopt unverified pin branch ${branch}`); };
-	if (!/^[a-f0-9]{40}$/.test(head) || old.files.length !== 1) refuse();
-	const history = JSON.parse(run("gh", ["pr", "list", "--state", "all", "--head", branch, "--json", "url"]));
-	if (history.length) refuse();
-	run("git", ["fetch", "-q", "origin", ref]);
-	if (run("git", ["rev-parse", head + "^"]) !== base || run("git", ["diff", "--name-only", base, head]) !== "package.json") refuse();
-	const text = run("git", ["show", head + ":package.json"]), next = pinned(text).sha;
-	if (!next || old.to(next).trim() !== text || next === old.sha) refuse();
-	// Reject a downgrade or an unrelated commit, even on a branch with the expected name.
-	const slug = /^git\+https:\/\/github\.com\/(.+)\.git#/.exec(JSON.parse(text).phi?.base)?.[1];
-	if (!slug) refuse();
-	const compare = (base, tip) => run("gh", ["api", `repos/${slug}/compare/${base}...${tip}`, "--jq", ".status"]);
-	if (compare(old.sha, next) !== "ahead" || !["ahead", "identical"].includes(compare(next, "main"))) refuse();
-	return { branch, head, title: `deps: base ${next.slice(0, 12)} (recovered pin update)` };
-}
-
 /** The signed-in GitHub user's noreply address. Throws rather than let a commit carry this Mac's git email. */
 function noreplyEmail(run) {
 	let user, why = "unexpected answer";
@@ -196,11 +157,6 @@ function noreplyEmail(run) {
 export function autoMergePr({ branch, title, files, run = (cmd, a) => execFileSync(cmd, a, { cwd: root, encoding: "utf8" }).trim(),
 	copy = (f, wt) => copyFileSync(join(dir, f), join(wt, f)), tmp = () => mkdtempSync(join(tmpdir(), "phi-nightly-")), wait = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) }) {
 	run("git", ["fetch", "-q", "origin", "main"]);
-	if (branch.startsWith("nightly/base-")) {
-		const claim = pinClaim(run);
-		branch = claim.branch;
-		if (claim.head) return openUpdate({ ...claim, run, wait });
-	}
 	const email = noreplyEmail(run), wt = tmp();
 	run("git", ["worktree", "add", "-B", branch, wt, "origin/main"]);
 	try {
@@ -221,17 +177,6 @@ function openUpdate({ branch, title, head, run, wait }) {
 	const auto = mergeMode(pr, url, run);
 	run("gh", ["pr", "merge", url, "--squash", "--match-head-commit", head, ...(auto ? ["--auto"] : [])]);
 	return url;
-}
-
-/** Read a package's base pin and describe the files a bump needs to update. */
-export function pinned(text) {
-	const j = JSON.parse(text), base = j.phi?.base, sha = metadataBasePin(base);
-	const json = value => JSON.stringify(value, null, 2) + "\n";
-	const move = (value, next) => value.replace(/#.*$/, `#${next}`);
-	if (sha) return { sha, files: ["package.json"], to: next => json({ ...j, phi: { ...j.phi, base: move(base, next) } }) };
-	const section = ["devDependencies", "dependencies"].find(k => Object.values(j[k] ?? {}).some(v => /\/phi\.git#/.test(v)));
-	const deps = j[section] ?? {}, dep = Object.keys(deps).find(k => /\/phi\.git#/.test(deps[k]));
-	return { dep, sha: dep ? deps[dep].split("#")[1] : undefined, files: ["package.json", "package-lock.json"], to: next => json({ ...j, [section]: { ...deps, [dep]: move(deps[dep], next) } }) };
 }
 
 /** brook 12-09: github fetches flake through the Mac proxy (SSL_ERROR_SYSCALL). 3 tries with backoff; then one red line
@@ -346,17 +291,9 @@ const realDeps = async () => {
 					linkPackageBase(pd, dir);
 					const r = spawnSync("nice", ["-n", "10", process.execPath, "scripts/test.mjs", "--tier", "nightly", "--browser"], { cwd: pd, stdio: "inherit", timeout: 3_600_000 });
 					console.log(`[nightly] package ${name} ${sha}: exit ${r.status}`);
-					return { name, sha, code: r.status ?? 1, dir: pd, pin: pinned(readFileSync(join(pd, "package.json"), "utf8")).sha };
+					return { name, sha, code: r.status ?? 1 };
 				} catch (e) { console.log(`[nightly] package ${name}: ${String(e.message ?? e).split("\n")[0]}`); return { name, code: 1 }; }
 			});
-		},
-		// brook 12-10: the package's pin moves to tonight's base (its tests just passed on it) through an auto-merge PR in its repo.
-		bumpPin: async ({ name, dir: pd }) => {
-			const to = git("rev-parse", "HEAD"), pj = join(pd, "package.json"), { to: next, files } = pinned(readFileSync(pj, "utf8"));
-			writeFileSync(pj, next(to));
-			if (files.includes("package-lock.json")) execFileSync("npm", ["install", "--package-lock-only", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: pd, stdio: "inherit", timeout: 600_000 });
-			return autoMergePr({ branch: `nightly/base-${to.slice(0, 12)}`, title: `deps: base ${to.slice(0, 12)} (nightly pin bump, ${name} tests green on it)`, files,
-				run: (cmd, a) => execFileSync(cmd, a, { cwd: pd, encoding: "utf8" }).trim(), copy: (f, wt) => copyFileSync(join(pd, f), join(wt, f)) });
 		},
 		head: () => { try { return git("rev-parse", "HEAD"); } catch { return "unknown"; } },
 		commits: (from, to) => { if (!from || from === to) return []; try { return git("log", "--format=%h", "--no-merges", `${from}..${to}`).split("\n").filter(Boolean).slice(0, 12); } catch { return []; } },

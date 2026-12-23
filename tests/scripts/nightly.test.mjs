@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base no-pin (2026-12-24): only the cases of the removed pin bump went; the other cases are unchanged
 // @passes-on-base 12-24: the PI_PKGS[1] line guards the list's order, which main already has right; adding pi-agent-core at the front would have made the nightly install another package as Pi
 // @passes-on-base only the gh mock changed (it answers `gh api user`); flow-nightly-noreply.test.mjs checks the new rule
 // brook 2026-11-20 (option A, approved): "a launchd agent runs `nice -n 10 npm run ratchet` at 04:00 daily, logs to
@@ -218,7 +219,7 @@ test("nightly writes become an auto-merge PR off origin/main, not a local commit
 });
 
 test("nightly merges a verified clean head normally and fails closed without retrying", () => {
-	const run = (calls, options) => autoMergePr({ branch: "nightly/pin", title: "Pin", files: [], run: mergeFixture(calls, options), tmp: () => "/t/wt" });
+	const run = (calls, options) => autoMergePr({ branch: "nightly/x", title: "X", files: [], run: mergeFixture(calls, options), tmp: () => "/t/wt" });
 	const clean = [];
 	assert.equal(run(clean, { status: "CLEAN" }), "https://x/pull/9");
 	assert.ok(clean.includes(`gh pr merge https://x/pull/9 --squash --match-head-commit ${nightlyHead}`));
@@ -252,7 +253,7 @@ test("nightly refreshes only unsettled status and verifies identity on every rea
 			if (next instanceof Error) throw next;
 			return JSON.stringify({ ...JSON.parse(json), ...next });
 		};
-		const go = () => autoMergePr({ branch: "nightly/pin", title: "Pin", files: [], run, wait: ms => delays.push(ms), tmp: () => "/t/wt" });
+		const go = () => autoMergePr({ branch: "nightly/x", title: "X", files: [], run, wait: ms => delays.push(ms), tmp: () => "/t/wt" });
 		if (["normal", "auto"].includes(expected)) assert.equal(go(), "https://x/pull/9");
 		else assert.throws(go, expected === "timeout" ? /did not settle/ : undefined);
 		assert.equal(reads, updates.length);
@@ -358,19 +359,6 @@ test("runNightly: released packages' tests run against tonight's base; a red one
 	assert.match(kv.get("nightly").text, /^package personal \(abc\) broke on base h1; rerun: cd <its checkout> && node scripts\/test.mjs --tier nightly --browser$/);
 });
 
-// brook 2026-12-10 (repo split follow-up): "Base pin bump: automate it simply. When phi main moves, the nightly opens an
-// auto-merge PR bumping the pin if phi-personal's tests pass against the new base. Same pattern as nightly.mjs autoMergePr."
-// Rule: a package green on tonight's base gets its pin moved to tonight's head (one PR per package); a red one or one
-// already pinned there gets none.
-test("runNightly: a green package pinned to an older base gets a pin bump to tonight's head; red or current ones do not", async () => {
-	const kv = new Map(), bumped = [], base = { results: () => [], problems: () => [], head: () => "h2", commits: () => [], kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: () => {}, ratchet: async () => 0, bumpPin: async p => bumped.push(p.name) };
-	await runNightly({ ...base, packages: async () => [{ name: "personal", code: 0, pin: "h1" }, { name: "same", code: 0, pin: "h2" }] });
-	assert.deepEqual(bumped, ["personal"]);
-	bumped.length = 0;
-	await runNightly({ ...base, packages: async () => [{ name: "personal", code: 1, pin: "h1" }] });
-	assert.deepEqual(bumped, []);
-});
-
 test("nightly accepts standalone packages and propagates errors from an optional base link", async t => {
 	const { linkPackageBase } = await import("../../scripts/release.mjs");
 	const pkg = mkdtempSync(join(tmpdir(), "nightly-package-"));
@@ -384,21 +372,6 @@ test("nightly accepts standalone packages and propagates errors from an optional
 	assert.equal(readFileSync(join(pkg, "linked"), "utf8"), base);
 	writeFileSync(file, "process.exitCode = 1;");
 	assert.throws(() => linkPackageBase(pkg, base), /link-base/);
-});
-
-test("pinned: reads and moves the base sha of a git dependency on phi", async () => {
-	const { pinned } = await import("../../scripts/nightly.mjs");
-	const pkg = JSON.stringify({ dependencies: { "@brooktang/pi-x": "git+ssh://git@github.com/MisterBrookT/phi.git#aaa111" } }, null, 2);
-	assert.equal(pinned(pkg).sha, "aaa111");
-	assert.equal(JSON.parse(pinned(pkg).to("bbb222")).dependencies["@brooktang/pi-x"], "git+ssh://git@github.com/MisterBrookT/phi.git#bbb222");
-	assert.equal(pinned("{}").sha, undefined);
-	const from = "a".repeat(40), to = "b".repeat(40), url = "git+https://github.com/MisterBrookT/phi.git";
-	const manifest = { ...JSON.parse(pkg), phi: { base: `${url}#${from}`, other: true } };
-	const metadata = pinned(JSON.stringify(manifest));
-	assert.equal(metadata.sha, from);
-	assert.deepEqual(metadata.files, ["package.json"]);
-	assert.deepEqual(JSON.parse(metadata.to(to)), { ...manifest, phi: { ...manifest.phi, base: `${url}#${to}` } });
-	assert.deepEqual(pinned(pkg).files, ["package.json", "package-lock.json"]);
 });
 
 // brook 2026-12-19 (perf-bench): the night runs the perf step; a metric +20% over its 7-day median is a red log line

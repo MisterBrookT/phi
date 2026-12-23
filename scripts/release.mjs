@@ -222,7 +222,6 @@ export const releasePackages = async () => {
   return raw.packages ?? [];
 };
 export const releaseId = (sha, pkgs = []) => [sha, ...pkgs.map(p => `${p.name}-${p.sha.slice(0, 8)}`)].join("+");
-export const metadataBasePin = value => typeof value === "string" ? /^git\+https:\/\/github\.com\/MisterBrookT\/phi\.git#([0-9a-f]{40})$/i.exec(value)?.[1] : undefined;
 
 export function packageShas(pkgs, { mirror = name => join(phiHome, "packages", `${name}.git`), git = (args, cwd) => execFileSync("git", args, { cwd, encoding: "utf8", timeout: 120_000, stdio: ["ignore", "pipe", "pipe"] }) } = {}) {
   return pkgs.map(({ name, repo: url }) => {
