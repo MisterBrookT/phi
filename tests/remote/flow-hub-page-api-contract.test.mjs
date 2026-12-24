@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base nightly 12-25: only this test's route list was behind (term/history, #253); the code on the base is right
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
