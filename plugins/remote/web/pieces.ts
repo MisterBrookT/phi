@@ -27,6 +27,7 @@ import j03 from "./features/status-row/js/03-status-row.ts";
 import j04 from "./features/exp-doodle/js/04a-doodle.ts";
 import jSide from "./core/js/07-side-model.ts";
 import jTree from "./core/js/07b-board-tree.ts";
+import jSideGroups from "./core/js/07c-side-groups.ts";
 import j10 from "./core/js/08-sessions.ts";
 import j11 from "./core/js/09-chat.ts";
 import j13 from "./core/js/09c-chat-lines.ts";
@@ -130,6 +131,7 @@ export const jsPieces: [string, string, string][] = [
 	["exp-doodle", "features/exp-doodle/js/04a-doodle.ts", j04],
 	["core", "core/js/07-side-model.ts", jSide],
 	["core", "core/js/07b-board-tree.ts", jTree],
+	["core", "core/js/07c-side-groups.ts", jSideGroups],
 	["core", "core/js/08-sessions.ts", j10],
 	["core", "core/js/09-chat.ts", j11],
 	["core", "core/js/09c-chat-lines.ts", j13],
@@ -190,6 +192,7 @@ export const v2JsPieces: [string, string, string][] = [
 	["core", "term/script/01-core.ts", t01],
 	["core", "core/js/07-side-model.ts", jSide],
 	["core", "core/js/07b-board-tree.ts", jTree],
+	["core", "core/js/07c-side-groups.ts", jSideGroups],
 	["core", "core/js/14-keymap.ts", jKeys],
 	["core", "core/js/16-palette.ts", jPalette],
 	["core", "core/js/16b-open-quickly.ts", jOpenQuickly],

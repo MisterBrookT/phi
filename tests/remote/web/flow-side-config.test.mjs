@@ -2,9 +2,10 @@
 // @passes-on-base the parent route is POST now (the relay forwards a body only with POST); the rule is unchanged
 // brook 2026-12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): "The sidebar is configurable in phi
 // (levels, row parts, sort and filter), shared by both pages, one code path ... Drag a session onto a group in the sidebar to
-// set its parent." Rule: on today's page and the new page, at iPhone 402, iPad 1180 and monitor 1920, a config registered with
-// sideConfigAdd draws its groups and the board's run state on the rows (no todo, brook 12-14); dragging a session row onto
-// a group POSTs its parent and the row moves under that group.
+// set its parent." Rule: on today's page and the new page, at iPhone 402, iPad 1180 and monitor 1920, phi's Groups config
+// (core/js/07c-side-groups.ts, the default when the board has a meta session) draws the groups and the board's run state on
+// the rows (no todo, brook 12-14), a finished subagent gone; dragging a session row onto a group POSTs its parent and the
+// row moves under that group.
 // brook 2026-12-14 (screenshot: "ml / ml", "learn / learn"): "A meta session is its group, drawn once: the group header IS
 // the meta session's row ... Sessions with no group go below all groups." With a `head: true` level there is no header
 // row: the meta session's row leads (click opens it, its spinner on it), its sessions indent under it, the drop target is
@@ -25,13 +26,15 @@ const { emit } = await import("../../../state/index.ts");
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
 const { groupsHub } = await import("../../../plugins/remote/hub/groups.ts");
 const SESSIONS = [["S-orch", "tools", "/w/tools", { role: "meta" }], ["S-phi", "phi", "/w/tools/phi", { parent: "S-orch", todos: [{ text: "a", status: "done" }, { text: "b", status: "active" }, { text: "c", status: "pending" }] }],
-	["S-w", "worker-1", "/w/tools/phi", { parent: "S-phi", role: "worker", run: "R1:work:t" }], ["S-hub", "hub", "/w/hub", {}]];
+	["S-w", "worker-1", "/w/tools/phi", { parent: "S-phi", role: "worker", run: "R1:work:t" }], ["S-old", "worker-0", "/w/tools/phi", { parent: "S-phi", role: "worker", run: "R0:work:t" }], ["S-life", "life", "/w/brook", { role: "meta" }], ["S-hub", "hub", "/w/hub", {}]];
 // Their pid is an orphaned sleep, not this process: run from a tmux pane, the page would attach to that pane (flow-term.test.mjs, 12-12).
 const outside = Number(execFileSync("sh", ["-c", "sleep 600 >/dev/null 2>&1 & echo $!"], { encoding: "utf8" }).trim());
 process.on("exit", () => { try { process.kill(outside); } catch {} });
 for (const [id, name, cwd, x] of SESSIONS) emit("session", id, "started", { fields: { pid: outside, cwd, name, ...(x.parent ? { parent: x.parent } : {}) } });
 const build = { start: "work", states: { work: { agent: "worker", next: "review" }, review: { agent: "reviewer", choose: [{ if: "ok", go: "done" }, { else: "work", maxRounds: 3 }] }, done: { end: "done" } } };
 writeFileSync(join(runsDir, "R1.jsonl"), [{ type: "started", id: "R1", name: "build", workflow: build, goal: "g", time: Date.now(), session: "S-phi" }, { type: "entered", state: "work", time: Date.now() }, { type: "slot_started", slot: 0, token: "t", time: Date.now() }].map(e => JSON.stringify(e)).join("\n"));
+
+writeFileSync(join(runsDir, "R0.jsonl"), [{ type: "started", id: "R0", name: "build", workflow: build, goal: "g", time: Date.now(), session: "S-phi" }, { type: "ended", status: "done", time: Date.now() }].map(e => JSON.stringify(e)).join("\n"));
 
 const token = "s".repeat(32), browser = useBrowser(), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 let hub, base, beat;
@@ -44,13 +47,6 @@ test.before(async () => {
 test.after(async () => { clearInterval(beat); await fetch(`${base}/api/term/quit`, { method: "POST", headers }).catch(() => {}); await hub.close(); });
 const resetParent = () => fetch(`${base}/api/groups/parent`, { method: "POST", headers, body: JSON.stringify({ session: "S-hub", parent: "" }) });
 
-// A plugin-style config (phi-personal registers its own the same way): meta groups, then the sessions, then running subagents.
-const register = page => page.evaluate(() => {
-	const top = (t, x) => { let id = t.session?.id; for (let n = 0; id && x.parentId({ session: { id } }) && n < 9; n++) id = x.parentId({ session: { id } }); return id; };
-	sideConfigAdd({ id: "test-agents", label: "Agents", default: true,
-		levels: [{ key: (t, x) => { const g = top(t, x); return x.board?.groups.some(G => G.id === g) ? g : null; }, head: true }],
-		nest: true, parts: ["icon", "name", "run", "busy"] });
-});
 const LAYOUTS = [["iphone", { width: 402, height: 874 }], ["ipad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]];
 const PAGES = {
 	v1: { path: "/v1/", list: "#sessions", row: id => `#sessions .row[data-id="${id}"]`, head: "#sessions .row-wrap.head[data-group]", redraw: "renderList()", show: () => setDrawer(true) },
@@ -63,12 +59,13 @@ for (const [pageName, P] of Object.entries(PAGES)) for (const [device, viewport]
 		page.on("pageerror", e => errors.push(e.message));
 		await page.goto(`${base}${P.path}#token=${token}`);
 		await page.waitForFunction(sel => document.querySelector(sel), P.row("S-w"), { timeout: 20000 });
-		await register(page);
 		await page.waitForFunction(([r, sel]) => { eval(r); return document.querySelector(sel)?.textContent.includes("build: work 1/3"); }, [P.redraw, P.row("S-phi")], { timeout: 10000 });
 		const side = await page.evaluate(([list]) => [...document.querySelector(list).querySelectorAll(".ghead,.row-group,.row[data-id]")].map(el => el.dataset.id ? `${el.dataset.id}:${el.textContent.replace(/\s+/g, " ").trim()}` : `# ${el.textContent.trim()}`), [P.list]);
 		const at = id => side.findIndex(s => s.startsWith(id + ":"));
 		assert.ok(!side.some(s => s.startsWith("#")), `no header row: ${side.join(" | ")}`);
-		assert.deepEqual([at("S-orch"), at("S-phi"), at("S-w"), at("S-hub")], [0, 1, 2, 3], `meta row, its session, its subagent, then the no-group row: ${side.join(" | ")}`);
+		assert.deepEqual([at("S-phi") - at("S-orch"), at("S-w") - at("S-orch")], [1, 2], `meta row, its session, its subagent: ${side.join(" | ")}`);
+		assert.ok(at("S-life") >= 0 && at("S-hub") > Math.max(at("S-life"), at("S-w")), `a meta with no sessions is one row; the no-group row is last: ${side.join(" | ")}`);
+		assert.equal(at("S-old"), -1, "a finished subagent leaves the sidebar");
 		assert.equal(side.filter(s => /^[^:]*:tools\b/.test(s)).length, 1, `the meta session's name once: ${side.join(" | ")}`);
 		assert.match(side[at("S-phi")], /build: work 1\/3/); assert.doesNotMatch(side.join(" "), /todo/, "no todo on rows");
 		const depth = id => page.locator(P.row(id)).evaluate(el => Number(el.closest('[style*="--depth"]').style.getPropertyValue("--depth")));
@@ -86,7 +83,8 @@ for (const [pageName, P] of Object.entries(PAGES)) for (const [device, viewport]
 			if (await page.waitForFunction(async () => (await (await fetch("/api/groups", { headers: { authorization: "Bearer " + "s".repeat(32) } })).json()).sessions.find(s => s.id === "S-hub")?.parent === "S-orch", null, { timeout: 3000 }).then(() => true, () => false)) break;
 			assert.ok(Date.now() < end, `the drag never set the parent (${await parented()})`);
 		}
-		await page.waitForFunction(([r, list]) => { eval(r); const ids = [...document.querySelector(list).querySelectorAll(".row[data-id]")].map(el => el.dataset.id); return ids.indexOf("S-hub") > ids.indexOf("S-orch") && ids.indexOf("S-orch") === 0; }, [P.redraw, P.list], { timeout: 10000 });
+		await page.waitForFunction(([r, list]) => { eval(r); const rows = [...document.querySelector(list).querySelectorAll(".row[data-id]")], ids = rows.map(el => el.dataset.id), depth = el => Number(el.closest('[style*="--depth"]')?.style.getPropertyValue("--depth") || 0);
+			const o = ids.indexOf("S-orch"), h = ids.indexOf("S-hub"); return o >= 0 && h > o && depth(rows[h]) === 1 && rows.slice(o + 1, h).every(el => depth(el) >= 1); }, [P.redraw, P.list], { timeout: 10000 });
 		// Clicking the meta session's row opens it (it is a row, not a header).
 		if (pageName === "v1") {
 			await page.locator(P.row("S-orch")).click();

@@ -73,3 +73,20 @@ test("head level: the meta session's row is its group's header, drawn once; no-g
 	assert.equal(rows[3].children, 0, "a meta with no sessions is one plain row");
 	assert.deepEqual(flat(m.sideModel(items, cfg, { board, collapsed: { "tab:ml": true } })), ["ml", "learn", "lone"], "collapsing ml hides its group");
 });
+
+// brook 2026-12-25 (the group view moves from phi-personal into phi). Rule: phi's Groups config is the default only when the
+// board has a meta session; a pick still wins. It keeps a running subagent under its session and drops a finished one.
+test("Groups: the default with a meta session on the board, phi's own list without one", async () => {
+	const groups = (await import("../../../../../plugins/remote/web/core/js/07c-side-groups.ts")).default;
+	const g = new Function("esc", "api", `${src}\n${groups}\nreturn { sideModel, sidePick, set: b => { sideBoard = b; } };`)(s => String(s), async () => ({}));
+	assert.equal(g.sidePick("v2", undefined), null, "no board yet: the page's own list");
+	g.set({ sessions: [{ id: "a", role: "pi" }, { id: "b", parent: "a" }], groups: [{ id: "a" }] });
+	assert.equal(g.sidePick("v2", undefined), null, "no meta session: the page's own list");
+	assert.equal(g.sidePick("v2", "agents").label, "Groups", "still there to pick");
+	const board = { sessions: [{ id: "m", role: "meta" }, { id: "s", parent: "m" }, { id: "w1", parent: "s", kind: "subagent", run: "r1" }, { id: "w0", parent: "s", kind: "subagent", run: "r0" }, { id: "lone" }],
+		groups: [{ id: "m" }], runs: [{ id: "r1", session: "s", status: "running", label: "build: review 2/3" }, { id: "r0", session: "s", status: "done", label: "" }] };
+	g.set(board);
+	for (const page of ["v1", "v2"]) assert.equal(g.sidePick(page, undefined).id, "agents");
+	assert.equal(g.sidePick("v2", "phi"), null, "picking phi's own list wins");
+	assert.deepEqual(flat(g.sideModel(["lone", "w0", "w1", "s", "m"].map(id => item(id)), g.sidePick("v2", undefined), { board })), ["m", "  s [build: review 2/3]", "    w1", "lone"]);
+});
