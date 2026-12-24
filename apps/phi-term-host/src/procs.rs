@@ -30,14 +30,13 @@ pub async fn run(cmd: &str, args: &[&str], cwd: Option<&str>) -> String {
     }
 }
 
-/// `ps -A -o pid=,ppid=,etime=,comm=,args=`. ps cuts comm at 16 chars: the name comes from the command line.
+/// `ps -A -o pid=,ppid=,etime=,args=`. The name comes from the command line: ps cuts its own comm at 16 chars, and on Linux
+/// tmux's server has the comm "tmux: server", with a space in it.
 pub fn parse_ps(text: &str) -> HashMap<i64, Proc> {
     let mut out = HashMap::new();
     for line in text.lines() {
         let mut it = line.split_whitespace();
-        let (Some(pid), Some(ppid), Some(etime), Some(_comm)) =
-            (it.next(), it.next(), it.next(), it.next())
-        else {
+        let (Some(pid), Some(ppid), Some(etime)) = (it.next(), it.next(), it.next()) else {
             continue;
         };
         let (Ok(pid), Ok(ppid)) = (pid.parse::<i64>(), ppid.parse::<i64>()) else {
@@ -71,7 +70,7 @@ pub fn parse_ps(text: &str) -> HashMap<i64, Proc> {
 }
 
 pub async fn proc_table() -> HashMap<i64, Proc> {
-    parse_ps(&run("ps", &["-A", "-o", "pid=,ppid=,etime=,comm=,args="], None).await)
+    parse_ps(&run("ps", &["-A", "-o", "pid=,ppid=,etime=,args="], None).await)
 }
 
 /// The shell and everything under it, shell first (breadth first, as term-procs.ts tree()).
@@ -225,9 +224,10 @@ mod tests {
     use super::*;
     #[test]
     fn ps_lines_parse_and_tree_is_breadth_first() {
-        let all = parse_ps("  1 0 01:00 launchd /sbin/launchd\n 10 1 00:05 zsh -zsh\n 11 10 00:01 node /opt/homebrew/bin/node x.js\n 12 10 00:01 pi pi\n bad line\n");
+        let all = parse_ps("  1 0 01:00 /sbin/launchd\n 10 1 00:05 -zsh\n 11 10 00:01 /opt/homebrew/bin/node x.js\n 12 10 00:01 pi\n 13 1 00:01 tmux -L phi-hub start-server\n bad line\n");
         assert_eq!(all[&11].comm, "node");
         assert_eq!(all[&10].comm, "-zsh");
+        assert_eq!(all[&13].comm, "tmux");
         let t: Vec<i64> = tree(10, &all).iter().map(|p| p.pid).collect();
         assert_eq!(t, vec![10, 11, 12]);
     }

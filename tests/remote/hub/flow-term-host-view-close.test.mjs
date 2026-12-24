@@ -31,7 +31,7 @@ test("a view's terminal closes once no page is connected; a watched one stays", 
 	assert.equal((await post({ id: "nobody", device: "d1", pid: Number(tmux("list-panes", "-t", "=seen:", "-F", "#{pane_pid}")), cwd: dir })).status, 404, "a pid from the page is ignored");
 	const two = await Promise.all([1, 2, 3].map(async () => (await (await post({ id: "seen", device: "d1" })).json()).id));
 	assert.equal(new Set(two).size, 1, "opens at the same moment get one terminal");
-	const open = async id => (await (await fetch(`${base}/api/term/open-session`, { method: "POST", headers, body: JSON.stringify({ id, device: "d1" }) })).json()).id;
+	const open = async id => { const r = await post({ id, device: "d1" }), b = await r.json(); assert.equal(r.status, 200, JSON.stringify(b)); return b.id; };
 	const connect = async id => { const ws = new WebSocket(`ws://127.0.0.1:${hub.port}/api/term/ws/${id}?token=${token}`); await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad; }); return ws; };
 	const seen = await connect(await open("seen")), left = await connect(await open("left"));
 	await until(() => clients("seen") === 1 && clients("left") === 1, "both attached");

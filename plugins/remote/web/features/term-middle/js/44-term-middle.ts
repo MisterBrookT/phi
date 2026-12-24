@@ -23,7 +23,6 @@ function termRow(){const r=document.createElement('div');r.className='set-row';r
   r.innerHTML='<div class="set-lbl"><p id="term-l">Terminal view</p><small class="set-desc">Show Pi\'s own terminal instead of the chat</small></div><button type="button" class="set-tog" role="switch" aria-checked="'+termOn()+'" aria-labelledby="term-l"></button>';
   const b=r.querySelector('button');b.onclick=()=>{if(termOn())localStorage.removeItem('phiMiddle');else localStorage.phiMiddle='terminal';b.setAttribute('aria-checked',String(termOn()));termFollow()};return r}
 const termStage=termBox.querySelector('.term-stage'),termNoteBox=termBox.querySelector('.term-note'),termFile=termBox.querySelector('input'),termNow=()=>termViews.get(termShown);
-const termPost=(path,body)=>api('/api/term/'+path,{method:'POST',body:JSON.stringify(body||{})});
 function termNote(text,buttons=''){termNoteBox.hidden=!text;termNoteBox.innerHTML=text?'<p>'+esc(text)+'</p>'+buttons:''}
 const termChatButton='<button type="button" data-term-chat>Open as chat</button>',termAgainButton='<button type="button" data-term-again>Try again</button>';
 const termBack=document.createElement('button');termBack.type='button';termBack.id='termBack';termBack.className='term-back';termBack.textContent='Show terminal';termBack.hidden=true;$('card').append(termBack);
@@ -35,7 +34,7 @@ async function termOpen(id){let v=termViews.get(id);
   if(v){termViews.delete(id);termViews.set(id,v);termNote(v.t?'':'Opening the terminal…');if(v.t){sendSize(v);termFocus(v)}return}
   v={el:document.createElement('div')};v.el.className='term-one';termStage.append(v.el);termViews.set(id,v);termNote('Opening the terminal…');
   v.live=()=>termViews.get(id)===v;v.exit=()=>{termDrop(id);if(termShown===id)termNote('This terminal closed.',termAgainButton+termChatButton)};
-  const ask=()=>termPost('open-session',{id,device:termDevice()});
+  const ask=()=>api('/api/term/open-session',{method:'POST',body:JSON.stringify({id,device:termDevice()})});
   /* The host may have restarted: ask again, which gives the same tab or a new one. */
   v.again=async()=>{const r=await ask();if(r.id!==v.id){v.id=r.id;v.pos=-1}};
   try{const r=await ask(),m=await makeTerm();if(!v.live())return;Object.assign(v,{id:r.id},m);termOpenIn(v);if(ENGINE==='ghostty')ottyCells(v.t);termLinks(v.t);termKeysAndWheel(v);
