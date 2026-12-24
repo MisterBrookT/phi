@@ -331,19 +331,21 @@ export const watcherFor = (dir, cur) => [dir, cur].filter(Boolean).map(d => join
  *  ran from it; its next subagent start failed (ERR_MODULE_NOT_FOUND). A pi session holds no file of its release open
  *  (Node reads a module and closes it), so lsof alone misses it: each session's pid file (~/.phi/run/<pid>.json,
  *  otty-sync.ts) names its code root, and lsof adds any process with a release file or cwd open (hub, cover). */
-export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), alive = pidAlive, scan = spawnSync } = {}) {
+export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), alive = pidAlive, startedAt = processStart, scan = spawnSync } = {}) {
   const prefix = dir.replace(/\/$/, "") + "/", used = new Set();
   const add = path => { if (path.startsWith(prefix)) used.add(prefix + path.slice(prefix.length).split("/")[0]); };
-  for (const root of sessionRoots(runDir, alive)) add(root);
+  for (const root of sessionRoots(runDir, alive, startedAt)) add(root);
   for (const path of lsofPaths(scan)) add(path);
   return used;
 }
-function* sessionRoots(runDir, alive) {
+function* sessionRoots(runDir, alive, startedAt) {
   for (const file of readdirSync(runDir)) {
     if (!/^\d+\.json$/.test(file)) continue;
     const pid = Number.parseInt(file, 10);
     if (!Number.isSafeInteger(pid) || pid <= 0) throw Error(`invalid session record: ${file}`);
     if (!alive(pid)) continue;
+    // macOS reuses pids: a file written well before this process started is a dead session's. No start time = keep it.
+    if (statSync(join(runDir, file)).mtimeMs + 60_000 < startedAt(pid)) continue;
     const record = JSON.parse(readFileSync(join(runDir, file), "utf8"));
     if (record?.pid !== pid || typeof record.root !== "string" || !record.root.startsWith("/")) throw Error(`unknown release root: ${file}`);
     yield normalize(record.root);
@@ -363,6 +365,10 @@ function* parsePaths(stdout) {
     if (line.startsWith("n/")) { pathSeen = true; yield line.slice(1); }
   }
   if (!pathSeen) throw Error("no file paths in lsof scan");
+}
+/** When a process started (ms), or NaN when ps gives no clear answer. */
+function processStart(pid) {
+  return Date.parse(spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000, env: { ...process.env, LC_ALL: "C" } }).stdout);
 }
 function pidAlive(pid) {
   try { process.kill(pid, 0); return true; }
