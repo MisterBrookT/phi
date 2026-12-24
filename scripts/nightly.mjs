@@ -10,7 +10,7 @@
 // .ratchet results are copied back to the checkout's .ratchet (doctor reads them) and the worktree is removed.
 // Last night's head and failures live in phi.db kv `nightly`. Log: ~/.phi/logs/nightly.log (launchd stdout/stderr).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { copyFileSync, cpSync, mkdirSync, mkdtempSync, realpathSync, readFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -18,8 +18,9 @@ import { bisect, failureList, failureText, prOf } from "./culprit.mjs";
 import { cleanWorktrees, repoList } from "./worktree-cleanup.mjs";
 import { linkPackageBase } from "./release.mjs";
 import { parseJunit, suiteEnv, suitePreload } from "./ratchet.mjs";
-import { FULL_RUN_REFUSED, TEST_FLAGS, TIMINGS, budgetVerdict, fullRunAllowed, logTiming } from "./test-run.mjs";
-import { addQuarantine, closeQuarantinePrs, nightTally } from "./quarantine.mjs";
+import { BUDGET, FULL_RUN_REFUSED, TEST_FLAGS, TIMINGS, budgetVerdict, fullRunAllowed, logTiming } from "./test-run.mjs";
+import { lastPass, pickHandout, sortRed } from "./nightly-breaks.mjs";
+import { addQuarantine, closeQuarantinePrs, nightTally, readQuarantine } from "./quarantine.mjs";
 
 // brook 12-05: launchd runs this from the live release (~/.phi/live, kept current by release.mjs), never the dev checkout;
 // `--repo <checkout>` names the git repo it fetches and adds worktrees from (default: the dir this file is in).
@@ -51,7 +52,14 @@ export function tierCardText(st) {
 
 /** The files a package's scripts/test.mjs names as failed in its last line ("[test] FAIL: 300 files; failed: a, b; flaky ..."). */
 export const packageFailed = out => /^\[test\] FAIL: .*?; failed: ([^;\n]+)/m.exec(out)?.[1].split(", ").map(f => f.trim()).filter(Boolean) ?? [];
-const packageText = head => p => `package ${p.name}${p.sha ? ` (${p.sha})` : ""} broke on base ${head}${p.failed?.length ? `: ${p.failed.join(", ")}` : ""}; rerun: cd <its checkout> && node scripts/test.mjs --tier nightly --browser${p.failed?.length ? ` ${p.failed.join(" ")}` : ""}`;
+const packageFlaky = out => /^\[test\] (?:FAIL|ok): .*?flaky \(passed alone\): ([^;\n]+)/m.exec(out)?.[1].split(", ").map(f => f.trim()).filter(Boolean) ?? [];
+/** A package's run -> its new breaks, known flaky files and quarantine. `quarantined` is its list from before the run. */
+export async function packageNight(out, quarantined, failsAlone) {
+	const failed = packageFailed(out), flaky = packageFlaky(out), { breaks, known } = await sortRed(failed, quarantined, failsAlone);
+	return { failed, breaks, known: [...known, ...quarantined.filter(q => flaky.includes(q.file)).map(({ file, at }) => ({ file, at }))], quarantined: quarantined.map(({ file, at }) => ({ file, at })) };
+}
+const packageText = head => ({ failed, breaks, ...rest }) => packageLine(head, { ...rest, failed: breaks ?? failed });
+const packageLine = (head, p) => `package ${p.name}${p.sha ? ` (${p.sha})` : ""} broke on base ${head}${p.failed?.length ? `: ${p.failed.join(", ")}` : ""}; rerun: cd <its checkout> && node scripts/test.mjs --tier nightly --browser${p.failed?.length ? ` ${p.failed.join(" ")}` : ""}`;
 
 /** One night. deps make it testable; the real ones are below. -> the exit code of main's run.
  *  brook 12-05 (B v2): the night writes no 4u items. Its result goes to phi.db kv `nightly` ({head, fails, ok, at, text,
@@ -64,29 +72,38 @@ export async function runNightly(d) {
 	const last = d.kvGet("nightly"), baseCode = await d.ratchet(), head = d.head();
 	// brook 12-14: a refused or crashed ratchet (red, zero tests) is "did not run": no kv write, no quarantine PR (bogus #18).
 	if (baseCode !== 0 && !d.results().length) { d.log(`did not run: ratchet exit ${baseCode} with zero tests; nothing recorded`); return baseCode; }
+	const tonight = d.results(), fresh = newFailures(tonight, last?.fails), flakyTonight = d.flaky?.() ?? [], inQuarantine = d.quarantined?.() ?? [];
+	const fails = tonight.filter(t => t.status === "fail").map(key), redFiles = [...new Set(fails.map(k => k.split("\0")[0]))];
 	// brook 12-10 (repo split): each released package's own tests against tonight's base, also when the base is red
 	// (12-25: they ran on green nights only, so pi-x had no night run from 12-15 on).
-	const pkgs = await d.packages?.() ?? [], pkgRed = pkgs.filter(p => p.code !== 0);
-	const code = baseCode || (pkgRed.length ? 1 : 0);
-	const tonight = d.results(), fresh = newFailures(tonight, last?.fails);
-	const fails = tonight.filter(t => t.status === "fail").map(key);
+	const pkgs = await d.packages?.() ?? [], pkgRed = pkgs.filter(p => p.code !== 0 && (!p.breaks || p.breaks.length || !p.failed?.length));
+	// tools 12-25: only new breaks turn the night red; a quarantined file that passes a rerun alone does not (nightly-breaks.mjs).
+	const { breaks, known } = await sortRed(redFiles.filter(f => !flakyTonight.includes(f)), inQuarantine, d.failsAlone ?? (() => true));
+	const otherProblem = !redFiles.length || d.problems().some(p => !p.startsWith("failed: "));
+	const baseRed = baseCode !== 0 && (breaks.length > 0 || otherProblem), code = baseRed ? baseCode : pkgRed.length ? 1 : 0;
+	const lastGreen = code === 0 ? head : last?.lastGreen, passed = lastPass(breaks, last);
+	const inRepo = (repo, rows) => rows.map(r => typeof r === "string" ? { repo, file: r } : { repo, ...r });
+	const picked = pickHandout({ handed: last?.handed, breaks: [...inRepo("phi", breaks), ...pkgs.flatMap(p => inRepo(p.name, p.breaks ?? p.failed ?? []))],
+		known: [...inRepo("phi", [...known, ...inQuarantine.filter(q => flakyTonight.includes(q.file)).map(({ file, at }) => ({ file, at }))]), ...pkgs.flatMap(p => inRepo(p.name, p.known ?? []))],
+		quarantined: [...inRepo("phi", inQuarantine), ...pkgs.flatMap(p => inRepo(p.name, p.quarantined ?? []))] });
+	// Only phi's new breaks that are handed out tonight are bisected, each file alone, from where it last passed.
+	const culprits = {};
+	for (const h of picked.handout) if (h.repo === "phi" && h.kind === "break" && d.culprit) h.culprit = culprits[h.file] = passed[h.file] ? await d.culprit(h.file, passed[h.file], head) : { unknown: "no night where it passed" };
 	const pkgText = pkgRed.map(packageText(head)).join("; ");
-	let text = "", bump = null, failures, culprit;
-	const lastGreen = code === 0 ? head : last?.lastGreen;
-	if (baseCode !== 0 && (failures = failureList(tonight, d.flaky?.() ?? [])).length) {
-		// brook 12-06: real failures (red when rerun alone) -> bisect only their files since the last green night.
-		const files = [...new Set(failures.map(f => f.file))];
-		culprit = lastGreen && d.culprit ? await d.culprit(files, lastGreen, head) : { unknown: "no green night recorded" };
-		failures = failures.map(f => ({ ...f, ...(culprit.sha ? { culprit: culprit.sha } : {}) }));
-		text = failureText(failures, culprit);
+	let text = "", bump = null, failures;
+	if (baseRed && (failures = failureList(tonight.filter(t => breaks.includes(t.file)), [])).length) {
+		failures = failures.map(f => ({ ...f, ...(culprits[f.file]?.sha ? { culprit: culprits[f.file].sha } : {}) }));
+		text = failureText(failures, culprits);
 		d.log(`red: ${text}`);
-	} else if (baseCode !== 0) {
+	} else if (baseRed) {
 		const names = fails.map(k => k.replace("\0", " > "));
 		const shown = names.length ? `${names.slice(0, 10).join(", ")}${names.length > 10 ? ` (+${names.length - 10} more)` : ""}` : (d.problems().join("; ") || "see ~/.phi/logs/nightly.log");
 		text = `main broke: ${shown}; likely commits ${d.commits(last?.head, head).join(" ") || "none (no new commits)"}`;
 		d.log(`red: ${text}${fresh.length ? ` (${fresh.length} new since yesterday)` : ""}`);
 	} else if (!pkgRed.length) d.log(`green at ${head.slice(0, 7)}`);
 	if (pkgText) { d.log(`red: ${pkgText}`); text = [text, pkgText].filter(Boolean).join("; "); }
+	if (known.length) d.log(`known flaky, red tonight: ${known.map(k => `${k.file} (in quarantine since ${k.at})`).join(", ")}`);
+	if (picked.handout.length) d.log(`handed out: ${picked.handout.map(h => `${h.repo} ${h.file} (${h.kind})`).join(", ")}`);
 	bump = d.bump ? await d.bump() : null; // {from, to} when a newer pi was installed
 	if (bump) {
 		const bumpCode = await d.ratchet(), green = new Set(tonight.filter(t => t.status === "pass").map(key));
@@ -115,7 +132,7 @@ export async function runNightly(d) {
 	if (card) d.log(card);
 	// Only the base and configured package checkouts participate in cleanup.
 	try { const l = d.cleanWorktrees?.(); if (l) d.log(l); } catch (e) { d.log(`worktree cleanup failed: ${String(e.message ?? e).split("\n")[0]}`); }
-	d.kvSet("nightly", { head, fails, ok: code === 0, at: new Date().toISOString(), ...(lastGreen ? { lastGreen } : {}), ...(text ? { text } : {}), ...(pkgs.length ? { packages: pkgs } : {}), ...(failures?.length ? { failures, culprit } : {}), ...(flaky.length ? { flaky } : {}), ...(quarantined.length ? { quarantined } : {}), ...(bump ? { bump } : {}), ...(perfRed.length ? { perf: perfRed } : {}) });
+	d.kvSet("nightly", { head, fails, ok: code === 0, at: new Date().toISOString(), ...(lastGreen ? { lastGreen } : {}), ...(text ? { text } : {}), ...(pkgs.length ? { packages: pkgs } : {}), ...(failures?.length ? { failures } : {}), ...(known.length ? { known } : {}), ...(Object.keys(passed).length ? { lastPass: passed } : {}), ...(picked.handout.length ? { handout: picked.handout } : {}), ...(picked.handed.length ? { handed: picked.handed } : {}), ...(flaky.length ? { flaky } : {}), ...(quarantined.length ? { quarantined } : {}), ...(bump ? { bump } : {}), ...(perfRed.length ? { perf: perfRed } : {}) });
 	return code;
 }
 
@@ -228,6 +245,8 @@ const keepBump = async ({ to }) => {
 // brook 12-01: a git error here (once: core.bare = true on the checkout) crashed the night; it is reported instead.
 const revertBump = async () => { git("checkout", "--", "package.json", "package-lock.json"); sh("npm", ["install"]); };
 const timings = () => { try { return readFileSync(TIMINGS, "utf8").split("\n").filter(Boolean).map(l => { try { return JSON.parse(l); } catch {} }).filter(Boolean); } catch { return []; } };
+/** One test file run alone in the night's worktree. -> true when it fails. */
+const runAlone = file => spawnSync(process.execPath, [...suitePreload(dir), ...TEST_FLAGS, "--test", file], { cwd: dir, env: suiteEnv(process.env, ""), stdio: "ignore", timeout: BUDGET.hangMs }).status !== 0;
 const realDeps = async () => {
 	const { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
 	const { readConfig } = await import("../plugins/core/config.ts");
@@ -267,29 +286,36 @@ const realDeps = async () => {
 				if (git("status", "--porcelain", "tests/file-size-baseline.json")) autoMergePr({ branch: `nightly/file-size-${new Date().toISOString().slice(0, 10)}`, title: "tests: lower tests/file-size-baseline.json (files shrank)", files: ["tests/file-size-baseline.json"] });
 			} catch (e) { prFailed(e); }
 		},
-		// brook 12-06: bisect the real failures' files over lastGreen..head in this worktree, then back to head.
-		culprit: async (files, from, to) => {
-			let commits; try { commits = git("rev-list", "--reverse", "--first-parent", `${from}..${to}`).split("\n").filter(Boolean); } catch { return { unknown: "last green commit not found" }; }
+		quarantined: () => readQuarantine(dir).files,
+		failsAlone: file => runAlone(file) && runAlone(file),
+		// brook 12-06, 12-25 one file at a time: bisect it over from..head in this worktree, then back to head. A commit without
+		// the file counts as passing.
+		culprit: async (file, from, to) => {
+			let commits; try { commits = git("rev-list", "--reverse", "--first-parent", `${from}..${to}`).split("\n").filter(Boolean); } catch { return { unknown: "the commit where it last passed is not found" }; }
 			try {
-				const r = await bisect({ commits, failsAt: sha => { git("checkout", "-q", "--detach", sha); return spawnSync(process.execPath, [...suitePreload(dir), ...TEST_FLAGS, "--test", ...files], { cwd: dir, env: suiteEnv(process.env, ""), stdio: "ignore", timeout: 300_000 }).status !== 0; } });
+				const r = await bisect({ commits, good: from, failsAt: sha => { git("checkout", "-q", "--detach", sha); return existsSync(join(dir, file)) && runAlone(file); } });
 				return r.sha ? { sha: r.sha, ...prOf(git("log", "-1", "--format=%s", r.sha)) } : r;
 			} catch (e) { return { unknown: String(e.message ?? e).split("\n")[0] }; } finally { try { git("checkout", "-q", "--detach", to); } catch {} }
 		},
 		// Each package runs its own suite, with base links only if it requests them.
 		packages: async () => {
-			return packages.map(({ name, repo: url }) => {
+			const rows = [];
+			for (const { name, repo: url } of packages) rows.push(await (async () => {
 				const pd = join(dir, ".packages", name);
 				try {
 					execFileSync("git", ["clone", "-q", "--depth", "1", url, pd], { stdio: "inherit", timeout: 300_000 });
 					const sha = execFileSync("git", ["-C", pd, "rev-parse", "--short=12", "HEAD"], { encoding: "utf8" }).trim();
 					execFileSync("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund", "--ignore-scripts"], { cwd: pd, stdio: "inherit", timeout: 900_000 });
 					linkPackageBase(pd, dir);
+					const quarantined = readQuarantine(pd).files; // before the run: it adds tonight's own flaky files
+					const failsAlone = file => [1, 2].every(() => spawnSync(process.execPath, ["scripts/test.mjs", "--browser", file], { cwd: pd, stdio: "ignore", timeout: 2 * BUDGET.hangMs }).status !== 0);
 					const r = spawnSync("nice", ["-n", "10", process.execPath, "scripts/test.mjs", "--tier", "nightly", "--browser"], { cwd: pd, stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", maxBuffer: 256 << 20, timeout: 3_600_000 });
 					process.stdout.write(r.stdout ?? "");
 					console.log(`[nightly] package ${name} ${sha}: exit ${r.status}`);
-					return { name, sha, code: r.status ?? 1, failed: packageFailed(r.stdout ?? "") };
+					return { name, sha, code: r.status ?? 1, ...await packageNight(r.stdout ?? "", quarantined, failsAlone) };
 				} catch (e) { console.log(`[nightly] package ${name}: ${String(e.message ?? e).split("\n")[0]}`); return { name, code: 1 }; }
-			});
+			})());
+			return rows;
 		},
 		head: () => { try { return git("rev-parse", "HEAD"); } catch { return "unknown"; } },
 		commits: (from, to) => { if (!from || from === to) return []; try { return git("log", "--format=%h", "--no-merges", `${from}..${to}`).split("\n").filter(Boolean).slice(0, 12); } catch { return []; } },

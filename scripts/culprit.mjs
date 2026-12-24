@@ -6,9 +6,10 @@
 // and the worktree is put back on the night's head afterwards. No auto-revert, no fix agent (brook 12-06): the loop ends
 // at the 4u health item, which carries everything a session needs to start (tests, first error, culprit, rerun command).
 
-/** commits = oldest..newest after the last green head (the newest is tonight's head, known bad). `failsAt(sha)` ->
+/** 12-25: with `good` (the commit before the oldest), a commit is named only when the files pass on the one before it.
+ *  commits = oldest..newest after the last green head (the newest is tonight's head, known bad). `failsAt(sha)` ->
  *  true when the files fail there. -> {sha} | {unknown: why}. */
-export async function bisect({ commits, failsAt, maxSteps = 10, budgetMs = 20 * 60_000, now = Date.now }) {
+export async function bisect({ commits, good, failsAt, maxSteps = 10, budgetMs = 20 * 60_000, now = Date.now }) {
 	if (!commits.length) return { unknown: "no commits since the last green night" };
 	const t0 = now(), badAt = async sha => await failsAt(sha) && await failsAt(sha); // twice in a row
 	let lo = -1, hi = commits.length - 1, steps = 0; // commits[lo] good (-1 = last green), commits[hi] bad
@@ -17,6 +18,7 @@ export async function bisect({ commits, failsAt, maxSteps = 10, budgetMs = 20 * 
 		const mid = (lo + hi) >> 1; steps++;
 		if (await badAt(commits[mid])) hi = mid; else lo = mid;
 	}
+	if (lo < 0 && good && await badAt(good)) return { unknown: "it already fails where it last passed" };
 	return { sha: commits[hi] };
 }
 
@@ -28,11 +30,12 @@ export const failureList = (results, flaky, culprit, max = 20) => results.filter
 	.map(t => ({ file: t.file, name: t.name, error: String(t.error ?? "").split("\n")[0].slice(0, 160), ...(culprit ? { culprit } : {}) }));
 
 const short = f => f.replace(/^.*\//, "").replace(/\.test\.(mjs|ts|js)$/, "");
-/** The health item text: per file "<name> xN", the culprit, the first error, the exact rerun command. */
-export function failureText(failures, culprit) {
+/** The health item text: per file "<name> xN" and its culprit ({file: {sha, pr, title} | {unknown}}), the first error, the
+ *  exact rerun command. */
+export function failureText(failures, culprits = {}) {
 	const by = new Map();
 	for (const f of failures) by.set(f.file, (by.get(f.file) ?? 0) + 1);
-	const files = [...by.keys()], c = culprit?.sha ? ` red since ${culprit.pr ? `#${culprit.pr} (${culprit.title})` : culprit.sha.slice(0, 7)}` : " (culprit unknown)";
+	const files = [...by.keys()], since = culprit => culprit?.sha ? ` red since ${culprit.pr ? `#${culprit.pr} (${culprit.title})` : culprit.sha.slice(0, 7)}` : " (culprit unknown)";
 	const first = failures[0];
-	return `main broke: ${files.map(f => `${short(f)} x${by.get(f)}`).join(", ")}${c}; first: ${first.file} > ${first.name}${first.error ? `: ${first.error}` : ""}; rerun: node --test ${files.join(" ")}`;
+	return `main broke: ${files.map(f => `${short(f)} x${by.get(f)}${since(culprits[f])}`).join(", ")}; first: ${first.file} > ${first.name}${first.error ? `: ${first.error}` : ""}; rerun: node --test ${files.join(" ")}`;
 }
