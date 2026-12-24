@@ -9,7 +9,7 @@ import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { execFileSync } from "node:child_process";
-import { affected, importers, importsOf, META_ONLY, mirrorDir, REPO_WIDE, SMOKE } from "../../scripts/test-select.mjs";
+import { affected, importers, importsOf, META_ONLY, mirrorDir, REPO_WIDE, SMOKE, TEMP_REPO } from "../../scripts/test-select.mjs";
 import { allTests } from "../../scripts/test-run.mjs";
 import { readFileSync } from "node:fs";
 
@@ -74,6 +74,7 @@ test("this repo: the graph sees real chains, and every repo-wide test is in the 
 	assert.ok(rev.get("plugins/core/config.ts")?.size > 5);
 	const tests = allTests();
 	for (const f of SMOKE) assert.ok(tests.includes(f), `smoke file exists: ${f}`);
-	const wide = tests.filter(f => REPO_WIDE.test(readFileSync(f, "utf8")) && f !== "tests/scripts/test-select.test.mjs" && !META_ONLY.includes(f) && !/^tests\/remote\//.test(f));
+	const wide = tests.filter(f => REPO_WIDE.test(readFileSync(f, "utf8")) && f !== "tests/scripts/test-select.test.mjs" && !META_ONLY.includes(f) && !TEMP_REPO.includes(f) && !/^tests\/remote\//.test(f));
+	for (const f of TEMP_REPO) assert.match(readFileSync(f, "utf8"), /mkdtempSync/, `${f} works in a temp repo`);
 	assert.deepEqual(wide.filter(f => !SMOKE.includes(f)), [], "a test that walks the repo can break on any change: add it to SMOKE");
 });

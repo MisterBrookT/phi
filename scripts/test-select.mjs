@@ -33,6 +33,9 @@ export const SMOKE = [
 ];
 /** Repo-wide tests about test files only: the gate's --meta step runs them when a test file changed (test-run.mjs META). */
 export const META_ONLY = ["tests/scripts/flow-test-tags.test.mjs", "tests/scripts/ratchet.test.mjs"];
+/** Tests that name a repo-wide tool but run it only in a small temp repo of their own: a change reaches them through the
+ *  import graph, so they stay out of SMOKE (12-25; together about 24 s on every PR). */
+export const TEMP_REPO = ["tests/scripts/checks.test.mjs", "tests/scripts/flow-dev-loop.test.mjs"];
 /** A test that walks the whole repo: it belongs in SMOKE. */
 export const REPO_WIDE = /git", \["ls-files|allTests\(|readdirSync\([^)]*recursive|eslint\.js|knip|tsc\b|depcruise|dependency-cruiser/;
 
