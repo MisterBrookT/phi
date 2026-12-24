@@ -10,7 +10,7 @@ const root = new URL("../../plugins/remote/", import.meta.url);
 const src = file => readFileSync(new URL(file, root), "utf8");
 const delegated = /^\/api\/(?:accounts(?:\/|$)|behavior$|here$|phone-link$|term\/(?:history|home|meta|open|open-session|tabs|ui|ws)(?:\/|$))/;
 test("the remaining hub contract has handlers and browser literals remain only for delegated routes", () => {
-  const routers = ["hub/remote-hub.ts", "hub/page-routes.ts", "hub/code-server.ts", "hub/groups.ts", "hub/inspector-routes.ts", "hub/open-quickly.ts", "mac/mac-controls.ts"];
+  const routers = ["hub/remote-hub.ts", "hub/page-routes.ts", "hub/code-server.ts", "hub/groups.ts", "hub/inspector-routes.ts", "hub/model-roles.ts", "hub/open-quickly.ts", "mac/mac-controls.ts"];
   const implemented = new Set(routers.flatMap(file => [...src(file).matchAll(/\b(?:page|matchPageRoute)\("(\w+)"/g)].map(m => m[1])));
   assert.deepEqual([...implemented].sort(), Object.keys(pageRoutes).sort());
   const files = readdirSync(new URL("web/", root), { recursive: true }).filter(file => file.endsWith(".ts"));

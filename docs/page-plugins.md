@@ -46,6 +46,13 @@ Dragging a session row (`data-session`) onto a group header or a head row (`data
 Spaces (the board's `spaces`): one strip on both pages (`spaceStripHtml`, `sideSpaceEvents`); a space lists only its sessions,
 a session moves through `POST /api/groups/space {session, space}` (today's page: its ⋯ menu; the new page: right-click).
 
+## Roles tab
+
+The model sheet's Roles tab (`core/js/27b-model-roles.ts`, today's page) edits which models each role uses. pi-x owns the
+roles and their file; the hub (`plugins/remote/hub/model-roles.ts`) runs pi-x's model roles
+command (`read` or `set`, its path is in that file) for a live session. No package has it: no tab. A slow answer is `{pending: run}` and the page asks for that
+run again; a save cut off by the time limit is `{unsure}`, and the page reads again before it says saved or not.
+
 ## Board tab
 
 The inspector's Board tab (today's page: section `board`, in the default tabs Info, Board, Files; the new page: the details

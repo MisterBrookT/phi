@@ -9,6 +9,7 @@ import c10 from "./core/css/08-helpers.ts";
 import c10b from "./features/todo-bar/css/08-helpers-todo.ts";
 import c11 from "./core/css/09-model-chip-strip.ts";
 import c12 from "./core/css/10-sheets.ts";
+import cModelRoles from "./core/css/10b-model-roles.ts";
 import c13 from "./core/css/11-layout-wide.ts";
 import c14 from "./core/css/12-icons.ts";
 import c18 from "./features/exp-doodle/css/13d-doodle.ts";
@@ -49,6 +50,7 @@ import j28 from "./features/footer/js/24-footer.ts";
 import j29 from "./features/snip/js/25-snip.ts";
 import j30 from "./features/settings/js/26-accounts.ts";
 import j31 from "./core/js/27-model.ts";
+import jModelRoles from "./core/js/27b-model-roles.ts";
 import j32 from "./core/js/28-composer.ts";
 import j33 from "./core/js/29-keys.ts";
 import j33b from "./core/js/29b-keys-chat.ts";
@@ -105,6 +107,7 @@ export const cssPieces: [string, string, string][] = [
 	["todo-bar", "features/todo-bar/css/08-helpers-todo.ts", c10b],
 	["core", "core/css/09-model-chip-strip.ts", c11],
 	["core", "core/css/10-sheets.ts", c12],
+	["core", "core/css/10b-model-roles.ts", cModelRoles],
 	["core", "core/css/11-layout-wide.ts", c13],
 	["core", "core/css/12-icons.ts", c14],
 	["exp-doodle", "features/exp-doodle/css/13d-doodle.ts", c18],
@@ -153,6 +156,7 @@ export const jsPieces: [string, string, string][] = [
 	["snip", "features/snip/js/25-snip.ts", j29],
 	["settings", "features/settings/js/26-accounts.ts", j30],
 	["core", "core/js/27-model.ts", j31],
+	["core", "core/js/27b-model-roles.ts", jModelRoles],
 	["core", "core/js/28-composer.ts", j32],
 	["core", "core/js/29-keys.ts", j33],
 	["core", "core/js/29b-keys-chat.ts", j33b],
