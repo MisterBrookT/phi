@@ -6,7 +6,7 @@
 // down with the app. Now only the hub (a launchd job) starts the server and creates sessions (`new-session -d`); an Otty tab
 // only attaches. A terminal dying, or its app quitting, kills a client, never the server or a pi.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

@@ -6,6 +6,7 @@
 // brook 11-17: "my iphone now says reconnecting.. i mean switch without any feeling such as within 1 s".
 // The Mac hub restarted on any plugins/ change (68 times that day), each dropping the phone link 5-60 s.
 // phi-perf 12-20: the supervisor is apps/phi-hub (Rust); these cases drive that binary (tests/helpers/hub-supervisor.mjs).
+import { tmuxEnv } from "../../helpers/tmux-socket.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile, cp } from "node:fs/promises";
@@ -77,7 +78,7 @@ async function hubWithPhone(t, sup0 = {}) {
 	await writeFile(join(home, ".pi/agent/phi-remote/token"), token);
 	await writeFile(join(home, ".pi/agent/phi-remote/relay-key"), secret);
 	const port = await new Promise(r => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
-	const env = { PATH: process.env.PATH, HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_REMOTE_PORT: String(port), PHI_REMOTE_RELAY_URL: relay.origin };
+	const env = { ...tmuxEnv(), HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_REMOTE_PORT: String(port), PHI_REMOTE_RELAY_URL: relay.origin };
 	// Read at every worker start, so a test can make the next worker slow.
 	const options = { ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false };
 	const sup = await startSupervisor({ env, options, sup: sup0 });
@@ -160,7 +161,7 @@ test("hub handoff: a load slower than loadedMs fails, the old worker keeps servi
 	await writeFile(join(live, "package.json"), '{"type":"module"}');
 	await writeFile(join(live, "plugins/remote/hub/hub-service.ts"), standInWorker);
 	const port = await new Promise(r => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
-	const sup = await startSupervisor({ live, env: { PATH: process.env.PATH, HOME: live, PHI_HOME: join(live, ".phi"), PHI_REMOTE_PORT: String(port) }, sup: { loadedMs: 5_000, retryMs: 1_000 } });
+	const sup = await startSupervisor({ live, env: { ...tmuxEnv(), HOME: live, PHI_HOME: join(live, ".phi"), PHI_REMOTE_PORT: String(port) }, sup: { loadedMs: 5_000, retryMs: 1_000 } });
 	t.after(() => sup.stop());
 	const serving = async () => Number(await (await fetch(`http://127.0.0.1:${port}/`)).text());
 	const first = sup.worker().pid;

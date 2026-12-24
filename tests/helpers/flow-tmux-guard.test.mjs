@@ -49,6 +49,14 @@ test("a test's own server is reached by its full path, and stopped by it", () =>
 	assert.equal(r.status, 0, r.out); const sock = /SOCK (.*)/.exec(r.out)[1], main = /MAIN (.*)/.exec(r.out)[1];
 	assert.equal(r.calls[0], `-S ${sock} -f /dev/null new-session -d`); assert.equal(r.calls[1], `-S ${sock} kill-server`); assert.ok(r.calls[2].startsWith(`-S ${main} -f /dev/null new-session -d -s n`), r.calls[2]);
 });
+test("the upgrade check: its own tmux calls and its scratch Pi use the one socket in its scratch folder", () => {
+	const r = child(`const { upgradeCheck } = await import(${url("../../scripts/upgrade-check.mjs")}); const { readdirSync, readFileSync } = await import("node:fs"); const { tmpdir } = await import("node:os");
+mkdirSync(join(dir, "from")); mkdirSync(join(dir, "to")); await upgradeCheck({ from: join(dir, "from"), to: join(dir, "to"), stepMs: { start: 1 }, log: () => {} });
+const s = readdirSync(tmpdir()).find(n => n.startsWith("phi-upgrade-")); console.log("SCRATCH " + join(tmpdir(), s)); console.log(readFileSync(join(tmpdir(), s, "pi.sh"), "utf8"));`);
+	const scratch = /SCRATCH (.*)/.exec(r.out)?.[1]; assert.ok(scratch, r.out);
+	assert.ok(r.out.includes(`export PHI_TMUX_SOCKET='${scratch}/s'`), r.out);
+	assert.ok(r.calls.length >= 2 && r.calls.every(c => c.startsWith(`-S ${scratch}/s `)), r.calls.join("\n")); assert.match(r.calls.at(-1), /kill-server$/);
+});
 test("outside tests the server is the same as before; PHI_TMUX_SOCKET moves it", () => {
 	assert.deepEqual(tmuxServer(undefined, {}), ["-L", "phi-hub"]); assert.deepEqual(tmuxServer("phi", {}), ["-L", "phi"]);
 	assert.deepEqual(tmuxServer(undefined, { PHI_TMUX_SOCKET: "/a/b" }), ["-S", "/a/b"]); assert.deepEqual(tmuxServer("phi", { PHI_TMUX_SOCKET: "/a/b" }), ["-S", "/a/phi"]);

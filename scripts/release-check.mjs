@@ -70,7 +70,7 @@ process.once("exit", () => {
 		rmSync(scratch, { recursive: true, force: true });
 });
 const agent = join(scratch, ".pi/agent");
-Object.assign(process.env, { HOME: scratch, PI_CODING_AGENT_DIR: agent, PHI_HOME: join(scratch, ".phi"), PHI_PROACTIVE_DIR: join(scratch, "proactive") });
+Object.assign(process.env, { HOME: scratch, PI_CODING_AGENT_DIR: agent, PHI_HOME: join(scratch, ".phi"), PHI_PROACTIVE_DIR: join(scratch, "proactive"), PHI_TMUX_SOCKET: join(scratch, "s") }); // its own tmux server, never the live one
 const { remoteTokenPath: tokenPath, readRemoteToken } = await import("../plugins/core/hub-paths.ts");
 if (tokenPath !== join(agent, "phi-remote/token")) throw Error("release check requires a scratch token path");
 const token = await readRemoteToken(tokenPath);

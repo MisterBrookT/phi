@@ -4,7 +4,7 @@
 // The phone hub runs as its own always-on service (plugins/remote/hub/hub-service.ts, svkit `phi-hub`). Sessions only connect to it;
 // they never host it.
 import test from "node:test";
-import { testTmux } from "../../helpers/tmux-socket.mjs";
+import { testTmux, tmuxEnv } from "../../helpers/tmux-socket.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
@@ -108,7 +108,7 @@ test("the real service entry loads every plugins/*/hub.ts (an installed package'
 	await writeFile(join(pkg, "package.json"), JSON.stringify({ name: "phi-extra" }));
 	await writeFile(join(pkg, "plugins/extra/hub.ts"), `export const hub = () => ({ route: (method, path) => path === "/api/extra" ? { status: 200, body: {} } : undefined });\nexport const relay = path => path === "/api/extra";\n`);
 	await mkdir(join(home, ".pi/agent"), { recursive: true }); await writeFile(join(home, ".pi/agent/settings.json"), JSON.stringify({ packages: ["../../pkg"] }));
-	const env = { PATH: "/usr/bin:/bin", HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_REMOTE_PORT: String(port) };
+	const env = { ...tmuxEnv(), PATH: "/usr/bin:/bin", HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_REMOTE_PORT: String(port) };
 	const script = `import { startHubService } from ${JSON.stringify(new URL("../../../plugins/remote/hub/hub-service.ts", import.meta.url).pathname)};
 const s = await startHubService({ port: Number(process.env.PHI_REMOTE_PORT), transports: [], ottySync: false, reopen: false, cover: false, watchCode: false });
 console.log("LOADED " + s.loaded.join(","));`;

@@ -21,11 +21,14 @@ test("release smoke uses a private token and discards its home even on hub failu
 	mkdirSync(join(dir, "plugins/remote/hub"), { recursive: true });
 	writeFileSync(join(dir, "plugins/remote/hub/hub-service.ts"), `
 		import { readFileSync } from "node:fs";
+		import { dirname } from "node:path";
 		import { remoteTokenPath } from "../../core/hub-paths.ts";
 		export function startHubService({ tokenPath }) {
 			const token = readFileSync(tokenPath, "utf8").trim();
 			if (token === "operator".repeat(8)) throw Error("operator token copied");
 			if (tokenPath !== remoteTokenPath || token.length < 32) throw Error("invalid session token");
+			// tools 2026-12-24: the check runs without hermetic.mjs, so its hub and Pi must be given a tmux server of their own.
+			if (dirname(process.env.PHI_TMUX_SOCKET ?? "/") !== process.env.HOME) throw Error("the live tmux server is in reach");
 			throw Error("simulated hub failure");
 		}
 	`);
