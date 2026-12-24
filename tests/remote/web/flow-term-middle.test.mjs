@@ -286,6 +286,11 @@ test("mac: a paste and an arrow key in the history reach Pi as from the live ter
 	await live("Shift+Enter"); await inHistory();
 	await typed(() => page.keyboard.press("ArrowUp"), want, "the same arrow key from the history");
 	await live("a key");
+	// Ctrl+V is the browser's own paste off the Mac: the engine leaves it alone, so the history must not cancel it either.
+	await inHistory();
+	const before = got().length;
+	assert.equal(await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", ctrlKey: true, bubbles: true, cancelable: true }))), true, "Ctrl+V stays the browser's");
+	await live("Ctrl+V"); assert.equal(got().length, before, "and sends no key");
 });
 test("mac: two windows on one session scroll apart; typing in one leaves the other where it is", { skip }, async t => {
 	const one = (await openKeys(t)).page, two = (await openKeys(t)).page;
