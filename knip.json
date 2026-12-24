@@ -39,7 +39,6 @@
     "undici",
     "c8",
     "typebox",
-    "@stryker-mutator/core",
     "@narumitw/pi-lsp"
   ]
 }

@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-25
+
+- Mutation testing (Stryker) is gone from the nightly, with its config and dependency: it covered two files, scored about 13%, gated nothing, and had not finished on the last nights.
+
 ## 2026-12-24
 
 - Release cleanup skips a pid file last written before its process started. A file from Oct 31 whose pid macOS gave to another process stopped every cleanup (7 releases, 2.8 GB). A live session without a known release still stops it. Test: `tests/scripts/release.test.mjs`.

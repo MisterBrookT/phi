@@ -101,9 +101,6 @@ export async function runNightly(d) {
 	const { added: quarantined = [], released = [] } = d.quarantine?.(flaky, fails.map(k => k.split("\0")[0])) ?? {};
 	if (quarantined.length) d.log(`${quarantined.length} test file(s) quarantined (flaky tonight; non-blocking in the gate now): ${quarantined.join(", ")}`);
 	if (released.length) d.log(`${released.length} test file(s) out of quarantine (green nights): ${released.join(", ")}`);
-	// brook 11-27 (test audit step 8): mutation score of the pure modules (scripts/stryker.config.json), logged, no gate.
-	const mutation = d.mutation?.();
-	if (mutation != null) d.log(`mutation score ${mutation}% (stryker, pure modules; no gate)`);
 	// brook 12-05: files over 500 code lines that shrank get a lower number in tests/file-size-baseline.json.
 	if (code === 0) d.fileSize?.();
 	// brook 12-19 (perf-bench): scripts/perf.mjs measures each part, appends to ~/.phi/perf.jsonl; a metric >= +20% over its
@@ -259,12 +256,6 @@ const realDeps = async () => {
 			try { for (const p of closeQuarantinePrs([...flaky, ...failed], { root: dir, log: console.error })) console.error(`quarantine: closed ${p.url} (${p.why})`); }
 			catch (e) { console.error(`quarantine: could not list the quarantine PRs (${String(e.message ?? e).split("\n")[0]})`); }
 			return { added, released };
-		},
-		mutation: () => {
-			try { execFileSync("nice", ["-n", "15", join(dir, "node_modules/.bin/stryker"), "run", "scripts/stryker.config.json"], { cwd: dir, stdio: "inherit", timeout: 3_600_000 }); } catch { return null; }
-			try { const r = JSON.parse(readFileSync(join(dir, ".ratchet/mutation.json"), "utf8")); let k = 0, n = 0;
-				for (const f of Object.values(r.files)) for (const m of f.mutants) { if (["Killed", "Timeout"].includes(m.status)) k++; if (!["CompileError", "RuntimeError", "Ignored"].includes(m.status)) n++; }
-				return n ? Math.round(1000 * k / n) / 10 : null; } catch { return null; }
 		},
 		fileSize: () => {
 			try {
