@@ -7,7 +7,7 @@
 // checkout. A half-moved file in the checkout broke the hub and every session that day.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readlinkSync, writeFileSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readlinkSync, writeFileSync, symlinkSync, utimesSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build, flip, shouldSkip, fetchFailStep, FETCH_ALERT_AT, sameLock } from "../../scripts/release.mjs";
@@ -238,6 +238,17 @@ test("prune keeps releases a running process uses and hand-made links; deletes t
 	assert.ok(existsSync(join(dir, "stopgap")), "a hand-made link is never pruned");
 });
 
+// 2026-12-24: a pid file from Oct 31 without a root, its pid now assistantd's, stopped every cleanup (7 releases, 2.8 GB).
+// Rule: a pid file last written before the process with that pid started is a dead session's. Unsure = still the session's.
+test("a pid file older than its process is skipped; a live session's without a root still stops the cleanup", async () => {
+	const { releasesInUse } = await import("../../scripts/release.mjs");
+	const h = mkdtempSync(join(tmpdir(), "rel-")), dir = join(h, "releases"), runDir = join(h, "run"); mkdirSync(runDir);
+	const wrote = Date.parse("2026-10-31T19:00:00Z") / 1000, file = join(runDir, "48608.json");
+	writeFileSync(file, JSON.stringify({ pid: 48608, sessionId: "loop" })); utimesSync(file, wrote, wrote);
+	const used = startedAt => releasesInUse(dir, { runDir, alive: () => true, startedAt: () => startedAt, scan: () => ({ status: 0, stdout: "p1\nfcwd\nn/elsewhere\n" }) });
+	assert.equal(used(Date.parse("2026-12-24T04:20:39Z")).size, 0);
+	for (const at of [wrote * 1000 - 5000, wrote * 1000 + 5000, undefined, NaN]) assert.throws(() => used(at), /unknown release root/);
+});
 test("prune skips incomplete process scans without failing the release", async t => {
 	const { prune, releasesInUse } = await import("../../scripts/release.mjs");
 	const { readdirSync, rmSync } = await import("node:fs");
