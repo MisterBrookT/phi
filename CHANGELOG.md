@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- The upgrade check lists only its own folder (`$TMPDIR/phi-upgrade`), never the whole temp folder, gives up on a tmux server that does not answer within 5 s, and logs its sweep and cleanup times (tools 12-25: 240 s used up with no step logged). Test: `tests/scripts/flow-release-upgrade.test.mjs`.
 - Terminal view: a split (Cmd+D) shows a terminal in each pane. A focus switch moves the two terminals and opens none; a session is never shown twice. Tests: `tests/remote/web/flow-term-middle.test.mjs`.
 - Release rollback goes to the last release whose 10-min watch passed, not to whatever was live just before (six flips in 33 min on 12-25, most never finished their watch). Tests: `tests/scripts/flow-release-model.test.mjs`.
 - `state/parity.ts` and its test are gone: the daily check of the event log against the old files is no longer run (pi-x #33), and nothing read its result.

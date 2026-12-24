@@ -52,7 +52,7 @@ test("a test's own server is reached by its full path, and stopped by it", () =>
 test("the upgrade check: its own tmux calls and its scratch Pi use the one socket in its scratch folder", () => {
 	const r = child(`const { upgradeCheck } = await import(${url("../../scripts/upgrade-check.mjs")}); const { readdirSync, readFileSync } = await import("node:fs"); const { tmpdir } = await import("node:os");
 mkdirSync(join(dir, "from")); mkdirSync(join(dir, "to")); await upgradeCheck({ from: join(dir, "from"), to: join(dir, "to"), stepMs: { start: 1 }, log: () => {} });
-const s = readdirSync(tmpdir()).find(n => n.startsWith("phi-upgrade-")); console.log("SCRATCH " + join(tmpdir(), s)); console.log(readFileSync(join(tmpdir(), s, "pi.sh"), "utf8"));`);
+const root = join(tmpdir(), "phi-upgrade"), s = readdirSync(root)[0]; console.log("SCRATCH " + join(root, s)); console.log(readFileSync(join(root, s, "pi.sh"), "utf8"));`);
 	const scratch = /SCRATCH (.*)/.exec(r.out)?.[1]; assert.ok(scratch, r.out);
 	assert.ok(r.out.includes(`export PHI_TMUX_SOCKET='${scratch}/s'`), r.out);
 	assert.ok(r.calls.length >= 2 && r.calls.every(c => c.startsWith(`-S ${scratch}/s `)), r.calls.join("\n")); assert.match(r.calls.at(-1), /kill-server$/);

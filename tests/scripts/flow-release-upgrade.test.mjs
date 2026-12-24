@@ -77,15 +77,32 @@ test("upgrade check sweeps the tmux servers of earlier checks whose process is g
 	const { sweepUpgradeServers } = await import("../../scripts/upgrade-check.mjs");
 	const dir = mkdtempSync(join(tmpdir(), "phi-tmux-"));
 	try {
-		for (const n of ["phi-upgrade-111-a", "phi-upgrade-222-b", "other"]) { mkdirSync(join(dir, n)); writeFileSync(join(dir, n, "s"), ""); }
-		mkdirSync(join(dir, "phi-upgrade-333-c")); // its server is already gone
+		for (const n of ["111-a", "222-b", "other"]) { mkdirSync(join(dir, n)); writeFileSync(join(dir, n, "s"), ""); }
+		mkdirSync(join(dir, "333-c")); // its server is already gone
 		const killed = [];
 		const swept = sweepUpgradeServers({ dir, alive: pid => pid === 222, kill: n => killed.push(n) });
-		assert.deepEqual(swept, ["phi-upgrade-111-a"]);
-		assert.deepEqual(killed, [join(dir, "phi-upgrade-111-a", "s")], "by full path");
+		assert.deepEqual(swept, ["111-a"]);
+		assert.deepEqual(killed, [join(dir, "111-a", "s")], "by full path");
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 	const src = (await import("node:fs")).readFileSync(new URL("../../scripts/upgrade-check.mjs", import.meta.url), "utf8");
 	assert.match(src, /process\.once\("SIGTERM", onSignal\)/, "its own server dies on SIGTERM");
+});
+
+// tools 2026-12-25: the check of c734ada0 ran into its 240 s limit with no step logged. Its sweep listed the Mac's whole temp
+// folder (377,754 entries) and its kill-server had no time limit. Rules: scratch folders sit in one folder of their own, the only
+// one swept; the sweep is logged before and after; a tmux server that does not answer is given up on.
+test("upgrade check keeps to its own folder, logs its sweep, and gives up on a stuck tmux server", async () => {
+	const { stopServer, upgradeRoot } = await import("../../scripts/upgrade-check.mjs");
+	const dir = mkdtempSync(join(tmpdir(), "u-")), lines = [];
+	try {
+		assert.equal(upgradeRoot(), join(tmpdir(), "phi-upgrade"));
+		mkdirSync(join(dir, "from")); mkdirSync(join(dir, "to"));
+		await upgradeCheck({ from: join(dir, "from"), to: join(dir, "to"), stepMs: { start: 1 }, log: m => lines.push(m) });
+		assert.match(lines[0], /^sweeping servers of earlier checks/); assert.match(lines[1], /^swept 0 \(\d+\.\d s\)$/);
+		assert.match(lines.find(l => l.startsWith("scratch kept: ")) ?? "", new RegExp(`${join("phi-upgrade", String(process.pid))}-`));
+		const stuck = join(dir, "tmux"); writeFileSync(stuck, "#!/bin/sh\nexec sleep 20\n", { mode: 0o700 });
+		const t0 = Date.now(); assert.equal(stopServer(join(dir, "s"), { bin: stuck, ms: 300 }), false); assert.ok(Date.now() - t0 < 5000);
+	} finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 // brook 2026-12-15: phi-personal #44 dropped the `loops` alias from foryou/index.ts on purpose; the file stayed (it still
