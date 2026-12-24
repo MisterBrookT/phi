@@ -552,7 +552,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const pending = await resume.cancel();
     if (event.reason !== "reload") removePidFile();
     if (event.reason === "reload" && (connected || pending) && sessionId) reloadResume.set(sessionId, true);
-    await disconnect(event.reason === "reload", pending);
+    // A restart onto a new release (restartProcess: same pid) comes right back too, so its row stays; if it never does, the hub's pid sweep drops it.
+    await disconnect(event.reason === "reload" || process.env.PHI_RESTARTING === "1", pending);
     if (deleteOnShutdown !== undefined) {
       const file = await deletableSessionFile(deleteOnShutdown, sessionId, options.sessionsDir ?? remoteSessionsDir);
       deleteOnShutdown = undefined;
