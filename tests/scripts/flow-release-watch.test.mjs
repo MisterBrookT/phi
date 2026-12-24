@@ -46,7 +46,7 @@ test("a live flip that drops sessions is rolled back, held, and put on 4u once",
 	const out = await watch({ phiHome: h, release: b, previous: a, before, hub: await hub(t, () => ["s1", "s2"]), isAlive: () => true, addFourU: i => items.push(i), ...fast() });
 	assert.equal(out, "rolled back");
 	assert.equal(readlinkSync(join(h, "live")), a);
-	assert.equal(readlinkSync(join(h, "live.previous")), b);
+	assert.throws(() => readlinkSync(join(h, "live.previous")), "b is no rollback target");
 	assert.equal(items.length, 1);
 	assert.match(items[0].text, /release b was rolled back to a: 2 of 4 sessions not back within 0 min \(s3, s4\)/);
 	const { kvGet } = await import("../../plugins/core/phidb.ts");

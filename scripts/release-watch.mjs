@@ -88,17 +88,17 @@ export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = 
 
 /** Flip live back to `previous`, hold `release` (--follow waits for a newer commit), and put up one 4u item. */
 export async function rollBack({ phiHome, release, previous, why, addFourU: add4u = addFourU, restart = () => {} }) {
-	const live = join(phiHome, "live"), prevLink = join(phiHome, "live.previous"), id = basename(release);
+	const id = basename(release);
 	// Lazy: release.mjs imports this file from inside its top-level await; a static import back is a cycle that never settles.
-	const { flip } = await import("./release.mjs");
-	flip(live, previous); flip(prevLink, release);
-	const { kvSet } = await import("../plugins/core/phidb.ts");
-	kvSet("release-held", id, phiHome);
+	const { rollBackTo } = await import("./release.mjs"), { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
+	const refused = rollBackTo(phiHome, previous, { kvGet, kvSet });
+	if (refused) { log(`FAIL ${id}: ${why}; not rolled back: ${refused}`); return false; }
 	kvSet("release-flipped-at", Date.now(), phiHome); // a rollback reloads every session too: it counts toward release.everyMin
 	restart();
 	log(`ROLLED BACK: ${id} failed after going live (${why}); live -> ${basename(previous)}; ${id} is held until a newer commit`);
 	try { add4u({ phiHome, key: `release-rollback-${id}`, text: `Phi release ${id} was rolled back to ${basename(previous)}: ${why}` }); }
 	catch (e) { log(`4u item not added: ${e.message}`); }
+	return true;
 }
 
 /** One 4u item through the intake script of the release now live (phi-personal's scripts/4u.mjs). */
@@ -137,9 +137,7 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 		const why = await judged(await checkOnce({ hub, before, runDir, isAlive, missing, recovered, missingMs, now: now() }), busy);
 		if (!why) { strikes = 0; continue; }
 		if (++strikes < STRIKES) { log(`check ${strikes} of ${STRIKES} failed: ${why}; checking again`); continue; }
-		if (!previous || !existsSync(previous)) { log(`FAIL ${basename(release)}: ${why}; no previous release to roll back to`); return "failed"; }
-		await rollBack({ phiHome, release, previous, why, addFourU, restart });
-		return "rolled back";
+		return await rollBack({ phiHome, release, previous, why, addFourU, restart }) ? "rolled back" : "failed";
 	}
 	log(`${basename(release)} held up for ${Math.round((now() - start) / 60_000)} min`);
 	return "ok";
