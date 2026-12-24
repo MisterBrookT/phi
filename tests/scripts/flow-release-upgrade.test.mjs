@@ -77,11 +77,12 @@ test("upgrade check sweeps the tmux servers of earlier checks whose process is g
 	const { sweepUpgradeServers } = await import("../../scripts/upgrade-check.mjs");
 	const dir = mkdtempSync(join(tmpdir(), "phi-tmux-"));
 	try {
-		for (const n of ["phi-upgrade-111-1", "phi-upgrade-222-2", "default", "phi-agents"]) writeFileSync(join(dir, n), "");
+		for (const n of ["phi-upgrade-111-a", "phi-upgrade-222-b", "other"]) { mkdirSync(join(dir, n)); writeFileSync(join(dir, n, "s"), ""); }
+		mkdirSync(join(dir, "phi-upgrade-333-c")); // its server is already gone
 		const killed = [];
 		const swept = sweepUpgradeServers({ dir, alive: pid => pid === 222, kill: n => killed.push(n) });
-		assert.deepEqual(swept, ["phi-upgrade-111-1"]);
-		assert.deepEqual(killed, ["phi-upgrade-111-1"]);
+		assert.deepEqual(swept, ["phi-upgrade-111-a"]);
+		assert.deepEqual(killed, [join(dir, "phi-upgrade-111-a", "s")], "by full path");
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 	const src = (await import("node:fs")).readFileSync(new URL("../../scripts/upgrade-check.mjs", import.meta.url), "utf8");
 	assert.match(src, /process\.once\("SIGTERM", onSignal\)/, "its own server dies on SIGTERM");

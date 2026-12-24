@@ -12,11 +12,13 @@ import registerRemote from "../../../plugins/remote/index.ts";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { deletableSessionFile, launchableFolder, listFolders, listMemory, readMemory, recentFolders } from "../../../plugins/remote/mac/remote-mac.ts";
 import { launchCommand, launchPi } from "../../../plugins/core/launch.ts";
+import { tmuxServer } from "../../../plugins/core/tmux-server.ts";
 import { relayAllowed } from "../../../plugins/remote/transports/cloudflare/relay-agent.ts";
 import { remoteAppHtml } from "../../../plugins/remote/web/build.ts";
 import { piSession, say } from "../../helpers/pi-session.mjs";
 
 const token = "t".repeat(32);
+const server = tmuxServer(); // this test process's own socket; the live default is asserted in flow-tmux-guard
 const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 
 async function fixture(t) {
@@ -57,12 +59,12 @@ test("folder picker lists recent session folders and visible home subfolders onl
 test("New session starts Pi with remote on in tmux on the hub's socket; an Otty tab only attaches, never creates", async () => {
   const tab = launchCommand("/Users/me/a b", "1", true, { name: "n" }).args;
   assert.deepEqual(tab.slice(0, 5), ["tab", "new", "--cwd", "/Users/me/a b", "--command"]);
-  assert.equal(tab[5], "tmux -L phi-hub attach -t =n");
+  assert.equal(tab[5], `tmux ${server.join(" ")} attach -t =n`);
   assert.doesNotMatch(tab.join(" "), /new-session/);
-  assert.deepEqual(launchCommand("/Users/me/a b", "1", false, { name: "n" }), { command: "tmux", args: ["-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --name 'n'"] });
+  assert.deepEqual(launchCommand("/Users/me/a b", "1", false, { name: "n" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --name 'n'"] });
   const calls = [];
   await launchPi("/x", "1", { hasOtty: false, spawn: async (command, args) => { calls.push([command, ...args]); }, sessionId: "s1", env: { PHI_AGENT: "meta" } });
-  assert.deepEqual(calls, [["tmux", "-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "s1", "-c", "/x", "-e", "PHI_AGENT=meta", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session-id 's1'"]]);
+  assert.deepEqual(calls, [["tmux", ...server, "-f", "/dev/null", "new-session", "-d", "-s", "s1", "-c", "/x", "-e", "PHI_AGENT=meta", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session-id 's1'"]]);
 });
 
 test("delete accepts only this session's .jsonl inside the sessions folder", async t => {
@@ -172,10 +174,10 @@ test("launchPi adds a tab to an open Otty window, never starts a second Otty, an
   const calls = [];
   const spawn = async (command, args) => { calls.push([command, ...args]); };
   await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, sessionId: "foryou-x", name: "4u", prompt: "go" });
-  assert.deepEqual(calls[0].slice(0, 6), ["tmux", "-L", "phi-hub", "-f", "/dev/null", "new-session"], "the session is created detached first");
+  assert.deepEqual(calls[0].slice(0, 6), ["tmux", ...server, "-f", "/dev/null", "new-session"], "the session is created detached first");
   assert.match(calls[0].at(-1), /^env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 "\$\(command -v pi\)" --session-id 'foryou-x' --name '4u' 'go'$/);
   assert.deepEqual(calls[1].slice(0, 6), ["otty", "tab", "new", "--window", "w_1", "--cwd"]);
-  assert.equal(calls[1].at(-2), "tmux -L phi-hub attach -t =4u");
+  assert.equal(calls[1].at(-2), `tmux ${server.join(" ")} attach -t =4u`);
   await launchPi("/p", "1", { hasOtty: true, window: async () => undefined, spawn });
   assert.equal(calls.length, 3, "Otty not running: only the tmux session, not a new Otty app");
   assert.equal(calls[2][0], "tmux");
@@ -230,7 +232,7 @@ test("Resume accepts only a real session file under the sessions folder", async 
 });
 
 test("Resume reopens the file with pi --session in its folder through the New session launcher", async t => {
-  assert.deepEqual(launchCommand("/w", "1", false, { session: "/s/a b.jsonl" }), { command: "tmux", args: ["-L", "phi-hub", "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session '/s/a b.jsonl'"] });
+  assert.deepEqual(launchCommand("/w", "1", false, { session: "/s/a b.jsonl" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session '/s/a b.jsonl'"] });
   const f = await fixture(t);
   const file = join(f.sessions, "--code--", "2026-01-01_abc.jsonl");
   await writeFile(file, JSON.stringify({ type: "session", id: "abc", cwd: join(f.home, "code") }) + "\n" + JSON.stringify({ type: "message", message: { role: "user", content: "x" } }) + "\n");

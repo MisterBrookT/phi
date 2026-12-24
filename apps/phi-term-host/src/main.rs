@@ -341,15 +341,31 @@ fn describe(
     })
 }
 
-/// A tab running `tmux [-L sock] attach -t name` shows a session that lives in tmux's server: the panes' processes.
+/// The tmux servers a session may live on, as the arguments that pick each (plugins/core/tmux-server.ts has the same rule):
+/// PHI_TMUX_SOCKET alone when set; in a test process (PHI_HERMETIC) without it none, never the live server.
+fn tmux_servers(socket: Option<String>, test: bool) -> Vec<Vec<String>> {
+    match socket.filter(|s| !s.is_empty()) {
+        Some(s) => vec![vec!["-S".into(), s]],
+        None if test => vec![],
+        None => vec![
+            vec!["-L".into(), "phi-hub".into()],
+            vec!["-L".into(), "phi".into()],
+            vec![],
+        ],
+    }
+}
+
+/// A tab running `tmux [-L name | -S path] attach -t name` shows a session that lives in tmux's server: the panes' processes.
 async fn attached_panes(cmd: Option<&str>, all: &HashMap<i64, Proc>) -> Vec<Proc> {
     let Some(cmd) = cmd else { return vec![] };
     let w: Vec<&str> = cmd.split_whitespace().collect();
-    let (sock, rest) = if w.get(1) == Some(&"-L") {
-        (w.get(2).copied(), &w[3.min(w.len())..])
+    let at = if matches!(w.get(1), Some(&"-L") | Some(&"-S")) {
+        3
     } else {
-        (None, &w[1.min(w.len())..])
-    };
+        1
+    }
+    .min(w.len());
+    let (server, rest) = (&w[1.min(at)..at], &w[at..]);
     if w.first() != Some(&"tmux")
         || !matches!(rest.first(), Some(&"attach") | Some(&"attach-session"))
         || rest.get(1) != Some(&"-t")
@@ -358,10 +374,7 @@ async fn attached_panes(cmd: Option<&str>, all: &HashMap<i64, Proc>) -> Vec<Proc
         return vec![];
     }
     let name = rest[2..].join(" ").trim_matches('"').to_string();
-    let mut args: Vec<&str> = vec![];
-    if let Some(s) = sock {
-        args.extend(["-L", s]);
-    }
+    let mut args: Vec<&str> = server.to_vec();
     args.extend(["list-panes", "-s", "-t", &name, "-F", "#{pane_pid}"]);
     let out = procs::run("tmux", &args, None).await;
     out.lines()
@@ -464,11 +477,11 @@ async fn open_session(host: &Shared, o: &Arc<Opts>, id: &str) -> Option<(String,
         .iter()
         .any(|pid| all.get(pid).is_some_and(|x| x.comm == "tmux"))
     {
-        for sock in [Some("phi-hub"), Some("phi"), None] {
-            let mut args: Vec<&str> = vec![];
-            if let Some(s) = sock {
-                args.extend(["-L", s]);
-            }
+        for server in tmux_servers(
+            std::env::var("PHI_TMUX_SOCKET").ok(),
+            std::env::var_os("PHI_HERMETIC").is_some(),
+        ) {
+            let mut args: Vec<&str> = server.iter().map(String::as_str).collect();
             args.extend(["list-panes", "-a", "-F", "#{pane_pid} #{session_name}"]);
             for line in procs::run("tmux", &args, None).await.lines() {
                 let mut it = line.splitn(2, ' ');
@@ -476,7 +489,7 @@ async fn open_session(host: &Shared, o: &Arc<Opts>, id: &str) -> Option<(String,
                     continue;
                 };
                 if !name.is_empty() && chain.contains(&pid.parse::<i64>().unwrap_or(-1)) {
-                    let sockarg = sock.map(|s| format!("-L {s} ")).unwrap_or_default();
+                    let sockarg = server.iter().map(|s| format!("{s} ")).collect::<String>();
                     let cmd = format!(
                         "tmux {sockarg}attach -t {}",
                         serde_json::to_string(name).unwrap_or_default()
@@ -1057,6 +1070,15 @@ mod tests {
             strip_da1("\x1b[?62;22c\x1b[>c"),
             (0, "\x1b[?62;22c\x1b[>c".into())
         );
+    }
+    #[test]
+    fn a_test_process_never_looks_at_a_live_tmux_server() {
+        assert_eq!(
+            tmux_servers(Some("/t/x/main".into()), true),
+            [["-S", "/t/x/main"]]
+        );
+        assert!(tmux_servers(None, true).is_empty());
+        assert_eq!(tmux_servers(None, false)[0], ["-L", "phi-hub"]);
     }
     #[test]
     fn query_and_paths() {
