@@ -27,6 +27,14 @@ test("a page change selects the phone-page browser tests; any other change selec
 	assert.equal(parseArgs(["--page", "--ci"]).page, true);
 });
 
+// tools 2026-12-25 (#265): a PR that changed only a browser test was green with 0 browser tests run. Rule: a changed
+// chromium test of the pr tier runs itself, with or without a page input; webkit files and other tests do not join.
+test("a changed browser test runs itself", () => {
+	const own = "tests/remote/web/flow-term-middle.test.mjs", outside = "tests/remote/hub/flow-send-status.test.mjs";
+	assert.deepEqual(pageSelection([own, "tests/remote/web/flow-ipad-tabs.test.mjs", "tests/scripts/test-select.test.mjs"], page), [own]);
+	assert.ok(pageSelection([outside, "plugins/remote/web/remote-web.ts"], page).includes(outside), "one outside the page areas too");
+});
+
 test("the required check 'test (locked)' runs the page tests with a cached chromium", () => {
 	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8") + readFileSync(join(root, ".github/actions/setup/action.yml"), "utf8");
 	assert.match(y, /name: test \(locked\)/);

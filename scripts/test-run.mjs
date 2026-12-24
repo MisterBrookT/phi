@@ -160,9 +160,10 @@ export const PAGE_AREAS = ["ui-phone", "relay/pins"];
 const WEBKIT = /\bwebkit\.launch|\buseBrowser\(\s*["']webkit["']|\bimport\s*\{[^}]*\bwebkit\b[^}]*\}\s*from\s*["']playwright["']/;
 export const startsWebkit = file => WEBKIT.test(readFileSync(join(root, file), "utf8"));
 export function pageSelection(changed, isPageInput, { ci = true, all = false } = {}) {
-  if (!all && !changed.some(p => isPageInput(p))) return [];
+  const input = all || changed.some(p => isPageInput(p));
   // `all` (a run of main itself): every chromium file of the pr tier, whatever its area; it is the one place they all run.
-  return filesFor({ tier: "pr", ci, withQuarantined: ci }).filter(f => (all || PAGE_TESTS.test(f) || PAGE_AREAS.includes(tagsOf(f).area)) && usesBrowser(f) && !startsWebkit(f));
+  // A changed browser test runs itself, also when no page input changed.
+  return filesFor({ tier: "pr", ci, withQuarantined: ci }).filter(f => (all || changed.includes(f) || (input && (PAGE_TESTS.test(f) || PAGE_AREAS.includes(tagsOf(f).area)))) && usesBrowser(f) && !startsWebkit(f));
 }
 
 
