@@ -32,8 +32,17 @@ keeps its links: same pid, or the one new session with its name and cwd (`relink
 
 A config's fields (`levels`, `nest`, `parts`, `sort`, `filter`, ...) are documented on `sideConfigAdd` in `plugins/remote/web/core/js/07-side-model.ts`. phi's own configs are today's look: the new page's By Project / By
 Date headers with workers nested (`SIDE_PHI`, `term/script/02-model.ts`), today's page one flat list with project headers in the
-Mac app (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). Dragging a session row (`data-session`) onto a group header or a head row (`data-group`) sets
-its parent: `POST /api/groups/parent {session, parent}` (`sideGroupDrop`).
+Mac app (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). When the board has a meta session, both pages default to Groups
+(`core/js/07c-side-groups.ts`); the new page's group menu (Sidebar) switches back to phi's own list. Its rules (brook 12-14):
+
+- A meta session is its group, drawn once: its own row is the group's header (`head: true`), its sessions indented under it,
+  each session's running subagents under that session. A meta session with no sessions is one row.
+- Sessions in no group come after every group.
+- The run state and "needs you" are on the row; no todo.
+- A finished subagent leaves the sidebar; its results stay in the run.
+
+Dragging a session row (`data-session`) onto a group header or a head row (`data-group`) sets its parent, kept in phi.db:
+`POST /api/groups/parent {session, parent}` (`sideGroupDrop`).
 Spaces (the board's `spaces`): one strip on both pages (`spaceStripHtml`, `sideSpaceEvents`); a space lists only its sessions,
 a session moves through `POST /api/groups/space {session, space}` (today's page: its ⋯ menu; the new page: right-click).
 

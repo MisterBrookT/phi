@@ -1,5 +1,7 @@
 // @area ui-phone @speed pr
-// The board stream may redraw the sidebar when grouping changes. Unchanged rows must stay the same DOM nodes and order.
+// The board stream may redraw the sidebar when grouping changes. Unchanged rows keep their DOM nodes. A change that moves no session
+// between groups keeps the order; a session that becomes a meta session is a group of its own, above the no-group sessions,
+// and the other groups' rows stay together in their order (brook 12-14: no-group sessions come after every group).
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -56,10 +58,19 @@ test("groups stream dedupes equal boards and preserves unchanged sidebar nodes",
   assert.equal(equal.frames, first.frames, "an equal board does not publish another groups event");
   assert.deepEqual(equal.keys, first.keys, "an equal board keeps sidebar order");
 
+  const tabs = keys => keys.filter(key => key.startsWith("tab:"));
+  assert.deepEqual(tabs(first.keys), ["tab:S-meta", "tab:S-phi", "tab:S-hub"], "the group, then the no-group session");
+  await put("S-hub", "hub", "/w/hub", { busy: true });
+  await page.waitForFunction(n => window.__groupsFrames > n, equal.frames);
+  const busy = await snap();
+  assert.deepEqual(tabs(busy.keys), tabs(first.keys), "a change that moves no session keeps the order");
+
   await put("S-hub", "hub", "/w/hub", { role: "meta" });
-  await page.waitForFunction(n => window.__groupsFrames > n, first.frames);
+  await page.waitForFunction(() => document.querySelector('#sessions .head[data-key="tab:S-hub"]'));
   const changed = await snap();
   assert.ok(changed.frames > first.frames, "a changed board publishes a groups event");
-  assert.deepEqual(changed.same.filter(key => key.startsWith("tab:")), first.keys.filter(key => key.startsWith("tab:")), "unchanged rows keep their DOM nodes");
-  assert.deepEqual(changed.keys.filter(key => key.startsWith("tab:")), first.keys.filter(key => key.startsWith("tab:")), "group changes do not reorder session rows");
+  assert.deepEqual(tabs(changed.same).filter(key => key !== "tab:S-hub").sort(), ["tab:S-meta", "tab:S-phi"], "unchanged rows keep their DOM nodes");
+  const order = tabs(changed.keys);
+  assert.equal(order.length, 3, "no row lost or doubled");
+  assert.equal(order.indexOf("tab:S-phi"), order.indexOf("tab:S-meta") + 1, "the other group's rows stay together, in order");
 });

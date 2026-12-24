@@ -30,8 +30,8 @@ const sideConfigs=new Map();
 function sideName(id,name,named,board=sideBoard){const l=!named&&id?board?.labels?.[id]:'';return l||name||''}
 /* A plugin registers a config: sideConfigAdd({id, label, default?, pages?: ['v1','v2'], board?: true, levels, nest, parts, sort?, filter?}). */
 function sideConfigAdd(c){sideConfigs.set(c.id,c)}
-/* The plugin config for this page: the one picked by id, else (nothing picked) the one marked default. null = the page's own. */
-function sidePick(page,id){const here=[...sideConfigs.values()].filter(c=>!c.pages||c.pages.includes(page));return here.find(c=>c.id===id)||(id==null?here.find(c=>c.default):null)||null}
+/* The plugin config for this page: the one picked by id, else (nothing picked) the one marked default (true, or a function of the board). null = the page's own. */
+function sidePick(page,id){const here=[...sideConfigs.values()].filter(c=>!c.pages||c.pages.includes(page));return here.find(c=>c.id===id)||(id==null?here.find(c=>typeof c.default==='function'?c.default(sideBoard):c.default):null)||null}
 const SIDE_PARTS={
   role:(t,x)=>{const r=x.info(t)?.role;return r&&r!=='pi'?r:''},
   run:(t,x)=>x.runs(t).map(r=>r.label).join(', '),
