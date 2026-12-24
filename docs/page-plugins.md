@@ -49,8 +49,8 @@ a session moves through `POST /api/groups/space {session, space}` (today's page:
 ## Roles tab
 
 The model sheet's Roles tab (`core/js/27b-model-roles.ts`, today's page) edits which models each role uses. pi-x owns the
-roles and their file; the hub (`plugins/remote/hub/model-roles.ts`) runs its command, `scripts/model-roles.mjs read|set` in an
-installed package, for a live session. No package has it: no tab. A slow answer is `{pending: run}` and the page asks for that
+roles and their file; the hub (`plugins/remote/hub/model-roles.ts`) runs pi-x's model roles
+command (`read` or `set`, its path is in that file) for a live session. No package has it: no tab. A slow answer is `{pending: run}` and the page asks for that
 run again; a save cut off by the time limit is `{unsure}`, and the page reads again before it says saved or not.
 
 ## Board tab
