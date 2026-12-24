@@ -55,6 +55,7 @@ export const pageRoutes = {
   postLaunch: ["POST", "/api/launch"],
   postLearn: ["POST", "/api/learn"],
   postResume: ["POST", "/api/resume"],
+  postStoppedRemove: ["POST", "/api/stopped/remove"],
   postTmux: ["POST", "/api/tmux"],
   postUsage: ["POST", "/api/usage"],
   postPingLog: ["POST", "/api/ping/log"],
