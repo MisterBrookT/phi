@@ -14,6 +14,7 @@ stated bounds, or by TLC on a TLA+ spec. A counterexample becomes a failing test
 | | S2 a red sha is checked once while main sits on it | same | same | holds |
 | | S3 a rollback sticks until main moves | one case | same | **counterexample, fixed #186** |
 | | S4 live.previous = the last release whose watch passed | same | same | holds |
+| | S6 a rolled-back release is never a rollback target | same | same | holds |
 | 4u intake | I1 at most one open item per source+key | 25 steps, 150 runs | `phi-personal:tests/foryou/flow-intake-model.test.mjs` | **counterexample, fixed #185** |
 | | I2 add on an open key updates it, same id | same | same | holds |
 | | I3 resolve closes; the next add is a new id | same | same | holds |

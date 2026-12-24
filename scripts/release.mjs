@@ -180,21 +180,41 @@ export function flip(link, dir) {
   renameSync(tmp, link);
 }
 
-/** The release a flip from `cur` to `dir` can be rolled back to: the last one whose 10-min watch passed (kv release-good), however
- *  many went live since; `cur` while none is known. tools 12-25: six flips in 33 min, most replaced before their watch ended,
- *  so "the one before" was often never proven. */
-export function previousFor({ home, cur, dir, stable }, { kvGet, kvSet }) {
-  if (stable) kvSet("release-good", basename(cur), home);
-  const name = kvGet("release-good", "", home), good = name && join(home, "releases", name);
-  return good && good !== dir && existsSync(join(good, ".release-ok")) ? good : cur;
+/** Was it rolled back? (kv release-bad: names; release-held: the last one, all that releases before 12-25 wrote.) */
+const isBad = (home, name, kvGet) => kvGet("release-bad", [], home).includes(name) || kvGet("release-held", "", home) === name;
+/** The newest release still on disk whose 10-min watch passed (kv release-good: names, newest first) and that was never rolled back. */
+function goodRelease(home, not, kvGet) {
+  return kvGet("release-good", [], home).filter(n => !isBad(home, n, kvGet)).map(n => join(home, "releases", n)).find(d => !not.includes(d) && existsSync(join(d, ".release-ok")));
 }
-/** Live back to `to`, which from now on is the known good one; the release left is held: --follow waits for a newer commit. -> it */
-export function rollBackTo(home, to, { kvSet }) {
+/** The release a flip from `cur` to `dir` can be rolled back to: the last one whose watch passed, however many went live since;
+ *  `cur` while there is none; undefined when `cur` was itself rolled back. tools 12-25: six flips in 33 min, most replaced before
+ *  their watch ended, so "the one before" was often never proven. */
+export function previousFor({ home, cur, dir, stable }, { kvGet, kvSet }) {
+  const name = basename(cur);
+  if (stable) {
+    kvSet("release-good", [name, ...kvGet("release-good", [], home).filter(n => n !== name)].slice(0, 10), home);
+    kvSet("release-bad", kvGet("release-bad", [], home).filter(n => n !== name), home);
+    if (kvGet("release-held", "", home) === name) kvSet("release-held", "", home);
+  }
+  return goodRelease(home, [dir], kvGet) ?? (cur !== dir && !isBad(home, name, kvGet) ? cur : undefined);
+}
+/** live.previous -> `dir`, or no link when there is nothing to roll back to. */
+export function setPrevious(home, dir) {
+  if (dir) flip(join(home, "live.previous"), dir); else rmSync(join(home, "live.previous"), { force: true });
+}
+/** Live back to `to`. The release left is never a rollback target again, and is held: --follow waits for a newer commit.
+ *  -> "" or why nothing was flipped. */
+export function rollBackTo(home, to, { kvGet, kvSet }) {
   const link = join(home, "live"), left = target(link);
-  flip(link, to); if (left) flip(join(home, "live.previous"), left);
-  kvSet("release-good", basename(to), home);
-  if (left) kvSet("release-held", basename(left), home);
-  return left;
+  if (!to || !existsSync(to)) return "no previous release to roll back to";
+  if (to === left) return `${basename(to)} is live already`;
+  if (isBad(home, basename(to), kvGet)) return `${basename(to)} was itself rolled back, and no other release is known to be good`;
+  if (left) {
+    kvSet("release-bad", [basename(left), ...kvGet("release-bad", [], home).filter(n => n !== basename(left))].slice(0, 20), home);
+    kvSet("release-held", basename(left), home);
+  }
+  flip(link, to); setPrevious(home, goodRelease(home, [to], kvGet));
+  return "";
 }
 
 /** A release folder of `sha`: the committed tree (git archive) plus its own dependencies. The checkout's node_modules is
@@ -416,8 +436,8 @@ if (import.meta.main) {
   }
   if (process.argv.includes("--rollback")) {
     const prev = target(prevLink);
-    if (!prev || !existsSync(prev)) { log("no previous release to roll back to"); process.exit(1); }
-    rollBackTo(phiHome, prev, await import("../plugins/core/phidb.ts"));
+    const refused = rollBackTo(phiHome, prev, await import("../plugins/core/phidb.ts"));
+    if (refused) { log(`not rolled back: ${refused}; live stays ${basename(target(live) ?? "(none)")}`); process.exit(1); }
     if (!process.env.PHI_RELEASE_HOME) restartLive();
     log(`rolled back: live -> ${basename(prev)}`); process.exit(0);
   }
@@ -566,12 +586,13 @@ if (import.meta.main) {
   if (supChange && !process.env.PHI_RELEASE_NO_GATE && await holdForSupervisor(sha, report)) process.exit(0);
   const { releaseStatus } = await import("./release-status.ts");
   const previous = cur && previousFor({ home: phiHome, cur, dir, stable: releaseStatus(phiHome).stability === "stable" }, { kvGet, kvSet });
-  if (previous) flip(prevLink, previous);
+  setPrevious(phiHome, previous);
   flip(live, dir);
   kvDel("release-refusal", phiHome); kvDel("release-check-late", phiHome);
   // tools 12-20: a new hub supervisor (apps/phi-hub, or the first release with it) takes over by exiting the running one;
   // the supervisor is what keeps the hub up, so a guard rolls back by itself if the hub then stops answering.
-  if (supChange) {
+  if (supChange && !previous) log("hub supervisor changes with this release; no release to roll back to, so hub-guard does not watch it");
+  else if (supChange) {
     log("hub supervisor changes with this release: hub-guard watches /api/ping and rolls back if the hub stays down 60 s");
     spawn(process.execPath, [join(dir, "scripts/hub-guard.mjs"), "--previous", previous], { detached: true, stdio: ["ignore", openSync(join(phiHome, "logs/release.log"), "a"), openSync(join(phiHome, "logs/release.log"), "a")] }).unref();
   }
@@ -594,7 +615,7 @@ if (import.meta.main) {
     const watcher = watcherFor(dir, cur);
     if (watcher) {
       const flipId = watchResult(phiHome, sha, "awaiting stability");
-      spawn(process.execPath, [watcher, "--release", dir, "--previous", previous, "--before", JSON.stringify(before), "--flip", flipId ?? ""], { detached: true, stdio: ["ignore", out, out] }).unref();
+      spawn(process.execPath, [watcher, "--release", dir, ...(previous ? ["--previous", previous] : []), "--before", JSON.stringify(before), "--flip", flipId ?? ""], { detached: true, stdio: ["ignore", out, out] }).unref();
       log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
     }
   }

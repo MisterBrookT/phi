@@ -38,7 +38,7 @@ test("the rollback flips live to the release before, holds the bad one, clears s
 	const killed = [];
 	await rollBackHub({ previous: join(rel, "good"), phiHome: home, services, why: "test", kill: p => killed.push(p), isHub: p => p === 4242, add4u: false });
 	assert.equal(readlinkSync(join(home, "live")), join(rel, "good"));
-	assert.equal(readlinkSync(join(home, "live.previous")), join(rel, "bad"));
+	assert.throws(() => readlinkSync(join(home, "live.previous")), "the bad one is no rollback target");
 	const { kvGet } = await import("../../plugins/core/phidb.ts");
 	assert.equal(kvGet("release-held", "", home), "bad", "release.mjs --follow does not take the bad one again");
 	assert.ok(statSync(services).mtimeMs > old.getTime() + 1000, "services.toml touched: svkit clears a give-up on reload");

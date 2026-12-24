@@ -7,7 +7,7 @@ The Mac never runs the code you edit. It runs a checked copy.
 | `~/workspace/tools/phi` | The workshop. Any branch, any mess. Nothing runs from here (tests only). |
 | `~/.phi/releases/<sha>` | One release: a clean copy of a main commit (`git archive` + a clone of `node_modules`). The last 3 are kept. |
 | `~/.phi/live` | A link to the release that runs. Pi loads Phi from here (`~/.pi/agent/settings.json` packages). |
-| `~/.phi/live.previous` | A link to the rollback target: the last release whose 10-min watch passed (the one before while none has): `node scripts/release.mjs --rollback` (the sha it leaves is held; `--follow` waits for a new commit). |
+| `~/.phi/live.previous` | A link to the rollback target: the last release whose 10-min watch passed (the one before while none has; never one that was itself rolled back, and no link when nothing is left): `node scripts/release.mjs --rollback` (the sha it leaves is held; `--follow` waits for a new commit). |
 
 ## Is a change live?
 

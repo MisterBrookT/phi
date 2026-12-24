@@ -7,7 +7,7 @@
 //   node scripts/hub-guard.mjs --previous <release dir> [--within 60] [--for 900] [--port 8787] [--home ~/.phi]
 //        [--services ~/workspace/tools/mackit/svkit/services.toml]
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, utimesSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync, utimesSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -48,10 +48,12 @@ export const isHubCommand = cmd => /hub-service\.ts/.test(cmd) || /(^|\/)phi-hub
 /** Live back to `previous`, a fresh svkit try, the stuck supervisor gone. */
 export async function rollBackHub({ previous, phiHome, services, why, kill = pid => { try { process.kill(pid, "SIGKILL"); } catch {} }, isHub = pid => isHubCommand(commandOf(pid)), add4u = true }) {
 	const { rollBackTo } = await import("./release.mjs");
-	const cur = rollBackTo(phiHome, previous, await import("../plugins/core/phidb.ts"));
-	freshTry({ services, kill, isHub });
-	log(`ROLLED BACK: ${why}; live -> ${basename(previous)}${cur ? `, ${basename(cur)} held` : ""}`);
-	if (add4u) try { const { addFourU } = await import("./release-watch.mjs"); addFourU({ phiHome, key: `hub-guard-${basename(cur || "x")}`, text: `Phi hub did not answer after the supervisor swap (${why}); rolled back to ${basename(previous)}` }); } catch (e) { log(`4u item not added: ${e.message}`); }
+	const cur = (() => { try { return basename(readlinkSync(join(phiHome, "live"))); } catch { return ""; } })();
+	const refused = rollBackTo(phiHome, previous, await import("../plugins/core/phidb.ts"));
+	freshTry({ services, kill, isHub }); // a stuck supervisor gets a fresh start even when there is nothing to go back to
+	log(refused ? `NOT rolled back: ${why}; ${refused}; the supervisor gets a fresh start` : `ROLLED BACK: ${why}; live -> ${basename(previous)}${cur ? `, ${cur} held` : ""}`);
+	const end = refused ? `not rolled back: ${refused}` : `rolled back to ${basename(previous)}`;
+	if (add4u) try { const { addFourU } = await import("./release-watch.mjs"); addFourU({ phiHome, key: `hub-guard-${cur || "x"}`, text: `Phi hub did not answer after the supervisor swap (${why}); ${end}` }); } catch (e) { log(`4u item not added: ${e.message}`); }
 }
 
 if (import.meta.main) {
