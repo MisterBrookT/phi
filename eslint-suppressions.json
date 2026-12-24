@@ -155,11 +155,6 @@
       "count": 1
     }
   },
-  "state/parity.ts": {
-    "complexity": {
-      "count": 2
-    }
-  },
   "tests/remote/flow-remote.test.mjs": {
     "max-lines": {
       "count": 1

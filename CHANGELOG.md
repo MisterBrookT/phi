@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- `state/parity.ts` and its test are gone: the daily check of the event log against the old files is no longer run (pi-x #33), and nothing read its result.
 - The nightly tells a new break from a known flaky file (tools 12-25): a quarantined file that passes a rerun alone no longer turns the night red. At most 2 files a night are handed out, and each of phi's is bisected alone; before, all red files were bisected as one group and seven issues named the same wrong commit. Test: `tests/scripts/nightly-breaks.test.mjs`.
 - Terminal view: the scrolled-back history no longer checks Ctrl+V itself (flow-keymap was red on main since #253). A key there goes to the live terminal, and the browser keeps what that terminal leaves alone. Test: `tests/remote/web/flow-term-middle.test.mjs`.
 - The nightly runs pi-x's own tests every night, also when phi's are red (tools 12-25): they ran on green nights only, so pi-x had no night run from 12-15 on. Its failing files are named in the night's text and kept in kv `nightly` `packages`. Test: `tests/scripts/nightly.test.mjs`.
