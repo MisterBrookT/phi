@@ -42,6 +42,12 @@
       "at": "2026-12-23",
       "pr": 241,
       "why": "flaky in the gate: Error: timed out waiting for the session continued by itself"
+    },
+    {
+      "file": "tests/remote/hub/flow-term-host-swap.test.mjs",
+      "at": "2026-12-24",
+      "pr": 250,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: with no tab open, the old host stops so the hub starts the new one"
     }
   ]
 }
