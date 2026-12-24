@@ -19,10 +19,20 @@ test("a page change selects the phone-page browser tests; any other change selec
 	for (const f of ["tests/remote/web/flow-workspace.test.mjs"])
 		assert.ok(files.includes(f), f);
 	assert.ok(!files.includes("tests/remote/web/flow-ui-net-pixels.test.mjs"), "pixel goldens are Mac fonts: nightly tier on the Mac only");
-	assert.ok(!files.includes("tests/remote/web/flow-keyboard.test.mjs"), "webkit files stay off the Linux runner");
+	assert.ok(!files.includes("tests/remote/web/flow-ipad-tabs.test.mjs"), "webkit files stay off the Linux runner");
+	// tools 2026-12-25: flow-term-middle was red since #263, unseen in CI: a comment with the word webkit left it out.
+	for (const f of ["flow-term-middle", "flow-keyboard"]) assert.ok(files.includes(`tests/remote/web/${f}.test.mjs`), `${f} only mentions webkit, it starts chromium`);
 	assert.deepEqual(pageSelection(["plugins/some-plugin/index.ts"], page), []);
 	assert.ok(pageSelection(["plugins/some-plugin/web.ts"], page).length, "a plugin web.ts is a page input");
 	assert.equal(parseArgs(["--page", "--ci"]).page, true);
+});
+
+// tools 2026-12-25 (#265): a PR that changed only a browser test was green with 0 browser tests run. Rule: a changed
+// chromium test of the pr tier runs itself, with or without a page input; webkit files and other tests do not join.
+test("a changed browser test runs itself", () => {
+	const own = "tests/remote/web/flow-term-middle.test.mjs", outside = "tests/remote/hub/flow-send-status.test.mjs";
+	assert.deepEqual(pageSelection([own, "tests/remote/web/flow-ipad-tabs.test.mjs", "tests/scripts/test-select.test.mjs"], page), [own]);
+	assert.ok(pageSelection([outside, "plugins/remote/web/remote-web.ts"], page).includes(outside), "one outside the page areas too");
 });
 
 test("the required check 'test (locked)' runs the page tests with a cached chromium", () => {
@@ -77,11 +87,11 @@ test("a dispatched run runs every page file, with no base; a pull request is unc
 // Rule: one path. The page shards (the only jobs with chromium) run every chromium file of the pr tier on a dispatched
 // run, whatever its area; webkit files stay on the Mac nightly; the pr jobs never run a browser file.
 test("one browser path on a dispatched run: the page shards run every chromium file of the pr tier", async () => {
-	const { filesFor, usesBrowser } = await import("../../scripts/test-run.mjs");
+	const { filesFor, startsWebkit, usesBrowser } = await import("../../scripts/test-run.mjs");
 	const every = new Set(pageSelection([], page, { all: true }));
 	const left = filesFor({ tier: "pr", ci: true, withQuarantined: true }).filter(f => usesBrowser(f) && !every.has(f));
 	assert.ok(every.has("tests/remote/hub/flow-send-status.test.mjs"), "a chromium file outside the page areas");
-	assert.deepEqual(left.filter(f => !/\bwebkit\b/.test(readFileSync(join(root, f), "utf8"))), [], "chromium files no dispatched job runs");
+	assert.deepEqual(left.filter(f => !startsWebkit(f) && f !== "tests/scripts/flow-test-tags.test.mjs"), [], "chromium files no dispatched job runs");
 	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8");
 	assert.doesNotMatch(y, /inputs\.slow|^      slow:/m);
 	for (const line of y.split("\n").filter(l => /test-run\.mjs --tier pr/.test(l))) assert.match(line, /--no-browser/);

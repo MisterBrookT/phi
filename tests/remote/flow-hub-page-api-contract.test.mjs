@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base nightly 12-25: only this test's route list was behind (term/history, #253); the code on the base is right
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
@@ -7,7 +8,7 @@ import { matchPageRoute, pageRoutes, pageRouteScript, sessionRouteScript } from 
 
 const root = new URL("../../plugins/remote/", import.meta.url);
 const src = file => readFileSync(new URL(file, root), "utf8");
-const delegated = /^\/api\/(?:accounts(?:\/|$)|behavior$|here$|phone-link$|term\/(?:home|meta|open|open-session|tabs|ui|ws)(?:\/|$))/;
+const delegated = /^\/api\/(?:accounts(?:\/|$)|behavior$|here$|phone-link$|term\/(?:history|home|meta|open|open-session|tabs|ui|ws)(?:\/|$))/;
 test("the remaining hub contract has handlers and browser literals remain only for delegated routes", () => {
   const routers = ["hub/remote-hub.ts", "hub/page-routes.ts", "hub/code-server.ts", "hub/groups.ts", "hub/inspector-routes.ts", "hub/open-quickly.ts", "mac/mac-controls.ts"];
   const implemented = new Set(routers.flatMap(file => [...src(file).matchAll(/\b(?:page|matchPageRoute)\("(\w+)"/g)].map(m => m[1])));
