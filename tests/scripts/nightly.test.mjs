@@ -359,6 +359,27 @@ test("runNightly: released packages' tests run against tonight's base; a red one
 	assert.match(kv.get("nightly").text, /^package personal \(abc\) broke on base h1; rerun: cd <its checkout> && node scripts\/test.mjs --tier nightly --browser$/);
 });
 
+// 2026-12-25 (tools, nightly owners): the packages ran only on nights the base was green, so pi-x had no run from 12-15 on.
+test("runNightly: a red base still runs the packages; both breaks are in the text, with the package's failing files", async () => {
+	const kv = new Map(); let ran = 0;
+	const night = pkg => runNightly({ ratchet: async () => 1, results: () => [{ file: "tests/a.test.mjs", name: "x", status: "fail" }], problems: () => [], head: () => "h1", commits: () => [],
+		kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: () => {}, packages: async () => { ran++; return [pkg]; } });
+	assert.equal(await night({ name: "personal", sha: "abc", code: 1, failed: ["tests/p.test.mjs"] }), 1);
+	assert.equal(ran, 1);
+	const n = kv.get("nightly");
+	assert.match(n.text, /^main broke: a x1 \(culprit unknown\).*; package personal \(abc\) broke on base h1: tests\/p\.test\.mjs; rerun: .* --browser tests\/p\.test\.mjs$/);
+	assert.deepEqual(n.failures.map(f => f.file), ["tests/a.test.mjs"], "a package's file is not listed as phi's");
+	assert.deepEqual(n.packages, [{ name: "personal", sha: "abc", code: 1, failed: ["tests/p.test.mjs"] }]);
+	assert.equal(await night({ name: "personal", sha: "abc", code: 0, failed: [] }), 1);
+	assert.doesNotMatch(kv.get("nightly").text, /package/, "a green package is not named");
+});
+
+test("packageFailed reads the failing files from the package runner's last line", async () => {
+	const { packageFailed } = await import("../../scripts/nightly.mjs");
+	assert.deepEqual(packageFailed("x\n[test] FAIL: 300 files; failed: tests/a.test.mjs, tests/b.test.mjs; flaky (passed alone): tests/c.test.mjs\n"), ["tests/a.test.mjs", "tests/b.test.mjs"]);
+	assert.deepEqual(packageFailed("[test] ok: 300 files; flaky (passed alone): tests/c.test.mjs\n"), []);
+});
+
 test("nightly accepts standalone packages and propagates errors from an optional base link", async t => {
 	const { linkPackageBase } = await import("../../scripts/release.mjs");
 	const pkg = mkdtempSync(join(tmpdir(), "nightly-package-"));

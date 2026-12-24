@@ -49,6 +49,10 @@ export function tierCardText(st) {
 		+ st.heavy.map(h => `${h.name.replace(/^tests\//, "")} ${s(h.ms)}${h.rssMb ? ` ${h.rssMb} MB` : ""}`).join(", ");
 }
 
+/** The files a package's scripts/test.mjs names as failed in its last line ("[test] FAIL: 300 files; failed: a, b; flaky ..."). */
+export const packageFailed = out => /^\[test\] FAIL: .*?; failed: ([^;\n]+)/m.exec(out)?.[1].split(", ").map(f => f.trim()).filter(Boolean) ?? [];
+const packageText = head => p => `package ${p.name}${p.sha ? ` (${p.sha})` : ""} broke on base ${head}${p.failed?.length ? `: ${p.failed.join(", ")}` : ""}; rerun: cd <its checkout> && node scripts/test.mjs --tier nightly --browser${p.failed?.length ? ` ${p.failed.join(" ")}` : ""}`;
+
 /** One night. deps make it testable; the real ones are below. -> the exit code of main's run.
  *  brook 12-05 (B v2): the night writes no 4u items. Its result goes to phi.db kv `nightly` ({head, fails, ok, at, text,
  *  flaky, quarantined, bump}); the health runner (plugins/health/runner.ts, checks nightly and pi-bump) reads it.
@@ -60,29 +64,29 @@ export async function runNightly(d) {
 	const last = d.kvGet("nightly"), baseCode = await d.ratchet(), head = d.head();
 	// brook 12-14: a refused or crashed ratchet (red, zero tests) is "did not run": no kv write, no quarantine PR (bogus #18).
 	if (baseCode !== 0 && !d.results().length) { d.log(`did not run: ratchet exit ${baseCode} with zero tests; nothing recorded`); return baseCode; }
-	// brook 12-10 (repo split): each released package's own tests against tonight's base.
-	const pkgs = baseCode === 0 ? await d.packages?.() ?? [] : [], pkgRed = pkgs.filter(p => p.code !== 0);
+	// brook 12-10 (repo split): each released package's own tests against tonight's base, also when the base is red
+	// (12-25: they ran on green nights only, so pi-x had no night run from 12-15 on).
+	const pkgs = await d.packages?.() ?? [], pkgRed = pkgs.filter(p => p.code !== 0);
 	const code = baseCode || (pkgRed.length ? 1 : 0);
 	const tonight = d.results(), fresh = newFailures(tonight, last?.fails);
 	const fails = tonight.filter(t => t.status === "fail").map(key);
+	const pkgText = pkgRed.map(packageText(head)).join("; ");
 	let text = "", bump = null, failures, culprit;
 	const lastGreen = code === 0 ? head : last?.lastGreen;
-	if (pkgRed.length) {
-		text = pkgRed.map(p => `package ${p.name}${p.sha ? ` (${p.sha})` : ""} broke on base ${head}; rerun: cd <its checkout> && node scripts/test.mjs --tier nightly --browser`).join("; ");
-		d.log(`red: ${text}`);
-	} else if (code !== 0 && (failures = failureList(tonight, d.flaky?.() ?? [])).length) {
+	if (baseCode !== 0 && (failures = failureList(tonight, d.flaky?.() ?? [])).length) {
 		// brook 12-06: real failures (red when rerun alone) -> bisect only their files since the last green night.
 		const files = [...new Set(failures.map(f => f.file))];
 		culprit = lastGreen && d.culprit ? await d.culprit(files, lastGreen, head) : { unknown: "no green night recorded" };
 		failures = failures.map(f => ({ ...f, ...(culprit.sha ? { culprit: culprit.sha } : {}) }));
 		text = failureText(failures, culprit);
 		d.log(`red: ${text}`);
-	} else if (code !== 0) {
+	} else if (baseCode !== 0) {
 		const names = fails.map(k => k.replace("\0", " > "));
 		const shown = names.length ? `${names.slice(0, 10).join(", ")}${names.length > 10 ? ` (+${names.length - 10} more)` : ""}` : (d.problems().join("; ") || "see ~/.phi/logs/nightly.log");
 		text = `main broke: ${shown}; likely commits ${d.commits(last?.head, head).join(" ") || "none (no new commits)"}`;
 		d.log(`red: ${text}${fresh.length ? ` (${fresh.length} new since yesterday)` : ""}`);
-	} else d.log(`green at ${head.slice(0, 7)}`);
+	} else if (!pkgRed.length) d.log(`green at ${head.slice(0, 7)}`);
+	if (pkgText) { d.log(`red: ${pkgText}`); text = [text, pkgText].filter(Boolean).join("; "); }
 	bump = d.bump ? await d.bump() : null; // {from, to} when a newer pi was installed
 	if (bump) {
 		const bumpCode = await d.ratchet(), green = new Set(tonight.filter(t => t.status === "pass").map(key));
@@ -111,7 +115,7 @@ export async function runNightly(d) {
 	if (card) d.log(card);
 	// Only the base and configured package checkouts participate in cleanup.
 	try { const l = d.cleanWorktrees?.(); if (l) d.log(l); } catch (e) { d.log(`worktree cleanup failed: ${String(e.message ?? e).split("\n")[0]}`); }
-	d.kvSet("nightly", { head, fails, ok: code === 0, at: new Date().toISOString(), ...(lastGreen ? { lastGreen } : {}), ...(text ? { text } : {}), ...(failures?.length ? { failures, culprit } : {}), ...(flaky.length ? { flaky } : {}), ...(quarantined.length ? { quarantined } : {}), ...(bump ? { bump } : {}), ...(perfRed.length ? { perf: perfRed } : {}) });
+	d.kvSet("nightly", { head, fails, ok: code === 0, at: new Date().toISOString(), ...(lastGreen ? { lastGreen } : {}), ...(text ? { text } : {}), ...(pkgs.length ? { packages: pkgs } : {}), ...(failures?.length ? { failures, culprit } : {}), ...(flaky.length ? { flaky } : {}), ...(quarantined.length ? { quarantined } : {}), ...(bump ? { bump } : {}), ...(perfRed.length ? { perf: perfRed } : {}) });
 	return code;
 }
 
@@ -280,9 +284,10 @@ const realDeps = async () => {
 					const sha = execFileSync("git", ["-C", pd, "rev-parse", "--short=12", "HEAD"], { encoding: "utf8" }).trim();
 					execFileSync("npm", ["ci", "--prefer-offline", "--no-audit", "--no-fund", "--ignore-scripts"], { cwd: pd, stdio: "inherit", timeout: 900_000 });
 					linkPackageBase(pd, dir);
-					const r = spawnSync("nice", ["-n", "10", process.execPath, "scripts/test.mjs", "--tier", "nightly", "--browser"], { cwd: pd, stdio: "inherit", timeout: 3_600_000 });
+					const r = spawnSync("nice", ["-n", "10", process.execPath, "scripts/test.mjs", "--tier", "nightly", "--browser"], { cwd: pd, stdio: ["ignore", "pipe", "inherit"], encoding: "utf8", maxBuffer: 256 << 20, timeout: 3_600_000 });
+					process.stdout.write(r.stdout ?? "");
 					console.log(`[nightly] package ${name} ${sha}: exit ${r.status}`);
-					return { name, sha, code: r.status ?? 1 };
+					return { name, sha, code: r.status ?? 1, failed: packageFailed(r.stdout ?? "") };
 				} catch (e) { console.log(`[nightly] package ${name}: ${String(e.message ?? e).split("\n")[0]}`); return { name, code: 1 }; }
 			});
 		},
