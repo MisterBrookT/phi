@@ -2,9 +2,10 @@
 // set and a plain description live here; plugins add theirs through config parts (plugins/core/installed-config.ts). The
 // base defaults live in config-defaults.json (checked against this schema by
 // tests/core/config-schema.test.mjs); the docs table in docs/data-model.md is printed from it (scripts/config-docs.mjs).
-// Rule: an unknown key or a wrong value is refused with its path named; a missing key takes the default.
+// Rule: a wrong value, or an unknown key inside a known one, is refused with its path named; a missing key takes the default.
+// Where plugins add keys (top level, knobs, models) an unknown key is kept and reported: its plugin may not be installed.
 
-import { DAYS, hhmm, list, obj, oneOf, num, bool, str, want, type Node } from "./config-nodes.ts";
+import { DAYS, hhmm, list, obj, open, oneOf, num, bool, str, want, type Node } from "./config-nodes.ts";
 import { installedConfig } from "./installed-config.ts";
 
 export const PLACES = ["talk", "waits", "health", "jobs"] as const;
@@ -17,8 +18,8 @@ const model = (role: string) => obj({
 }, `the model for ${role}`, true);
 const unit = (n: Node): Node => ({ ...n, unit: true } as Node);
 
-export const SCHEMA = obj({
-	knobs: obj({
+export const SCHEMA = open({
+	knobs: open({
 		health: obj({
 			evening: obj({ from: hhmm("the evening starts (an hourly wrap-up note from here)"), until: hhmm("the evening ends (may be after midnight)") }, "evening hours with an hourly wrap-up note"),
 			days: list(oneOf(DAYS, "a weekday"), "which evenings count (a night belongs to the evening it starts)", { unique: true }),
@@ -31,7 +32,7 @@ export const SCHEMA = obj({
 		reload: obj({ afterDeploy: oneOf(["idle", "now", "off"], "after new Phi code: idle = each session reloads when its turn ends, now = right away even mid-turn, off = only by hand") }),
 		...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.knobs ?? {}))),
 	}),
-	models: obj(Object.fromEntries(ROLES.map(r => [r, unit(model(r))]))),
+	models: open(Object.fromEntries(ROLES.map(r => [r, unit(model(r))]))),
 	accounts: list(obj({
 		id: str(/^[a-z0-9][a-z0-9_-]{0,39}$/i, "id", "the account id"),
 		label: str(/^.{1,80}$/, "text", "the name shown (absent = the id)"),

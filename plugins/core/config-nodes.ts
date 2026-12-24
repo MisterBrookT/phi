@@ -3,7 +3,7 @@
 // this file; config-schema.ts assembles the base keys and the installed parts into one schema.
 
 export type Node =
-	| { t: "obj"; fields: Record<string, Node>; what?: string; complete?: boolean; unit?: boolean }
+	| { t: "obj"; fields: Record<string, Node>; what?: string; complete?: boolean; unit?: boolean; open?: boolean }
 	| { t: "list"; of: Node; what: string; unique?: boolean; min?: number }
 	| { t: "enum"; values: readonly string[]; what: string }
 	| { t: "num"; lo: number; hi: number; int?: boolean; what: string }
@@ -11,6 +11,8 @@ export type Node =
 	| { t: "str"; re: RegExp; like: string; what: string };
 
 export const obj = (fields: Record<string, Node>, what?: string, complete = false): Node => ({ t: "obj", fields, what, complete });
+/** An object plugins add keys to: a key this program does not know may be another one's, so it is kept and reported (unknownKeys), not refused. */
+export const open = (fields: Record<string, Node>): Node => ({ t: "obj", fields, open: true });
 export const list = (of: Node, what: string, o: { unique?: boolean; min?: number } = {}): Node => ({ t: "list", of, what, ...o });
 export const oneOf = (values: readonly string[], what: string): Node => ({ t: "enum", values, what });
 export const num = (lo: number, hi: number, what: string, int = false): Node => ({ t: "num", lo, hi, int, what });
@@ -41,7 +43,7 @@ const fail = (path: string, why: string): never => { throw new Error(`config.jso
 const at = (path: string, k: string) => path ? `${path}.${k}` : k;
 function checkObj(n: Extract<Node, { t: "obj" }>, v: unknown, path: string) {
 	if (!isObj(v)) fail(path, "must be an object");
-	for (const k of Object.keys(v as object)) if (!(k in n.fields)) fail(at(path, k), "unknown key");
+	if (!n.open) for (const k of Object.keys(v as object)) if (!(k in n.fields)) fail(at(path, k), "unknown key");
 	for (const [k, f] of Object.entries(n.fields)) {
 		if (k in (v as object)) check(f, (v as any)[k], at(path, k)); else if (n.complete) fail(at(path, k), "missing");
 	}
@@ -62,6 +64,12 @@ export function check(n: Node, v: unknown, path: string): void {
 	if (n.t === "obj") return checkObj(n, v, path);
 	if (n.t === "list") return checkList(n, v, path);
 	if (!leafOk(n, v)) fail(path, `must be ${want(n)}`);
+}
+
+/** The paths of the unknown keys that were kept (in `open` objects), sorted. */
+export function unknownKeys(n: Node, v: unknown, path = ""): string[] {
+	if (n.t !== "obj" || !isObj(v)) return [];
+	return Object.entries(v).flatMap(([k, x]) => k in n.fields ? unknownKeys(n.fields[k]!, x, at(path, k)) : [at(path, k)]).sort();
 }
 
 /** Defaults under the file: objects merge key by key, lists and values replace. */

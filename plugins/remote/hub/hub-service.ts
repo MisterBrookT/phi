@@ -24,6 +24,7 @@ import { createPushSender } from "../push/remote-push.ts";
 import { startRemoteHub, type RemoteHub } from "./remote-hub.ts";
 import { readRemoteToken } from "../../core/hub-paths.ts";
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "../../core/hub-paths.ts";
+import { configUnknown } from "../../core/config.ts";
 import { enabledTransports, startTransports } from "../transports/index.ts";
 import type { Transport } from "../transports/types.ts";
 import { startPrivacyCover } from "../mac/privacy-cover.ts";
@@ -151,6 +152,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	const mcpTokenFile = join(dir, "mcp-token");
 	const mcp = o.mcpPort !== false && existsSync(mcpTokenFile) ? await (async () => { const m = await import("./mcp.ts"); return m.startMcpServer({ get: m.hubGetter(`http://${remoteHost}:${hub.port}`, token), port: (o.mcpPort as number | undefined) ?? (Number(process.env.PHI_MCP_PORT) || m.mcpDefaultPort), tokenPath: mcpTokenFile, log }); })().catch(e => { log(`mcp did not start: ${(e as Error)?.message ?? e}`); return undefined; }) : undefined;
 	if (mcp) log(`mcp on ${remoteHost}:${mcp.port}`);
+	const unknown = configUnknown(); if (unknown.length) log(`config.json keys no installed plugin knows: ${unknown.join(", ")}`);
 	log(`transports: ${transports.map(t => t.name).join(", ") || "none"}`);
 	if (o.jobs !== false) for (const job of jobs) try { stops.push(job(log)); } catch (e) { log(`hub job failed to start: ${(e as Error)?.message ?? e}`); }
 	if (o.tmuxSocket) { const sock = o.tmuxSocket, t = setInterval(quietly(() => void ensureTmuxServer(sock).catch(() => {})), 60_000); t.unref?.(); stops.push(() => clearInterval(t)); }
