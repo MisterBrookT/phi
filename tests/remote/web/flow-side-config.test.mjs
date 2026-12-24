@@ -49,8 +49,8 @@ const resetParent = () => fetch(`${base}/api/groups/parent`, { method: "POST", h
 
 const LAYOUTS = [["iphone", { width: 402, height: 874 }], ["ipad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]];
 const PAGES = {
-	v1: { path: "/v1/", list: "#sessions", row: id => `#sessions .row[data-id="${id}"]`, head: "#sessions .row-wrap.head[data-group]", redraw: "renderList()", show: () => setDrawer(true) },
-	v2: { path: "/v2/", list: "#rows", row: id => `#rows .row[data-id="${id}"]`, head: "#rows .row.head[data-group]", redraw: "sideRender()", show: () => document.body.classList.add("show-side") },
+	v1: { path: "/v1/", list: "#sessions", row: id => `#sessions .row[data-id="${id}"]`, head: '#sessions .row-wrap.head[data-group="S-orch"]', redraw: "renderList()", show: () => setDrawer(true) },
+	v2: { path: "/v2/", list: "#rows", row: id => `#rows .row[data-id="${id}"]`, head: '#rows .row.head[data-group="S-orch"]', redraw: "sideRender()", show: () => document.body.classList.add("show-side") },
 };
 for (const [pageName, P] of Object.entries(PAGES)) for (const [device, viewport] of LAYOUTS) {
 	test(`${pageName} ${device} ${viewport.width}: the meta session's row is its group (drawn once), run state on rows, no todo; drag onto it sets the parent`, async t => {
