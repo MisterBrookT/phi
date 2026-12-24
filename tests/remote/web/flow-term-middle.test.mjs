@@ -19,6 +19,7 @@ const skip = !hasTmux && "no tmux";
 const dir = mkdtempSync(join(tmpdir(), "m-"));
 delete process.env.TMUX;
 process.env.STATE_EVENTS = join(dir, "events"); // stays empty: the view needs no state log
+process.env.PHI_TERM_VIEW_MS = "5000"; // not 10 min: a closed page's tmux clients piled up to 39 in one run (12-25; a job is killed at 64 processes)
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
 
 const { tmux, stop: stopTmux } = testTmux(null, "phi-hub"); // the server the terminal host this process starts looks at
@@ -343,6 +344,50 @@ test("two windows of one browser each keep their own terminal", { skip }, async 
 	const id = p => p.evaluate(() => sessionStorage.phiTermDevice);
 	assert.notEqual(await id(one), await id(two));
 });
+// tools 12-25 (v2 milestone 4): today's split (Cmd+D) with a terminal in each pane.
+const paneText = (page, side) => page.evaluate(side => { const v = termViews.get(side ? termSide : termShown), b = v?.t?.buffer.active, out = []; if (b && v.el.parentNode === (side ? termSideStage : termStage) && v.el.offsetHeight) for (let y = 0; y < b.length; y++) out.push(b.getLine(y)?.translateToString(true) ?? ""); return out.join("\n"); }, side);
+const both = (page, focused, other) => until(async () => (await paneText(page, false)).includes(`screen of ${focused}`) && (await paneText(page, true)).includes(`screen of ${other}`), `${focused} focused, ${other} beside it`);
+const clientPids = name => tmux("list-clients", "-t", `=${name}`, "-F", "#{client_pid}");
+const pane = name => tmux("capture-pane", "-p", "-t", `=${name}:`);
+async function split(t, device) {
+	// The host keeps a closed page's terminal for a while: those of earlier tests go first, so every client counted is this page's.
+	for (const name of ["alpha", "beta"]) { if (clients(name)) tmux("detach-client", "-s", `=${name}`); await until(() => clients(name) === 0, `no earlier terminal on ${name}`); }
+	const { page, errors } = await open(t, device, "terminal"); await shows(page, "terminal", "alpha");
+	await page.keyboard.press("Meta+D");
+	await page.locator(".term-side .term-note", { hasText: "Pick a session for this pane" }).waitFor();
+	assert.equal(clients("alpha"), 1, "the same session is shown once");
+	await click(page, "B"); await both(page, "beta", "alpha");
+	return { page, errors };
+}
+for (const device of ["ipad", "mac"]) {
+	test(`${device}: a split shows two terminals; a focus switch opens none, and keys go only to the focused one`, { skip }, async t => {
+		const { page, errors } = await split(t, device), a = clientPids("alpha"), b = clientPids("beta"), mark = `${device}${Date.now() % 1e5}`;
+		await page.evaluate(() => window.__termView.focus()); await page.keyboard.type(`${mark}b`);
+		await until(() => pane("beta").includes(`${mark}b`), "typed into beta"); assert.ok(!pane("alpha").includes(mark), "alpha got nothing");
+		await page.keyboard.press("Meta+BracketLeft"); await both(page, "alpha", "beta");
+		await page.evaluate(() => window.__termView.focus()); await page.keyboard.type(`${mark}a`);
+		await until(() => pane("alpha").includes(`${mark}a`), "typed into alpha"); assert.ok(!pane("beta").includes(`${mark}a`), "beta got nothing");
+		await page.locator(".term-side canvas").first().click(); await both(page, "beta", "alpha");
+		assert.deepEqual([clientPids("alpha"), clientPids("beta")], [a, b], "no terminal was opened again");
+		assert.deepEqual(errors, []);
+	});
+	test(`${device}: each split terminal has its pane's size; closing a pane leaves the other connected; a reload keeps both`, { skip }, async t => {
+		const { page } = await split(t, device);
+		const fits = () => until(async () => { const s = await page.evaluate(() => [termShown, termSide].map(id => { const t = termViews.get(id)?.t; return `${t?.cols}x${t?.rows}`; })); return ["beta", "alpha"].every((n, i) => tmux("list-clients", "-t", `=${n}`, "-F", "#{client_width}x#{client_height}").trim() === s[i]); }, "each tmux client has its pane's size");
+		await fits();
+		if (device === "ipad") { // half a page is narrower than the key row: it scrolls to its last key
+			await page.locator('[data-term-key="photo"]').scrollIntoViewIfNeeded();
+			assert.ok(await page.evaluate(() => { const k = document.querySelector('[data-term-key="photo"]').getBoundingClientRect(), p = termBox.getBoundingClientRect(); return k.right <= p.right + 1 && k.left >= p.left; }), "the Photo key can be reached");
+		}
+		const cols = () => page.evaluate(() => termNow().t.cols), half = await cols();
+		await page.setViewportSize({ width: VIEW[device].width - 160, height: 760 }); await until(async () => await cols() < half, "the pane is narrower"); await fits();
+		await page.setViewportSize(VIEW[device]); await until(async () => await cols() === half, "the first size again");
+		await page.reload(); await both(page, "beta", "alpha");
+		const a = clientPids("alpha"); await page.evaluate(() => wsClosePane());
+		await shows(page, "terminal", "alpha"); await until(async () => await cols() > half, "one pane at full width");
+		assert.equal(clientPids("alpha"), a, "still the same terminal"); tmux("has-session", "-t", "=beta");
+	});
+}
 test("iphone keeps chat even when the switch is on", { skip }, async t => {
 	const { page } = await open(t, "iphone", "terminal");
 	await shows(page, "chat", "alpha");
