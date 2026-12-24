@@ -5,6 +5,8 @@ export default String.raw`
 .levels{display:flex;flex-wrap:wrap;gap:8px;padding:4px 16px 16px}
 .actions .levels button{display:inline-block;width:auto;min-height:44px;padding:6px 12px;border:1px solid var(--line);border-radius:16px;font-size:var(--size)}
 .appearance-sheet .levels button{min-height:44px}.appearance-sheet .levels button[aria-checked="true"],.actions .levels button[aria-checked="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
+/* 12-25: .app is one layer under the inspector (z 5), so at iPad width the inspector covered the sheet's right edge. An open sheet lifts the app. */
+.app:has(.actions-shade:not([hidden])){z-index:20}
 .actions-shade{position:fixed;inset:0;background:color-mix(in srgb,var(--palette-shadow) 18%,transparent);z-index:20}
 .actions{position:fixed;left:12px;right:12px;bottom:calc(140px + var(--keyboard-offset,0px) + env(safe-area-inset-bottom));max-width:720px;margin:auto;background:var(--bg);border-radius:18px;box-shadow:0 10px 40px color-mix(in srgb,var(--palette-shadow) 20%,transparent);overflow:hidden;z-index:21}
 .actions.model-sheet{top:calc(var(--safe-top) + 62px);bottom:auto;max-height:70vh;overflow:auto}
