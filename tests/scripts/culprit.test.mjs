@@ -21,6 +21,11 @@ test("a flake (fails once, passes on the second try) is not blamed", async () =>
 	const r = await bisect({ commits: C, failsAt: sha => { if (C.indexOf(sha) >= 6) return true; if (seen.has(sha)) return false; seen.add(sha); return true; } });
 	assert.deepEqual(r, { sha: "c7" });
 });
+// tools 12-25: all seven issues of 12-24 blamed 10110be4, which only changed log text: every red file was bisected as one group.
+test("a commit is named only when the file passes on the commit before it", async () => {
+	assert.match((await bisect({ commits: C, good: "c0", failsAt: () => true })).unknown, /already fails/);
+	assert.deepEqual(await bisect({ commits: C, good: "c0", failsAt: sha => sha !== "c0" }), { sha: "c1" });
+});
 test("bounded: over the steps or the time it says culprit unknown", async () => {
 	assert.match((await bisect({ commits: C, failsAt: () => true, maxSteps: 1 })).unknown, /bound/);
 	let t = 0;
@@ -34,9 +39,9 @@ test("failure list and item text: real failures only, culprit PR, first error, r
 	const list = failureList(res, ["tests/x/flaky.test.mjs"], "abc");
 	assert.deepEqual(list[0], { file: "tests/core/screen-state.test.mjs", name: "s1", error: "expected 3", culprit: "abc" });
 	assert.equal(list.length, 3);
-	assert.equal(failureText(list, { sha: "abc", pr: 124, title: "inspector" }),
+	assert.equal(failureText(list, { [list[0].file]: { sha: "abc", pr: 124, title: "inspector" } }),
 		"main broke: screen-state x3 red since #124 (inspector); first: tests/core/screen-state.test.mjs > s1: expected 3; rerun: node --test tests/core/screen-state.test.mjs");
-	assert.match(failureText(list, { unknown: "x" }), /screen-state x3 \(culprit unknown\)/);
+	assert.match(failureText(list, { [list[0].file]: { unknown: "x" } }), /screen-state x3 \(culprit unknown\)/);
 });
 test("dry run of the loop on a fake red: green night, then red -> culprit bisected since that green, item text, record", async () => {
 	const kv = new Map(), calls = [];
@@ -46,7 +51,7 @@ test("dry run of the loop on a fake red: green night, then red -> culprit bisect
 	await runNightly(d(0, [], "green1"));
 	assert.equal(kv.get("nightly").lastGreen, "green1");
 	await runNightly(d(1, [{ file: "tests/s.test.mjs", name: "t", status: "fail", error: "boom" }, { file: "tests/f.test.mjs", name: "u", status: "fail" }], "red2"));
-	assert.deepEqual(calls, [[["tests/s.test.mjs"], "green1", "red2"]], "only the file red when rerun alone, since the last green");
+	assert.deepEqual(calls, [["tests/s.test.mjs", "green1", "red2"]], "only the file red when rerun alone, from the head where it last passed");
 	const n = kv.get("nightly");
 	assert.equal(n.text, "main broke: s x1 red since #124 (inspector); first: tests/s.test.mjs > t: boom; rerun: node --test tests/s.test.mjs");
 	assert.deepEqual(n.failures, [{ file: "tests/s.test.mjs", name: "t", error: "boom", culprit: "bad1234" }]);
