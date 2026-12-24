@@ -5,7 +5,7 @@
 // release, with a background job running, reloads in place onto the candidate (scripts/upgrade-check.mjs). Every tool
 // it had must still be there and it must PUT to the (scratch) hub after the reload; else the candidate is refused.
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -80,9 +80,13 @@ test("upgrade check sweeps the tmux servers of earlier checks whose process is g
 		for (const n of ["111-a", "222-b", "other"]) { mkdirSync(join(dir, n)); writeFileSync(join(dir, n, "s"), ""); }
 		mkdirSync(join(dir, "333-c")); // its server is already gone
 		const killed = [];
-		const swept = sweepUpgradeServers({ dir, alive: pid => pid === 222, kill: n => killed.push(n) });
+		const swept = sweepUpgradeServers({ dir, alive: pid => pid === 222, kill: n => killed.push(n) > 0 });
 		assert.deepEqual(swept, ["111-a"]);
 		assert.deepEqual(killed, [join(dir, "111-a", "s")], "by full path");
+		// tools 2026-12-25: a server that could not be stopped is reached only through its socket: keep it, and name it in the log.
+		writeFileSync(join(dir, "111-a", "s"), ""); const lines = [];
+		assert.deepEqual(sweepUpgradeServers({ dir, alive: pid => pid === 222, kill: () => false, log: m => lines.push(m) }), []);
+		assert.ok(existsSync(join(dir, "111-a", "s")), "the socket stays"); assert.match(lines.join(), /111-a/);
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 	const src = (await import("node:fs")).readFileSync(new URL("../../scripts/upgrade-check.mjs", import.meta.url), "utf8");
 	assert.match(src, /process\.once\("SIGTERM", onSignal\)/, "its own server dies on SIGTERM");
@@ -102,6 +106,10 @@ test("upgrade check keeps to its own folder, logs its sweep, and gives up on a s
 		assert.match(lines.find(l => l.startsWith("scratch kept: ")) ?? "", new RegExp(`${join("phi-upgrade", String(process.pid))}-`));
 		const stuck = join(dir, "tmux"); writeFileSync(stuck, "#!/bin/sh\nexec sleep 20\n", { mode: 0o700 });
 		const t0 = Date.now(); assert.equal(stopServer(join(dir, "s"), { bin: stuck, ms: 300 }), false); assert.ok(Date.now() - t0 < 5000);
+		const says = (name, text) => { const f = join(dir, name); writeFileSync(f, `#!/bin/sh\necho "${text}" >&2\nexit 1\n`, { mode: 0o700 }); return stopServer(join(dir, "s"), { bin: f }); };
+		assert.equal(says("dead", "no server running on /x/s"), true, "a server already gone needs no stop");
+		assert.equal(says("gone", "error connecting to /x/s (Connection refused)"), true);
+		assert.equal(says("denied", "error connecting to /x/s (Permission denied)"), false, "it may still run");
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 });
 

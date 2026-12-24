@@ -122,20 +122,26 @@ function report({ tmux, scratch, served, broke, log }) {
 export const upgradeRoot = () => join(tmpdir(), "phi-upgrade");
 /** Kill the tmux server of every earlier upgrade check whose process is gone. Each check's server has its socket in its own
  *  scratch folder (phi-upgrade/<pid>-*), reached only by that full path: `-L` can fall back to a live server (2026-12-24). */
-export function sweepUpgradeServers({ dir = upgradeRoot(), alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === "EPERM"; } }, kill = stopServer } = {}) {
+export function sweepUpgradeServers({ dir = upgradeRoot(), alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === "EPERM"; } }, kill = stopServer, log = () => {} } = {}) {
 	const swept = [];
 	let names = []; try { names = readdirSync(dir); } catch {}
 	for (const name of names) {
 		const m = /^(\d+)-/.exec(name), socket = join(dir, name, SOCKET);
 		if (!m || alive(Number(m[1])) || !existsSync(socket)) continue;
-		kill(socket); try { rmSync(socket, { force: true }); } catch {}
+		// The socket is the only way to reach the server: it stays while the server may still run.
+		if (!kill(socket)) { log(`could not stop the server of ${name}; its socket stays`); continue; }
+		try { rmSync(socket, { force: true }); } catch {}
 		swept.push(name);
 	}
 	return swept;
 }
 const SOCKET = "s"; // short: a unix socket path on macOS has at most 103 characters
-// eslint-disable-next-line no-restricted-syntax -- the release's own check, by full path; tests/helpers is not beside its runner copy
-export const stopServer = (socket, { bin = "tmux", ms = 5_000 } = {}) => spawnSync(bin, ["-S", socket, "kill-server"], { stdio: "ignore", timeout: ms, killSignal: "SIGKILL" }).status === 0;
+/** -> whether no server is left behind this socket: stopped now, or already gone. */
+export function stopServer(socket, { bin = "tmux", ms = 5_000 } = {}) {
+	// eslint-disable-next-line no-restricted-syntax -- the release's own check, by full path; tests/helpers is not beside its runner copy
+	const r = spawnSync(bin, ["-S", socket, "kill-server"], { encoding: "utf8", stdio: ["ignore", "ignore", "pipe"], timeout: ms, killSignal: "SIGKILL" });
+	return r.status === 0 || /no server running|Connection refused|No such file/.test(r.stderr ?? "");
+}
 
 /** Run the check; -> { ok, broke: string[], broken?: string }. `broken` = the check itself failed (pi never reached the
  *  fake model, or the model never got the tool request): that says nothing about the candidate. */
@@ -153,7 +159,7 @@ export async function upgradeCheck({ from, to, stepMs = STEP_MS, log = m => cons
 	// server left by an earlier check whose process is gone.
 	const secs = since => `${((Date.now() - since) / 1000).toFixed(1)} s`;
 	log("sweeping servers of earlier checks");
-	log(`swept ${sweepUpgradeServers().length} (${secs(t0)})`);
+	log(`swept ${sweepUpgradeServers({ log }).length} (${secs(t0)})`);
 	const onSignal = () => { stopServer(socket); process.exit(1); };
 	process.once("SIGTERM", onSignal); process.once("SIGINT", onSignal); process.once("SIGHUP", onSignal);
 	const servers = [];
