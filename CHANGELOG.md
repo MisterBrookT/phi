@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- Terminal view: a split (Cmd+D) shows a terminal in each pane. A focus switch moves the two terminals and opens none; a session is never shown twice. Tests: `tests/remote/web/flow-term-middle.test.mjs`.
 - `state/parity.ts` and its test are gone: the daily check of the event log against the old files is no longer run (pi-x #33), and nothing read its result.
 - phi starts when `~/.phi/config.json` has keys of a plugin that is not installed (phi without pi-x refused `foryou`, `agents` and `routing`). An unknown key at the top level, in `knobs` or in `models` is kept and logged by the hub; inside a known key it is still refused. Test: `tests/core/config-schema.test.mjs`.
 - Terminal view: a terminal opened again (reload, dropped stream) no longer types old terminal answers (`>1;0;0c>|libghostty`) into Pi. The host says how far a page already had the output, and the page answers no question in that part. Test: `tests/remote/web/flow-term-middle.test.mjs`.
