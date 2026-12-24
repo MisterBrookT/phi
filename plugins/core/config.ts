@@ -1,5 +1,5 @@
 // brook 11-20: "Hand-edited -> one config file." ~/.phi/config.json is the one file a person edits. brook 12-06 (PR 2):
-// one schema (config-schema.ts), one defaults file (config-defaults.json, plus each installed plugin's config part), strict loading: an unknown key, a wrong value or
+// one schema (config-schema.ts), one defaults file (config-defaults.json, plus each installed plugin's config part), strict loading: a wrong value, an unknown key inside a known one or
 // unreadable JSON is refused with the problem named (never a silent "no accounts"). A key left out takes the default.
 // Code writes the file only through writeKey: `accounts` (accounts-cli and the phone's Remove) and `inspector` (Settings > Inspector).
 // Code-written state is in phi.db (core/phidb.ts). Cached by mtime, so a hand edit applies within seconds.
@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { phiHome } from "./phi-home.ts";
 import DEFAULTS from "./config-defaults.json" with { type: "json" };
 import { SCHEMA, type PLACES } from "./config-schema.ts";
-import { check, merge, obj, str, type DAYS, type ModelRef } from "./config-nodes.ts";
+import { check, merge, obj, str, unknownKeys, type DAYS, type ModelRef } from "./config-nodes.ts";
 import { installedConfig } from "./installed-config.ts";
 
 type Day = typeof DAYS[number];
@@ -120,6 +120,9 @@ export function readConfig(h = home()): PhiConfig {
 }
 /** The problem with config.json, or undefined when it loads. */
 export const configProblem = (h = home()): string | undefined => load(h).error;
+
+/** Keys in config.json that no installed plugin knows: kept, without effect. */
+export const configUnknown = (h = home()): string[] => unknownKeys(SCHEMA, load(h).file);
 
 /** brook 12-06: a clean edit of one top-level key (checked first), keeping every other key as brook wrote it. */
 function writeKey(key: "accounts", value: unknown, h: string): void {

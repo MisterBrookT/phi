@@ -7,7 +7,7 @@ UI overrides live under `~/.phi/config/`: `settings.json` holds `theme.light` an
 Put `.ottytheme` overrides in `~/.phi/config/themes/`, named by slug. An existing slug inherits its shipped theme; new slugs use the theme defaults. Open pages refresh shared theme and sidebar settings without reloading.
 
 
-Loading is strict: an unknown key, a wrong value or unreadable JSON is refused, naming the key; a plugin adds its keys through `plugins/<name>/config.ts`. The table is printed from the schema by `node scripts/config-docs.mjs`; `tests/core/config-schema.test.mjs` fails when it is stale.
+Loading is strict: a wrong value, an unknown key inside a known one or unreadable JSON is refused, naming the key. An unknown key at the top level, in `knobs` or in `models` may belong to a plugin that is not installed: it is kept, has no effect, and the hub logs it; a plugin adds its keys through `plugins/<name>/config.ts`. The table is printed from the schema by `node scripts/config-docs.mjs`; `tests/core/config-schema.test.mjs` fails when it is stale.
 
 <!-- config-table -->
 | key | value | default | what |

@@ -3,7 +3,7 @@
 // brook 2026-12-10 (invariants report #10): "unknown or wrong key refused, running session keeps last good". Properties
 // over the real schema and defaults (plugins/core/config-schema.ts, config-defaults.json):
 //  C1 the defaults, and any subset of their keys, parse (a `complete` object, e.g. routing, is given whole or not at all);
-//  C2 adding an unknown key anywhere in an object is refused, naming that key's path;
+//  C2 adding an unknown key anywhere in an object is refused, naming that key's path; where plugins add keys it is kept and reported;
 //  C3 retyping any leaf (a value of another JSON type) is refused, naming that leaf's path (or a parent of it).
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -14,6 +14,7 @@ import { check, fc } from "../helpers/props.mjs";
 process.env.PHI_HOME = mkdtempSync(join(tmpdir(), "phi-config-props-"));
 const C = await import("../../plugins/core/config.ts");
 const S = await import("../../plugins/core/config-schema.ts");
+const { unknownKeys } = await import("../../plugins/core/config-nodes.ts");
 
 const defaults = C.configDefaults();
 /** Object paths in the defaults that the schema checks key by key (not opaque units, not list items). */
@@ -35,11 +36,18 @@ test("C1 defaults and any subset of their leaves parse", () => {
 	}), 200);
 });
 
-test("C2 an unknown key in any object is refused with its path", () => {
+test("only the top level, knobs and models take a key no installed plugin knows", () => {
+	const node = path => path.reduce((n, p) => n.fields[p], S.SCHEMA);
+	assert.deepEqual(objectPaths().filter(p => node(p).open).map(p => p.join(".")), ["", "knobs", "models"]);
+});
+
+test("C2 an unknown key is refused with its path, or kept and reported where plugins add keys", () => {
 	check(fc.property(fc.constantFrom(...objectPaths()), fc.stringMatching(/^[a-z][a-zA-Z]{0,8}$/), fc.jsonValue(), (path, k, v) => {
 		const node = path.reduce((n, p) => n.fields[p], S.SCHEMA);
 		fc.pre(!(k in node.fields));
-		assert.throws(() => C.parseConfig(set(structuredClone(defaults), [...path, k], v)), e => named(e, [...path, k]) && /unknown key/.test(e.message));
+		const raw = set(structuredClone(defaults), [...path, k], v);
+		if (node.open) { assert.deepEqual(get(C.parseConfig(raw), [...path, k]), v); assert.deepEqual(unknownKeys(S.SCHEMA, raw), [[...path, k].join(".")]); return; }
+		assert.throws(() => C.parseConfig(raw), e => named(e, [...path, k]) && /unknown key/.test(e.message));
 	}), 300);
 });
 

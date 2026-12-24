@@ -34,14 +34,29 @@ test("the defaults (base file + installed plugins' config parts) pass the schema
 	}
 });
 
-test("item 1: knobs are nested; a dotted key is refused, naming it", () => {
-	assert.throws(() => C.parseConfig({ knobs: { "reload.afterDeploy": "now" } }), /config\.json knobs\.reload\.afterDeploy: unknown key/);
+test("item 1: knobs are nested; a dotted key sets nothing and is reported", () => {
+	put({ knobs: { "reload.afterDeploy": "now" } });
+	assert.equal(C.readConfig().knobs.reload.afterDeploy, C.configDefaults().knobs.reload.afterDeploy);
+	assert.deepEqual(C.configUnknown(), ["knobs.reload.afterDeploy"]);
 	assert.equal(C.parseConfig({ knobs: { reload: { afterDeploy: "now" } } }).knobs.reload.afterDeploy, "now");
 });
 
-test("strict: unknown keys and wrong values are refused with the path named; a missing key takes the default", () => {
+// brook 2026-12-25 (phi works without pi-x): the file holds keys of both repos, and an unknown one stopped phi alone from starting.
+test("a key of a plugin that is not installed (top level, knobs, models) loads, is kept on a write, and is reported", () => {
+	const raw = { someplugin: { a: 1 }, knobs: { someknob: 3, reload: { afterDeploy: "now" } }, models: { somerole: "x" } };
+	put(raw);
+	assert.equal(C.configProblem(), undefined);
+	assert.equal(C.readConfig().knobs.reload.afterDeploy, "now", "known keys still apply");
+	assert.deepEqual(C.configUnknown(), ["knobs.someknob", "models.somerole", "someplugin"]);
+	C.writeAccounts([{ id: "z", label: "Z" }]);
+	assert.deepEqual(JSON.parse(readFileSync(join(H, "config.json"), "utf8")), { ...raw, accounts: [{ id: "z", label: "Z" }] });
+	put({}); assert.deepEqual(C.configUnknown(), []);
+});
+
+test("strict: an unknown key inside a known one and wrong values are refused with the path named; a missing key takes the default", () => {
 	const bad = (raw, re) => assert.throws(() => C.parseConfig(raw), re);
-	bad({ extra: 1 }, /config\.json extra: unknown key/);
+	bad({ knobs: { reload: { extra: 1 } } }, /config\.json knobs\.reload\.extra: unknown key/);
+	bad({ remote: { extra: 1 } }, /config\.json remote\.extra: unknown key/);
 	bad({ knobs: { reload: { afterDeploy: "soon" } } }, /knobs\.reload\.afterDeploy: must be one of idle, now, off/);
 	bad({ knobs: { health: { days: ["Mon", "Mon"] } } }, /knobs\.health\.days: has a repeat/);
 	bad({ knobs: { health: { days: ["1-5"] } } }, /knobs\.health\.days\[0\]: must be one of Sun/);
