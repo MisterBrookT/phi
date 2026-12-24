@@ -20,7 +20,7 @@ import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteSnap
 // Not from hub/remote-hub.ts: that loads the hub server and phone page into every Pi (tests/remote/flow-startup-imports.test.mjs).
 import { multiQuestions } from "./hub/hub-input.ts";
 import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
-import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
+import { closeWatch } from "./session/closed-on-purpose.ts"; import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
@@ -437,14 +437,16 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
 
   // keep: a /reload, the same Pi process comes right back; the hub keeps its row (and its children's group) instead of
   // dropping it for a moment (brook 12-19, hub-stability). Quitting still unregisters.
-  const disconnect = async (keep = false, pending = false) => {
+  // closed: brook ended it on purpose, so the hub need not keep it as stopped (closed-on-purpose.ts).
+  const closing = closeWatch();
+  const disconnect = async (keep = false, pending = false, closed = false) => {
     if (!connected && !pending) return;
     connected = false;
     polling?.abort();
     clearInterval(heartbeat); clearInterval(liveWatch); onScreenChange("remote-push", undefined);
     clearTimeout(pushTimer);
     pushTimer = undefined;
-    if (!keep && sessionId && token) try { await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal: AbortSignal.timeout(1_000) }); } catch {}
+    if (!keep && sessionId && token) try { await request(`/agent/${encodeURIComponent(sessionId)}${closed ? "?closed=1" : ""}`, { method: "DELETE", signal: AbortSignal.timeout(1_000) }); } catch {}
     const cleanup = cleanupPairing; cleanupPairing = undefined;
     try { ctx?.ui.setStatus("phi-remote", undefined); } finally { await cleanup?.(); }
   };
@@ -519,7 +521,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   const resume = remoteResume(connect, disconnect, logRelay, (next, phase) => next.ui.notify(`Remote control could not resume after reload (${phase}). Run /rc to turn it on.`, "warning"));
   // /reload replaces this extension instance; remember "remote on" so the new instance resumes it.
   // Quitting or switching sessions still turns remote off.
-  pi.on("session_start", async (event, next) => { if (next.hasUI) setTimeout(quietly(() => restoreDraft(next.ui)), 0);
+  pi.on("session_start", async (event, next) => { closing.start(next.mode); if (next.hasUI) setTimeout(quietly(() => restoreDraft(next.ui)), 0);
     // Every interactive Pi turns remote on by itself when a device is paired (see remoteAutostartMode).
     // It never blocks startup: an unreachable hub or relay only logs, and the session keeps working.
     // brook 11-24 ("all sessions automatically connected to remote, that is /rc on"): a reload turns it on too, not only
@@ -549,11 +551,12 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     }
   });
   pi.on("session_shutdown", async (event) => {
-    const pending = await resume.cancel();
+    const pending = await resume.cancel(), closed = closing.closed(event.reason);
+    closing.stop();
     if (event.reason !== "reload") removePidFile();
     if (event.reason === "reload" && (connected || pending) && sessionId) reloadResume.set(sessionId, true);
     // A restart onto a new release (restartProcess: same pid) comes right back too, so its row stays; if it never does, the hub's pid sweep drops it.
-    await disconnect(event.reason === "reload" || process.env.PHI_RESTARTING === "1", pending);
+    await disconnect(event.reason === "reload" || process.env.PHI_RESTARTING === "1", pending, closed);
     if (deleteOnShutdown !== undefined) {
       const file = await deletableSessionFile(deleteOnShutdown, sessionId, options.sessionsDir ?? remoteSessionsDir);
       deleteOnShutdown = undefined;
