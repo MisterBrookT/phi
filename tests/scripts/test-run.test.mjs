@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base the test of the nightly Stryker step is removed with that step; nothing new to fail
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // brook 11-10: "#2 okay. #3 yes, you just decide. optimize these all" — tests and deploy fast and hard to misuse:
 // a wrong command is rejected (`test-run.mjs fast` once silently ran all ~317 files and hung), every fast file has a
@@ -250,16 +251,6 @@ test("fails-on-base: a new test passing on the base is reported, one failing the
 	writeFileSync(join(repo, "tests/weak.test.mjs"), "import test from 'node:test'; test('t', () => {});");
 	const r = await failsOnBase(["tests/new.test.mjs", "tests/weak.test.mjs"], base, repo);
 	assert.deepEqual(r, ["tests/weak.test.mjs"]);
-});
-
-// brook 11-27 (test audit step 8): Stryker mutation testing on the pure modules runs nightly; it reports a score, no gate.
-test("the nightly runs Stryker on the pure modules and logs the score without gating", async () => {
-	const src = readFileSync("scripts/nightly.mjs", "utf8");
-	assert.match(src, /mutation/);
-	assert.doesNotMatch(src, /npx.{0,20}stryker/); // 12-10: the npx copy could not find the repo's typescript; use the local devDependency
-	assert.match(src, /node_modules\/\.bin\/stryker/);
-	const conf = JSON.parse(readFileSync("scripts/stryker.config.json", "utf8"));
-	for (const m of ["plugins/core/screen-state.ts"]) /* repo split 12-10: 4u's for-you-list mutation run lives in phi-personal */ assert.ok(conf.mutate.includes(m), m);
 });
 
 // brook 2026-12-09 (Goal 2, replaces 11-24's DGX-first): "PR CI on GitHub-hosted ubuntu-latest ... Keep the self-hosted
