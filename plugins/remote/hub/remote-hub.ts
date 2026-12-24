@@ -658,7 +658,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     } catch (error) {
       if (!res.headersSent) send(res, error instanceof Error && error.message === "body too large" ? 413 : 400, { error: error instanceof Error ? error.message : String(error) });
     }
-  })); const term = termProxy({ socket: options.termSocket }); term.sockets(server, async (req, t) => !!(await trustedBy(transports, req)) || sameToken(t, token)); // tab sockets: the same login
+  })); const term = termProxy({ socket: options.termSocket, session: id => sessions.get(id) }); term.sockets(server, async (req, t) => !!(await trustedBy(transports, req)) || sameToken(t, token)); // tab sockets: the same login
 
   try {
     await new Promise<void>((resolve, reject) => {

@@ -159,7 +159,7 @@ export const themeCss = (name: string, files: Record<string, OttyTheme> = themeF
 
 // Short names used across the page, all from the variables above.
 const derived = [
-	"--card:color-mix(in srgb,var(--text) 4%,transparent)", "--pill:var(--tab-hover-background)", "--field:var(--panel-background)",
+	"--terminal-clear:rgba(0,0,0,0)", "--card:color-mix(in srgb,var(--text) 4%,transparent)", "--pill:var(--tab-hover-background)", "--field:var(--panel-background)",
 	"--code:color-mix(in srgb,var(--text) 5%,transparent)", "--soft:color-mix(in srgb,var(--palette-gray) 12%,transparent)",
 	"--me:var(--tool-custom)", "--me-text:var(--text)", "--panel:var(--window-surface)", "--paper:var(--panel-surface)", "--warn:var(--palette-warn)",
 	"--font-ui:var(--font-ui-list)", "--font-mono:var(--font-mono-list)", "--font-prose:var(--font-mono-list)", "--font-heading:var(--font-mono-list)",

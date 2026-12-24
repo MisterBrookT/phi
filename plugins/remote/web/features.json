@@ -19,5 +19,6 @@
   "chat-tab": true,
   "file-tab": true,
   "web-tab": true,
-  "inbox": true
+  "inbox": true,
+  "term-middle": true
 }

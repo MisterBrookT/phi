@@ -4,9 +4,11 @@
 //! hub (plugins/remote/hub/term-proxy.ts) is the one door. Same protocol as the Node host it replaced:
 //! HTTP `/tabs`, `/open-session`, `/meta`, `/home`, `/ui`, `/open`, `/quit`, `/tabs/<id>[/info|git|files|close]`, `/hello`
 //! (optionally under `/api/term`), headers `x-phi-hub` and `x-phi-host-code`; WebSocket `/ws/<tab>?from=n` whose first
-//! text frame is `{"start","reset"}`, then output; page frames `{"t":"i","d"}` input and `{"t":"r",cols,rows}` resize.
+//! text frame is `{"start","reset"}`, then output; page frames `{"t":"i","d"}` input,
+//! `{"t":"r",cols,rows}` resize and `{"t":"s",n}` scroll a tmux session's history (up when negative).
 //! Exits: no hub alive for PHI_TERM_ORPHAN_GRACE_MS; no tab and idle PHI_TERM_IDLE_MS; no tab and a hub from another
-//! release (its x-phi-host-code differs from this host's --code), checked every PHI_TERM_WATCH_MS.
+//! release (its x-phi-host-code differs from this host's --code), checked every PHI_TERM_WATCH_MS. A tab opened by the
+//! terminal view (`/open-session` with `device`) closes after PHI_TERM_VIEW_MS with no page connected; the Pi lives on.
 mod kv;
 mod procs;
 mod sessions;
@@ -80,6 +82,10 @@ struct Tab {
     was_running: bool,
     done_at: f64,
     cmd: Option<String>,
+    /// The device whose terminal view opened it (`/open-session` with `device`): its next open gets this tab back.
+    device: Option<String>,
+    /// When its last page left (or it was made): a device's tab nobody watches for PHI_TERM_VIEW_MS closes.
+    left: Instant,
 }
 
 struct Host {
@@ -200,6 +206,8 @@ fn create_tab(
                 was_running: false,
                 done_at: 0.0,
                 cmd,
+                device: None,
+                left: Instant::now(),
             },
         );
         id
@@ -355,9 +363,8 @@ fn tmux_servers(socket: Option<String>, test: bool) -> Vec<Vec<String>> {
     }
 }
 
-/// A tab running `tmux [-L name | -S path] attach -t name` shows a session that lives in tmux's server: the panes' processes.
-async fn attached_panes(cmd: Option<&str>, all: &HashMap<i64, Proc>) -> Vec<Proc> {
-    let Some(cmd) = cmd else { return vec![] };
+/// `tmux [-L name | -S path] attach -t name`: the server's arguments and the session's name; None for any other command.
+fn attach_target(cmd: &str) -> Option<(Vec<String>, String)> {
     let w: Vec<&str> = cmd.split_whitespace().collect();
     let at = if matches!(w.get(1), Some(&"-L") | Some(&"-S")) {
         3
@@ -371,10 +378,41 @@ async fn attached_panes(cmd: Option<&str>, all: &HashMap<i64, Proc>) -> Vec<Proc
         || rest.get(1) != Some(&"-t")
         || rest.len() < 3
     {
-        return vec![];
+        return None;
     }
     let name = rest[2..].join(" ").trim_matches('"').to_string();
-    let mut args: Vec<&str> = server.to_vec();
+    Some((server.iter().map(|s| s.to_string()).collect(), name))
+}
+
+/// Scroll a session's history by `n` lines (up when negative), or with 0 go back to its end. The history is tmux's own
+/// (copy mode; -e leaves it at the end), so nothing is sent to the program in the pane.
+async fn scroll_history(cmd: &str, n: i64) {
+    let Some((server, name)) = attach_target(cmd) else {
+        return;
+    };
+    let (at, count) = (format!("={name}:"), n.unsigned_abs().min(500).to_string());
+    let mut args: Vec<&str> = server.iter().map(String::as_str).collect();
+    if n < 0 {
+        args.extend(["copy-mode", "-e", "-t", &at, ";"]);
+    }
+    args.extend(["send-keys", "-t", &at, "-X"]);
+    match n {
+        0 => args.push("cancel"),
+        _ => args.extend([
+            "-N",
+            &count,
+            if n < 0 { "scroll-up" } else { "scroll-down" },
+        ]),
+    }
+    procs::run("tmux", &args, None).await;
+}
+
+/// A tab attached to a tmux session shows processes of tmux's server: those of the session's panes.
+async fn attached_panes(cmd: Option<&str>, all: &HashMap<i64, Proc>) -> Vec<Proc> {
+    let Some((server, name)) = cmd.and_then(attach_target) else {
+        return vec![];
+    };
+    let mut args: Vec<&str> = server.iter().map(String::as_str).collect();
     args.extend(["list-panes", "-s", "-t", &name, "-F", "#{pane_pid}"]);
     let out = procs::run("tmux", &args, None).await;
     out.lines()
@@ -453,19 +491,41 @@ async fn meta(host: &Shared) -> Value {
     v
 }
 
+/// The terminal view's session: which page window asks, and the Pi's pid and cwd, filled in by the hub (term-proxy.ts).
+struct View {
+    device: String,
+    pid: i64,
+    cwd: Option<String>,
+}
+
 /// Open an outside session here: attach when it runs in tmux, else a shell in its cwd with `pi --session <id>` typed.
-async fn open_session(host: &Shared, o: &Arc<Opts>, id: &str) -> Option<(String, String)> {
-    let s = {
-        host.lock()
-            .unwrap()
-            .sessions
-            .list()
-            .into_iter()
-            .find(|x| x.id == id)?
+/// With `view` (the terminal view in the middle of the page): one tab per device and session, reused on every open and
+/// kept off the tab list; a session outside tmux is refused, so no second Pi can start on it.
+async fn open_session(
+    host: &Shared,
+    o: &Arc<Opts>,
+    id: &str,
+    view: Option<View>,
+) -> Result<(String, String), (u16, &'static str)> {
+    const FAILED: (u16, &str) = (500, "could not open a terminal");
+    // One view opens at a time: two opens at once would both miss the tab to reuse.
+    static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _one = match &view {
+        Some(_) => Some(OPENING.lock().await),
+        None => None,
     };
+    let (pid, cwd) = match &view {
+        Some(v) => (Some(v.pid), v.cwd.clone()),
+        None => {
+            let mut h = host.lock().unwrap();
+            let s = h.sessions.list().into_iter().find(|x| x.id == id);
+            s.map(|s| (s.pid, s.cwd)).ok_or((404, "no such session"))?
+        }
+    };
+    let device = view.map(|v| v.device);
     let all = procs::proc_table().await;
     let mut chain = vec![];
-    let mut p = s.pid.and_then(|x| all.get(&x));
+    let mut p = pid.and_then(|x| all.get(&x));
     while let Some(x) = p {
         if chain.len() >= 30 {
             break;
@@ -494,20 +554,40 @@ async fn open_session(host: &Shared, o: &Arc<Opts>, id: &str) -> Option<(String,
                         "tmux {sockarg}attach -t {}",
                         serde_json::to_string(name).unwrap_or_default()
                     );
-                    return create_tab(host, o, s.cwd.clone(), Some(cmd), false, None).ok();
+                    if device.is_some() {
+                        if let Some(t) = host
+                            .lock()
+                            .unwrap()
+                            .tabs
+                            .values_mut()
+                            .find(|t| t.device == device && t.cmd.as_ref() == Some(&cmd))
+                        {
+                            t.left = Instant::now();
+                            return Ok((t.id.clone(), t.cwd.clone()));
+                        }
+                    }
+                    let made = create_tab(host, o, cwd.clone(), Some(cmd), device.is_some(), None)
+                        .map_err(|_| FAILED)?;
+                    if let Some(t) = host.lock().unwrap().tabs.get_mut(&made.0) {
+                        t.device = device;
+                    }
+                    return Ok(made);
                 }
             }
         }
     }
+    if device.is_some() {
+        return Err((409, "not in tmux"));
+    }
     create_tab(
         host,
         o,
-        s.cwd.clone(),
+        cwd,
         None,
         false,
         Some(format!("pi --session {id}")),
     )
-    .ok()
+    .map_err(|_| FAILED)
 }
 
 fn reply(code: u16, v: Value) -> Response<Full<Bytes>> {
@@ -739,9 +819,18 @@ async fn handle(
                     .as_str()
                     .map(String::from)
                     .unwrap_or_else(|| a["id"].to_string());
-                match open_session(&host, &o, &id).await {
-                    Some((id, cwd)) => (200, json!({ "id": id, "cwd": cwd })),
-                    None => (404, json!({ "error": "no such session" })),
+                let view = match (a["device"].as_str(), a["pid"].as_i64()) {
+                    (Some(d), Some(pid)) => Some(View {
+                        device: d.into(),
+                        pid,
+                        cwd: a["cwd"].as_str().map(String::from),
+                    }),
+                    (Some(_), None) => return Ok((404, json!({ "error": "no such session" }))),
+                    _ => None,
+                };
+                match open_session(&host, &o, &id, view).await {
+                    Ok((id, cwd)) => (200, json!({ "id": id, "cwd": cwd })),
+                    Err((code, e)) => (code, json!({ "error": e })),
                 }
             }
             ("GET", "/meta") => (200, meta(&host).await),
@@ -891,6 +980,7 @@ async fn serve_ws<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send
             }
         }
     });
+    let mut scrolled = false;
     while let Some(Ok(m)) = stream.next().await {
         let Message::Text(t) = m else {
             if matches!(m, Message::Close(_)) {
@@ -901,6 +991,22 @@ async fn serve_ws<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send
         let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else {
             continue;
         };
+        // The wheel scrolls tmux's history; the next key goes back to the end first, so it reaches the program.
+        let lines = match v["t"].as_str() {
+            Some("s") => v["n"].as_i64().filter(|n| *n < 0 || (*n > 0 && scrolled)),
+            Some("i") if scrolled => Some(0),
+            _ => None,
+        };
+        if let Some(n) = lines {
+            scrolled = n != 0;
+            let cmd = host
+                .lock()
+                .unwrap()
+                .tabs
+                .get(&tab)
+                .and_then(|t| t.cmd.clone());
+            scroll_history(cmd.as_deref().unwrap_or(""), n).await;
+        }
         let mut h = host.lock().unwrap();
         h.last_use = Instant::now();
         let Some(tb) = h.tabs.get_mut(&tab) else {
@@ -929,8 +1035,19 @@ async fn serve_ws<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send
             _ => {}
         }
     }
+    if scrolled {
+        // The page left while scrolled back: the session's other screens (Otty) go back to the end.
+        let cmd = host
+            .lock()
+            .unwrap()
+            .tabs
+            .get(&tab)
+            .and_then(|t| t.cmd.clone());
+        scroll_history(cmd.as_deref().unwrap_or(""), 0).await;
+    }
     if let Some(t) = host.lock().unwrap().tabs.get_mut(&tab) {
         t.clients.remove(&cid);
+        t.left = Instant::now();
     }
     writer.abort();
 }
@@ -1020,9 +1137,16 @@ async fn main() {
             "PHI_TERM_WATCH_MS",
             (idle.as_millis() as u64 / 4).clamp(200, 30_000),
         ));
+        let view = Duration::from_millis(env_num("PHI_TERM_VIEW_MS", 600_000));
+        let every = every.min(view / 4);
         loop {
             tokio::time::sleep(every).await;
-            let h = h2.lock().unwrap();
+            let mut h = h2.lock().unwrap();
+            for t in h.tabs.values_mut() {
+                if t.device.is_some() && t.clients.is_empty() && t.left.elapsed() > view {
+                    let _ = t.killer.kill();
+                }
+            }
             if !h.tabs.is_empty() {
                 continue;
             }

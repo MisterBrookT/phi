@@ -23,7 +23,7 @@ export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\
 
 const alive = (socket: string) => new Promise<boolean>(ok => { const s = connect(socket); s.once("connect", quietly(() => { s.destroy(); ok(true); })); s.once("error", quietly(() => ok(false))); });
 
-export function termProxy(o: { socket?: string; start?: boolean } = {}) {
+export function termProxy(o: { socket?: string; start?: boolean; session?: (id: string) => { pid?: number; cwd: string } | undefined } = {}) {
 	const socket = o.socket ?? termSocketPath();
 	let starting: Promise<void> | undefined;
 	const ensure = () => starting ??= (async () => {
@@ -38,7 +38,13 @@ export function termProxy(o: { socket?: string; start?: boolean } = {}) {
 	/** Forward one /api/term request (already authorised). */
 	async function http(req: IncomingMessage, res: ServerResponse, raw?: string) {
 		await ensure();
-		const body = raw ?? await new Promise<string>(ok => { let b = ""; req.on("data", quietly((c: Buffer) => { b += c; })); req.on("end", quietly(() => ok(b))); });
+		let body = raw ?? await new Promise<string>(ok => { let b = ""; req.on("data", quietly((c: Buffer) => { b += c; })); req.on("end", quietly(() => ok(b))); });
+		// The terminal view names a session by id only; its pid and cwd are the hub's own, never the page's.
+		if (/^\/api\/term\/open-session(\?|$)/.test(req.url ?? "")) {
+			let a: Record<string, unknown> = {}; try { a = JSON.parse(body) ?? {}; } catch { /* the host answers a bad body */ }
+			const s = o.session?.(String(a.id));
+			body = JSON.stringify({ id: a.id, ...(typeof a.device === "string" ? { device: a.device, pid: s?.pid, cwd: s?.cwd } : {}) });
+		}
 		await new Promise<void>(done => {
 			const r = request({ socketPath: socket, path: req.url, method: req.method, headers: { "content-type": "application/json", "x-phi-hub": String(process.pid), "x-phi-host-code": currentHostCode() } }, quietly((up: IncomingMessage) => {
 				res.writeHead(up.statusCode ?? 502, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });

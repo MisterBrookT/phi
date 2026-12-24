@@ -78,7 +78,7 @@ settingsSection({id:'keys',label:'Keyboard',icon:'keyboard',when:()=>typeof shor
   mount:()=>{$('keysRow').onclick=()=>{keyHelp();soon(()=>focusIn($('sheet')))}}});
 /* This device: the page build, and the rows other features give (path probe, new page, passkeys). */
 settingsSection({id:'device',label:'This device',icon:'smartphone',card:'deviceRows',html:()=>'<div class="set-row" id="buildRow">'+setLbl('build-l','Page build ','')+'<span class="set-val">'+esc(typeof PHI_BUILD==='string'?PHI_BUILD:'local (served by the Mac)')+'</span></div>',
-  mount:card=>{if(typeof probeRow==='function')card.append(probeRow());if(typeof pageRow==='function')card.append(pageRow());if(typeof passkeyOk==='function'&&passkeyOk()&&typeof passkeyRows==='function')card.append(passkeyRows())}});
+  mount:card=>{if(typeof probeRow==='function')card.append(probeRow());if(typeof pageRow==='function')card.append(pageRow());if(typeof termRow==='function')card.append(termRow());if(typeof passkeyOk==='function'&&passkeyOk()&&typeof passkeyRows==='function')card.append(passkeyRows())}});
 /* Wide Settings is paged like Otty: the left column shows one section at a time. Narrow (phone) is one scrolling list. */
 let setCur='look';
 const setRoot=()=>document.querySelector('.set-root');

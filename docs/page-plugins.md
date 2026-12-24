@@ -83,6 +83,19 @@ today's page. Its `hub.ts` adds routes and relay rules (`registerHubPlugin`). Ea
 New here: `tabKind()` (the tab-kind slot) and `v2CssPieces`/`v2JsPieces` in `plugins/remote/web/pieces.ts` (the new page's
 base list). The built-in kinds use the slot too: terminal in `term/script/04-term.ts`, chat in `features/chat-tab/`.
 
+## Terminal view in today's page
+
+`features/term-middle/` shows Pi's real terminal in place of the chat, on screens wider than 760 px. Per device, off by default:
+Settings > This device > Terminal view (`localStorage.phiMiddle`). Off, it loads no engine and makes no terminal call. It has no list or
+tabs of its own: it follows the page's open session. The engine and socket (`core/js/33-term-engine.ts`) are shared with the new page.
+
+- One terminal per window and session, reused; the last 4 stay connected. The hub, not the page, names the Pi's pid and folder.
+- The terminal host closes a view's terminal after 10 minutes with no page connected (`PHI_TERM_VIEW_MS`); the Pi keeps running.
+- A session outside tmux cannot be shown: the view says so and offers chat. It never starts a second Pi.
+- The wheel scrolls the session's history inside tmux, so another client on that session (Otty) scrolls with it; the next key, or
+  closing the page, goes back to the end.
+- Actions that write into the message box (snip, voice, drafts) show it under the terminal until it is sent.
+
 ## The switch
 
 - Settings > This device > New page: a cookie `phiPage=v1|v2` on that device (`features/page-switch/`).
