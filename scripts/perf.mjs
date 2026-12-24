@@ -65,6 +65,15 @@ async function hubPart() {
 const KEY_PROBE = `window.__keyProbe=(check)=>new Promise((res,rej)=>{let t0;setTimeout(()=>rej(new Error("no echo in 5 s")),5000);addEventListener('keydown',()=>{t0=performance.now()},{capture:true,once:true});
   const tick=()=>{if(t0!=null&&check())requestAnimationFrame(()=>requestAnimationFrame(()=>res(performance.now()-t0)));else requestAnimationFrame(tick)};requestAnimationFrame(tick)})`;
 
+/** Press z and time it. The page listens before the key goes out: sent together, the key could arrive first and the probe
+ * then waited 5 s for a key it had missed (1 of 75 presses, 2026-12-25). */
+export async function timeKey(page, check) {
+	await page.evaluate(`void (window.__probe = window.__keyProbe(${check}))`);
+	const shown = page.evaluate(() => window.__probe);
+	await page.keyboard.press("z");
+	return shown;
+}
+
 async function pagePart(browser, base, termOnly = false) {
 	const out = {};
 	for (const v of termOnly ? [] : ["v1", "v2"]) {
@@ -78,8 +87,7 @@ async function pagePart(browser, base, termOnly = false) {
 				await page.locator("#input").waitFor({ state: "attached" });
 				await page.evaluate(() => { const i = document.querySelector("#input"); i.hidden = false; i.focus(); });
 				await page.evaluate(KEY_PROBE);
-				const p = page.evaluate(() => window.__keyProbe(() => document.querySelector("#input").value.endsWith("z")));
-				await page.keyboard.press("z"); key.push(await p);
+				key.push(await timeKey(page, () => document.querySelector("#input").value.endsWith("z")));
 			}
 			await page.close();
 		}
@@ -106,9 +114,7 @@ async function termPart(browser) {
 		for (let i = 0; i < RUNS + 2; i++) {
 			const before = await zs();
 			await page.evaluate(n => { window.__want = n; }, before + 1);
-			const p = page.evaluate(() => window.__keyProbe(() => { const tab = [...window.__tabs.values()].find(x => x.el.classList.contains("on")), b = tab.t.buffer.active; let n = 0; for (let y = 0; y < b.length; y++) n += (b.getLine(y)?.translateToString(true).match(/z/g) || []).length; return n >= window.__want; }));
-			await page.keyboard.press("z"); key.push(await p);
-
+			key.push(await timeKey(page, () => { const tab = [...window.__tabs.values()].find(x => x.el.classList.contains("on")), b = tab.t.buffer.active; let n = 0; for (let y = 0; y < b.length; y++) n += (b.getLine(y)?.translateToString(true).match(/z/g) || []).length; return n >= window.__want; }));
 		}
 		await page.close();
 		return { "term.keyEchoMs": r1(median(key.slice(1))) };
