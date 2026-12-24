@@ -1,0 +1,275 @@
+// @area relay/pins @speed pr
+// brook 2026-12-24 (v2 = v1 with a terminal in the middle): "v2 behaves the same as v1 everywhere. Only the middle changes: Pi's
+// real terminal instead of chat bubbles." Mac and iPad; iPhone keeps chat. Rule: the same behavior cases pass in chat mode and in
+// terminal mode (localStorage phiMiddle=terminal): click, switch, new, close, menu, no duplicate rows, reopen to the last session,
+// never an empty page. One terminal per session, reused; a session outside tmux never gets a second Pi.
+import "../../helpers/hermetic.mjs";
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { ensureServerArgs } from "../../../plugins/core/launch.ts";
+import { testTmux } from "../../helpers/tmux-socket.mjs";
+
+const hasTmux = (() => { try { execFileSync("tmux", ["-V"], { stdio: "ignore" }); return true; } catch { return false; } })();
+const skip = !hasTmux && "no tmux";
+const dir = mkdtempSync(join(tmpdir(), "m-"));
+delete process.env.TMUX;
+process.env.STATE_EVENTS = join(dir, "events"); // stays empty: the view needs no state log
+const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
+
+const { tmux, stop: stopTmux } = testTmux(null, "phi-hub"); // the server the terminal host this process starts looks at
+const token = "m".repeat(32), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+useBrowser(process.env.PHI_TEST_BROWSER); // "webkit": the engine of Phi.app and the iPad
+let hub, base, outside, beat;
+// The hub drops a session that stops reporting, so every stand-in reports again each few seconds.
+const live = new Map();
+const put = (id, name, pid) => (live.set(id, [name, pid]), send(id, name, pid));
+const send = (id, name, pid) => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name, pid, named: true, cwd: dir, busy: false, messages: [{ id: "1", role: "user", text: `chat of ${name}` }] }) });
+// A stand-in Pi: prints its name, then echoes what is typed.
+const add = async (id, name) => {
+	tmux("new-session", "-d", "-s", name, `echo screen of ${name}; exec cat`);
+	await put(id, name, Number(tmux("list-panes", "-t", `=${name}:`, "-F", "#{pane_pid}")));
+};
+const clients = name => tmux("list-clients", "-t", `=${name}`, "-F", "#{client_pid}").split("\n").filter(Boolean).length;
+const until = async (f, what, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) if (await f()) return; assert.fail(`timed out: ${what}`); };
+
+test.before(async () => {
+	if (skip) return;
+	hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: join(dir, "p"), termSocket: join(dir, "t.sock") }); base = `http://127.0.0.1:${hub.port}`;
+	execFileSync("tmux", ensureServerArgs()); // the options the live server has
+	await add("A", "alpha"); await add("B", "beta");
+	outside = spawn("sleep", ["900"], { stdio: "ignore" });
+	await put("O", "loose", outside.pid);
+	beat = setInterval(() => { for (const [id, [name, pid]] of live) void send(id, name, pid).catch(() => {}); }, 3000);
+});
+test.after(async () => {
+	if (skip) return;
+	clearInterval(beat); outside?.kill();
+	await fetch(`${base}/api/term/quit`, { method: "POST", headers }).catch(() => {});
+	stopTmux();
+	await hub?.close();
+});
+
+const VIEW = { iphone: { width: 402, height: 874 }, ipad: { width: 1180, height: 820 }, mac: { width: 1440, height: 900 } };
+async function open(t, device, mode, session = "A") {
+	// Playwright's WebKit stops answering about a second after today's page loads with its service worker (12-24; the same on
+	// main without the terminal view, cause not known), so the worker is off there. Chromium runs with it.
+	const page = await newPage(t, { viewport: VIEW[device], hasTouch: device !== "mac", ...(process.env.PHI_TEST_BROWSER === "webkit" ? { serviceWorkers: "block" } : {}) }), errors = [];
+	page.setDefaultTimeout(10000);
+	page.on("pageerror", e => errors.push(e.message));
+	await page.addInitScript(([mode, session]) => { if (localStorage.phiRemoteSession) return; localStorage.phiRemoteSession = session; if (mode === "terminal") localStorage.phiMiddle = "terminal"; }, [mode, session]);
+	await page.goto(`${base}/v1/#token=${token}`);
+	await page.locator('#sessions [data-id="B"]').waitFor({ state: "attached" });
+	return { page, errors };
+}
+const middle = (page, mode) => page.evaluate(mode => mode === "terminal" ? window.__termView?.text() ?? "" : document.getElementById("chat").innerText, mode);
+const shows = (page, mode, name) => until(async () => (await middle(page, mode)).includes(`${mode === "terminal" ? "screen" : "chat"} of ${name}`), `${mode} of ${name}`);
+const click = (page, id) => page.locator(`#sessions .row[data-id="${id}"]`).click();
+const rowIds = page => page.$$eval("#sessions .row[data-id]", r => r.map(x => x.dataset.id));
+
+for (const device of ["ipad", "mac"]) for (const mode of ["chat", "terminal"]) {
+	const name = s => `${device}, ${mode}: ${s}`;
+	test(name("click and switch show that session; no duplicate rows"), { skip }, async t => {
+		const { page, errors } = await open(t, device, mode);
+		await shows(page, mode, "alpha");
+		for (const [id, who] of [["B", "beta"], ["A", "alpha"], ["B", "beta"]]) { await click(page, id); await shows(page, mode, who); }
+		assert.equal(await page.locator("#title").innerText(), "beta");
+		assert.equal(await page.locator("#sessions .row.on").getAttribute("data-id"), "B");
+		const ids = await rowIds(page);
+		assert.deepEqual(ids, [...new Set(ids)], "one row per session");
+		assert.equal(await page.locator("#chat").isVisible(), mode === "chat");
+		assert.equal(await page.locator("#form").isVisible(), mode === "chat");
+		assert.deepEqual(errors, []);
+	});
+	test(name("a reload comes back to the last session"), { skip }, async t => {
+		const { page, errors } = await open(t, device, mode);
+		await click(page, "B"); await shows(page, mode, "beta");
+		await page.reload(); await shows(page, mode, "beta");
+		assert.deepEqual(errors, []);
+	});
+	test(name("new session shows the new-chat page, a click leaves it"), { skip }, async t => {
+		const { page, errors } = await open(t, device, mode);
+		await shows(page, mode, "alpha");
+		await page.click("#newSession");
+		await page.waitForFunction(() => document.getElementById("title").textContent === "New chat");
+		assert.ok(await page.locator("#input").isVisible(), "the first message is typed in the input box");
+		await click(page, "A"); await shows(page, mode, "alpha");
+		assert.deepEqual(errors, []);
+	});
+	test(name("the row menu opens; a closed session's row goes and the shown one stays"), { skip }, async t => {
+		const { page, errors } = await open(t, device, mode);
+		await shows(page, mode, "alpha");
+		const id = `C-${device}-${mode}`; await add(id, id);
+		await page.locator(`#sessions [data-id="${id}"]`).waitFor();
+		await page.locator(`#sessions .row-wrap:has([data-id="${id}"])`).hover();
+		await page.locator(`#sessions [data-more="${id}"]`).click({ force: true });
+		await page.locator(`#sheetBody [data-close="${id}"]`).waitFor();
+		await page.evaluate(() => sheet(""));
+		live.delete(id); await fetch(`${base}/agent/${id}`, { method: "DELETE", headers }); tmux("kill-session", "-t", `=${id}`);
+		await page.locator(`#sessions [data-id="${id}"]`).waitFor({ state: "detached" });
+		await shows(page, mode, "alpha");
+		assert.deepEqual(errors, []);
+	});
+}
+
+for (const device of ["ipad", "mac"]) {
+	test(`${device}: typing goes to that session's Pi; one terminal per session across clicks and a reload`, { skip }, async t => {
+		const { page } = await open(t, device, "terminal");
+		await shows(page, "terminal", "alpha");
+		const before = clients("alpha");
+		await page.evaluate(() => window.__termView.focus());
+		await page.keyboard.type(`typed-${device}\n`);
+		await until(() => tmux("capture-pane", "-p", "-t", "=alpha:").includes(`typed-${device}`), "the typed text in alpha");
+		assert.ok(!tmux("capture-pane", "-p", "-t", "=beta:").includes(`typed-${device}`), "only in alpha");
+		for (let i = 0; i < 3; i++) { await click(page, "B"); await shows(page, "terminal", "beta"); await click(page, "A"); await shows(page, "terminal", "alpha"); }
+		await page.reload(); await shows(page, "terminal", "alpha");
+		assert.equal(clients("alpha"), before, "clicks and a reload reuse the terminal");
+	});
+	test(`${device}: a session outside tmux says so and offers chat; no second Pi`, { skip }, async t => {
+		const { page } = await open(t, device, "terminal");
+		await shows(page, "terminal", "alpha");
+		const tabs = async () => (await (await fetch(`${base}/api/term/tabs`, { headers })).json()).length, before = await tabs();
+		await click(page, "O");
+		await page.locator("#termView [data-term-chat]").click();
+		await shows(page, "chat", "loose");
+		assert.equal(await tabs(), before, "no shell with a resume line was opened");
+		await click(page, "B"); await shows(page, "terminal", "beta");
+	});
+}
+for (const device of ["ipad", "mac"]) {
+	test(`${device}: what an action puts in the message box shows under the terminal, sends, and the box goes away`, { skip }, async t => {
+		const { page, errors } = await open(t, device, "terminal");
+		await shows(page, "terminal", "alpha");
+		// As snip, voice, 4u and a restored draft do: set the text, tell the page.
+		await page.evaluate(() => { const i = document.getElementById("input"); i.value = "from an action"; i.dispatchEvent(new Event("input", { bubbles: true })); i.focus(); });
+		assert.ok(await page.locator("#input").isVisible()); assert.ok(await page.locator("#termView").isVisible(), "the terminal stays");
+		assert.equal(await page.evaluate(() => document.activeElement.id), "input");
+		const sent = page.waitForRequest(r => r.method() === "POST" && /\/api\/sessions\/A\/prompt/.test(r.url()));
+		await page.evaluate(() => document.getElementById("form").requestSubmit());
+		assert.match((await sent).postData(), /from an action/);
+		await page.locator("#input").waitFor({ state: "hidden" });
+		assert.deepEqual(errors, []);
+	});
+	test(`${device}: a terminal that opens late does not take the focus from a field`, { skip }, async t => {
+		const { page } = await open(t, device, "terminal");
+		await shows(page, "terminal", "alpha");
+		await page.route("**/api/term/open-session", async r => { await new Promise(ok => setTimeout(ok, 800)); await r.continue(); });
+		await click(page, "B");
+		await page.evaluate(() => { sheet("Rename", '<input id="late">'); document.getElementById("late").focus(); });
+		await shows(page, "terminal", "beta"); await page.waitForTimeout(200);
+		assert.equal(await page.evaluate(() => document.activeElement.id), "late");
+	});
+	test(`${device}: a session opened as chat has a way back to its terminal`, { skip }, async t => {
+		const { page } = await open(t, device, "terminal");
+		await page.route("**/api/term/open-session", r => r.abort());
+		await click(page, "B"); await page.locator("#termView [data-term-chat]").click(); await shows(page, "chat", "beta");
+		await page.unroute("**/api/term/open-session");
+		await page.locator("#termBack").click(); await shows(page, "terminal", "beta");
+		assert.equal(await page.locator("#termBack").isVisible(), false);
+	});
+	test(`${device}: Settings, This device turns it on and off; off loads no terminal at all`, { skip }, async t => {
+		const { page, errors } = await open(t, device, "chat"), asked = [];
+		page.on("request", r => { if (/\/(api\/)?term\//.test(r.url())) asked.push(r.url()); }); page.on("websocket", w => { if (/\/term\//.test(w.url())) asked.push(w.url()); });
+		await page.reload(); await shows(page, "chat", "alpha"); await click(page, "B"); await shows(page, "chat", "beta"); await page.waitForTimeout(500);
+		assert.deepEqual(asked, [], "off: no engine, no terminal call, no socket");
+		const flip = async on => { await page.evaluate(() => { const r = termRow(); r.id = "probeRowBox"; document.body.append(r); }); assert.equal(await page.locator("#probeRowBox [role=switch]").getAttribute("aria-checked"), String(!on)); await page.evaluate(() => { document.querySelector("#probeRowBox [role=switch]").click(); document.getElementById("probeRowBox").remove(); }); };
+		await flip(true); await shows(page, "terminal", "beta");
+		await flip(false); await shows(page, "chat", "beta");
+		assert.equal(await page.locator("#termView").isVisible(), false);
+		assert.deepEqual(errors, []);
+	});
+}
+
+// A stand-in Pi that asks for modified keys as Pi does, prints numbered lines and coloured text, and writes down every byte it gets.
+const keysFile = join(dir, "keys"), keysPi = join(dir, "keys.cjs");
+writeFileSync(keysPi, `const fs = require("node:fs"); process.stdin.setRawMode(true); process.stdout.write("\\x1b[>4;2m\\x1b[?2004h");
+for (let i = 1; i <= 300; i++) console.log("line " + i + "."); process.stdout.write("\\x1b[31mred \\x1b[38;2;10;200;30mgreen\\x1b[0m screen of keys");
+process.stdin.on("data", d => fs.appendFileSync(${JSON.stringify(keysFile)}, d));`);
+const got = () => existsSync(keysFile) ? readFileSync(keysFile, "utf8") : "";
+async function openKeys(t) {
+	if (!live.has("K")) { tmux("new-session", "-d", "-s", "keys", "-x", "100", "-y", "30", `exec '${process.execPath}' '${keysPi}'`); await until(() => tmux("capture-pane", "-p", "-t", "=keys:").includes("screen of keys"), "the stand-in runs"); await put("K", "keys", Number(tmux("list-panes", "-t", "=keys:", "-F", "#{pane_pid}"))); }
+	const { page, errors } = await open(t, "mac", "terminal", "K");
+	await shows(page, "terminal", "keys"); await page.evaluate(() => window.__termView.focus());
+	return { page, errors };
+}
+/** A second client on the same session, as Otty is: raw bytes in, no page. */
+async function otherClient(t) {
+	const { id } = await (await fetch(`${base}/api/term/open-session`, { method: "POST", headers, body: JSON.stringify({ id: "K", device: "otty" }) })).json();
+	const ws = new WebSocket(`ws://127.0.0.1:${hub.port}/api/term/ws/${id}?token=${token}`); let seen = ""; ws.onmessage = e => { seen += e.data; };
+	await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad; }); t.after(() => ws.close());
+	await until(() => seen.includes("screen of keys"), "the second client is attached");
+	return { send: d => ws.send(JSON.stringify({ t: "i", d })), size: (cols, rows) => ws.send(JSON.stringify({ t: "r", cols, rows })), seen: () => seen };
+}
+const typed = async (press, want, what) => { const from = got().length; await press(); await until(() => got().length >= from + want.length, `${what}: got ${JSON.stringify(got().slice(from))}`, 5000); assert.equal(got().slice(from), want, what); };
+test("mac: letters, Enter, Shift+Enter, Esc, Ctrl+C and Chinese reach Pi as they do from Otty", { skip }, async t => {
+	const { page, errors } = await openKeys(t), press = k => () => page.keyboard.press(k);
+	await typed(() => page.keyboard.type("hello"), "hello", "letters");
+	await typed(press("Enter"), "\r", "Enter");
+	await typed(press("Shift+Enter"), "\x1b[13;2u", "Shift+Enter");
+	await typed(press("Escape"), "\x1b", "Esc");
+	// tmux turns a plain client's \x03 into this for a program that asked for modified keys: the same bytes as from Otty.
+	const plain = got().length; const other = await otherClient(t); other.send("\x03"); await until(() => got().length > plain, "Ctrl+C from the other client");
+	assert.equal(got().slice(plain), "\x1b[99;5u");
+	await typed(press("Control+c"), "\x1b[99;5u", "Ctrl+C");
+	await typed(press("ArrowUp"), "\x1b[A", "Up");
+	await typed(async () => {
+		if (process.env.PHI_TEST_BROWSER === "webkit") return page.evaluate(() => {
+			const el = document.activeElement, ev = (n, data) => el.dispatchEvent(new CompositionEvent(n, { data, bubbles: true }));
+			ev("compositionstart", ""); ev("compositionupdate", "ni"); ev("compositionend", "你好");
+		});
+		const cdp = await page.context().newCDPSession(page);
+		await cdp.send("Input.imeSetComposition", { text: "ni", selectionStart: 2, selectionEnd: 2 });
+		await cdp.send("Input.insertText", { text: "你好" });
+	}, "你好", "Chinese, once, without the half-typed letters");
+	assert.deepEqual(errors, []);
+});
+const onScreen = page => page.evaluate(() => window.__termView.screen());
+test("mac: the wheel scrolls back through the session's history and sends Pi nothing; typing returns to the end", { skip }, async t => {
+	const { page } = await openKeys(t), from = got().length;
+	await page.locator(".term-one:not([hidden]) canvas").hover();
+	for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(30); }
+	await until(async () => /line 1\d\d\./.test(await onScreen(page)) && !(await onScreen(page)).includes("screen of keys"), "older lines show", 5000);
+	assert.equal(got().slice(from), "", "no key was sent to Pi");
+	await typed(() => page.keyboard.type("x"), "x", "the first key typed reaches Pi");
+	await until(async () => (await onScreen(page)).includes("screen of keys"), "back at the end", 5000);
+});
+test("mac: selected text is copied", { skip }, async t => {
+	const { page } = await openKeys(t);
+	await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async s => { window.__copied.push(s); }, write: async () => {} } }); });
+	const box = await page.locator(".term-one:not([hidden]) canvas").boundingBox();
+	await page.mouse.move(box.x + 3, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + 200, box.y + 40, { steps: 8 }); await page.mouse.up();
+	await until(() => page.evaluate(() => /line 2\d\d/.test(window.__copied.at(-1) || "")), "the line is on the clipboard", 5000);
+});
+test("mac: with a second client attached, the size follows the one used last and its colours stay", { skip }, async t => {
+	const { page } = await openKeys(t), size = () => tmux("display-message", "-p", "-t", "=keys:", "#{window_width}x#{window_height}");
+	const colours = () => tmux("capture-pane", "-e", "-p", "-t", "=keys:").split("\n").find(l => l.includes("screen of keys"));
+	const before = colours(), options = tmux("show-options", "-g");
+	assert.match(before, /\x1b\[31m/); assert.match(before, /38;2;10;200;30/);
+	const other = await otherClient(t); other.size(90, 25); other.send("o");
+	await until(() => /^90x2\d$/.test(size()), `the other client's size: ${size()}`);
+	await until(() => /31m/.test(other.seen()) && /38;2;10;200;30/.test(other.seen()), "the other client gets both colours");
+	await page.keyboard.type("p");
+	await until(() => !size().startsWith("90x"), `back to the page's size: ${size()}`);
+	assert.equal(colours(), before); assert.equal(tmux("show-options", "-g"), options, "the page changes no tmux option");
+});
+test("mac: closing the page leaves the Pi running", { skip }, async t => {
+	const { page } = await openKeys(t), pid = tmux("list-panes", "-t", "=keys:", "-F", "#{pane_pid}");
+	await page.close();
+	await new Promise(r => setTimeout(r, 500));
+	assert.equal(tmux("list-panes", "-t", "=keys:", "-F", "#{pane_pid}"), pid); process.kill(Number(pid), 0);
+});
+test("two windows of one browser each keep their own terminal", { skip }, async t => {
+	const one = (await open(t, "mac", "terminal")).page; await shows(one, "terminal", "alpha");
+	const two = await one.context().newPage(); await two.goto(`${base}/v1/#token=${token}`); await shows(two, "terminal", "alpha");
+	const id = p => p.evaluate(() => sessionStorage.phiTermDevice);
+	assert.notEqual(await id(one), await id(two));
+});
+test("iphone keeps chat even when the switch is on", { skip }, async t => {
+	const { page } = await open(t, "iphone", "terminal");
+	await shows(page, "chat", "alpha");
+	assert.equal(await page.locator("#chat").isVisible(), true);
+});
