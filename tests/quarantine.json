@@ -5,7 +5,7 @@
       "file": "tests/remote/files/flow-file-preview-formats.test.mjs",
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 0
+      "green": 1
     },
     {
       "file": "tests/remote/preview/flow-pdf-pages.test.mjs",
@@ -17,37 +17,63 @@
       "file": "tests/core/flow-reload-resources.test.mjs",
       "at": "2026-12-21",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/hub/flow-new-chat.test.mjs",
       "at": "2026-12-21",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 0
+      "green": 1
     },
     {
       "file": "tests/remote/web/flow-term-reload-scroll.test.mjs",
       "at": "2026-12-23",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/scripts/flow-dev-loop.test.mjs",
       "at": "2026-12-23",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/hub/net-env.test.mjs",
       "at": "2026-12-23",
       "pr": 241,
-      "why": "flaky in the gate: Error: timed out waiting for the session continued by itself"
+      "why": "flaky in the gate: Error: timed out waiting for the session continued by itself",
+      "green": 1
     },
     {
       "file": "tests/remote/hub/flow-term-host-swap.test.mjs",
       "at": "2026-12-24",
       "pr": 250,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: with no tab open, the old host stops so the hub starts the new one"
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: with no tab open, the old host stops so the hub starts the new one",
+      "green": 1
+    },
+    {
+      "file": "tests/remote/hub/flow-cursor.test.mjs",
+      "at": "2026-12-24",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
+    },
+    {
+      "file": "tests/remote/hub/flow-perf.test.mjs",
+      "at": "2026-12-24",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-composer-steady.test.mjs",
+      "at": "2026-12-24",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
+    },
+    {
+      "file": "tests/scripts/flow-test-orphans.test.mjs",
+      "at": "2026-12-24",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 1
     }
   ]
 }
