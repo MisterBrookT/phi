@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- The nightly runs pi-x's own tests every night, also when phi's are red (tools 12-25): they ran on green nights only, so pi-x had no night run from 12-15 on. Its failing files are named in the night's text and kept in kv `nightly` `packages`. Test: `tests/scripts/nightly.test.mjs`.
 - Mutation testing (Stryker) is gone from the nightly, with its config and dependency: it covered two files, scored about 13%, gated nothing, and had not finished on the last nights.
 
 ## 2026-12-24
