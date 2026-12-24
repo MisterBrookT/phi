@@ -33,7 +33,7 @@ test("the temp home the preload made is gone after the process exits", async () 
 		const r = spawnSync(process.execPath, ["--import", helper, "-e", "require('fs').writeFileSync(process.env.HOME + '/x', 'y'); console.log(process.env.HOME)"], { env, encoding: "utf8" });
 		const home = r.stdout.trim();
 		assert.equal(r.status, 0, r.stderr);
-		assert.ok(home.includes("phi-test-home-"), home);
+		assert.match(home, /\/t-\w{6}\/h$/);
 		assert.equal(existsSync(home), false, `${home} left behind`);
 	} finally { rmSync(tmp, { recursive: true, force: true }); }
 });

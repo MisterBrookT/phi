@@ -21,6 +21,7 @@ import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, mkdte
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BUDGET, FULL_RUN_REFUSED, TEST_FLAGS, fullRunAllowed, hermeticArgs, yieldToHub } from "./test-run.mjs";
+import { runTemp } from "./test-temp.mjs";
 
 const root = join(import.meta.dirname, "..");
 const RATCHET_FILE = join(root, "tests/ratchet.json");
@@ -265,7 +266,7 @@ function suiteHome() {
 export function suiteEnv(base, v8) {
 	const env = { ...base }; delete env.NODE_TEST_CONTEXT;
 	for (const k of Object.keys(env)) if (k.startsWith("PI_SUBAGENT") || k.startsWith("GIT_")) delete env[k]; // GIT_*: see childEnv in test-run.mjs
-	return { ...env, PHI_PACKAGES: "", PHI_HOME: suiteHome(), NODE_V8_COVERAGE: v8 };
+	return { ...env, PHI_PACKAGES: "", PHI_HOME: suiteHome(), TMPDIR: runTemp(), NODE_V8_COVERAGE: v8 };
 }
 
 /** brook 12-08: the 12-07 night never ended (launchd kept the job "running", so 12-08's did not start either, until a

@@ -21,14 +21,16 @@ if (!realFile) {
     // tools 2026-12-24: the temp folder is this process's own too (children inherit it), so what a test leaves there goes with
     // it. Short name: a unix socket path on macOS has at most 103 characters. jiti's compile cache stays the shared one: a
     // link, which the removal below does not follow.
-    const shared = tmpdir(), own = mkdtempSync(`${shared}/t-`);
-    mkdirSync(`${shared}/jiti`, { recursive: true }); symlinkSync(`${shared}/jiti`, `${own}/jiti`);
+    // Under a runner it sits in the run's root; a file run by hand makes a root of its own (scripts/test-temp.mjs).
+    const { inTestRoot, makeTestRoot } = await import("../../scripts/test-temp.mjs"), shared = tmpdir(), inside = inTestRoot(shared);
+    const own = inside ? mkdtempSync(`${shared}/t-`) : makeTestRoot(shared);
+    if (inside) { mkdirSync(`${shared}/jiti`, { recursive: true }); symlinkSync(`${shared}/jiti`, `${own}/jiti`); }
     process.env.TMPDIR = own;
-    const home = mkdtempSync(`${own}/phi-test-home-`);
+    const home = `${own}/h`; mkdirSync(home, { mode: 0o700 });
     writeFileSync(`${home}/.gitconfig`, "[user]\n\tname = phi test\n\temail = test@phi.invalid\n[init]\n\tdefaultBranch = main\n");
     Object.assign(process.env, { HOME: home, PI_CODING_AGENT_DIR: `${home}/.pi/agent`, PHI_HOME: `${home}/.phi` });
     // brook 2026-12-18: the process that made them removes them on exit (47.5k leaked homes had piled up in TMPDIR).
-    process.on("exit", () => { try { rmSync(own, { recursive: true, force: true, maxRetries: 2 }); } catch {} });
+    if (inside) process.on("exit", () => { try { rmSync(own, { recursive: true, force: true, maxRetries: 2 }); } catch {} });
   }
   const home = process.env.HOME;
   process.env.PI_CODING_AGENT_DIR ??= `${home}/.pi/agent`; process.env.PHI_HOME ??= `${home}/.phi`;
@@ -36,6 +38,8 @@ if (!realFile) {
   // brook 2026-12-19: a terminal host waits 2 min for a crashed hub to come back; a test's host left by a hub that never
   // quit goes within 3 s instead (lead 12-11: no term-host left behind).
   process.env.PHI_TERM_ORPHAN_GRACE_MS ??= "3000";
+  // phi-personal 2026-12-25: a usage test ran brook's real `agy` 3 times (found in /opt/homebrew/bin). Empty = not installed.
+  process.env.PHI_AGY ??= "";
   // brook 2026-12-24 (a test's cleanup stopped the live tmux server, 14 sessions): see tmux-guard.mjs.
   (await import("./tmux-guard.mjs")).guardTmux();
 }

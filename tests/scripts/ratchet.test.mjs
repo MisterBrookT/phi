@@ -213,7 +213,8 @@ test("wiring: npm run ratchet exists, is not in a git hook, writes to a git-igno
 test("the suite env drops every PI_SUBAGENT* variable", async () => {
 	const { suiteEnv } = await import("../../scripts/ratchet.mjs");
 	const e = suiteEnv({ PI_SUBAGENT_CHILD: "1", PI_SUBAGENT_PARENT_SESSION: "p", PI_SUBAGENTS_X: "y", NODE_TEST_CONTEXT: "c", HOME: "/h" }, "/v8");
-	assert.deepEqual({ ...e, PHI_HOME: undefined }, { HOME: "/h", NODE_V8_COVERAGE: "/v8", PHI_PACKAGES: "", PHI_HOME: undefined });
+	assert.deepEqual({ ...e, PHI_HOME: undefined }, { HOME: "/h", TMPDIR: e.TMPDIR, NODE_V8_COVERAGE: "/v8", PHI_PACKAGES: "", PHI_HOME: undefined });
+	assert.match(e.TMPDIR, /\/pt\/\d+-\w{6}(\/|$)/, "the run's own temp root");
 });
 
 // brook 2026-12-11: "the base suite must run hermetic, with no personal package and no live config, and phi-personal's
@@ -292,7 +293,7 @@ test("the suite gives every test file its own temp HOME; a @real file keeps the 
 	const [a, b] = ["a", "b"].map(f => /HOME=(\S+) PHI=(\S+) PI=(\S+)/.exec(run(`${f}.test.mjs`)).slice(1));
 	assert.notEqual(a[0], b[0], "each file its own home");
 	for (const [home, phi, pi] of [a, b]) {
-		assert.ok(home.includes("phi-test-home-"), home);
+		assert.match(home, /\/h$/);
 		assert.equal(phi, join(home, ".phi")); assert.equal(pi, join(home, ".pi/agent"));
 	}
 	assert.match(run("r.test.mjs"), new RegExp(`HOME=${userInfo().homedir} `), "@real keeps the real HOME");
