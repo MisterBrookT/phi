@@ -10,7 +10,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { newPage, step, useBrowser } from "../../helpers/browser.mjs";
 import { ensureServerArgs } from "../../../plugins/core/launch.ts";
 import { testTmux } from "../../helpers/tmux-socket.mjs";
 
@@ -39,9 +39,9 @@ const until = async (f, what, ms = 15000) => { for (const end = Date.now() + ms;
 
 test.before(async () => {
 	if (skip) return;
-	hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: join(dir, "p"), termSocket: join(dir, "t.sock") }); base = `http://127.0.0.1:${hub.port}`;
+	hub = await step("the hub starts", startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: join(dir, "p"), termSocket: join(dir, "t.sock") })); base = `http://127.0.0.1:${hub.port}`;
 	execFileSync("tmux", ensureServerArgs()); // the options the live server has
-	await add("A", "alpha"); await add("B", "beta");
+	await step("two sessions start", (async () => { await add("A", "alpha"); await add("B", "beta"); })());
 	outside = spawn("sleep", ["900"], { stdio: "ignore" });
 	await put("O", "loose", outside.pid);
 	beat = setInterval(() => { for (const [id, [name, pid]] of live) void send(id, name, pid).catch(() => {}); }, 3000);
@@ -291,6 +291,15 @@ test("mac: a paste and an arrow key in the history reach Pi as from the live ter
 	const before = got().length;
 	assert.equal(await page.evaluate(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "v", code: "KeyV", ctrlKey: true, bubbles: true, cancelable: true }))), true, "Ctrl+V stays the browser's");
 	await live("Ctrl+V"); assert.equal(got().length, before, "and sends no key");
+});
+// tools 12-25, seen with a real Pi: tmux asks each terminal what it is; a terminal opened again replayed the old questions, and the
+// page's new answers were typed into Pi (">1;0;0c>|libghostty8;31;73t").
+test("mac: a terminal opened again answers no old question: a reload and a dropped stream type nothing into Pi", { skip }, async t => {
+	const { page } = await openKeys(t); await page.waitForTimeout(1000);
+	const before = got();
+	for (let i = 0; i < 2; i++) { await page.reload(); await shows(page, "terminal", "keys"); await page.waitForTimeout(1000); }
+	assert.equal(got().slice(before.length), "", "a reload types nothing");
+	await page.evaluate(() => window.__termView.focus()); await typed(() => page.keyboard.type("ok"), "ok", "keys still reach Pi");
 });
 test("mac: two windows on one session scroll apart; typing in one leaves the other where it is", { skip }, async t => {
 	const one = (await openKeys(t)).page, two = (await openKeys(t)).page;
