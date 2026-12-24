@@ -36,8 +36,6 @@ if (!realFile) {
   // brook 2026-12-19: a terminal host waits 2 min for a crashed hub to come back; a test's host left by a hub that never
   // quit goes within 3 s instead (lead 12-11: no term-host left behind).
   process.env.PHI_TERM_ORPHAN_GRACE_MS ??= "3000";
-  // brook 2026-12-24 (a test's cleanup stopped the live tmux server, 14 sessions): see tmux-guard.mjs.
-  (await import("./tmux-guard.mjs")).guardTmux();
 }
 
 const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+|0\.0\.0\.0)$/i;
