@@ -65,6 +65,9 @@ function termSocket(id,from,h){
 window.relayTermFrame=msg=>{const h=relayTerms.get(msg.sid);if(!h)return;if(msg.kind==='term')h.msg(msg.data);else{relayTerms.delete(msg.sid);h.close(msg.code)}};
 window.relayTermsDrop=()=>{const all=[...relayTerms.values()];relayTerms.clear();for(const h of all)h.close(1006)};
 
+/* Close a terminal. ghostty-web leaves a document listener behind that keeps the closed one in memory: empty its canvas (up to
+   20 MB each), the large part. */
+function termEnd(t){const c=t?.renderer?.getCanvas?.();try{t?.dispose()}catch{}if(c)c.width=c.height=0}
 /* Empty the terminal with the reset sequence (screen and scrollback). ghostty-web's own reset() frees the terminal its
    selection and keys still point at: the next copy or key then crashed it. */
 const termReset=t=>t.write('\x1bc\x1b[3J');

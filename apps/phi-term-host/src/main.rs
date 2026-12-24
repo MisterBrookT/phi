@@ -2,10 +2,10 @@
 //! One pty shell per tab, one WebSocket per attached page, a 4 MB ring per tab so a reloaded page gets what it missed.
 //! Its own process (like a tmux server), so tabs outlive hub handoffs. It listens only on a unix socket (mode 0600); the
 //! hub (plugins/remote/hub/term-proxy.ts) is the one door. Same protocol as the Node host it replaced:
-//! HTTP `/tabs`, `/open-session`, `/meta`, `/home`, `/ui`, `/open`, `/quit`, `/tabs/<id>[/info|git|files|close]`, `/hello`
+//! HTTP `/tabs`, `/open-session`, `/history`, `/meta`, `/home`, `/ui`, `/open`, `/quit`, `/tabs/<id>[/info|git|files|close]`, `/hello`
 //! (optionally under `/api/term`), headers `x-phi-hub` and `x-phi-host-code`; WebSocket `/ws/<tab>?from=n` whose first
-//! text frame is `{"start","reset"}`, then output; page frames `{"t":"i","d"}` input,
-//! `{"t":"r",cols,rows}` resize and `{"t":"s",n}` scroll a tmux session's history (up when negative).
+//! text frame is `{"start","reset"}`, then output; page frames `{"t":"i","d"}` input and
+//! `{"t":"r",cols,rows}` resize.
 //! Exits: no hub alive for PHI_TERM_ORPHAN_GRACE_MS; no tab and idle PHI_TERM_IDLE_MS; no tab and a hub from another
 //! release (its x-phi-host-code differs from this host's --code), checked every PHI_TERM_WATCH_MS. A tab opened by the
 //! terminal view (`/open-session` with `device`) closes after PHI_TERM_VIEW_MS with no page connected; the Pi lives on.
@@ -384,27 +384,13 @@ fn attach_target(cmd: &str) -> Option<(Vec<String>, String)> {
     Some((server.iter().map(|s| s.to_string()).collect(), name))
 }
 
-/// Scroll a session's history by `n` lines (up when negative), or with 0 go back to its end. The history is tmux's own
-/// (copy mode; -e leaves it at the end), so nothing is sent to the program in the pane.
-async fn scroll_history(cmd: &str, n: i64) {
-    let Some((server, name)) = attach_target(cmd) else {
-        return;
-    };
-    let (at, count) = (format!("={name}:"), n.unsigned_abs().min(500).to_string());
+/// What a session's pane shows and its history, with colours: read only, the session and its other clients do not notice.
+async fn history(cmd: &str) -> Option<String> {
+    let (server, name) = attach_target(cmd)?;
+    let at = format!("={name}:");
     let mut args: Vec<&str> = server.iter().map(String::as_str).collect();
-    if n < 0 {
-        args.extend(["copy-mode", "-e", "-t", &at, ";"]);
-    }
-    args.extend(["send-keys", "-t", &at, "-X"]);
-    match n {
-        0 => args.push("cancel"),
-        _ => args.extend([
-            "-N",
-            &count,
-            if n < 0 { "scroll-up" } else { "scroll-down" },
-        ]),
-    }
-    procs::run("tmux", &args, None).await;
+    args.extend(["capture-pane", "-e", "-N", "-p", "-S", "-5000", "-t", &at]);
+    Some(procs::run("tmux", &args, None).await).filter(|s| !s.is_empty())
 }
 
 /// A tab attached to a tmux session shows processes of tmux's server: those of the session's panes.
@@ -833,6 +819,19 @@ async fn handle(
                     Err((code, e)) => (code, json!({ "error": e })),
                 }
             }
+            ("POST", "/history") => {
+                let id = parse()?["id"].as_str().unwrap_or("").to_string();
+                let cmd = host
+                    .lock()
+                    .unwrap()
+                    .tabs
+                    .get(&id)
+                    .and_then(|t| t.cmd.clone());
+                match history(cmd.as_deref().unwrap_or("")).await {
+                    Some(text) => (200, json!({ "text": text })),
+                    None => (404, json!({ "error": "no history" })),
+                }
+            }
             ("GET", "/meta") => (200, meta(&host).await),
             ("GET", "/home") => (
                 200,
@@ -980,7 +979,6 @@ async fn serve_ws<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send
             }
         }
     });
-    let mut scrolled = false;
     while let Some(Ok(m)) = stream.next().await {
         let Message::Text(t) = m else {
             if matches!(m, Message::Close(_)) {
@@ -991,22 +989,6 @@ async fn serve_ws<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send
         let Ok(v) = serde_json::from_str::<Value>(t.as_str()) else {
             continue;
         };
-        // The wheel scrolls tmux's history; the next key goes back to the end first, so it reaches the program.
-        let lines = match v["t"].as_str() {
-            Some("s") => v["n"].as_i64().filter(|n| *n < 0 || (*n > 0 && scrolled)),
-            Some("i") if scrolled => Some(0),
-            _ => None,
-        };
-        if let Some(n) = lines {
-            scrolled = n != 0;
-            let cmd = host
-                .lock()
-                .unwrap()
-                .tabs
-                .get(&tab)
-                .and_then(|t| t.cmd.clone());
-            scroll_history(cmd.as_deref().unwrap_or(""), n).await;
-        }
         let mut h = host.lock().unwrap();
         h.last_use = Instant::now();
         let Some(tb) = h.tabs.get_mut(&tab) else {
@@ -1034,16 +1016,6 @@ async fn serve_ws<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send
             }
             _ => {}
         }
-    }
-    if scrolled {
-        // The page left while scrolled back: the session's other screens (Otty) go back to the end.
-        let cmd = host
-            .lock()
-            .unwrap()
-            .tabs
-            .get(&tab)
-            .and_then(|t| t.cmd.clone());
-        scroll_history(cmd.as_deref().unwrap_or(""), 0).await;
     }
     if let Some(t) = host.lock().unwrap().tabs.get_mut(&tab) {
         t.clients.remove(&cid);

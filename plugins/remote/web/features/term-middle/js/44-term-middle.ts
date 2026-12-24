@@ -29,7 +29,7 @@ const termBack=document.createElement('button');termBack.type='button';termBack.
 termBack.onclick=()=>{termChat.delete(active);termFollow()};
 function termFollow(){termBack.hidden=!(termOn()&&!newChat&&termChat.has(active));const id=active&&!newChat&&termOn()&&!termChat.has(active)?active:'';
   document.body.classList.toggle('term-middle',!!id);termBox.hidden=!id;if(id===termShown)return;termShown=id;
-  for(const [k,v] of termViews)v.el.hidden=k!==id;if(id)void termOpen(id)}
+  for(const [k,v] of termViews){v.el.hidden=k!==id;histClose(v)}if(id)void termOpen(id)}
 async function termOpen(id){let v=termViews.get(id);
   if(v){termViews.delete(id);termViews.set(id,v);termNote(v.t?'':'Opening the terminal…');if(v.t){sendSize(v);termFocus(v)}return}
   v={el:document.createElement('div')};v.el.className='term-one';termStage.append(v.el);termViews.set(id,v);termNote('Opening the terminal…');
@@ -37,37 +37,47 @@ async function termOpen(id){let v=termViews.get(id);
   const ask=()=>api('/api/term/open-session',{method:'POST',body:JSON.stringify({id,device:termDevice()})});
   /* The host may have restarted: ask again, which gives the same tab or a new one. */
   v.again=async()=>{const r=await ask();if(r.id!==v.id){v.id=r.id;v.pos=-1}};
-  try{const r=await ask(),m=await makeTerm();if(!v.live())return;Object.assign(v,{id:r.id},m);termOpenIn(v);if(ENGINE==='ghostty')ottyCells(v.t);termLinks(v.t);termKeysAndWheel(v);
-    v.t.onData(d=>{v.stopScroll?.();sendInput(v,d)});v.el.addEventListener('paste',e=>termPasteImage(e,v),true);
+  try{const r=await ask(),m=await makeTerm();if(!v.live())return;Object.assign(v,{id:r.id},m);termOpenIn(v);if(ENGINE==='ghostty')ottyCells(v.t);termLinks(v.t);termKeys(v,v.t);termWheel(v);
+    v.t.onData(d=>termSend(v,d));v.el.addEventListener('paste',e=>termPasteImage(e,v),true);
     if(ENGINE==='ghostty')v.t.onSelectionChange?.(()=>{const s=v.t.getSelection();if(s)navigator.clipboard?.writeText(s).catch(()=>{})});
     connectTab(v);if(termShown===id&&v.t){termNote('');termFocus(v)}
     for(const k of [...termViews.keys()].slice(0,-TERM_KEEP))termDrop(k);/* the host closes a terminal no page watches */
   }catch(e){if(!v.live())return;termDrop(id);if(termShown===id)termNote(e?.status===409?'This session runs outside tmux, so its screen cannot be shown here.':'Could not open the terminal: '+(e?.message||e),(e?.status===409?'':termAgainButton)+termChatButton)}}
-function termDrop(id){const v=termViews.get(id);if(!v)return;termViews.delete(id);clearTimeout(v.retry);v.sock?.close();try{v.t?.dispose()}catch{}v.el.remove()}
+function termDrop(id){const v=termViews.get(id);if(!v)return;termViews.delete(id);clearTimeout(v.retry);v.sock?.close();histClose(v);termEnd(v.t);v.el.remove()}
 /* A touch screen keeps its keyboard down until the terminal itself is tapped; a field being typed in keeps the focus. */
 const termTyping=()=>{const a=document.activeElement;return !!a?.closest?.('input,textarea,select,[contenteditable],ninja-keys')&&!termBox.contains(a)};
 const termFocus=v=>{if(matchMedia('(pointer:fine)').matches&&!termTyping())v.t.focus()};
 /* The engine's open() focuses itself, now and again a moment later: it opens without its focus(), termFocus decides. */
 function termOpenIn(v){v.t.focus=()=>{};try{v.t.open(v.el)}finally{delete v.t.focus}}
-/* The engine sends Shift+Enter as Enter, and the wheel as arrow keys (tmux's screen has no scrollback of its own). Pi needs the
-   first as itself (a new line); the wheel asks the host to scroll the session's history in tmux ('s' in main.rs). */
-function termKeysAndWheel(v){const taken=ENGINE==='ghostty';
-  v.t.attachCustomKeyEventHandler(e=>{if(e.type!=='keydown'||e.key!=='Enter'||!e.shiftKey||e.ctrlKey||e.altKey||e.metaKey)return !taken;e.preventDefault();v.stopScroll();sendInput(v,'\x1b[13;2u');return taken});
-  let left=0,timer;v.t.attachCustomWheelEventHandler(e=>{const row=termFontSize()*TERM_LINE;left+=e.deltaMode===1?e.deltaY:e.deltaMode===2?e.deltaY*v.t.rows:e.deltaY/row;
-    timer||=setTimeout(()=>{timer=0;const n=Math.trunc(left);left-=n;if(n&&v.up)v.sock?.send(JSON.stringify({t:'s',n}))},40);return taken});
-  /* A key goes back to the end: a wheel step still waiting must not scroll away again after it. */v.stopScroll=()=>{clearTimeout(timer);timer=0;left=0}}
+/* What is typed goes to Pi, and the view back to the live screen. */
+const termSend=(v,d)=>{histClose(v);sendInput(v,d)};
+/* The engine sends Shift+Enter as Enter; Pi needs it as itself (a new line). */
+function termKeys(v,t){const taken=ENGINE==='ghostty';
+  t.attachCustomKeyEventHandler(e=>{if(e.type!=='keydown'||e.key!=='Enter'||!e.shiftKey||e.ctrlKey||e.altKey||e.metaKey)return !taken;e.preventDefault();termSend(v,'\x1b[13;2u');return taken})}
+/* Scrolling back happens in the page only (tools 12-24): tmux's own scrolling is shared by every client of the session, so keys
+   typed in Otty would be lost. The first wheel up reads the pane's history once and shows it in a second terminal over the live
+   one, which goes on underneath. A key, or the end of the history, goes back to it. */
+function termWheel(v){let left=0;v.t.attachCustomWheelEventHandler(e=>{left=Math.min(0,left+(e.deltaMode===1?e.deltaY:e.deltaMode===2?e.deltaY*v.t.rows:e.deltaY/(termFontSize()*TERM_LINE)));
+  const n=Math.trunc(left);if(n){left-=n;if(v.hist)v.hist.n+=n;else void histOpen(v,n)}return ENGINE==='ghostty'})}
+async function histOpen(v,n){const h=v.hist={n};try{const r=await api('/api/term/history',{method:'POST',body:JSON.stringify({id:v.id})}),m=await makeTerm();if(v.hist!==h)return;
+    Object.assign(h,m,{el:document.createElement('div')});h.el.className='term-one term-hist';termStage.append(h.el);termOpenIn(h);if(ENGINE==='ghostty')ottyCells(h.t);h.t.resize(v.t.cols,v.t.rows);
+    /* One more row than the pane, for tmux's bar: the end of the history lies exactly over the live screen. */
+    h.t.write('\x1b[?25l'+r.text.replace(/\n$/,'').replace(/\n/g,'\r\n')+'\r\n');h.t.scrollLines(h.n);if(ENGINE==='ghostty'&&!h.t.getViewportY())return histClose(v);
+    termLinks(h.t);termKeys(v,h.t);h.t.onData(d=>termSend(v,d));h.el.addEventListener('paste',e=>termPasteImage(e,v),true);h.t.onScroll(y=>{if(ENGINE==='ghostty'&&y<=0)histClose(v)});v.el.style.opacity=0;
+  }catch{if(v.hist===h)histClose(v)}}
+function histClose(v){const h=v.hist;if(!h)return;v.hist=null;v.el.style.opacity='';if(!h.el)return;const had=h.el.contains(document.activeElement);h.el.remove();if(had)v.t?.focus();setTimeout(()=>termEnd(h.t))}
 hooks.on('list',termFollow);addEventListener('resize',termFollow);
-new ResizeObserver(()=>{const v=termNow();if(v?.t&&!termBox.hidden&&termStage.clientHeight)sendSize(v)}).observe(termStage);
+new ResizeObserver(()=>{const v=termNow();if(v?.t&&!termBox.hidden&&termStage.clientHeight){sendSize(v);v.hist?.t?.resize(v.t.cols,v.t.rows)}}).observe(termStage);
 new MutationObserver(()=>{for(const v of termViews.values())if(v.t)v.t.options.theme=termTheme()}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 /* Keys typed in the terminal are the terminal's; only ⌘ shortcuts reach the page. */
 for(const n of ['keydown','keyup','keypress'])termStage.addEventListener(n,e=>{if(!e.metaKey)e.stopPropagation()});
 const termKeySeq={esc:'\x1b',tab:'\t',left:'\x1b[D',down:'\x1b[B',up:'\x1b[A',right:'\x1b[C'};
 termBox.addEventListener('pointerdown',e=>{if(e.target.closest('[data-term-key]'))e.preventDefault()});
 termBox.addEventListener('click',e=>{const k=e.target.closest('[data-term-key]')?.dataset.termKey;
-  if(k==='photo')termFile.click();else if(k)sendInput(termNow(),termKeySeq[k]);
+  if(k==='photo')termFile.click();else if(k&&termNow())termSend(termNow(),termKeySeq[k]);
   else if(e.target.closest('[data-term-chat]')){termChat.add(termShown);termFollow()}
   else if(e.target.closest('[data-term-again]'))void termOpen(termShown)});
 termFile.onchange=()=>{const files=[...termFile.files],v=termNow();termFile.value='';if(v?.t&&files.length)termPasteImage({clipboardData:{files},preventDefault(){},stopImmediatePropagation(){}},v)};
 window.__termView={focus:()=>termNow()?.t?.focus(),text:()=>{const b=termNow()?.t?.buffer.active,out=[];if(b)for(let y=0;y<b.length;y++)out.push(b.getLine(y)?.translateToString(true)??'');return out.join('\n')},
-  screen:()=>{const t=termNow()?.t,b=t?.buffer.active,out=[];if(b){const top=b.length-t.rows-Math.round(t.getViewportY?.()??(b.baseY-b.viewportY));for(let y=0;y<t.rows;y++)out.push(b.getLine(top+y)?.translateToString(true)??'')}return out.join('\n')}};
+  screen:()=>{const t=(termNow()?.hist||termNow())?.t,b=t?.buffer.active,out=[];if(b){const top=b.length-t.rows-Math.round(t.getViewportY?.()??(b.baseY-b.viewportY));for(let y=0;y<t.rows;y++)out.push(b.getLine(top+y)?.translateToString(true)??'')}return out.join('\n')}};
 `;
