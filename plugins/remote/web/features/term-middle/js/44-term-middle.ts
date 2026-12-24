@@ -63,8 +63,14 @@ async function histOpen(v,n){const h=v.hist={n};try{const r=await api('/api/term
     Object.assign(h,m,{el:document.createElement('div')});h.el.className='term-one term-hist';termStage.append(h.el);termOpenIn(h);if(ENGINE==='ghostty')ottyCells(h.t);h.t.resize(v.t.cols,v.t.rows);
     /* One more row than the pane, for tmux's bar: the end of the history lies exactly over the live screen. */
     h.t.write('\x1b[?25l'+r.text.replace(/\n$/,'').replace(/\n/g,'\r\n')+'\r\n');h.t.scrollLines(h.n);if(ENGINE==='ghostty'&&!h.t.getViewportY())return histClose(v);
-    termLinks(h.t);termKeys(v,h.t);h.t.onData(d=>termSend(v,d));h.el.addEventListener('paste',e=>termPasteImage(e,v),true);h.t.onScroll(y=>{if(ENGINE==='ghostty'&&y<=0)histClose(v)});v.el.style.opacity=0;
+    termLinks(h.t);termKeys(v,h.t);h.t.onData(d=>termSend(v,d));histInput(v,h.el);h.t.onScroll(y=>{if(ENGINE==='ghostty'&&y<=0)histClose(v)});v.el.style.opacity=0;
   }catch{if(v.hist===h)histClose(v)}}
+/* Only the live terminal knows the modes Pi asked for (bracketed paste, cursor keys): a paste or a key here closes the history and
+   goes through it. Text from an input method has no modes and comes through onData. */
+function histInput(v,el){el.addEventListener('paste',e=>{termPasteImage(e,v);const text=e.defaultPrevented?'':e.clipboardData?.getData('text/plain');if(!text)return;
+    e.preventDefault();e.stopImmediatePropagation();histClose(v);v.t.paste(text)},true);
+  if(ENGINE==='ghostty')el.addEventListener('keydown',e=>{if(e.metaKey||e.isComposing||e.keyCode===229||/^(Shift|Control|Alt|CapsLock|Fn|Dead|Process)$/.test(e.key)||e.ctrlKey&&e.code==='KeyV')return;
+    e.preventDefault();e.stopImmediatePropagation();histClose(v);v.el.dispatchEvent(new KeyboardEvent('keydown',e))},true)}
 function histClose(v){const h=v.hist;if(!h)return;v.hist=null;v.el.style.opacity='';if(!h.el)return;const had=h.el.contains(document.activeElement);h.el.remove();if(had)v.t?.focus();setTimeout(()=>termEnd(h.t))}
 hooks.on('list',termFollow);addEventListener('resize',termFollow);
 new ResizeObserver(()=>{const v=termNow();if(v?.t&&!termBox.hidden&&termStage.clientHeight){sendSize(v);v.hist?.t?.resize(v.t.cols,v.t.rows)}}).observe(termStage);

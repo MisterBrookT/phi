@@ -262,6 +262,31 @@ for (const focused of [true, false]) test(`mac: after a wheel scroll in the page
 	assert.equal(await page.locator(".term-hist").count(), 0);
 	await typed(() => page.keyboard.type("z"), "z", "typing in the page goes to Pi again");
 });
+// tools 12-24: the history is a second terminal that never got Pi's modes, so a paste of two lines there could submit the first.
+test("mac: a paste and an arrow key in the history reach Pi as from the live terminal", { skip }, async t => {
+	const { page } = await openKeys(t), tty = tmux("display-message", "-p", "-t", "=keys:", "#{pane_tty}");
+	const inHistory = async () => {
+		await page.locator(".term-one:not([hidden]) canvas").last().hover();
+		for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(30); }
+		await page.locator(".term-hist canvas").waitFor();
+		const box = await page.locator(".term-hist canvas").boundingBox();
+		await page.mouse.move(box.x + 3, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + 200, box.y + 40, { steps: 8 }); await page.mouse.up();
+		assert.ok(await page.evaluate(() => !!document.activeElement.closest(".term-hist")), "the history has the focus");
+	};
+	const live = async what => { await until(async () => await page.locator(".term-hist").count() === 0, `${what} goes back to the live screen`); assert.ok(await page.evaluate(() => !!document.activeElement.closest("#termView")), "and the terminal keeps the focus"); };
+	await inHistory();
+	await typed(() => page.evaluate(() => { const d = new DataTransfer(); d.setData("text/plain", "one\ntwo"); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }), "\x1b[200~one\ntwo\x1b[201~", "one bracketed paste");
+	await live("a paste");
+	writeFileSync(tty, "\x1b[?1h"); t.after(() => writeFileSync(tty, "\x1b[?1l")); // application cursor keys on
+	await page.waitForTimeout(300);
+	const from = got().length; await page.keyboard.press("ArrowUp"); await until(() => got().length >= from + 3, "an arrow key in the live terminal"); const want = got().slice(from);
+	assert.equal(want, "\x1bOA");
+	await inHistory();
+	await typed(() => page.keyboard.press("Shift+Enter"), "\x1b[13;2u", "Shift+Enter from the history");
+	await live("Shift+Enter"); await inHistory();
+	await typed(() => page.keyboard.press("ArrowUp"), want, "the same arrow key from the history");
+	await live("a key");
+});
 test("mac: two windows on one session scroll apart; typing in one leaves the other where it is", { skip }, async t => {
 	const one = (await openKeys(t)).page, two = (await openKeys(t)).page;
 	await one.locator(".term-one:not([hidden]) canvas").hover();
