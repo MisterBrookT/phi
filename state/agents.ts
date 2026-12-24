@@ -112,7 +112,10 @@ export function report(id: string, rows: Event[], from: number, to: number): Rep
 		} else if (e.event === "ended") { ended = true; go("off", e.ts); }
 		else if (e.event === "busy") go("busy", e.ts);
 		else if (e.event === "idle") { go("idle", e.ts); open = Array.isArray(e.open) ? e.open.map(String) : []; }
-		else if (e.event === "reload" && inside) { r.interruptions.reloads++; if (e.midTurn) r.interruptions.midTurn++; }
+		else if (e.event === "reload") { // a clean stop: the same process comes back with its own `started`
+			ended = true; go("off", e.ts);
+			if (inside) { r.interruptions.reloads++; if (e.midTurn) r.interruptions.midTurn++; }
+		}
 		else if (e.event === "tool" && inside) {
 			const ms = Number(e.ms) || 0, label = typeof e.label === "string" ? e.label : "";
 			r.calls++; if (isTest(label)) r.tests += ms / 1000; else r.tools += ms / 1000;
