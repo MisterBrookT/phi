@@ -17,7 +17,7 @@ tabKind({id:'terminal',label:'Terminal',list:()=>api('/api/term/tabs'),open:body
     if(ENGINE==='ghostty')t.onSelectionChange?.(()=>{const s=t.getSelection();if(s)navigator.clipboard?.writeText(s).catch(()=>{})});
     t.onTitleChange?.(()=>poll());
     el.addEventListener('paste',e=>termPasteImage(e,tab),true);
-    Object.assign(tab,{focus:()=>t.focus(),resize:()=>sendSize(tab),dispose:()=>{clearTimeout(tab.retry);tab.sock?.close();t.dispose()},
+    Object.assign(tab,{focus:()=>t.focus(),resize:()=>sendSize(tab),dispose:()=>{clearTimeout(tab.retry);tab.sock?.close();termEnd(t)},
       close:()=>api('/api/term/tabs/'+tab.id+'/close',{method:'POST'}).catch(()=>{})});
     connectTab(tab);return tab}});
 `;

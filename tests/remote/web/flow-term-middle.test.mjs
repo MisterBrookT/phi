@@ -237,6 +237,67 @@ test("mac: the wheel scrolls back through the session's history and sends Pi not
 	await typed(() => page.keyboard.type("x"), "x", "the first key typed reaches Pi");
 	await until(async () => (await onScreen(page)).includes("screen of keys"), "back at the end", 5000);
 });
+// tools 12-24: the wheel put tmux in copy mode, which every client of the session shares, so keys typed in Otty were lost.
+// The page may keep the focus (another device types) or never have it (macOS scrolls a window under the pointer).
+for (const focused of [true, false]) test(`mac: after a wheel scroll in the page (${focused ? "focused" : "not focused"}), every key typed in another client reaches Pi`, { skip }, async t => {
+	const { page } = await openKeys(t), other = await otherClient(t);
+	if (!focused) await page.evaluate(() => document.activeElement.blur());
+	const drawn = other.seen().length;
+	await page.locator(".term-one:not([hidden]) canvas").hover();
+	for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(30); }
+	await until(async () => /line 1\d\d\./.test(await onScreen(page)), "older lines show", 5000);
+	assert.equal(tmux("display-message", "-p", "-t", "=keys:", "#{pane_in_mode}"), "0", "the session itself is not scrolled");
+	assert.doesNotMatch(other.seen().slice(drawn), /line 1\d\d\./, "the other client's screen does not move");
+	await typed(async () => { for (const c of "quick") other.send(c); }, "quick", "keys from the other client");
+	const place = await onScreen(page);
+	writeFileSync(tmux("display-message", "-p", "-t", "=keys:", "#{pane_tty}"), `\r\nnew output ${focused}`);
+	await until(() => page.evaluate(w => window.__termView.text().includes(w), `new output ${focused}`), "the live terminal has the new output");
+	assert.equal(await onScreen(page), place, "the page keeps its place");
+	const box = await page.locator(".term-hist canvas").boundingBox();
+	await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async s => { window.__copied.push(s); }, write: async i => { window.__copied.push(await (await i[0].getType("text/plain")).text()); } } }); });
+	await page.mouse.move(box.x + 3, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + 200, box.y + 40, { steps: 8 }); await page.mouse.up();
+	await until(() => page.evaluate(() => /line 1\d\d/.test(window.__copied.at(-1) || "")), "text from the history is copied", 5000);
+	for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 400); await page.waitForTimeout(20); }
+	await until(async () => (await onScreen(page)).includes(`new output ${focused}`), "the end of the history is the live screen", 5000);
+	assert.equal(await page.locator(".term-hist").count(), 0);
+	await typed(() => page.keyboard.type("z"), "z", "typing in the page goes to Pi again");
+});
+// tools 12-24: the history is a second terminal that never got Pi's modes, so a paste of two lines there could submit the first.
+test("mac: a paste and an arrow key in the history reach Pi as from the live terminal", { skip }, async t => {
+	const { page } = await openKeys(t), tty = tmux("display-message", "-p", "-t", "=keys:", "#{pane_tty}");
+	const inHistory = async () => {
+		await page.locator(".term-one:not([hidden]) canvas").last().hover();
+		for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(30); }
+		await page.locator(".term-hist canvas").waitFor();
+		const box = await page.locator(".term-hist canvas").boundingBox();
+		await page.mouse.move(box.x + 3, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + 200, box.y + 40, { steps: 8 }); await page.mouse.up();
+		assert.ok(await page.evaluate(() => !!document.activeElement.closest(".term-hist")), "the history has the focus");
+	};
+	const live = async what => { await until(async () => await page.locator(".term-hist").count() === 0, `${what} goes back to the live screen`); assert.ok(await page.evaluate(() => !!document.activeElement.closest("#termView")), "and the terminal keeps the focus"); };
+	await inHistory();
+	await typed(() => page.evaluate(() => { const d = new DataTransfer(); d.setData("text/plain", "one\ntwo"); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData: d, bubbles: true, cancelable: true })); }), "\x1b[200~one\ntwo\x1b[201~", "one bracketed paste");
+	await live("a paste");
+	writeFileSync(tty, "\x1b[?1h"); t.after(() => writeFileSync(tty, "\x1b[?1l")); // application cursor keys on
+	await page.waitForTimeout(300);
+	const from = got().length; await page.keyboard.press("ArrowUp"); await until(() => got().length >= from + 3, "an arrow key in the live terminal"); const want = got().slice(from);
+	assert.equal(want, "\x1bOA");
+	await inHistory();
+	await typed(() => page.keyboard.press("Shift+Enter"), "\x1b[13;2u", "Shift+Enter from the history");
+	await live("Shift+Enter"); await inHistory();
+	await typed(() => page.keyboard.press("ArrowUp"), want, "the same arrow key from the history");
+	await live("a key");
+});
+test("mac: two windows on one session scroll apart; typing in one leaves the other where it is", { skip }, async t => {
+	const one = (await openKeys(t)).page, two = (await openKeys(t)).page;
+	await one.locator(".term-one:not([hidden]) canvas").hover();
+	for (let i = 0; i < 10; i++) { await one.mouse.wheel(0, -400); await one.waitForTimeout(30); }
+	await until(async () => /line 1\d\d\./.test(await onScreen(one)), "the first window scrolled back", 5000);
+	const place = await onScreen(one);
+	assert.doesNotMatch(await onScreen(two), /line 1\d\d\./, "the second window did not scroll");
+	await two.evaluate(() => window.__termView.focus());
+	await typed(() => two.keyboard.type("two"), "two", "keys from the second window");
+	assert.equal(await onScreen(one), place, "the first window keeps its place");
+});
 test("mac: selected text is copied", { skip }, async t => {
 	const { page } = await openKeys(t);
 	await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async s => { window.__copied.push(s); }, write: async () => {} } }); });
