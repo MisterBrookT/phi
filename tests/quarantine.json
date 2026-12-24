@@ -74,6 +74,12 @@
       "at": "2026-12-24",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-inspector-config.test.mjs",
+      "at": "2026-12-24",
+      "pr": 269,
+      "why": "flaky in the gate: TypeError [Error]: Cannot read properties of undefined (reading 'body')"
     }
   ]
 }
