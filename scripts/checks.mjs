@@ -13,7 +13,7 @@
 //   node scripts/checks.mjs [--dir <repo>] [--changed] [eslint|eslint-typed|file-size|knip|types|boundaries ...]   default: cwd, the five
 // brook 2026-12-21 (dev-loop): `--changed` (a package's `npm run check` and pre-commit) scopes the per-file checks (eslint,
 // file-size) to the files changed vs the merge base with origin/main (uncommitted and untracked included); knip and types
-// read the whole repo, so they stay whole but reuse a cache in node_modules/.cache (knip --cache, tsc incremental). CI runs
+// read the whole repo, so they stay whole; knip reuses a cache in node_modules/.cache. CI runs
 // without --changed and without a cache: the same verdict, from scratch.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -75,37 +75,36 @@ export function knipCheck(dir, opts) {
 	return { added: now.filter(f => !base.includes(f)), fixed: base.filter(f => !now.includes(f)) };
 }
 
-/** tsc -p <dir>: strict errors and every `any` written (AnyKeyword nodes) in the repo's own files. `incremental` keeps
- *  tsc's build info in node_modules/.cache (local runs; ~19 s -> ~11 s on phi-personal). */
-export function typeCounts(dir, { incremental = false } = {}) {
-	dir = resolve(dir);
-	const ts = createRequire(join(dir, "package.json"))("typescript");
-	const real = p => { try { return realpathSync(p); } catch { return p; } };
+/** tsc -p <dir>: strict errors and every `any` written (AnyKeyword nodes) in the repo's own files. TypeScript 7's native
+ *  compiler (devDependency `typescript-native`) finds the errors: ~1-3 s, where TypeScript 6 took 11-26 s on the Mac.
+ *  TypeScript 6 stays for its parser here and for ESLint; 7 has no JS API. */
+export function typeCounts(dir) {
+	dir = realpathSync(dir);
+	const ts = createRequire(join(dir, "package.json"))("typescript"), real = realpathSync;
 	const top = real(dir) + "/";
 	const own = f => { const r = real(f); return r.startsWith(top) && !r.slice(top.length).startsWith(".base/") && !r.includes("/node_modules/"); };
-	const parsed = ts.parseJsonConfigFileContent(ts.readConfigFile(join(dir, "tsconfig.json"), ts.sys.readFile).config, ts.sys, dir);
-	let program, diags;
-	if (incremental) {
-		const options = { ...parsed.options, incremental: true, noEmit: true, tsBuildInfoFile: join(dir, "node_modules/.cache/phi-types.tsbuildinfo") };
-		const b = ts.createIncrementalProgram({ rootNames: parsed.fileNames, options, host: ts.createIncrementalCompilerHost(options) });
-		program = b.getProgram();
-		diags = [...b.getConfigFileParsingDiagnostics(), ...b.getOptionsDiagnostics(), ...b.getSyntacticDiagnostics(), ...b.getGlobalDiagnostics(), ...b.getSemanticDiagnostics()];
-		b.emit(); // noEmit: writes only the build info
-	} else { program = ts.createProgram(parsed.fileNames, parsed.options); diags = ts.getPreEmitDiagnostics(program); }
-	const errors = diags.filter(d => d.category === ts.DiagnosticCategory.Error && (!d.file || own(d.file.fileName)));
-	let anys = 0;
-	for (const sf of program.getSourceFiles()) {
-		if (sf.isDeclarationFile || !own(sf.fileName)) continue;
-		const walk = n => { if (n.kind === ts.SyntaxKind.AnyKeyword) anys++; ts.forEachChild(n, walk); };
-		walk(sf);
+	const r = spawnSync(process.execPath, [bin(dir, "typescript-native", "bin/tsc"), "-p", dir, "--noEmit", "--pretty", "false"], { cwd: dir, env: { ...process.env, PWD: dir }, encoding: "utf8", maxBuffer: 64 << 20 });
+	// It prints paths relative to $PWD, which spawn's cwd does not change. A path that does not exist throws (real).
+	const list = [];
+	for (const line of r.stdout.split("\n")) {
+		const at = /^(.+?)\((\d+),\d+\): error (TS\d+: .*)$/.exec(line);
+		if (at) { const f = resolve(dir, at[1]); if (own(f)) list.push(`${real(f).slice(top.length)}:${at[2]} ${at[3]}`); }
+		else if (/^error TS\d+/.test(line)) list.push(line); // no file: a config error
 	}
-	const where = d => d.file ? `${real(d.file.fileName).slice(top.length)}:${d.file.getLineAndCharacterOfPosition(d.start).line + 1} ${ts.flattenDiagnosticMessageText(d.messageText, " ")}` : String(d.messageText);
-	return { errors: errors.length, anys, list: errors.map(where) };
+	// Exit 0 = clean, 1 or 2 = errors, which it printed. Anything else is a compiler that did not run, never "0 errors".
+	if (r.status !== 0 && !/error TS\d+/.test(r.stdout)) throw new Error(`tsc did not run: ${r.error?.message ?? (r.stderr || `exit ${r.status ?? r.signal}`)}`);
+	let anys = 0;
+	for (const f of ts.parseJsonConfigFileContent(ts.readConfigFile(join(dir, "tsconfig.json"), ts.sys.readFile).config, ts.sys, dir).fileNames) {
+		if (f.endsWith(".d.ts") || !own(f)) continue;
+		const walk = n => { if (n.kind === ts.SyntaxKind.AnyKeyword) anys++; ts.forEachChild(n, walk); };
+		walk(ts.createSourceFile(f, readFileSync(f, "utf8"), ts.ScriptTarget.Latest));
+	}
+	return { errors: list.length, anys, list };
 }
 
 /** typeCounts vs tests/types-baseline.json -> problem lines (more, or fewer without lowering the baseline). */
-export function typesCheck(dir, opts) {
-	const b = JSON.parse(readFileSync(join(dir, "tests/types-baseline.json"), "utf8")), now = typeCounts(dir, opts), bad = [];
+export function typesCheck(dir) {
+	const b = JSON.parse(readFileSync(join(dir, "tests/types-baseline.json"), "utf8")), now = typeCounts(dir), bad = [];
 	if (now.errors > b.errors) bad.push(`tsc --strict: ${now.errors} errors, baseline ${b.errors}:\n${now.list.join("\n")}`);
 	if (now.anys > b.anys) bad.push(`${now.anys} explicit any, baseline ${b.anys}: type the new code instead`);
 	if (!bad.length && (now.errors < b.errors || now.anys < b.anys)) bad.push(`fewer now (${now.errors} errors, ${now.anys} any): lower tests/types-baseline.json to them`);
@@ -147,18 +146,17 @@ const CHECKS = {
 	// Only files in the baseline (over 500 lines) are measured; when no changed file is one, skip loading a second ESLint (~3.5 s).
 	"file-size": async (dir, files) => { if (files && !baselined(dir, files).length) return []; const { check } = await import("./file-size.mjs"); return (await check(files, dir)).map(x => `file-size: ${x}`); },
 	"knip": (dir, _f, cache) => { const { added, fixed } = knipCheck(dir, cache); return [...added.length ? [`knip: new dead code (remove it, or add a real entry point to knip.json):\n${added.join("\n")}`] : [], ...fixed.length ? [`knip: fixed, delete from tests/knip-baseline.json:\n${fixed.join("\n")}`] : []]; },
-	"types": (dir, _f, cache) => typesCheck(dir, cache).map(x => `types: ${x}`),
+	"types": dir => typesCheck(dir).map(x => `types: ${x}`),
 	"boundaries": dir => { const { added, fixed } = boundaryCheck(dir); return [...added.length ? [`boundaries: new import across a boundary or new cycle (.dependency-cruiser.cjs):\n${added.join("\n")}`] : [], ...fixed.length ? [`boundaries: fixed, delete from tests/boundary-baseline.json:\n${fixed.join("\n")}`] : []]; },
 };
 
+/** The local check (`--changed`, a package's `npm run check` and commit hook) stays under 10 s: knip (cached) and the native
+ *  type check fit; the import boundaries stay CI's. */
+export const LOCAL = ["eslint", "file-size", "knip", "types"];
 /** Run the named checks on dir. `changed` = local mode (see the head). -> list of failures (empty = ok). */
-/** brook 2026-12-21 (via tools): "npm run check under the same bar (<= 10 s)". knip and types read the whole repo (6 + 9 s
- *  on phi-personal even cached), so `--changed` (the local check) leaves them to CI, as phi's own check does; name them to
- *  run them here (`checks.mjs --changed knip types`). */
-export const LOCAL = ["eslint", "file-size"];
 export async function runChecks(dir, names = undefined, { changed = false } = {}) {
 	names ??= changed ? LOCAL : ["eslint", "file-size", "knip", "types", "boundaries"];
-	const bad = [], files = changed ? changedFiles(dir) : undefined, cache = { cache: changed, incremental: changed };
+	const bad = [], files = changed ? changedFiles(dir) : undefined, cache = { cache: changed };
 	for (const n of names) {
 		if (!CHECKS[n]) throw new Error(`unknown check ${n}`);
 		bad.push(...await CHECKS[n](dir, files, cache));
@@ -172,6 +170,6 @@ if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.me
 	if (ci >= 0) a.splice(ci, 1);
 	const t0 = Date.now(), bad = await runChecks(dir, a.length ? a : undefined, { changed: ci >= 0 });
 	for (const b of bad) console.error(b);
-	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir} (${((Date.now() - t0) / 1000).toFixed(1)} s${ci >= 0 ? ", changed files" : ""})${ci >= 0 && !a.length ? "; knip, types and boundaries left to CI (name them to run here)" : ""}`);
+	console.log(`[checks] ${bad.length ? `${bad.length} failed` : "ok"} in ${dir} (${((Date.now() - t0) / 1000).toFixed(1)} s${ci >= 0 ? ", changed files" : ""})${ci >= 0 && !a.length ? "; boundaries left to CI (name them to run here)" : ""}`);
 	process.exit(bad.length ? 1 : 0);
 }

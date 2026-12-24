@@ -5,8 +5,10 @@
 // fails too, until the baseline is lowered with it, so every win is kept.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { typeCounts as counts } from "../scripts/checks.mjs";
 
@@ -52,4 +54,32 @@ test("state unions reject unknown states; a switch missing a member does not com
 	assert.deepEqual(ok, []);
 	assert.match(unknownState.join(), /"done"/);
 	assert.match(missing.join(), /not assignable to parameter of type 'never'/);
+});
+
+/** A small repo with this one's node_modules (or `modules`). */
+function smallRepo(code, modules = join(root, "node_modules")) {
+	const dir = mkdtempSync(join(tmpdir(), "phi-types-"));
+	writeFileSync(join(dir, "package.json"), "{}");
+	writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [] }, include: ["*.ts"] }));
+	writeFileSync(join(dir, "a.ts"), code);
+	symlinkSync(modules, join(dir, "node_modules"));
+	return dir;
+}
+
+test("the native compiler's errors carry file, line and code, and every written `any` counts", () => {
+	const r = counts(smallRepo('export const n: number = 1;\nexport const bad: number = "x";\nexport let q: any;\n'));
+	assert.equal(r.errors, 1); assert.equal(r.anys, 1);
+	assert.match(r.list[0], /^a\.ts:2 TS2322: /);
+	const link = join(mkdtempSync(join(tmpdir(), "phi-types-link-")), "repo");
+	symlinkSync(smallRepo('export const bad: number = "x";\n'), link);
+	const pwd = process.env.PWD; process.env.PWD = "/tmp";
+	try { assert.equal(counts(link).errors, 1, "called from another folder, through a link"); } finally { process.env.PWD = pwd; }
+});
+
+test("a compiler that does not run is an error, never 0 type errors", () => {
+	const modules = mkdtempSync(join(tmpdir(), "phi-no-tsc-"));
+	symlinkSync(join(root, "node_modules/typescript"), join(modules, "typescript"));
+	mkdirSync(join(modules, "typescript-native/bin"), { recursive: true });
+	writeFileSync(join(modules, "typescript-native/bin/tsc"), 'console.error("no binary for this platform"); process.exit(1);\n');
+	assert.throws(() => counts(smallRepo("export const n = 1;\n", modules)), /tsc did not run: no binary/);
 });

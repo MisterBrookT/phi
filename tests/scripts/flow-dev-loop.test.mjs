@@ -13,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { execFileSync, spawnSync } from "node:child_process";
 import { parse } from "yaml";
-import { BUDGET, budgetVerdict, checkLine, checkSelection, filesFor, tagsOf, usesBrowser } from "../../scripts/test-run.mjs";
+import { BUDGET, budgetVerdict, checkLine, checkRules, checkSelection, filesFor, repoRules, tagsOf, usesBrowser } from "../../scripts/test-run.mjs";
 
 const root = join(import.meta.dirname, "../..");
 const read = f => readFileSync(join(root, f), "utf8");
@@ -47,6 +47,23 @@ test("commit hook: one line with the total and the slowest part; over 10 s warns
 	assert.equal(budgetVerdict("check", 25_000).level, "ok", "the hook's time never fails it");
 });
 
+test("the commit check runs only the repo rules a change can break", () => {
+	const TESTS = ["tests/scripts/flow-test-tags.test.mjs", "tests/flow-tests-layout.test.mjs"];
+	assert.deepEqual(repoRules(["README.md", "docs/releases.md"]), { rules: [], tests: [], crates: [] }, "docs: nothing");
+	assert.deepEqual(repoRules(["plugins/core/phidb.ts"]), { rules: ["types", "knip"], tests: [], crates: [] });
+	assert.deepEqual(repoRules(["scripts/wait.mjs"]).rules, ["knip"], "tsc reads no .mjs");
+	assert.deepEqual(repoRules(["tests/scripts/wait.test.mjs"]), { rules: ["knip"], tests: TESTS, crates: [] });
+	assert.deepEqual(repoRules(["apps/phi-hub/src/main.rs", "apps/phi-hub/src/lib.rs", "apps/gone/src/main.rs"]).crates, ["phi-hub"], "each changed crate once");
+});
+
+test("a rule that fails is named with its time, and a rule that cannot run fails", async () => {
+	const said = [], err = console.error; console.error = s => said.push(s);
+	let rows; try { rows = await checkRules({ rules: ["no-such-rule"], crates: [] }); } finally { console.error = err; }
+	assert.equal(rows.length, 1);
+	assert.equal(rows[0][0], "no-such-rule"); assert.equal(rows[0][2], false);
+	assert.match(said.join("\n"), /unknown check no-such-rule/, "its output is shown");
+});
+
 test("no pre-push test step: GitHub's ruleset protects main, tests run at commit and in the PR", () => {
 	assert.ok(!existsSync(join(root, "scripts/git-hooks/pre-push")), "no pre-push hook");
 	assert.doesNotMatch(read("AGENTS.md"), /pre-push/);
@@ -56,8 +73,10 @@ test("no pre-push test step: GitHub's ruleset protects main, tests run at commit
 function repo() {
 	const d = mkdtempSync(join(tmpdir(), "phi-commit-"));
 	mkdirSync(join(d, "scripts/git-hooks"), { recursive: true }); mkdirSync(join(d, "tests"));
-	for (const f of ["scripts/test-run.mjs", "scripts/test-fast.mjs", "scripts/test-select.mjs", "scripts/quarantine.mjs", "scripts/test-areas.json", "scripts/git-hooks/pre-commit", "scripts/file-size.mjs", "tests/file-size-baseline.json", "eslint.config.mjs"]) copyFileSync(join(root, f), join(d, f));
+	for (const f of ["scripts/test-run.mjs", "scripts/checks.mjs", "tests/knip-baseline.json", "scripts/test-fast.mjs", "scripts/test-select.mjs", "scripts/quarantine.mjs", "scripts/test-areas.json", "scripts/git-hooks/pre-commit", "scripts/file-size.mjs", "tests/file-size-baseline.json", "eslint.config.mjs"]) copyFileSync(join(root, f), join(d, f));
 	symlinkSync(join(root, "node_modules"), join(d, "node_modules"));
+	writeFileSync(join(d, "package.json"), "{}");
+	writeFileSync(join(d, "knip.json"), JSON.stringify({ entry: ["**/*.mjs"], project: ["**/*.mjs"], include: ["files"] }));
 	writeFileSync(join(d, ".gitignore"), "node_modules\n");
 	const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith("GIT_"))), PHI_TIMINGS: join(d, "timings.jsonl") };
 	const git = (...a) => execFileSync("git", a, { cwd: d, env, encoding: "utf8" }).trim();

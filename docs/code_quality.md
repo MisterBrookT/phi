@@ -44,7 +44,7 @@ The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live 
 | Command | When |
 |---|---|
 | `node --test tests/<file>.test.mjs` | While developing |
-| `npm run check` | The pre-commit hook: ESLint on the changed files, the commit files nearest the change, `--base-check` |
+| `npm run check` | The pre-commit hook: ESLint on the changed files, the repo rules the change can break (types, knip, test tags and layout, `cargo fmt`), the commit files nearest the change, `--base-check`. Whole-repo and type-aware ESLint and dependency-cruiser do not fit in 10 s: CI only |
 | `node scripts/test-run.mjs --area <x>` | One area's commit + pr files |
 | `node scripts/test-run.mjs --tier commit` | Every commit-tier test |
 | `npm test` | <= 10 s on the Mac: the tests that import or name a changed file (vs the merge base), minus those that start a browser, hub, Pi or tmux or ran > 2 s (`scripts/test-fast.mjs`, detected from the test and its helpers); prints what it left to CI. CI runs every file the branch can affect, smoke set and folder neighbours included |
@@ -56,7 +56,7 @@ The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live 
 
 | Run | Where | Budget | Runs |
 |---|---|---|---|
-| commit | `scripts/git-hooks/pre-commit` = `npm run check` | 10 s (over = warning) | Lint of the changed files, the commit files that import or name a changed file, `--base-check`; one line with the total and slowest part (skip once `PHI_SKIP_PRECOMMIT=1`) |
+| commit | `scripts/git-hooks/pre-commit` = `npm run check` | 10 s (over = warning) | Lint of the changed files, the repo rules the change can break, the commit files that import or name a changed file, `--base-check`; one line with the total and slowest part (skip once `PHI_SKIP_PRECOMMIT=1`) |
 | pr | `.github/workflows/pr.yml`, GitHub-hosted (DGX on dispatch), the one required check `test (locked)` (ruleset `main`) | 3 min | `test-run.mjs --tier pr --no-browser --ci --affected` in 3 shards (the files the diff can affect, `node scripts/test-select.mjs` prints them and why; budget, tiers drift, report; flaky files to `scripts/quarantine.mjs` in the last job), page browser tests (every chromium test of `@area ui-phone`, `relay/pins`) when a page input changed, `--base-check`, chain smoke `scripts/smoke-session.mjs` |
 | nightly | `scripts/nightly.mjs` (launchd `dev.brook.phi-nightly`, 04:00) | 60 min | Fresh worktree at origin/main; latest pi; every tier incl. `@mac` and quarantined files, coverage ratchet, flake quarantine (flaky tonight = quarantined; 3 green nights in a row = out); perf (`npm run perf`, `scripts/perf.mjs`: pi, phi-mac `--run` proxy, hub, page, terminal echo; one row a night in `~/.phi/perf.jsonl`, 60 days; a metric +20% over its 7-day median is a red `perf:` line, `scripts/perf-rule.mjs`) |
 
