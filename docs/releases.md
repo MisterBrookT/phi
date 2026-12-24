@@ -7,7 +7,7 @@ The Mac never runs the code you edit. It runs a checked copy.
 | `~/workspace/tools/phi` | The workshop. Any branch, any mess. Nothing runs from here (tests only). |
 | `~/.phi/releases/<sha>` | One release: a clean copy of a main commit (`git archive` + a clone of `node_modules`). The last 3 are kept. |
 | `~/.phi/live` | A link to the release that runs. Pi loads Phi from here (`~/.pi/agent/settings.json` packages). |
-| `~/.phi/live.previous` | A link to the one before, for rollback: `node scripts/release.mjs --rollback` (the sha it leaves is held; `--follow` waits for a new commit). |
+| `~/.phi/live.previous` | A link to the rollback target: the last release whose 10-min watch passed (the one before while none has): `node scripts/release.mjs --rollback` (the sha it leaves is held; `--follow` waits for a new commit). |
 
 ## Is a change live?
 
@@ -37,7 +37,7 @@ sequenceDiagram
   alt a check fails
     R-->>L: no change (that sha is not tried again; a timeout is, twice)
   else check passes
-    R->>L: live.previous = old, live = new
+    R->>L: live.previous = last one that passed its watch, live = new
     R->>R: deploy the relay if the phone page changed
     L-->>S: each session sees the flip, reloads when idle
     R->>R: watch 10 min; a break rolls live back

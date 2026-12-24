@@ -180,6 +180,23 @@ export function flip(link, dir) {
   renameSync(tmp, link);
 }
 
+/** The release a flip from `cur` to `dir` can be rolled back to: the last one whose 10-min watch passed (kv release-good), however
+ *  many went live since; `cur` while none is known. tools 12-25: six flips in 33 min, most replaced before their watch ended,
+ *  so "the one before" was often never proven. */
+export function previousFor({ home, cur, dir, stable }, { kvGet, kvSet }) {
+  if (stable) kvSet("release-good", basename(cur), home);
+  const name = kvGet("release-good", "", home), good = name && join(home, "releases", name);
+  return good && good !== dir && existsSync(join(good, ".release-ok")) ? good : cur;
+}
+/** Live back to `to`, which from now on is the known good one; the release left is held: --follow waits for a newer commit. -> it */
+export function rollBackTo(home, to, { kvSet }) {
+  const link = join(home, "live"), left = target(link);
+  flip(link, to); if (left) flip(join(home, "live.previous"), left);
+  kvSet("release-good", basename(to), home);
+  if (left) kvSet("release-held", basename(left), home);
+  return left;
+}
+
 /** A release folder of `sha`: the committed tree (git archive) plus its own dependencies. The checkout's node_modules is
  * cloned (APFS, no extra disk) only when it was installed from the same lockfile; otherwise `npm ci` installs the
  * release's lockfile (brook 12-03: #97 added katex, the checkout lacked it, the release check failed). */
@@ -398,11 +415,9 @@ if (import.meta.main) {
     process.exit(0);
   }
   if (process.argv.includes("--rollback")) {
-    const prev = target(prevLink), cur = target(live);
+    const prev = target(prevLink);
     if (!prev || !existsSync(prev)) { log("no previous release to roll back to"); process.exit(1); }
-    flip(live, prev); if (cur) flip(prevLink, cur);
-    // The sha left behind is held: --follow would otherwise flip it straight back on its next tick.
-    if (cur) { const { kvSet } = await import("../plugins/core/phidb.ts"); kvSet("release-held", basename(cur), phiHome); }
+    rollBackTo(phiHome, prev, await import("../plugins/core/phidb.ts"));
     if (!process.env.PHI_RELEASE_HOME) restartLive();
     log(`rolled back: live -> ${basename(prev)}`); process.exit(0);
   }
@@ -549,27 +564,29 @@ if (import.meta.main) {
   // next --follow tick tries again (the candidate is built once: the window check comes before any build after that).
   const supChange = cur && !process.env.PHI_RELEASE_HOME && await supervisorChanged(cur, dir);
   if (supChange && !process.env.PHI_RELEASE_NO_GATE && await holdForSupervisor(sha, report)) process.exit(0);
-  if (cur) flip(prevLink, cur);
+  const { releaseStatus } = await import("./release-status.ts");
+  const previous = cur && previousFor({ home: phiHome, cur, dir, stable: releaseStatus(phiHome).stability === "stable" }, { kvGet, kvSet });
+  if (previous) flip(prevLink, previous);
   flip(live, dir);
   kvDel("release-refusal", phiHome); kvDel("release-check-late", phiHome);
   // tools 12-20: a new hub supervisor (apps/phi-hub, or the first release with it) takes over by exiting the running one;
   // the supervisor is what keeps the hub up, so a guard rolls back by itself if the hub then stops answering.
   if (supChange) {
     log("hub supervisor changes with this release: hub-guard watches /api/ping and rolls back if the hub stays down 60 s");
-    spawn(process.execPath, [join(dir, "scripts/hub-guard.mjs"), "--previous", cur], { detached: true, stdio: ["ignore", openSync(join(phiHome, "logs/release.log"), "a"), openSync(join(phiHome, "logs/release.log"), "a")] }).unref();
+    spawn(process.execPath, [join(dir, "scripts/hub-guard.mjs"), "--previous", previous], { detached: true, stdio: ["ignore", openSync(join(phiHome, "logs/release.log"), "a"), openSync(join(phiHome, "logs/release.log"), "a")] }).unref();
   }
   kvSet("release-flipped-at", Date.now(), phiHome);
   if (!process.env.PHI_RELEASE_HOME) {
     for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
     if (setPiRetry()) log("Pi settings: network retry budget set");
   }
-  prune([dir, cur].filter(Boolean));
+  prune([...new Set([dir, previous, cur])].filter(Boolean));
   // phi-perf 12-20: binaries of releases no longer on disk, and the cargo build dirs, go too.
   // Not from a scratch release home: the binaries are the live hub's and terminals' (~/.phi/bin, whatever HOME says).
   if (!process.env.PHI_RELEASE_HOME) try { const { pruneBinaries } = await import("../plugins/remote/hub/rust-bin.ts"); const gone = pruneBinaries(readdirSync(releases).map(n => join(releases, n))); if (gone.length) log(`prune: binaries ${gone.join(", ")}`); }
   catch (e) { log(`prune binaries: ${e.message}`); }
   if (!process.env.PHI_RELEASE_HOME) restartLive();
-  log(`live -> ${sha} in ${((Date.now() - t0) / 1000).toFixed(0)} s (rollback: node scripts/release.mjs --rollback)`);
+  log(`live -> ${sha} in ${((Date.now() - t0) / 1000).toFixed(0)} s (rollback to ${previous ? basename(previous) : "none"}: node scripts/release.mjs --rollback)`);
   if (before && cur) {
     // Detached (own process group) so launchd's next --follow tick does not end it; it writes to the release log.
     mkdirSync(join(phiHome, "logs"), { recursive: true });
@@ -577,7 +594,7 @@ if (import.meta.main) {
     const watcher = watcherFor(dir, cur);
     if (watcher) {
       const flipId = watchResult(phiHome, sha, "awaiting stability");
-      spawn(process.execPath, [watcher, "--release", dir, "--previous", cur, "--before", JSON.stringify(before), "--flip", flipId ?? ""], { detached: true, stdio: ["ignore", out, out] }).unref();
+      spawn(process.execPath, [watcher, "--release", dir, "--previous", previous, "--before", JSON.stringify(before), "--flip", flipId ?? ""], { detached: true, stdio: ["ignore", out, out] }).unref();
       log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
     }
   }

@@ -47,12 +47,8 @@ export const isHubCommand = cmd => /hub-service\.ts/.test(cmd) || /(^|\/)phi-hub
 
 /** Live back to `previous`, a fresh svkit try, the stuck supervisor gone. */
 export async function rollBackHub({ previous, phiHome, services, why, kill = pid => { try { process.kill(pid, "SIGKILL"); } catch {} }, isHub = pid => isHubCommand(commandOf(pid)), add4u = true }) {
-	const { flip } = await import("./release.mjs");
-	const live = join(phiHome, "live"), cur = (() => { try { return execFileSync("readlink", [live], { encoding: "utf8" }).trim(); } catch { return ""; } })();
-	flip(live, previous);
-	if (cur) flip(join(phiHome, "live.previous"), cur);
-	const { kvSet } = await import("../plugins/core/phidb.ts");
-	if (cur) kvSet("release-held", basename(cur), phiHome);
+	const { rollBackTo } = await import("./release.mjs");
+	const cur = rollBackTo(phiHome, previous, await import("../plugins/core/phidb.ts"));
 	freshTry({ services, kill, isHub });
 	log(`ROLLED BACK: ${why}; live -> ${basename(previous)}${cur ? `, ${basename(cur)} held` : ""}`);
 	if (add4u) try { const { addFourU } = await import("./release-watch.mjs"); addFourU({ phiHome, key: `hub-guard-${basename(cur || "x")}`, text: `Phi hub did not answer after the supervisor swap (${why}); rolled back to ${basename(previous)}` }); } catch (e) { log(`4u item not added: ${e.message}`); }

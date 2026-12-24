@@ -88,12 +88,10 @@ export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = 
 
 /** Flip live back to `previous`, hold `release` (--follow waits for a newer commit), and put up one 4u item. */
 export async function rollBack({ phiHome, release, previous, why, addFourU: add4u = addFourU, restart = () => {} }) {
-	const live = join(phiHome, "live"), prevLink = join(phiHome, "live.previous"), id = basename(release);
+	const id = basename(release);
 	// Lazy: release.mjs imports this file from inside its top-level await; a static import back is a cycle that never settles.
-	const { flip } = await import("./release.mjs");
-	flip(live, previous); flip(prevLink, release);
-	const { kvSet } = await import("../plugins/core/phidb.ts");
-	kvSet("release-held", id, phiHome);
+	const { rollBackTo } = await import("./release.mjs"), { kvSet } = await import("../plugins/core/phidb.ts");
+	rollBackTo(phiHome, previous, { kvSet });
 	kvSet("release-flipped-at", Date.now(), phiHome); // a rollback reloads every session too: it counts toward release.everyMin
 	restart();
 	log(`ROLLED BACK: ${id} failed after going live (${why}); live -> ${basename(previous)}; ${id} is held until a newer commit`);
