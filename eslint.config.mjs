@@ -74,6 +74,16 @@ export default [
 		}] },
 	},
 	{
+		// 2026-12-24: a test script's cleanup by socket name reached the live tmux server and stopped 14 sessions.
+		files: ["tests/**/*.{ts,mjs,js}", "scripts/**/*.{ts,mjs,js}"],
+		ignores: ["tests/helpers/tmux-socket.mjs", "tests/helpers/flow-tmux-guard.test.mjs"],
+		languageOptions: { parser: tseslint.parser, ecmaVersion: "latest", sourceType: "module" },
+		rules: { "no-restricted-syntax": ["error", {
+			selector: "Literal[value=/^-L$|tmux -L|kill-server/], TemplateElement[value.raw=/tmux -L|kill-server/]",
+			message: "Use testTmux() from tests/helpers/tmux-socket.mjs: a tmux server by name can be the live one.",
+		}] },
+	},
+	{
 		// Browser code (phone pages) runs no Pi: its timers cannot crash a session.
 		files: ["plugins/**/web/**/*.{ts,mjs,js}"],
 		rules: { "no-restricted-syntax": ["error", ...MIDDOT] },
