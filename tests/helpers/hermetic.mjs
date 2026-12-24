@@ -13,17 +13,22 @@ const realFile = (() => { try { return /@real\b/.test(readHead(process.argv[1], 
 // A HOME other than the user's (a parent test process's temp home, or one a test set for its child) is kept; only the unset
 // dirs are filled in under it. Files tagged @real skip this preload.
 if (!realFile) {
-  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { mkdtempSync, mkdirSync, rmSync, symlinkSync, writeFileSync } = await import("node:fs");
   const { tmpdir, homedir, userInfo } = await import("node:os");
   if (!process.env.HOME || process.env.HOME.replace(/\/$/, "") === userInfo().homedir) {
     // Installed tools found through HOME stay found: Playwright's browser cache is a download, not user data.
     process.env.PLAYWRIGHT_BROWSERS_PATH ??= process.platform === "darwin" ? `${homedir()}/Library/Caches/ms-playwright` : `${homedir()}/.cache/ms-playwright`;
-    const home = mkdtempSync(`${tmpdir()}/phi-test-home-`);
+    // tools 2026-12-24: the temp folder is this process's own too (children inherit it), so what a test leaves there goes with
+    // it. Short name: a unix socket path on macOS has at most 103 characters. jiti's compile cache stays the shared one: a
+    // link, which the removal below does not follow.
+    const shared = tmpdir(), own = mkdtempSync(`${shared}/t-`);
+    mkdirSync(`${shared}/jiti`, { recursive: true }); symlinkSync(`${shared}/jiti`, `${own}/jiti`);
+    process.env.TMPDIR = own;
+    const home = mkdtempSync(`${own}/phi-test-home-`);
     writeFileSync(`${home}/.gitconfig`, "[user]\n\tname = phi test\n\temail = test@phi.invalid\n[init]\n\tdefaultBranch = main\n");
     Object.assign(process.env, { HOME: home, PI_CODING_AGENT_DIR: `${home}/.pi/agent`, PHI_HOME: `${home}/.phi` });
-    // brook 2026-12-18: the process that made the home removes it on exit (47.5k leaked homes had piled up in TMPDIR).
-    const { rmSync } = await import("node:fs");
-    process.on("exit", () => { try { rmSync(home, { recursive: true, force: true, maxRetries: 2 }); } catch {} });
+    // brook 2026-12-18: the process that made them removes them on exit (47.5k leaked homes had piled up in TMPDIR).
+    process.on("exit", () => { try { rmSync(own, { recursive: true, force: true, maxRetries: 2 }); } catch {} });
   }
   const home = process.env.HOME;
   process.env.PI_CODING_AGENT_DIR ??= `${home}/.pi/agent`; process.env.PHI_HOME ??= `${home}/.phi`;

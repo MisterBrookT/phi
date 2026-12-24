@@ -37,3 +37,25 @@ test("the temp home the preload made is gone after the process exits", async () 
 		assert.equal(existsSync(home), false, `${home} left behind`);
 	} finally { rmSync(tmp, { recursive: true, force: true }); }
 });
+
+// tools 2026-12-24: tests left thousands of folders in the Mac's temp folder. Rule: a test process and its children get one
+// temp folder of their own, gone at exit; jiti's compile cache stays the shared one and is never removed with it; the
+// folder's name is short, because a unix socket path on macOS has at most 103 characters.
+test("everything a test process puts in the temp folder is gone after it exits; the shared jiti cache stays", async () => {
+	const { spawnSync } = await import("node:child_process");
+	const { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } = await import("node:fs");
+	const tmp = mkdtempSync(join(tmpdir(), "herm-tmp-"));
+	try {
+		mkdirSync(join(tmp, "jiti")); writeFileSync(join(tmp, "jiti/kept"), "1");
+		const env = { ...process.env, HOME: userInfo().homedir, TMPDIR: tmp };
+		delete env.PI_CODING_AGENT_DIR; delete env.PHI_HOME; delete env.NODE_TEST_CONTEXT;
+		const helper = join(import.meta.dirname, "../helpers/hermetic.mjs");
+		const leave = "const fs = require('fs'), os = require('os'), p = require('path'); fs.writeFileSync(fs.mkdtempSync(p.join(os.tmpdir(), 'left-')) + '/x', 'y');";
+		const script = `${leave} fs.writeFileSync(p.join(os.tmpdir(), 'jiti/new'), '2'); require('child_process').execFileSync(process.execPath, ['--import', ${JSON.stringify(helper)}, '-e', ${JSON.stringify(leave)}]); console.log(os.tmpdir()); process.exitCode = 3;`;
+		const r = spawnSync(process.execPath, ["--import", helper, "-e", script], { env, encoding: "utf8" });
+		assert.equal(r.status, 3, r.stderr);
+		assert.deepEqual(readdirSync(tmp), ["jiti"]);
+		assert.equal(readFileSync(join(tmp, "jiti/kept"), "utf8") + readFileSync(join(tmp, "jiti/new"), "utf8"), "12");
+		assert.ok(r.stdout.trim().length - tmp.length <= 9, r.stdout);
+	} finally { rmSync(tmp, { recursive: true, force: true }); }
+});
