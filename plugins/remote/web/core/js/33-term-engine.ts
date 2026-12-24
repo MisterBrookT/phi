@@ -71,16 +71,19 @@ function termEnd(t){const c=t?.renderer?.getCanvas?.();try{t?.dispose()}catch{}i
 /* Empty the terminal with the reset sequence (screen and scrollback). ghostty-web's own reset() frees the terminal its
    selection and keys still point at: the next copy or key then crashed it. */
 const termReset=t=>t.write('\x1bc\x1b[3J');
+/* Output an earlier page already had: its questions to the terminal were answered then, so the answers of this one are dropped
+   (they would be typed into the program). ghostty-web answers inside write(), xterm before write()'s callback. */
+function termReplay(tab,d){tab.mute=true;if(ENGINE==='xterm')tab.t.write(d,()=>{tab.mute=false});else try{tab.t.write(d)}finally{tab.mute=false}}
 /* A tab here is {id, el, t, fit} plus what its page adds: live() (reconnect while true), exit() (its program ended), wrote()
    (after output), again() (before a reconnect). */
 function connectTab(tab){let first=true;
   tab.sock=termSocket(tab.id,tab.pos??-1,{
     open:()=>{tab.up=true;sendSize(tab);const q=tab.pend||[];tab.pend=[];for(const d of q)tab.sock.send(d)},
-    msg:d=>{if(first){first=false;try{const m=JSON.parse(d);if(m.reset)termReset(tab.t);tab.pos=m.start;return}catch{}}
-      tab.t.write(d);tab.pos=(tab.pos||0)+d.length;tab.wrote?.()},
+    msg:d=>{if(first){first=false;try{const m=JSON.parse(d);if(m.reset)termReset(tab.t);tab.pos=m.start;tab.seen=m.seen||0;return}catch{}}
+      const old=Math.max(0,(tab.seen||0)-(tab.pos||0));if(old)termReplay(tab,d.slice(0,old));if(d.length>old)tab.t.write(d.slice(old));tab.pos=(tab.pos||0)+d.length;tab.wrote?.()},
     close:code=>{tab.up=false;if(code===4000)return tab.exit?.();if(tab.live?.())tab.retry=setTimeout(async()=>{try{await tab.again?.()}catch{}if(tab.live())connectTab(tab)},document.hidden?3000:800)}})}
 /* Keys typed while the tab's stream is down (Mac away, relay swap) wait here and go out once it reopens. */
-const sendInput=(tab,d)=>{if(!tab)return;const f=JSON.stringify({t:'i',d});if(tab.up)tab.sock?.send(f);else(tab.pend||=[]).push(f)};
+const sendInput=(tab,d)=>{if(!tab||tab.mute)return;const f=JSON.stringify({t:'i',d});if(tab.up)tab.sock?.send(f);else(tab.pend||=[]).push(f)};
 function sendSize(tab){if(!tab?.t)return;try{tab.fit.fit()}catch{}tab.sock?.send(JSON.stringify({t:'r',cols:tab.t.cols,rows:tab.t.rows}))}
 /* brook 12-19: an image pasted into a terminal (the engines read only text) is saved on the Mac (POST /api/term/upload, 1 MB
    pieces) and its path pasted, as a Mac terminal does with a dropped file, so pi reads it. */

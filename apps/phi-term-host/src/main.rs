@@ -4,7 +4,7 @@
 //! hub (plugins/remote/hub/term-proxy.ts) is the one door. Same protocol as the Node host it replaced:
 //! HTTP `/tabs`, `/open-session`, `/history`, `/meta`, `/home`, `/ui`, `/open`, `/quit`, `/tabs/<id>[/info|git|files|close]`, `/hello`
 //! (optionally under `/api/term`), headers `x-phi-hub` and `x-phi-host-code`; WebSocket `/ws/<tab>?from=n` whose first
-//! text frame is `{"start","reset"}`, then output; page frames `{"t":"i","d"}` input and
+//! text frame is `{"start","reset","seen"}`, then output (what comes before `seen` is a replay: answer nothing in it); page frames `{"t":"i","d"}` input and
 //! `{"t":"r",cols,rows}` resize.
 //! Exits: no hub alive for PHI_TERM_ORPHAN_GRACE_MS; no tab and idle PHI_TERM_IDLE_MS; no tab and a hub from another
 //! release (its x-phi-host-code differs from this host's --code), checked every PHI_TERM_WATCH_MS. A tab opened by the
@@ -73,6 +73,8 @@ struct Tab {
     chunks: VecDeque<String>,
     size: usize,
     total: usize,
+    /// How far a page has been sent the output. What it asks of a terminal up to here has its answer: a replay must not get one again.
+    seen: usize,
     clients: HashMap<u64, UnboundedSender<Out>>,
     cwd: String,
     created: f64,
@@ -197,6 +199,7 @@ fn create_tab(
                 chunks: VecDeque::new(),
                 size: 0,
                 total: 0,
+                seen: 0,
                 clients: HashMap::new(),
                 cwd: cwd.clone(),
                 created: now,
@@ -257,6 +260,9 @@ fn create_tab(
             }
             t.clients
                 .retain(|_, c| c.send(Out::Text(d.clone())).is_ok());
+            if !t.clients.is_empty() {
+                t.seen = t.total;
+            }
         }
     });
     // Exit: close the tab's sockets with 4000 "exit" and drop the tab.
@@ -947,9 +953,11 @@ async fn serve_ws<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send
             String::from_utf16_lossy(&joined.encode_utf16().skip(skip).collect::<Vec<u16>>())
         };
         t.clients.insert(cid, tx);
+        let seen = std::mem::replace(&mut t.seen, t.total);
         (
             cid,
-            json!({ "start": if keep { from } else { start }, "reset": !keep }).to_string(),
+            json!({ "start": if keep { from } else { start }, "reset": !keep, "seen": seen })
+                .to_string(),
             tail,
         )
     };
