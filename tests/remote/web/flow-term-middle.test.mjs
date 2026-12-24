@@ -121,14 +121,16 @@ for (const device of ["ipad", "mac"]) {
 	test(`${device}: typing goes to that session's Pi; one terminal per session across clicks and a reload`, { skip }, async t => {
 		const { page } = await open(t, device, "terminal");
 		await shows(page, "terminal", "alpha");
-		const before = clients("alpha");
+		// Earlier cases' closed pages leave clients that go after PHI_TERM_VIEW_MS: count only once they are gone (nightly 12-25).
+		await until(() => clients("alpha") === 1, "only this page's terminal is left");
+		const before = clientPids("alpha");
 		await page.evaluate(() => window.__termView.focus());
 		await page.keyboard.type(`typed-${device}\n`);
 		await until(() => tmux("capture-pane", "-p", "-t", "=alpha:").includes(`typed-${device}`), "the typed text in alpha");
 		assert.ok(!tmux("capture-pane", "-p", "-t", "=beta:").includes(`typed-${device}`), "only in alpha");
 		for (let i = 0; i < 3; i++) { await click(page, "B"); await shows(page, "terminal", "beta"); await click(page, "A"); await shows(page, "terminal", "alpha"); }
 		await page.reload(); await shows(page, "terminal", "alpha");
-		assert.equal(clients("alpha"), before, "clicks and a reload reuse the terminal");
+		assert.equal(clientPids("alpha"), before, "clicks and a reload reuse the terminal");
 	});
 	test(`${device}: a session outside tmux says so and offers chat; no second Pi`, { skip }, async t => {
 		const { page } = await open(t, device, "terminal");

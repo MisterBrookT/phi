@@ -45,6 +45,20 @@ test("a source change selects the tests that import it through a chain, name it,
 	assert.deepEqual(affected(["docs/a.md"], tests, { root, smoke: [] }).files, [], "a docs change runs no tests but the smoke set");
 });
 
+// tools 2026-12-25 (nightly: the hub contract test was red since #253, unseen in CI): it lists plugins/remote/web/ from disk
+// and names no file there. Rule: a test that names a folder by URL depends on every file under it; the repo root is no such folder.
+test("a change under a folder that a test reads by URL selects that test", () => {
+	const root = repo({
+		"plugins/a/web/deep/x.ts": "", "plugins/b/y.ts": "",
+		"tests/reads.test.mjs": "const root = new URL('../plugins/a/', import.meta.url); readdirSync(new URL('web/', root));",
+		"tests/root.test.mjs": "const root = new URL('../', import.meta.url);",
+	});
+	const pick = p => affected([p], ["tests/reads.test.mjs", "tests/root.test.mjs"], { root, smoke: [], near: false, direct: true }).files;
+	assert.deepEqual(pick("plugins/a/web/deep/x.ts"), ["tests/reads.test.mjs"]);
+	assert.deepEqual(pick("plugins/b/y.ts"), []);
+	assert.ok(affected(["plugins/remote/web/features/term-middle/js/44-term-middle.ts"], allTests(), { smoke: [] }).files.includes("tests/remote/flow-hub-page-api-contract.test.mjs"));
+});
+
 test("a shared foundation runs the whole tier", () => {
 	for (const p of ["tests/helpers/hermetic.mjs", "scripts/test-run.mjs", "scripts/test-select.mjs", "package-lock.json", "package.json", ".github/workflows/pr.yml"])
 		assert.equal(affected([p], ["tests/a.test.mjs"], { rev: new Map(), smoke: [] }).all, true, p);

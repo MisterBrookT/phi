@@ -156,11 +156,13 @@ export function checkLine(ms, parts) {
 // @area too, every page area's chromium test runs, wherever the file lives.
 export const PAGE_TESTS = /^tests\/(remote\/web\/|core\/screen-state\.test\.mjs$)/;
 export const PAGE_AREAS = ["ui-phone", "relay/pins"];
-const WEBKIT = /\bwebkit\b/;
+/** A file that starts webkit itself; one that only mentions it (a comment, -webkit- CSS, an env switch) runs on chromium. */
+const WEBKIT = /\bwebkit\.launch|\buseBrowser\(\s*["']webkit["']|\bimport\s*\{[^}]*\bwebkit\b[^}]*\}\s*from\s*["']playwright["']/;
+export const startsWebkit = file => WEBKIT.test(readFileSync(join(root, file), "utf8"));
 export function pageSelection(changed, isPageInput, { ci = true, all = false } = {}) {
   if (!all && !changed.some(p => isPageInput(p))) return [];
   // `all` (a run of main itself): every chromium file of the pr tier, whatever its area; it is the one place they all run.
-  return filesFor({ tier: "pr", ci, withQuarantined: ci }).filter(f => (all || PAGE_TESTS.test(f) || PAGE_AREAS.includes(tagsOf(f).area)) && usesBrowser(f) && !WEBKIT.test(readFileSync(join(root, f), "utf8")));
+  return filesFor({ tier: "pr", ci, withQuarantined: ci }).filter(f => (all || PAGE_TESTS.test(f) || PAGE_AREAS.includes(tagsOf(f).area)) && usesBrowser(f) && !startsWebkit(f));
 }
 
 

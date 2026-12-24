@@ -89,6 +89,18 @@ function naming(paths, tests, root, why, add) {
 	if (!paths.length) return;
 	for (const t of tests.filter(t => !why.has(t))) { let s = ""; try { s = readFileSync(join(root, t), "utf8"); } catch {} const hit = paths.find(n => s.includes(n)); if (hit) add(t, `names ${hit}`); }
 }
+const FOLDER = /new URL\(\s*["'`](\.[^"'`\n]*\/)["'`]\s*,\s*import\.meta\.url/g;
+/** Tests that read a folder of the repo by URL (they list its files, so they name none): any file under it. Not the repo
+ *  root: a test that walks the whole repo belongs in SMOKE. */
+function readingFolder(src, tests, root, add) {
+	for (const t of tests) {
+		let s = ""; try { s = readFileSync(join(root, t), "utf8"); } catch {}
+		for (const m of s.matchAll(FOLDER)) {
+			const dir = normalize(join(dirname(t), m[1])), hit = /^\.{0,2}\/$/.test(dir) ? undefined : src.find(p => p.startsWith(dir));
+			if (hit) add(t, `reads ${dir}`);
+		}
+	}
+}
 /** Tests in the mirrored folder of a changed file, not in subfolders. */
 function nextTo(p, tests, add) {
 	const d = mirrorDir(p);
@@ -109,6 +121,7 @@ export function affected(changed, tests, { root = here, smoke = SMOKE, rev, near
 	rev ??= importers(root);
 	for (const p of src) reached(p, rev, add, direct);
 	naming(src.filter(p => !CODE.test(p) && !/\.(md|json)$/.test(p)), tests, root, why, add);
+	readingFolder(src, tests, root, add);
 	if (near) for (const p of src) nextTo(p, tests, add);
 	return { all: false, files: tests.filter(t => why.has(t)), why };
 }
