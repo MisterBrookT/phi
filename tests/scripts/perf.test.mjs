@@ -6,7 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { piPart, record, startupCpuMs } from "../../scripts/perf.mjs";
+import { piPart, record, startupCpuMs, timeKey } from "../../scripts/perf.mjs";
 
 test("record appends tonight, trims rows older than 60 days, and reports red against the fixture history", () => {
 	const file = join(mkdtempSync(join(tmpdir(), "phi-perf-")), "perf.jsonl"), now = Date.parse("2026-12-19T04:00:00Z");
@@ -31,4 +31,15 @@ test("Pi startup records wall and CPU samples without adding runs or changing me
 	assert.deepEqual(samples["pi.phiStartMs"], [{ wallMs: 30, cpuMs: 6 }, { wallMs: 60, cpuMs: 12 }]);
 	assert.equal(startupCpuMs("real 2.00\nuser 0.12\nsys 0.04\n"), 160);
 	assert.equal(startupCpuMs("real 2.00\nuser 0.12\n"), null);
+});
+
+// 2026-12-25: the nightly's "no echo in 5 s" with the z on screen: the key went out before the page listened for it.
+test("the typing probe presses the key only after the page is listening", async () => {
+	let listening = false, sawKey = false;
+	const page = {
+		evaluate: async what => { await new Promise(r => setTimeout(r, 20)); if (String(what).includes("__keyProbe")) listening = true; return 42; },
+		keyboard: { press: async () => { sawKey = listening; } },
+	};
+	assert.equal(await timeKey(page, () => true), 42);
+	assert.ok(sawKey, "the key went out before the listener was ready");
 });
