@@ -5,6 +5,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 ## 2026-12-25
 
 - The upgrade check keeps the socket of an old tmux server it could not stop and names it in the log; before, the socket was removed and nothing could reach that server. Test: `tests/scripts/flow-release-upgrade.test.mjs`.
+- A test run keeps everything in one temp root, `$TMPDIR/pt/<pid>-xxxxxx`, and removes it at the end; the next run removes what a killed run left, its tmux servers first (tools 12-25: 377,754 entries in the Mac's temp folder). The test home is now `h` (socket paths have at most 103 characters), and `PHI_AGY` is empty unless a test sets it. Test: `tests/scripts/flow-test-temp.test.mjs`.
 - The upgrade check lists only its own folder (`$TMPDIR/phi-upgrade`), never the whole temp folder, gives up on a tmux server that does not answer within 5 s, and logs its sweep and cleanup times (tools 12-25: 240 s used up with no step logged). Test: `tests/scripts/flow-release-upgrade.test.mjs`.
 - Terminal view: a split (Cmd+D) shows a terminal in each pane. A focus switch moves the two terminals and opens none; a session is never shown twice. Tests: `tests/remote/web/flow-term-middle.test.mjs`.
 - Release rollback goes to the last release whose 10-min watch passed, not to whatever was live just before (six flips in 33 min on 12-25, most never finished their watch). Tests: `tests/scripts/flow-release-model.test.mjs`.

@@ -18,7 +18,7 @@ const stem = p => p.replace(/\.(ts|mjs|js|cjs|json)$/, "");
 /** Changing one of these can break any test: the whole tier runs. brook 2026-12-16 (pr budget 3 min): of the test helpers
  *  only the preloaded hermetic.mjs; any other helper reaches its tests through the import graph (phi-personal #60 changed
  *  one db helper and ran all 291 files, 7.4 min). */
-export const FOUNDATIONS = /^(tests\/helpers\/hermetic\.mjs$|scripts\/(test-run|test-select|tiers|test-usage)\.mjs$|package(-lock)?\.json$|\.github\/(workflows\/pr\.yml|actions\/)|tsconfig\.json$)/;
+export const FOUNDATIONS = /^(tests\/helpers\/hermetic\.mjs$|scripts\/(test-run|test-select|test-temp|tiers|test-usage)\.mjs$|package(-lock)?\.json$|\.github\/(workflows\/pr\.yml|actions\/)|tsconfig\.json$)/;
 
 /** brook 12-14: the always-run smoke set. Repo-wide checks (they read every file, so any change can break them) and the
  *  one test that loads every plugin. tests/scripts/test-select.test.mjs keeps it complete: a test that walks the repo

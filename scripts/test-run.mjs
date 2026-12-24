@@ -35,6 +35,7 @@
 import { readFileSync, readdirSync, existsSync, appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { homedir, availableParallelism, freemem, tmpdir, setPriority } from "node:os";
+import { runTemp } from "./test-temp.mjs";
 import { execFileSync, spawnSync, spawn } from "node:child_process";
 import { quarantinedFiles } from "./quarantine.mjs";
 
@@ -289,12 +290,13 @@ export async function runFiles(files, { cwd = root, timeoutMs = BUDGET.hangMs, j
   const rows = [], first = [], again = typeof rerun === "function" ? rerun : () => rerun;
   const hangMs = file => nonBlocking.includes(file) ? Math.min(timeoutMs, QUARANTINED_HANG_MS) : timeoutMs;
   const { reserve, release } = memoryGate(freeMb);
-  const tmp = mkdtempSync(join(tmpdir(), "phi-usage-"));
+  guard(); // before the root is made: at exit the test processes go first, then their folder
+  const temp = runTemp(), tmp = mkdtempSync(join(temp, "phi-usage-"));
   let seq = 0;
   const one = file => new Promise(done => {
     const usage = join(tmp, `${seq++}.jsonl`), pre = usageArgs();
-    const t0 = Date.now(), p = spawn(process.execPath, [...pre, ...hermeticArgs(), ...TEST_FLAGS, "--test", "--test-reporter=dot", file], { cwd, env: { ...childEnv(), PHI_USAGE_FILE: usage }, stdio: ["ignore", "pipe", "pipe"], detached: true });
-    if (p.pid) liveGroups.add(p.pid); guard();
+    const t0 = Date.now(), p = spawn(process.execPath, [...pre, ...hermeticArgs(), ...TEST_FLAGS, "--test", "--test-reporter=dot", file], { cwd, env: { ...childEnv(), TMPDIR: temp, PHI_USAGE_FILE: usage }, stdio: ["ignore", "pipe", "pipe"], detached: true });
+    if (p.pid) liveGroups.add(p.pid);
     let out = "", timedOut = false;
     p.stdout.on("data", d => out += d); p.stderr.on("data", d => out += d);
     const t = setTimeout(() => { timedOut = true; try { process.kill(-p.pid, "SIGKILL"); } catch {} }, hangMs(file));
