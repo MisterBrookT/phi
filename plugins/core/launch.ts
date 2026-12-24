@@ -6,6 +6,7 @@ import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
 import { basename, delimiter, join } from "node:path";
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "./hub-paths.ts";
+import { PHI_TMUX, tmuxServer } from "./tmux-server.ts";
 
 /** PHI_REMOTE_AUTOSTART for the new Pi: "1" = remote on (which transports carry it is the hub's config). */
 export type RemoteMode = "1";
@@ -23,9 +24,7 @@ export interface PiArgs { session?: string; prompt?: string; sessionId?: string;
  *  responsible for when it quits, and a tmux server started by `new-session -A` in an Otty shell was Otty's. So only the hub
  *  (a svkit/launchd job) starts the server: it keeps it up (`ensureTmuxServer`), it creates sessions (`new-session -d`), and
  *  any other process creates with `tmux -N` (never start a server) after asking the hub to ensure it (POST /api/tmux). */
-// "phi-hub", not "phi": the old "phi" server (12-18 17:29) was started from an Otty shell and stays Otty's until it is gone,
-// so the hub starts its own on a new socket and the live pis move over (POST /api/resume { id }).
-export const PHI_TMUX = "phi-hub";
+export { PHI_TMUX };
 /** The 12-18 server on "phi" (Otty's): still listed so its pis can be found and attached until they moved. */
 export const OLD_PHI_TMUX = "phi";
 /** Where a launch runs: tmux socket (tests use their own), session name, per-session env (tmux's server env goes stale). */
@@ -37,7 +36,7 @@ export const markHubProcess = () => { hubProcess = true; };
 /** The command that keeps a socket's server up even with no sessions; run only by the hub. */
 // Extended keys (brook 12-19, Pi docs/tmux.md): without them tmux sends Shift/Alt/Ctrl+Enter as plain Enter and Pi warns. Server
 // options, so setting them on a running server applies too (the hub runs this at start and every minute).
-export const ensureServerArgs = (socket = PHI_TMUX) => ["-L", socket, "-f", "/dev/null", "start-server", ";", "set-option", "-g", "exit-empty", "off",
+export const ensureServerArgs = (socket = PHI_TMUX) => [...tmuxServer(socket), "-f", "/dev/null", "start-server", ";", "set-option", "-g", "exit-empty", "off",
   ";", "set-option", "-s", "extended-keys", "on", ";", "set-option", "-s", "extended-keys-format", "csi-u",
   ";", "set-option", "-s", "terminal-features[9]", "xterm*:extkeys"]; // a fixed index: re-running never grows the list
 /** Start the server on `socket` if it is not running (idempotent). Hub only: the server's responsible process is then the hub's.
@@ -58,7 +57,7 @@ export function launchCommand(dir: string, mode: RemoteMode, otty: boolean | str
   const a: PiArgs = typeof pi_ === "string" ? { prompt: pi_ } : pi_;
   const create = createCommand(dir, mode, a, place);
   if (!otty) return create;
-  const attach = ["tmux", "-L", place.socket ?? PHI_TMUX, "attach", "-t", `=${create.args[create.args.indexOf("-s") + 1]}`];
+  const attach = ["tmux", ...tmuxServer(place.socket), "attach", "-t", `=${create.args[create.args.indexOf("-s") + 1]}`];
   // Always a tab in an existing Otty window; never a second Otty process. The tab is only a view of the tmux session.
   return { command: typeof otty === "string" ? otty : "otty", args: ["tab", "new", ...(window ? ["--window", window] : []), "--cwd", dir, "--command", attach.map(shellWord).join(" "), ...(a.focus ? [] : ["--no-focus"])] };
 }
@@ -66,7 +65,7 @@ export function launchCommand(dir: string, mode: RemoteMode, otty: boolean | str
  *  unchanged (a login fish resets it). */
 function createCommand(dir: string, mode: RemoteMode, a: PiArgs, place: TmuxPlace): Launch {
   const env = Object.entries(place.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-  return { command: "tmux", args: ["-L", place.socket ?? PHI_TMUX, "-f", "/dev/null", "new-session", "-d", "-s", place.tmuxName ?? tmuxName(a), "-c", dir, ...env, piCommand(mode, a)] };
+  return { command: "tmux", args: [...tmuxServer(place.socket), "-f", "/dev/null", "new-session", "-d", "-s", place.tmuxName ?? tmuxName(a), "-c", dir, ...env, piCommand(mode, a)] };
 }
 /** V8 flags every Pi the hub starts runs with (phi-perf 12-20). Node's default heap sizing let an idle Pi on a long session
  *  grow to ~780 MB footprint for a ~135 MB live heap (14 Pis = 9 GB swap); an explicit old-space limit makes V8 size the heap

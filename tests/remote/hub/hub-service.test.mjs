@@ -4,20 +4,20 @@
 // The phone hub runs as its own always-on service (plugins/remote/hub/hub-service.ts, svkit `phi-hub`). Sessions only connect to it;
 // they never host it.
 import test from "node:test";
-import { killTmux } from "../../helpers/tmux-socket.mjs";
+import { testTmux, tmuxEnv } from "../../helpers/tmux-socket.mjs";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile, mkdir } from "node:fs/promises";
 import { existsSync, realpathSync } from "node:fs";
 import { tmpdir, homedir } from "node:os";
 import { join, delimiter } from "node:path";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { startHubService, serviceEnv } from "../../../plugins/remote/hub/hub-service.ts";
 import registerRemote from "../../../plugins/remote/index.ts";
 import { piSession, say } from "../../helpers/pi-session.mjs";
 
 const token = "s".repeat(40);
-const tmuxBin = ["/opt/homebrew/bin/tmux", "/usr/bin/tmux", "/usr/local/bin/tmux"].find(existsSync);
+const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
 const freePort = async () => { const p = await startRemoteHub({ token, port: 0 }); const port = p.port; await p.close(); return port; };
 const tmp = async () => realpathSync(await mkdtemp(join(tmpdir(), "phi-hubsvc-")));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -48,31 +48,30 @@ test("the service gives phone-launched sessions a full PATH with otty and pi, wh
 
 // brook 2026-12-18 (#72 failed): only the hub starts Phi's tmux server, so no terminal app is responsible for it. It starts
 // it on boot, keeps it with no sessions (exit-empty off), and other Mac processes ask for it with POST /api/tmux.
-test("the hub starts and keeps its tmux server; POST /api/tmux ensures one for callers outside the hub", { skip: !tmuxBin && "tmux is not installed" }, async t => {
-	const dir = await tmp(), socket = `phi-hubtmux-${process.pid}`, other = `${socket}-b`;
-	const kill = s => killTmux(s, tmuxBin);
-	t.after(() => { kill(socket); kill(other); return rm(dir, { recursive: true, force: true, maxRetries: 5 }); });
+test("the hub starts and keeps its tmux server; POST /api/tmux ensures one for callers outside the hub", { skip: !hasTmux && "tmux is not installed" }, async t => {
+	const dir = await tmp(), socket = "hub-a", other = "hub-b", server = testTmux(t, socket), second = testTmux(t, other);
+	t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
 	const tokenPath = join(dir, "token"); await writeFile(tokenPath, token);
 	const port = await freePort();
 	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], tmuxSocket: socket });
 	t.after(() => svc.close());
 	const post = body => fetch(`http://127.0.0.1:${port}/api/tmux`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify(body) });
-	const up = s => { try { execFileSync(tmuxBin, ["-L", s, "show-options", "-g", "exit-empty"], { stdio: "pipe" }); return true; } catch { return false; } };
-	assert.ok(up(socket), "the server runs with no sessions");
-	assert.match(execFileSync(tmuxBin, ["-L", socket, "show-options", "-g", "exit-empty"], { encoding: "utf8" }), /off/);
+	const up = s => { try { s.tmux("show-options", "-g", "exit-empty"); return true; } catch { return false; } };
+	assert.ok(up(server), "the server runs with no sessions");
+	assert.match(server.tmux("show-options", "-g", "exit-empty"), /off/);
 	// brook 12-19: extended keys on (Pi docs/tmux.md), so Shift/Alt+Enter reach Pi; ensuring again never grows terminal-features.
-	const opt = (...a) => execFileSync(tmuxBin, ["-L", socket, "show-options", "-s", ...a], { encoding: "utf8" });
+	const opt = (...a) => server.tmux("show-options", "-s", ...a);
 	assert.match(opt("extended-keys"), /extended-keys on/);
 	assert.match(opt("extended-keys-format"), /csi-u/);
 	assert.equal((await post({ socket })).status, 200, "ensuring a running server again is fine");
 	assert.equal(opt("terminal-features").split("\n").filter(l => l.includes("extkeys")).length, 1);
 	// 12-19: a server keeps its start cwd for life; started in a release folder, it kept that release from pruning. It starts in $HOME.
-	const pid = execFileSync(tmuxBin, ["-L", socket, "display-message", "-p", "#{pid}"], { encoding: "utf8" }).trim();
+	const pid = server.tmux("display-message", "-p", "#{pid}");
 	const cwd = execFileSync("lsof", ["-a", "-p", pid, "-d", "cwd", "-Fn"], { encoding: "utf8" }).split("\n").find(l => l.startsWith("n"))?.slice(1);
 	assert.equal(realpathSync(cwd), realpathSync(homedir()), "the tmux server runs in $HOME, not a release folder");
 	assert.equal((await post({ socket: "../x" })).status, 400);
 	assert.equal((await post({ socket: other })).status, 200);
-	assert.ok(up(other));
+	assert.ok(up(second));
 });
 
 test("the token comes from its file, and the service hosts hub plugins; one crashing plugin never kills it", async t => {
@@ -109,7 +108,7 @@ test("the real service entry loads every plugins/*/hub.ts (an installed package'
 	await writeFile(join(pkg, "package.json"), JSON.stringify({ name: "phi-extra" }));
 	await writeFile(join(pkg, "plugins/extra/hub.ts"), `export const hub = () => ({ route: (method, path) => path === "/api/extra" ? { status: 200, body: {} } : undefined });\nexport const relay = path => path === "/api/extra";\n`);
 	await mkdir(join(home, ".pi/agent"), { recursive: true }); await writeFile(join(home, ".pi/agent/settings.json"), JSON.stringify({ packages: ["../../pkg"] }));
-	const env = { PATH: "/usr/bin:/bin", HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_REMOTE_PORT: String(port) };
+	const env = { ...tmuxEnv(), PATH: "/usr/bin:/bin", HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_REMOTE_PORT: String(port) };
 	const script = `import { startHubService } from ${JSON.stringify(new URL("../../../plugins/remote/hub/hub-service.ts", import.meta.url).pathname)};
 const s = await startHubService({ port: Number(process.env.PHI_REMOTE_PORT), transports: [], ottySync: false, reopen: false, cover: false, watchCode: false });
 console.log("LOADED " + s.loaded.join(","));`;

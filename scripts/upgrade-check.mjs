@@ -69,6 +69,7 @@ export default function (pi) {
 }
 `);
 	const env = { HOME: home, PI_CODING_AGENT_DIR: agent, PHI_HOME: join(home, ".phi"), PHI_RELEASE_HOME: scratch, PHI_PROACTIVE_DIR: join(home, "proactive"),
+		PHI_TMUX_SOCKET: join(scratch, SOCKET), // the check's own server, never the live one
 		PHI_CHAT_OFF: "1", PHI_REMOTE_AUTOSTART: "1", PHI_REMOTE_PORT: String(port), PI_OFFLINE: "1",
 		// tmux hands pi the caller's env (launchd: http_proxy from mls net); the fake model and hub are local, never proxied.
 		NO_PROXY: "127.0.0.1,localhost", no_proxy: "127.0.0.1,localhost", PATH: process.env.PATH ?? "", TERM: "xterm-256color",
@@ -116,18 +117,22 @@ function report({ tmux, scratch, served, broke, log }) {
 	return served.requests ? "the fake model never got the job-tool request" : "pi never reached the fake model";
 }
 
-/** Kill the tmux server of every earlier upgrade check whose process is gone (socket name phi-upgrade-<pid>-<ms>). */
-export function sweepUpgradeServers({ dir = join(process.env.TMUX_TMPDIR || "/tmp", `tmux-${process.getuid?.()}`), alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === "EPERM"; } }, kill = name => spawnSync("tmux", ["-L", name, "kill-server"], { stdio: "ignore" }) } = {}) {
+/** Kill the tmux server of every earlier upgrade check whose process is gone. Each check's server has its socket in its own
+ *  scratch folder (phi-upgrade-<pid>-*), reached only by that full path: `-L` can fall back to a live server (2026-12-24). */
+export function sweepUpgradeServers({ dir = tmpdir(), alive = pid => { try { process.kill(pid, 0); return true; } catch (e) { return e?.code === "EPERM"; } }, kill = stopServer } = {}) {
 	const swept = [];
 	let names = []; try { names = readdirSync(dir); } catch {}
 	for (const name of names) {
-		const m = /^phi-upgrade-(\d+)-\d+$/.exec(name);
-		if (!m || alive(Number(m[1]))) continue;
-		kill(name); try { rmSync(join(dir, name), { force: true }); } catch {}
+		const m = /^phi-upgrade-(\d+)-/.exec(name), socket = join(dir, name, SOCKET);
+		if (!m || alive(Number(m[1])) || !existsSync(socket)) continue;
+		kill(socket); try { rmSync(socket, { force: true }); } catch {}
 		swept.push(name);
 	}
 	return swept;
 }
+const SOCKET = "s"; // short: a unix socket path on macOS has at most 103 characters
+// eslint-disable-next-line no-restricted-syntax -- the release's own check, by full path; tests/helpers is not beside its runner copy
+const stopServer = socket => spawnSync("tmux", ["-S", socket, "kill-server"], { stdio: "ignore" });
 
 /** Run the check; -> { ok, broke: string[], broken?: string }. `broken` = the check itself failed (pi never reached the
  *  fake model, or the model never got the tool request): that says nothing about the candidate. */
@@ -136,14 +141,14 @@ export function sweepUpgradeServers({ dir = join(process.env.TMUX_TMPDIR || "/tm
  *  release.mjs (UPGRADE_CHECK_MS) is above their sum. */
 export const STEP_MS = { start: 60_000, job: 45_000, reload: 90_000, put: 30_000 };
 export async function upgradeCheck({ from, to, stepMs = STEP_MS, log = m => console.log(`[upgrade-check] ${m}`) }) {
-	const scratch = mkdtempSync(join(tmpdir(), "phi-upgrade-")), broke = [], t0 = Date.now();
-	const socket = `phi-upgrade-${process.pid}-${Date.now()}`;
-	const tmux = (...a) => spawnSync("tmux", ["-L", socket, ...a], { encoding: "utf8" });
+	const scratch = mkdtempSync(join(tmpdir(), `phi-upgrade-${process.pid}-`)), broke = [], t0 = Date.now();
+	const socket = join(scratch, SOCKET);
+	const tmux = (...a) => spawnSync("tmux", ["-S", socket, "-f", "/dev/null", ...a], { encoding: "utf8" });
 	// brook 12-14: release.mjs kills this check at its timeout (SIGTERM), which skipped the finally below; the scratch pi
 	// lived on for 2 days (alive, never registered with the live hub). Kill its tmux server on a signal too, and any
 	// server left by an earlier check whose process is gone.
 	sweepUpgradeServers();
-	const onSignal = () => { tmux("kill-server"); process.exit(1); };
+	const onSignal = () => { stopServer(socket); process.exit(1); };
 	process.once("SIGTERM", onSignal); process.once("SIGINT", onSignal); process.once("SIGHUP", onSignal);
 	const servers = [];
 	let served, broken;
@@ -205,7 +210,7 @@ export async function upgradeCheck({ from, to, stepMs = STEP_MS, log = m => cons
 		broke.push(e.message); log(`FAIL ${e.message}`);
 	} finally {
 		process.off("SIGTERM", onSignal); process.off("SIGINT", onSignal); process.off("SIGHUP", onSignal);
-		tmux("kill-server");
+		stopServer(socket);
 		for (const s of servers) s.close();
 		// pi may still be writing as tmux dies (ENOTEMPTY); a cleanup error says nothing about the candidate.
 		if (!broke.length) try { rmSync(scratch, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); } catch (e) { log(`scratch not removed: ${e.code ?? e.message}`); }
