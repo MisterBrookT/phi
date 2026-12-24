@@ -399,6 +399,37 @@ export function lintChanged(paths) {
   return r.status === 0 && size.status === 0;
 }
 
+/** The repo rules a change can break (most red PR runs of 12-17 to 12-24 broke only these): types, knip, test tags, test
+ *  layout, cargo fmt. -> {rules: checks.mjs names, tests: rule test files, crates: apps/<crate> to format-check}.
+ *  Left to CI (over the 10 s budget): the whole-repo and type-aware ESLint, dependency-cruiser. */
+export function repoRules(changed) {
+  const code = changed.some(p => /\.(ts|mjs|js)$/.test(p) || /^(package|knip|tsconfig)\.json$/.test(p));
+  const typed = changed.some(p => /^(plugins|state|scripts)\/.*\.ts$/.test(p) || /^(package|tsconfig)\.json$/.test(p));
+  const tests = changed.some(p => TEST.test(p) || p === "tests/tests-layout.json" || p === "scripts/test-areas.json");
+  return {
+    rules: [...typed ? ["types"] : [], ...code ? ["knip"] : []],
+    tests: tests ? ["tests/scripts/flow-test-tags.test.mjs", "tests/flow-tests-layout.test.mjs"].filter(f => existsSync(join(root, f))) : [],
+    crates: [...new Set(changed.map(p => /^apps\/([^/]+)\/.*\.rs$/.exec(p)?.[1]).filter(c => c && existsSync(join(root, "apps", c, "Cargo.toml"))))],
+  };
+}
+/** Run a command without blocking the others. -> {ok, ms}; its output is printed when it fails. */
+const step = (cmd, args, cwd = root) => new Promise(done => {
+  const t0 = Date.now(), p = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: childEnv() });
+  let out = ""; p.stdout.on("data", d => out += d); p.stderr.on("data", d => out += d);
+  p.on("error", e => { console.error(`${cmd} did not start: ${e.message}`); done({ ok: false, ms: Date.now() - t0 }); });
+  p.on("close", code => { if (code !== 0) console.error(out.trim()); done({ ok: code === 0, ms: Date.now() - t0 }); });
+});
+/** The changed files' repo rules, side by side. -> [name, ms, ok] per rule. A Mac without cargo leaves the format to CI. */
+export async function checkRules({ rules, crates }) {
+  const cargo = !crates.length || spawnSync("cargo", ["--version"], { stdio: "ignore" }).status === 0;
+  if (!cargo) console.error("cargo is not installed: cargo fmt left to CI");
+  const runs = [
+    ...rules.map(r => [r, () => step(process.execPath, [join(root, "scripts/checks.mjs"), "--changed", r])]),
+    ...cargo ? crates.map(c => [`cargo fmt ${c}`, () => step("cargo", ["fmt", "--check"], join(root, "apps", c))]) : [],
+  ];
+  return Promise.all(runs.map(async ([name, run]) => { const r = await run(); return [name, r.ms, r.ok]; }));
+}
+
 const median = xs => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor((s.length - 1) / 2)]; };
 /** -> {top: 10 slowest names by latest run, slower: names whose latest run is >= 2x their median}. */
 export function slowest(rows) {
@@ -429,15 +460,18 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // brook 2026-12-09: lint + nearest commit tests + base check; one line at the end with the total and slowest part.
     const changed = changedNow();
     let t0 = Date.now();
+    const repo = repoRules(changed), rules = checkRules(repo);
     pre = lintChanged(changed);
     if (!pre) console.error("lint failed");
     parts.push(["lint", Date.now() - t0]); t0 = Date.now();
     pre = await baseCheck(changed) && pre;
     parts.push(["base check", Date.now() - t0]);
+    for (const [name, ms, ok] of await rules) { parts.push([name, ms]); if (!ok) { console.error(`${name} failed`); pre = false; } }
     files = checkSelection(changed, { ci }).files;
     // brook 2026-12-21 (via tools): the commit check under the npm test bar (<= 10 s): of the commit tests near the change,
     // a changed test runs itself; the rest only if fast (start no browser, hub, Pi or tmux; ran <= 2 s).
     if (!ci) { const { localPick } = await import("./test-fast.mjs"), own = new Set(changed); const p = localPick(files.filter(f => !own.has(f)), { root, log: TIMINGS }); files = [...p.fast, ...files.filter(f => own.has(f))]; }
+    files = [...new Set([...files, ...repo.tests])];
   } else if (o.meta) {
     files = metaSelection(changedPaths());
     if (!files.length) { console.error("no test file changed: no meta tests"); process.exit(0); }

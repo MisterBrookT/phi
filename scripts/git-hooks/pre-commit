@@ -1,11 +1,11 @@
 #!/bin/sh
 # brook 2026-12-04 (3 moments = 3 tiers): the commit moment. Same command as `npm run check`: ESLint on the changed
-# files, the commit-tier tests nearest the change (brook 2026-12-09), and the fails-on-base check on the changed test
-# files. Prints one line: total and slowest part. Budget 10 s; over warns, never fails. The PR job runs commit + pr; the nightly runs everything. Skip once: PHI_SKIP_PRECOMMIT=1.
+# files, the commit-tier tests nearest the change (brook 2026-12-09), the repo rules it can break (types, knip, test tags and
+# layout, cargo fmt), and the fails-on-base check on the changed test files. Prints one line: total and slowest part. Budget 10 s; over warns, never fails. The PR job runs commit + pr; the nightly runs everything. Skip once: PHI_SKIP_PRECOMMIT=1.
 [ -n "$PHI_SKIP_PRECOMMIT" ] && exit 0
 cd "$(git rev-parse --show-toplevel)" || exit 0
 git rev-parse -q --verify origin/main >/dev/null || exit 0
 if ! nice -n 15 node scripts/test-run.mjs --check; then
-  echo "[pre-commit] commit refused (lint, a touched commit test, or the base check). Skip once: PHI_SKIP_PRECOMMIT=1 git commit"
+  echo "[pre-commit] commit refused (lint, a repo rule, a touched commit test, or the base check). Skip once: PHI_SKIP_PRECOMMIT=1 git commit"
   exit 1
 fi
