@@ -378,7 +378,7 @@ export const watcherFor = (dir, cur) => [dir, cur].filter(Boolean).map(d => join
 /** Release folders a running process still loads code from. brook 12-12: a6458ab3 was pruned while a long-running pi
  *  ran from it; its next subagent start failed (ERR_MODULE_NOT_FOUND). A pi session holds no file of its release open
  *  (Node reads a module and closes it), so lsof alone misses it: each session's pid file (~/.phi/run/<pid>.json,
- *  otty-sync.ts) names its code root, and lsof adds any process with a release file or cwd open (hub, cover). */
+ *  plugins/remote/session/run-file.ts) names its code root, and lsof adds any process with a release file or cwd open (hub, cover). */
 export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), alive = pidAlive, startedAt = processStart, scan = spawnSync } = {}) {
   const prefix = dir.replace(/\/$/, "") + "/", used = new Set();
   const add = path => { if (path.startsWith(prefix)) used.add(prefix + path.slice(prefix.length).split("/")[0]); };
@@ -622,6 +622,8 @@ if (import.meta.main) {
     for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
     if (setPiRetry()) log("Pi settings: network retry budget set");
   }
+  if (!process.env.PHI_RELEASE_HOME) try { const { logPisWithoutFile } = await import("./release-run-files.mjs"); kvSet("release-no-run-file", logPisWithoutFile(kvGet("release-no-run-file", [], phiHome), { say: log }), phiHome); }
+  catch (e) { log(`run files: ${e.message}`); }
   prune([...new Set([dir, previous, cur])].filter(Boolean));
   // phi-perf 12-20: binaries of releases no longer on disk, and the cargo build dirs, go too.
   // Not from a scratch release home: the binaries are the live hub's and terminals' (~/.phi/bin, whatever HOME says).

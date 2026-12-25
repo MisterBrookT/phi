@@ -4,5 +4,5 @@ Mac-side actions the phone triggers: folder picker / session launch / delete / m
 
 ## Ownership
 
-- **Writes:** ~/.phi/mac-controls.json, ~/.phi/run/reopened.json, ~/.phi/run/<pid>.json.
+- **Writes:** ~/.phi/mac-controls.json, ~/.phi/run/reopened.json.
 - **Check:** `tests/remote/mac/`.
