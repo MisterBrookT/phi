@@ -24,12 +24,13 @@ test('a pair that only ran out of time is told once, to no owner; its real failu
  await scan({sha:'abcdef123456',why:'step x: broken',at:2}); assert.equal(sent.length,2); assert.match(sent[1].text,/refused: step x/);
 });
 // tools 2026-12-24: the package repo was renamed to pi-x, so its commit was looked up as phi's, and gh's error stopped the scan.
-test('a refused pair looks up each side in its own repo and tells both owners', async () => {
+// 2026-12-26: it will be renamed again, to pix; phi knows both names before that.
+for (const name of ['pi-x','pix']) test(`a refused pair looks up each side in its own repo and tells both owners (${name})`, async () => {
  const sent = [], asked = [];
- await scanBuilds({repos:['example/phi','example/pi-x'],previous:{},now:0,refusal:{sha:'abcdef123456+personal-12345678',why:'step x',at:1},owner:repo=>repo,notify:async a=>sent.push(a.owner),gh:async args=>{
+ await scanBuilds({repos:['example/phi',`example/${name}`],previous:{},now:0,refusal:{sha:'abcdef123456+personal-12345678',why:'step x',at:1},owner:repo=>repo,notify:async a=>sent.push(a.owner),gh:async args=>{
   if (args[0] === 'pr') return [];
   asked.push(args[1]); return [{number:1}];
  }});
- assert.deepEqual(asked,['repos/example/phi/commits/abcdef123456/pulls','repos/example/pi-x/commits/12345678/pulls']);
- assert.deepEqual(sent,['example/phi','example/pi-x']);
+ assert.deepEqual(asked,['repos/example/phi/commits/abcdef123456/pulls',`repos/example/${name}/commits/12345678/pulls`]);
+ assert.deepEqual(sent,['example/phi',`example/${name}`]);
 });

@@ -62,7 +62,7 @@ async function refused(ctx,refusal) {
  if (late) return ctx.notify({repo:ctx.repos[0],kind:'late',text:`release ${sha} is waiting, not refused: ${why}. Tried again every hour.`,run:String(at)});
  const parts = sha.split('+');
  for (const repo of ctx.repos) {
-  const part = repo.endsWith('/pi-x') ? parts.find(p=>p.startsWith('personal-'))?.slice(9) : parts[0];
+  const part = /\/(pi-x|pix)$/.test(repo) ? parts.find(p=>p.startsWith('personal-'))?.slice(9) : parts[0];
   if (!part || !/^[a-f0-9]+$/.test(part)) continue;
   const [pr] = await ctx.gh(['api',`repos/${repo}/commits/${part}/pulls`]);
   const owner = pr && ctx.owner(repo,pr.number);
