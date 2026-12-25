@@ -45,7 +45,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.locator('#sheetBody [data-browse$="/beta"]').click();
 		await page.getByRole("button", { name: /Use this folder/ }).click();
 		// Wait for the chip to repaint; reading it at once raced under full-suite load (showed the parent folder).
-		await page.waitForFunction(() => /beta$/.test([...document.querySelectorAll("[data-new-folder]")].find(e => e.offsetParent)?.textContent.trim() ?? ""), null, { timeout: 5000 });
+		await page.waitForFunction(() => /beta$/.test([...document.querySelectorAll("[data-new-folder]")].find(e => e.offsetParent)?.textContent.trim() ?? ""));
 		assert.match((await chip.textContent()).trim(), /beta$/);
 		// First send starts Pi in beta with this message.
 		await page.locator("#input").fill("summarise the repo");

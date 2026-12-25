@@ -34,7 +34,7 @@ export function sessionPids(runDir = join(homedir(), ".phi/run")) {
 /** Every alive Pi process from its run file: [{pid, root, loadedAt}] (root: the release folder it loads from). */
 export function runProcesses(runDir = join(homedir(), ".phi/run"), isAlive = alive) {
 	const out = [];
-	try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f)) { try { const j = JSON.parse(readFileSync(join(runDir, f), "utf8")); const pid = Number(j?.pid ?? f.split(".")[0]); if (pid && isAlive(pid)) out.push({ pid, root: j.root, loadedAt: Number(j.loadedAt) }); } catch {} } } catch {}
+	try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f)) { try { const j = JSON.parse(readFileSync(join(runDir, f), "utf8")); const pid = Number(j?.pid ?? f.split(".")[0]); if (pid && isAlive(pid)) out.push({ ...(j.oneShot ? { oneShot: true } : {}), pid, root: j.root, loadedAt: Number(j.loadedAt) }); } catch {} } } catch {}
 	return out;
 }
 
@@ -42,11 +42,12 @@ export function runProcesses(runDir = join(homedir(), ".phi/run"), isAlive = ali
 export const MERGE_TO_SESSIONS = "release-merge-to-sessions";
 const real = p => { try { return realpathSync(p); } catch { return p; } };
 
-/** brook 2026-12-25 (milestone 2, "merge to live in 3 min"): when every alive Pi loads from `release`, log once how long
+/** brook 2026-12-25 (milestone 2, "merge to live in 3 min"): when every alive session loads from `release` (a one-shot
+ *  worker keeps its release until its task ends, so it does not count), log once how long
  *  from the merge (times from loadedAt, not from when this noticed) and record it. -> true once recorded. */
 export function mergeToSessions({ phiHome, release, merged, live, runDir, isAlive = alive, final = false }) {
 	const want = real(release), sha = basename(release);
-	const procs = runProcesses(runDir, isAlive), off = procs.filter(p => !p.root || real(p.root) !== want);
+	const procs = runProcesses(runDir, isAlive).filter(p => !p.oneShot), off = procs.filter(p => !p.root || real(p.root) !== want);
 	const s = ms => Math.round(ms / 1000);
 	let allOn = null;
 	if (!off.length && procs.length) {

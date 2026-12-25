@@ -45,8 +45,8 @@ test("a subagent in its parent's process leaves the parent's file alone", t => {
 });
 
 test("a process with only one-shot or subagent sessions has a file until the last one ends", t => {
-	const { open, there } = setup(t), a = open("/r/a"), b = open("/r/a"), one = session("a", "print"), two = session("b", "print");
-	a.start(one); b.start(two); a.stop(one, "quit");
+	const { open, there, read } = setup(t), a = open("/r/a"), b = open("/r/a"), one = session("a", "print"), two = session("b", "print");
+	a.start(one); assert.equal(read().oneShot, true, "marked: it never reloads"); b.start(two); a.stop(one, "quit");
 	assert.ok(there(), "b still runs from it");
 	b.stop(two, "quit");
 	assert.equal(there(), false);
