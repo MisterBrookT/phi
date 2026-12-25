@@ -52,10 +52,13 @@ Each flip reloads every session and hands the hub over, so `--follow` asks `scri
 |---|---|
 | 1-min load average over `loadPerCpu` (2) x CPUs | no; retried on the next tick, urgent or not |
 | A commit, PR title or PR label with the word `urgent` | now |
+| The newest waiting commit in phi or a package is under `quietS` (60 s) old | no, so merges close together share one release; not when the oldest waiting commit is over 5 min old, or its time cannot be read |
 | Night (`night`, 02:00-08:00) or brook away (no Pi session file written for `activeMin`, 30 min) | now |
 | Brook active | at most once per `everyMin` (180 min) since the last flip or rollback |
 
 A check that only runs out of time (the release check's 60 s, or a wait inside it or the upgrade check) is no verdict on the candidate: the same pair is checked again after 5, then 10 min, once the load is under 0.4 x `loadPerCpu` x CPUs (0.8 x CPUs by default), and refused after the third timeout. A step that fails for any other reason refuses at once. Both checks log each step's time.
+
+After a refused or timed-out candidate its commits are usually over 5 min old, so the next merge builds at once, without the quiet wait.
 
 A waiting sha is logged once (`waiting with <sha>: ...`), not every tick.
 

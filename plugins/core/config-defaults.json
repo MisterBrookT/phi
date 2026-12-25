@@ -57,7 +57,8 @@
       "from": "02:00",
       "until": "08:00"
     },
-    "loadPerCpu": 2
+    "loadPerCpu": 2,
+    "quietS": 60
   },
   "inspector": {
     "cron": {

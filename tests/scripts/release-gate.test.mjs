@@ -11,6 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import * as gate from "../../scripts/release-gate.mjs";
 import { gateWhy, inWindow, isReleaseUrgent, isUrgent, lastActivity, URGENT } from "../../scripts/release-gate.mjs";
 
 const knobs = { everyMin: 180, activeMin: 30, night: { from: "02:00", until: "08:00" }, loadPerCpu: 2 };
@@ -98,4 +99,44 @@ test("isUrgent asks gh about the package's own GitHub repo", () => {
 		isUrgent({ repo, liveSha: base, sha: git("rev-parse", "HEAD").trim(), ghRepo: "o/phi-personal", gh: a => { calls.push(a); return "[]"; } });
 		assert.deepEqual(calls[0].slice(-2), ["-R", "o/phi-personal"]);
 	} finally { rmSync(repo, { recursive: true, force: true }); }
+});
+
+// 2026-12-25 (tools): merges seconds apart in phi and pi-x each cost a release: a build, a reload of every session, a 10 min
+// watch. Rule: a build starts once the newest waiting commit is release.quietS (60 s) old, day and night, brook here or
+// away; never when the oldest waiting one is over 5 min old; urgent skips it; a time that cannot be read never waits.
+const quiet = { ...calm, knobs: { ...knobs, everyMin: 0, quietS: 60 } };
+test("a build waits until main has been quiet for 60 s, also at night and while brook is away", () => {
+	const ago = (now, ...secs) => secs.map(s => now - s * 1000), day = at(15);
+	for (const [name, now, activeAt] of [["active", day, day - 60_000], ["away", day, day - 60 * 60_000], ["night", at(3), at(3) - 60_000]]) {
+		assert.match(gateWhy({ ...quiet, now, activeAt, commits: ago(now, 20) }), /main moved 20 s ago; building once it is quiet for 60 s/, name);
+		assert.equal(gateWhy({ ...quiet, now, activeAt, commits: ago(now, 61) }), "", `${name}: quiet`);
+	}
+	assert.match(gateWhy({ ...quiet, now: day, commits: ago(day, 200, 5) }), /main moved 5 s ago/, "the newest counts");
+	assert.equal(gateWhy({ ...quiet, now: day, commits: ago(day, 301, 5) }), "", "a change waiting over 5 min goes");
+	assert.equal(gateWhy({ ...quiet, now: day, commits: ago(day, 5), urgent: true }), "", "urgent");
+	assert.match(gateWhy({ ...quiet, now: day, commits: ago(day, 5), urgent: true, load: 21 }), /load 21.0/, "overload holds an urgent one");
+	assert.equal(gateWhy({ ...quiet, now: day, commits: ago(day, 5), knobs: { ...quiet.knobs, quietS: 0 } }), "", "0 = off");
+	assert.equal(gateWhy({ ...quiet, now: day, commits: ago(day, -3600) }), "", "a time in the future never waits");
+	assert.equal(gateWhy({ ...quiet, now: day, commits: [] }), "", "no time known");
+});
+
+test("the waiting commits: both repos, by committer time; an unreadable one gives none", () => {
+	const dir = mkdtempSync(join(tmpdir(), "phi-gate-quiet-"));
+	try {
+		const make = name => {
+			const repo = join(dir, name), t0 = at(12) / 1000;
+			const git = (args, env = {}) => execFileSync("git", ["-C", repo, "-c", "user.email=t@t", "-c", "user.name=t", ...args], { encoding: "utf8", env: { ...process.env, ...env } }).trim();
+			mkdirSync(repo); git(["init", "-q"]);
+			const commit = min => { git(["commit", "-q", "--allow-empty", "-m", "c"], { GIT_COMMITTER_DATE: `${t0 + min * 60} +0000`, GIT_AUTHOR_DATE: `${t0 - 86400} +0000` }); return git(["rev-parse", "HEAD"]); };
+			return { repo, commit };
+		};
+		const phi = make("phi"), overlay = make("overlay"), a = phi.commit(0), x = overlay.commit(1), b = phi.commit(2), c = phi.commit(3), y = overlay.commit(4);
+		const pkg = sha => [{ name: "personal", sha, mirror: overlay.repo }], live = `${a.slice(0, 12)}+personal-${x.slice(0, 8)}`;
+		const times = (liveId, baseSha, sha) => gate.pendingCommits({ repo: phi.repo, liveId, baseSha, pkgs: pkg(sha) }).sort();
+		assert.deepEqual(times(live, c, y), [at(12, 2), at(12, 3), at(12, 4)]);
+		assert.deepEqual(times(live, a, y), [at(12, 4)], "only pi-x moved");
+		assert.deepEqual(times(live, b, x), [at(12, 2)], "only phi moved");
+		assert.deepEqual(times(a.slice(0, 12), a, y), [at(12, 4)], "a package new since live: its newest commit");
+		assert.deepEqual(times(`${a.slice(0, 12)}+personal-deadbeef`, c, y), [], "unreadable");
+	} finally { rmSync(dir, { recursive: true, force: true }); }
 });

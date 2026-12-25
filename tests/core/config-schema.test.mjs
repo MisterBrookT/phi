@@ -90,6 +90,7 @@ const FLIPS = {
 	"release.activeMin": [5, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.activeMin)],
 	"release.night.from": ["23:00", async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.night.from)],
 	"release.night.until": ["06:00", async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.night.until)],
+	"release.quietS": [90, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.quietS)],
 	"release.loadPerCpu": [4, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.loadPerCpu)],
 };
 const nest = (path, v, into = {}) => { const ks = path.split("."); let o = into; for (const k of ks.slice(0, -1)) o = o[k] ??= {}; o[ks.at(-1)] = v; return into; };

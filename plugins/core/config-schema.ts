@@ -76,6 +76,7 @@ export const SCHEMA = open({
 		activeMin: num(0, 1440, "brook counts as active when a Pi session file was written within this many minutes", true),
 		night: obj({ from: hhmm("the night starts (live moves freely)"), until: hhmm("the night ends (may be before from: crosses midnight)") }, "the hours a release flips without waiting"),
 		loadPerCpu: num(0.5, 20, "no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count"),
+		quietS: num(0, 280, "a build waits until the newest merge is this many seconds old, so merges close together share one release (0 = no wait; scripts/release-gate.mjs)", true),
 	}),
 	...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.fields ?? {}))),
 });
