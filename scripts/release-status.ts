@@ -31,6 +31,13 @@ export function recordCandidate(home: string, live: string, sha: string, reason:
 	return true;
 }
 
+/** The end of a --follow check that did not crash: pi-x's health tells phi when this is over 30 min old. `building`: the first
+ *  start of that candidate's build, which may take longer; a build that crashes at each retry must not keep `at` fresh. */
+export function recordChecked(home: string, repo: string, building?: string) {
+	if (building && kvGet<{ building?: string } | null>("release-checked", null, home)?.building === building) return;
+	kvSet("release-checked", { at: Date.now(), repo, ...(building ? { building } : {}) }, home);
+}
+
 export function watchResult(home: string, sha: string, stability: Stability, expectedFlip?: string) {
 	const { live, flip } = current(home);
 	if (live !== sha || (expectedFlip && expectedFlip !== flip)) return;

@@ -483,7 +483,9 @@ if (import.meta.main) {
   const sha = releaseId(baseSha, pkgs);
   const cur = target(live);
   const { kvGet, kvSet, kvDel } = await import("../plugins/core/phidb.ts");
-  const { recordCandidate, watchResult } = await import("./release-status.ts");
+  const { recordCandidate, recordChecked, watchResult } = await import("./release-status.ts");
+  /** A check that ends here did not crash. */
+  const end = code => { if (follow) recordChecked(phiHome, repo); process.exit(code); };
   const report = reason => {
     if (recordCandidate(phiHome, basename(cur ?? ""), sha, reason)) log(`candidate ${sha}: ${reason}`);
   };
@@ -493,12 +495,12 @@ if (import.meta.main) {
     if (!follow) log(`${sha} ${skip}`);
     if (follow) report(skip);
     if (follow && sha === basename(cur ?? "")) await followDeploys(sha, cur, "", { kvGet, kvSet });
-    process.exit(0);
+    end(0);
   }
   const lateRow = follow && !process.env.PHI_RELEASE_NO_GATE && kvGet("release-check-late", null, phiHome);
   if (lateRow) {
     const { releaseKnobs } = await import("./release-gate.mjs"), late = lateCheckWait(lateRow, sha, { perCpu: (await releaseKnobs()).loadPerCpu });
-    if (late) { report(late); process.exit(0); }
+    if (late) { report(late); end(0); }
   }
   // brook 12-14: the Mac is a stable channel. While brook is active live moves at most once per release.everyMin, at night
   // freely, an urgent change at once; never while the machine is overloaded (scripts/release-gate.mjs). The reason is
@@ -514,12 +516,13 @@ if (import.meta.main) {
     let lastFlipAt = Number(kvGet("release-flipped-at", 0, phiHome)) || 0;
     if (!lastFlipAt) try { lastFlipAt = lstatSync(live).mtimeMs; } catch {}
     const why = gateWhy({ lastFlipAt, activeAt: lastActivity(), urgent, commits: pendingCommits({ repo, liveId: basename(cur), baseSha, pkgs }), knobs });
-    if (why) { report(why); process.exit(0); }
+    if (why) { report(why); end(0); }
   }
   // A candidate already built and checked, held for the supervisor window: wait here, no rebuild or recheck per tick.
   const ready = join(releases, sha);
-  if (cur && existsSync(join(ready, ".release-ok")) && !process.env.PHI_RELEASE_NO_GATE && await supervisorChanged(cur, ready) && await holdForSupervisor(sha, report)) process.exit(0);
+  if (cur && existsSync(join(ready, ".release-ok")) && !process.env.PHI_RELEASE_NO_GATE && await supervisorChanged(cur, ready) && await holdForSupervisor(sha, report)) end(0);
   report("building and checking");
+  if (follow) recordChecked(phiHome, repo, sha);
   const t0 = Date.now();
   log(`building ${sha}`);
   const dir = build(baseSha, { dir: join(releases, sha) });
@@ -543,9 +546,9 @@ if (import.meta.main) {
     if (step.refuse) return;
     kvSet("release-check-late", step.row, phiHome); dropFailed(dir);
     log(`${what} of ${sha} ran out of time (try ${step.row.tries} of ${CHECK_TRIES}), no verdict on it; retry after ${new Date(step.row.next).toLocaleTimeString()}; live stays ${cur ? basename(cur) : "(none)"}`);
-    process.exit(0);
+    end(0);
   };
-  if (bins.status !== 0) { refuse("a Rust binary did not build"); log(`NOT released: ${sha}: a Rust binary did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
+  if (bins.status !== 0) { refuse("a Rust binary did not build"); log(`NOT released: ${sha}: a Rust binary did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); end(1); }
   // brook 2026-12-21 (reload-cache): compile the candidate's extensions into jiti's cache now, so neither the checks
   // nor a session reloading onto it after the flip pays it (234 of 584 modules per release; scripts/jiti-warm.mjs).
   if (existsSync(join(dir, "scripts/jiti-warm.mjs"))) { const w = spawnSync("nice", ["-n", "10", process.execPath, join(dir, "scripts/jiti-warm.mjs"), dir], { encoding: "utf8", timeout: 180_000 }); log((w.stdout || w.stderr || `jiti warm: exit ${w.status}`).trim().split("\n").pop()); }
@@ -554,7 +557,7 @@ if (import.meta.main) {
   const check = spawnSync(process.execPath, [join(dir, "scripts/release-check.mjs")], { cwd: dir, encoding: "utf8", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: pkgs.map(p => join(dir, p.name)).join(":") } });
   process.stdout.write(check.stdout ?? ""); process.stderr.write(check.stderr ?? "");
   retryLater("release check", check);
-  if (check.status !== 0) { refuse(`release check: ${/\[release-check\] FAIL[: ]+(.+)/.exec(`${check.stdout}\n${check.stderr}`)?.[1] ?? check.error?.message ?? `exit ${check.status}`}`); log(`NOT released: ${sha} failed its check; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); process.exit(1); }
+  if (check.status !== 0) { refuse(`release check: ${/\[release-check\] FAIL[: ]+(.+)/.exec(`${check.stdout}\n${check.stderr}`)?.[1] ?? check.error?.message ?? `exit ${check.status}`}`); log(`NOT released: ${sha} failed its check; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); end(1); }
   // brook 12-12: a release must never break running sessions. A pi on the live release with a background job reloads in
   // place onto the candidate (scripts/upgrade-check.mjs); a lost extension or no PUT after it keeps the candidate out.
   if (cur && existsSync(join(dir, "scripts/upgrade-check.mjs"))) {
@@ -572,7 +575,7 @@ if (import.meta.main) {
       retryLater("upgrade check", up);
       const why = /FAIL: (.*)/.exec(up.stderr ?? "")?.[1] ?? (up.error ? String(up.error.message) : `exit ${up.status}`);
       refuse(`upgrade check: ${why}`); log(`NOT released: ${sha} failed its upgrade check (${why}); live stays ${basename(cur)}`);
-      dropFailed(dir); process.exit(1);
+      dropFailed(dir); end(1);
     } else kvDel("release-upgrade-broken", phiHome);
   }
   writeFileSync(join(dir, ".release-ok"), new Date().toISOString());
@@ -583,7 +586,7 @@ if (import.meta.main) {
   // right before the flip (the build and checks take minutes; brook may have come back meanwhile); held = exit, and the
   // next --follow tick tries again (the candidate is built once: the window check comes before any build after that).
   const supChange = cur && !process.env.PHI_RELEASE_HOME && await supervisorChanged(cur, dir);
-  if (supChange && !process.env.PHI_RELEASE_NO_GATE && await holdForSupervisor(sha, report)) process.exit(0);
+  if (supChange && !process.env.PHI_RELEASE_NO_GATE && await holdForSupervisor(sha, report)) end(0);
   const { releaseStatus } = await import("./release-status.ts");
   const previous = cur && previousFor({ home: phiHome, cur, dir, stable: releaseStatus(phiHome).stability === "stable" }, { kvGet, kvSet });
   setPrevious(phiHome, previous);
@@ -620,4 +623,5 @@ if (import.meta.main) {
     }
   }
   if (follow) await followDeploys(sha, dir, cur ? basename(cur).split("+")[0] : "", { kvGet, kvSet });
+  if (follow) recordChecked(phiHome, repo);
 }

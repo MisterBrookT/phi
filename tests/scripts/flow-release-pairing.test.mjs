@@ -2,10 +2,11 @@
 // brook 2026-12-24 (no-pin): the release takes the newest main of phi and of each package and checks them as a pair; the
 // package does not choose the phi commit. A failed pair leaves the last good one live, is not tried again until either side
 // moves, and the refusal names what moved. Checks that run out of time: flow-release-late.
+import { kvGet, kvSet } from "../../plugins/core/phidb.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -92,4 +93,27 @@ test("--follow waits for a fresh package merge, and releases it once main is qui
 	assert.equal(r.live(), first);
 	config(0); r.run(0);
 	assert.equal(r.live(), r.id());
+});
+
+// 2026-12-25 (tools): when the job's checkout is missing or its launcher crashes, releases stop and nobody is told. Rule:
+// each --follow check that ends normally writes kv release-checked {at, repo} (pi-x's health tells phi when it is over 30 min
+// old); a crash or a failed fetch does not; a build writes at its first start only, so one that crashes each time shows.
+test("--follow writes the time of each check that ended normally, never for a crash or a failed fetch", t => {
+	const r = rig(t), row = () => kvGet("release-checked", null, r.home), old = extra => kvSet("release-checked", { at: 1, repo: "old", ...extra }, r.home);
+	const wrote = name => { const v = row(); assert.ok(v.at > Date.now() - 60_000, name); assert.deepEqual({ ...v, at: 0 }, { at: 0, repo: r.base }, name); };
+	const kept = (name, v = { at: 1, repo: "old" }) => assert.deepEqual(row(), v, name);
+	r.run(0); assert.equal(r.live(), r.id()); wrote("released");
+	old(); r.run(0); wrote("nothing new");
+	r.commit(r.pkg, { "a.txt": "1" }); old(); r.run(1); wrote("refused");
+	old(); r.run(1); wrote("still refused");
+	r.commit(r.pkg, { "a.txt": "2" }); old(); assert.match(r.run(LATE).out, /ran out of time/); wrote("timed out");
+	old(); r.run(0); wrote("waiting to retry");
+	r.commit(r.pkg, { "scripts/link-base.mjs": "process.exit(1);" });
+	old(); assert.notEqual(r.run(0).code, 0, "the build crashes");
+	const first = row(); assert.equal(first.building, r.id()); assert.ok(first.at > 1, "the first start counts");
+	old({ building: r.id() }); r.run(0); kept("a crash at each retry", { at: 1, repo: "old", building: r.id() });
+	old(); renameSync(r.pkg, `${r.pkg}-gone`); assert.notEqual(r.run(0).code, 0); kept("failed package fetch"); renameSync(`${r.pkg}-gone`, r.pkg);
+	const env = { ...r.env }; delete env.PHI_RELEASE_HEAD;
+	assert.match(spawnSync(process.execPath, [join(r.base, "scripts/release.mjs"), "--follow"], { encoding: "utf8", env }).stdout, /git fetch failed/); kept("failed git fetch");
+	spawnSync(process.execPath, [join(r.base, "scripts/release.mjs"), "HEAD"], { encoding: "utf8", env }); kept("a release by hand is not the job");
 });
