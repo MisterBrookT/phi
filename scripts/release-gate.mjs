@@ -33,11 +33,23 @@ export function overloaded({ load = loadavg()[0], cpus = availableParallelism(),
 /** An urgent change: a commit subject or body, or a merged PR's label or title, with the word `urgent`. */
 export const URGENT = /\burgent\b/i;
 
-/** Why --follow must not flip now, or "". `lastFlipAt` = when live last moved (ms), `activeAt` = brook's last activity (ms). */
-export function gateWhy({ now = Date.now(), lastFlipAt = 0, activeAt = 0, urgent = false, load, cpus, knobs }) {
+/** Merges seconds apart share one build: wait until the newest waiting commit is `quietS` old, but never once the oldest
+ *  one is over 5 min old, so steady merges cannot hold a release back. A time in the future (clock off) is ignored. */
+const QUIET_LIMIT_S = 300;
+function notQuiet(now, commits, quietS) {
+	const ages = commits.map(t => (now - t) / 1000).filter(s => s >= 0);
+	if (!ages.length || Math.min(...ages) >= quietS || Math.max(...ages) > QUIET_LIMIT_S) return "";
+	return `main moved ${Math.floor(Math.min(...ages))} s ago; building once it is quiet for ${quietS} s`;
+}
+
+/** Why --follow must not flip now, or "". `lastFlipAt` = when live last moved (ms), `activeAt` = brook's last activity (ms),
+ *  `commits` = the commit times (ms) of what is not live yet (pendingCommits). */
+export function gateWhy({ now = Date.now(), lastFlipAt = 0, activeAt = 0, urgent = false, commits = [], load, cpus, knobs }) {
 	const over = overloaded({ load, cpus, perCpu: knobs.loadPerCpu });
 	if (over) return `${over}; retrying next tick`;
 	if (urgent) return "";
+	const moving = notQuiet(now, commits, knobs.quietS);
+	if (moving) return moving;
 	const date = new Date(now);
 	if (inWindow(date, knobs.night)) return "";
 	if (now - activeAt > knobs.activeMin * 60_000) return "";
@@ -84,6 +96,17 @@ export function isReleaseUrgent({ repo, liveId, baseSha, pkgs = [], ask = isUrge
 		if (ask({ repo: p.mirror, liveSha: live, sha: p.sha, ghRepo: p.ghRepo })) return true;
 	}
 	return false;
+}
+
+/** The committer times (ms; a squash merge can carry an older author time) of every commit in the pending release that is
+ *  not live yet, in phi and the packages. [] when any cannot be read: an error never makes a release wait. */
+export function pendingCommits({ repo, liveId, baseSha, pkgs = [] }) {
+	const [liveBase, ...liveParts] = String(liveId ?? "").split("+");
+	const times = (dir, live, sha) => execFileSync("git", ["-C", dir, "log", "--format=%ct", ...(live ? [`${live}..${sha}`] : ["-1", sha])], { encoding: "utf8", timeout: 20_000, stdio: ["ignore", "pipe", "ignore"] })
+		.split("\n").filter(Boolean).map(t => Number(t) * 1000);
+	try {
+		return [...times(repo, liveBase, baseSha), ...pkgs.flatMap(p => times(p.mirror, liveParts.find(x => x.startsWith(`${p.name}-`))?.slice(p.name.length + 1), p.sha))];
+	} catch { return []; }
 }
 
 /** tools 12-20: a release that changes the hub supervisor restarts it (the phone loses the hub ~13 s), so it flips only

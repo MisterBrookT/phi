@@ -504,7 +504,7 @@ if (import.meta.main) {
   // freely, an urgent change at once; never while the machine is overloaded (scripts/release-gate.mjs). The reason is
   // logged once per change, not every 15 s tick.
   if (follow && cur && !process.env.PHI_RELEASE_NO_GATE) {
-    const { gateWhy, isReleaseUrgent, lastActivity, releaseKnobs } = await import("./release-gate.mjs");
+    const { gateWhy, isReleaseUrgent, lastActivity, pendingCommits, releaseKnobs } = await import("./release-gate.mjs");
     const knobs = await releaseKnobs();
     // Asked once per sha (gh is a network call; the tick is every 15 s).
     const known = kvGet("release-urgent", {}, phiHome);
@@ -513,7 +513,7 @@ if (import.meta.main) {
     if (known?.sha !== sha) kvSet("release-urgent", { sha, urgent }, phiHome);
     let lastFlipAt = Number(kvGet("release-flipped-at", 0, phiHome)) || 0;
     if (!lastFlipAt) try { lastFlipAt = lstatSync(live).mtimeMs; } catch {}
-    const why = gateWhy({ lastFlipAt, activeAt: lastActivity(), urgent, knobs });
+    const why = gateWhy({ lastFlipAt, activeAt: lastActivity(), urgent, commits: pendingCommits({ repo, liveId: basename(cur), baseSha, pkgs }), knobs });
     if (why) { report(why); process.exit(0); }
   }
   // A candidate already built and checked, held for the supervisor window: wait here, no rebuild or recheck per tick.

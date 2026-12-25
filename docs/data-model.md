@@ -44,4 +44,5 @@ Loading is strict: a wrong value, an unknown key inside a known one or unreadabl
 | `release.night.from` | HH:MM | `"02:00"` | the night starts (live moves freely) |
 | `release.night.until` | HH:MM | `"08:00"` | the night ends (may be before from: crosses midnight) |
 | `release.loadPerCpu` | a number 0.5-20 | `2` | no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count |
+| `release.quietS` | a whole number 0-280 | `60` | a build waits until the newest merge is this many seconds old, so merges close together share one release (0 = no wait; scripts/release-gate.mjs) |
 <!-- /config-table -->

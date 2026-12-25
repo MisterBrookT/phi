@@ -44,7 +44,7 @@ function rig(t) {
 	commit(pkg, { "package.json": JSON.stringify({ name: "pkg", phi: { base: `git+https://github.com/MisterBrookT/phi.git#${"1".repeat(40)}` } }) });
 	const bin = join(d, "bin"); mkdirSync(bin); writeFileSync(join(bin, "phi-hub-0000000000000000"), "");
 	const config = join(d, "home/.phi"); mkdirSync(config, { recursive: true });
-	for (const h of [config, home]) writeFileSync(join(h, "config.json"), JSON.stringify({ release: { loadPerCpu: 20, packages: [{ name: "personal", repo: pkg }] } }));
+	for (const h of [config, home]) writeFileSync(join(h, "config.json"), JSON.stringify({ release: { loadPerCpu: 20, quietS: 0, packages: [{ name: "personal", repo: pkg }] } }));
 	const env = { ...process.env, HOME: join(d, "home"), PHI_HOME: home, PI_CODING_AGENT_DIR: join(d, "agent"), PHI_RELEASE_HOME: home, PHI_BIN_DIR: bin, PHI_RELEASE_REPO: base, PHI_RELEASE_NO_GATE: "" };
 	const run = verdict => {
 		writeFileSync(join(d, "verdict"), String(verdict));
@@ -79,4 +79,17 @@ test("a release check started through a symlinked folder runs, instead of exitin
 	symlinkSync(root, join(d, "release"));
 	const r = spawnSync(process.execPath, [join(d, "release/scripts/upgrade-check.mjs")], { encoding: "utf8" });
 	assert.equal(r.status, 2, r.stderr); assert.match(r.stderr, /usage/);
+});
+
+// 2026-12-25 (tools): the real --follow waits for the quiet time on a fresh pi-x merge, then takes it once it is old enough.
+test("--follow waits for a fresh package merge, and releases it once main is quiet", t => {
+	const r = rig(t);
+	r.commit(r.pkg, { "a.txt": "1" }); r.run(0);
+	const first = r.live(); assert.equal(first, r.id());
+	const config = quietS => { for (const h of [r.env.HOME + "/.phi", r.home]) { const c = JSON.parse(readFileSync(join(h, "config.json"), "utf8")); c.release.quietS = quietS; writeFileSync(join(h, "config.json"), JSON.stringify(c)); } };
+	config(280); r.commit(r.pkg, { "a.txt": "2" });
+	assert.match(r.run(0).out, /main moved \d+ s ago; building once it is quiet for 280 s/);
+	assert.equal(r.live(), first);
+	config(0); r.run(0);
+	assert.equal(r.live(), r.id());
 });
