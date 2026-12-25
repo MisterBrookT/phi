@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base over-tests 2026-12-25: only drops the screenshots it wrote to ~/.phi/shots; no behaviour change
 // brook 2026-12-17: "Cmd+Shift+[ and Cmd+Shift+] don't switch sessions on the iPad" and "the sidebar shows big 1-9 number
 // boxes all the time; match Otty: hidden, shown small only while ⌘ is held".
 // Rule: in WebKit with an iPad user agent, ⌘⇧[ / ⌘⇧] as an iPad hardware keyboard sends them (key '{'/'}', e.code empty or
@@ -7,7 +8,6 @@
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { userInfo } from "node:os";
 import { newPage, useBrowser } from "../../helpers/browser.mjs";
 import { startFakeHub } from "../../helpers/ui-net.mjs";
 
@@ -53,10 +53,8 @@ for (const [name, viewport] of Object.entries(LAYOUTS)) test(`tab numbers only w
 	const { page } = await open(t, viewport, name === "monitor" ? null : IPAD_UA);
 	await page.evaluate(() => document.body.classList.add("open"));
 	const shown = () => page.evaluate(() => [...document.querySelectorAll("#sessions [data-num]")].filter(b => /^\d$/.test(b.dataset.num) && !["none", "normal", ""].includes(getComputedStyle(b, "::after").content)).length);
-	if (name !== "iphone") await page.screenshot({ path: `${userInfo().homedir}/.phi/shots/ipad-tabs/${process.env.SHOT_TAG || "after"}-${viewport.width}-rest.png` });
 	assert.equal(await shown(), 0, "no numbers at rest");
 	await send(page, { key: "Meta", code: "MetaLeft", metaKey: true });
-	if (name !== "iphone") await page.screenshot({ path: `${userInfo().homedir}/.phi/shots/ipad-tabs/${process.env.SHOT_TAG || "after"}-${viewport.width}-held.png` });
 	assert.ok(await shown() > 0, "numbers while ⌘ is down");
 	const small = await page.evaluate(() => { const s = getComputedStyle(document.querySelector("#sessions [data-num]"), "::after"); return { size: parseFloat(s.fontSize), border: s.borderTopWidth, bg: s.backgroundColor }; });
 	assert.ok(small.size <= 10.5, `small (${small.size}px)`); assert.equal(small.border, "0px", "no box"); assert.match(small.bg, /rgba\(0, 0, 0, 0\)|transparent/, "no box fill");
