@@ -64,7 +64,7 @@ if (process.argv[1].endsWith("release-check.mjs")) { const v = readFileSync(${JS
 	commit(pkg, { "package.json": JSON.stringify({ name: "pkg" }) });
 	const bin = join(d, "bin"); mkdirSync(bin); writeFileSync(join(bin, "phi-hub-0000000000000000"), "");
 	const config = join(d, "home/.phi"); mkdirSync(config, { recursive: true });
-	for (const h of [config, home]) writeFileSync(join(h, "config.json"), JSON.stringify({ release: { loadPerCpu: 20, quietS: 0, packages: [{ name: "personal", repo: pkg }] } }));
+	for (const h of [config, home]) writeFileSync(join(h, "config.json"), JSON.stringify({ release: { loadPerCpu: 20, packages: [{ name: "personal", repo: pkg }] } }));
 	const env = { ...process.env, HOME: join(d, "home"), PHI_HOME: home, PI_CODING_AGENT_DIR: join(d, "agent"), PHI_RELEASE_HOME: home, PHI_BIN_DIR: bin, PHI_RELEASE_REPO: base, PHI_RELEASE_NO_GATE: "" };
 	const run = verdict => {
 		writeFileSync(join(d, "verdict"), String(verdict));

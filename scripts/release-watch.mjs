@@ -92,7 +92,6 @@ export async function rollBack({ phiHome, release, previous, why, restart = () =
 	const { rollBackTo } = await import("./release.mjs"), { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
 	const refused = rollBackTo(phiHome, previous, { kvGet, kvSet });
 	if (refused) { log(`FAIL ${id}: ${why}; not rolled back: ${refused}`); return false; }
-	kvSet("release-flipped-at", Date.now(), phiHome); // a rollback reloads every session too: it counts toward release.everyMin
 	restart();
 	log(`ROLLED BACK: ${id} failed after going live (${why}); live -> ${basename(previous)}; ${id} is held until a newer commit`);
 	noteRollback({ phiHome, release, to: previous, why }, kvSet);
@@ -135,8 +134,11 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 		if (++strikes < STRIKES) { log(`check ${strikes} of ${STRIKES} failed: ${why}; checking again`); continue; }
 		return await rollBack({ phiHome, release, previous, why, restart }) ? "rolled back" : "failed";
 	}
-	const { kvSet } = await import("../plugins/core/phidb.ts");
+	const { kvGet, kvSet } = await import("../plugins/core/phidb.ts"), name = basename(release);
 	kvSet(ROLLED_BACK, "", phiHome);
+	// Rolled back once, put live again by hand, held up now: no longer bad or held.
+	kvSet("release-bad", kvGet("release-bad", [], phiHome).filter(n => n !== name), phiHome);
+	if (kvGet("release-held", "", phiHome) === name) kvSet("release-held", "", phiHome);
 	log(`${basename(release)} held up for ${Math.round((now() - start) / 60_000)} min`);
 	return "ok";
 }

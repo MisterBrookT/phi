@@ -51,14 +51,7 @@
   },
   "release": {
     "packages": [],
-    "everyMin": 180,
-    "activeMin": 30,
-    "night": {
-      "from": "02:00",
-      "until": "08:00"
-    },
-    "loadPerCpu": 2,
-    "quietS": 60
+    "loadPerCpu": 2
   },
   "inspector": {
     "cron": {
