@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- The nightly no longer records coverage of the tools a check starts (ESLint, tsc, knip): the type-aware lint took three times as long with it. Test: `tests/scripts/checks.test.mjs`.
 - `flow-term-middle` runs in about 68 s instead of 92 s: its wheel scrolls send 4 larger events instead of 10 or 25, as each waits for a drawn frame and a browser without a GPU takes 100 to 300 ms for one.
 - Two of the slowest test files no longer wait for nothing: `flow-side-config` 72 s to 11 s (it waited 30 s for a tab that is behind a menu there), `flow-enter-sends` 72 s to 1.4 s (the page's clock jumps over the idle minutes instead of playing them).
 - Text selected in the page's terminal is copied with tmux 3.8 too: 3.8 turns its mouse option on by default and took the drag, so Phi's tmux server now sets it off. Test: `tests/remote/hub/hub-service.test.mjs`.

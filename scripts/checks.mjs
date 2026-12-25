@@ -30,6 +30,10 @@ export function ownFiles(dir) {
 /** A package's file from the repo's node_modules (or the nearest one above it). */
 const bin = (dir, pkg, file) => { for (let d = resolve(dir); ; d = dirname(d)) { const f = join(d, "node_modules", pkg, file); if (existsSync(f)) return f; if (d === dirname(d)) throw new Error(`${pkg} not installed in ${dir}`); } };
 
+/** Run a check tool with node. In the nightly it records no coverage of itself: that made type-aware ESLint 3 times slower.
+ *  Empty, not left out: node hands a missing NODE_V8_COVERAGE on to its children. */
+export const runTool = (args, { env, ...o } = {}) => spawnSync(process.execPath, args, { encoding: "utf8", maxBuffer: 64 << 20, ...o, env: { ...process.env, ...env, NODE_V8_COVERAGE: "" } });
+
 /** The repo's own JS/TS files changed vs the merge base with origin/main, uncommitted and untracked included. */
 export function changedFiles(dir) {
 	const git = a => execFileSync("git", a, { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 }).split("\n").filter(Boolean);
@@ -40,7 +44,7 @@ export function changedFiles(dir) {
 /** ESLint over the repo's own files (or `files`) with its config and suppressions. -> {ok, out}. */
 export function eslintCheck(dir, files = ownFiles(dir)) {
 	if (!files.length) return { ok: true, out: "" };
-	const r = spawnSync(process.execPath, [bin(dir, "eslint", "bin/eslint.js"), "--no-warn-ignored", "--cache", "--cache-location", "node_modules/.cache/eslint/", ...files], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+	const r = runTool([bin(dir, "eslint", "bin/eslint.js"), "--no-warn-ignored", "--cache", "--cache-location", "node_modules/.cache/eslint/", ...files], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
 	return { ok: r.status === 0, out: r.stdout + r.stderr };
 }
 
@@ -48,7 +52,7 @@ export function eslintCheck(dir, files = ownFiles(dir)) {
  *  switch-exhaustiveness-check) over its own files. About twice the time of plain lint, so the PR gate runs it, not
  *  pre-commit, and it is not in the default list below. -> {ok, out}. */
 export function eslintTypedCheck(dir) {
-	const r = spawnSync(process.execPath, [bin(dir, "eslint", "bin/eslint.js"), "-c", "eslint.typed.config.mjs", "--no-warn-ignored", ...ownFiles(dir)], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+	const r = runTool([bin(dir, "eslint", "bin/eslint.js"), "-c", "eslint.typed.config.mjs", "--no-warn-ignored", ...ownFiles(dir)], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
 	return { ok: r.status === 0, out: r.stdout + r.stderr };
 }
 
@@ -64,7 +68,7 @@ export function findings(report) {
 
 /** knip findings of the repo (its knip.json); `cache` reuses node_modules/.cache/knip (local runs). */
 export function knipFindings(dir, { cache = false } = {}) {
-	const r = spawnSync(process.execPath, [bin(dir, "knip", "bin/knip.js"), "--reporter", "json", "--no-progress", ...(cache ? ["--cache", "--cache-location", "node_modules/.cache/knip"] : [])], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+	const r = runTool([bin(dir, "knip", "bin/knip.js"), "--reporter", "json", "--no-progress", ...(cache ? ["--cache", "--cache-location", "node_modules/.cache/knip"] : [])], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
 	if (!r.stdout.trim().startsWith("{")) throw new Error(`knip: ${r.stderr || r.stdout}`);
 	return findings(JSON.parse(r.stdout));
 }
@@ -83,7 +87,7 @@ export function typeCounts(dir) {
 	const ts = createRequire(join(dir, "package.json"))("typescript"), real = realpathSync;
 	const top = real(dir) + "/";
 	const own = f => { const r = real(f); return r.startsWith(top) && !r.slice(top.length).startsWith(".base/") && !r.includes("/node_modules/"); };
-	const r = spawnSync(process.execPath, [bin(dir, "typescript-native", "bin/tsc"), "-p", dir, "--noEmit", "--pretty", "false"], { cwd: dir, env: { ...process.env, PWD: dir }, encoding: "utf8", maxBuffer: 64 << 20 });
+	const r = runTool([bin(dir, "typescript-native", "bin/tsc"), "-p", dir, "--noEmit", "--pretty", "false"], { cwd: dir, env: { ...process.env, PWD: dir }, encoding: "utf8", maxBuffer: 64 << 20 });
 	// It prints paths relative to $PWD, which spawn's cwd does not change. A path that does not exist throws (real).
 	const list = [];
 	for (const line of r.stdout.split("\n")) {
@@ -116,7 +120,7 @@ export function typesCheck(dir) {
 // and the list only shrinks: a new finding fails, and so does a fixed one still listed.
 /** dependency-cruiser's JSON result of the repo's plugins (its .dependency-cruiser.cjs). */
 export function cruise(dir) {
-	const r = spawnSync(process.execPath, [bin(dir, "dependency-cruiser", "bin/dependency-cruiser.mjs"), "plugins", "--config", ".dependency-cruiser.cjs", "--output-type", "json"], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
+	const r = runTool([bin(dir, "dependency-cruiser", "bin/dependency-cruiser.mjs"), "plugins", "--config", ".dependency-cruiser.cjs", "--output-type", "json"], { cwd: dir, encoding: "utf8", maxBuffer: 64 << 20 });
 	if (!r.stdout.trim().startsWith("{")) throw new Error(`dependency-cruiser: ${r.stderr || r.stdout}`);
 	return JSON.parse(r.stdout);
 }
