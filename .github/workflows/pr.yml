@@ -217,6 +217,8 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          # The branch's own commit: on GitHub's merge commit a test skips itself, and a skip that is not listed is red.
+          ref: ${{ github.event.pull_request.head.sha }}
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/full-suite
 
