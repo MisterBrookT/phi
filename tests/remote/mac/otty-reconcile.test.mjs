@@ -1,7 +1,8 @@
 // @area relay/pins @speed commit
 import test from "node:test";
 import assert from "node:assert/strict";
-import { parseOttyPanes, reconcile, parsePs, findOrphans, hubIdOf } from "../../../plugins/remote/mac/otty-reconcile.ts";
+import { readFileSync } from "node:fs";
+import { parseOttyPanes, reconcile, hubIdOf } from "../../../plugins/remote/mac/otty-reconcile.ts";
 
 const otty = JSON.stringify({ command: "pane list", ok: true, data: [
   { id: "p_a", agent: "Pi", agent_session_id: "2026-10-26T03-28-31-284Z_01a17640-photo", agent_state: "idle", process: "photo-brighten", cwd: "/u" },
@@ -48,64 +49,14 @@ test("11-17 brook: 'one behaviour on Mac or away': no pane + live hub connection
   assert.deepEqual(r.drop, []); assert.equal(r.states["phone-1"], undefined);
 });
 
-const ps = `  57134 38350    08-03:15:32 pi
-  54585 57134          00:11 pi
-  32373 32337    06-21:30:53 pi
-  69455 69425    03-22:01:15 pi
-  48608 48567    03-16:07:22 pi
-  11111 22222    02-00:00:00 node server.js
-  77777 1        01:00:00 pi`;
-
-test("ps etime parses days, hours, minutes", () => {
-  const p = parsePs(ps);
-  assert.equal(p[0].ageSec, 8 * 86400 + 3 * 3600 + 15 * 60 + 32);
-  assert.equal(p[1].ageSec, 11);
-});
-
-test("orphan = known session, no pane, no hub connection, idle >24h; never child, hub, unknown or young", () => {
-  const day = 86400;
-  const res = findOrphans({
-    processes: parsePs(ps),
-    pidSessions: new Map([[57134, "old-orphan"], [54585, "child"], [32373, "photo"], [69455, "hub"], [48608, "connected"], [77777, "young"]]),
-    paneSessions: new Set(["photo"]),
-    connected: new Set([48608]),
-    protect: new Set([69455]),
-    idleSec: sid => sid === "young" ? 10 : 3 * day,
-  });
-  assert.deepEqual(res.map(p => p.pid), [57134]);
-});
-
-test("unmapped pi (no pidfile) is never an orphan", () => {
-  const res = findOrphans({ processes: parsePs("1 1 09-00:00:00 pi"), pidSessions: new Map(), paneSessions: new Set(), connected: new Set(), protect: new Set(), idleSec: () => 10 ** 7 });
-  assert.deepEqual(res, []);
-});
-
-test("recently active session is not an orphan even with an old process", () => {
-  const res = findOrphans({ processes: parsePs("1 1 09-00:00:00 pi"), pidSessions: new Map([[1, "s"]]), paneSessions: new Set(), connected: new Set(), protect: new Set(), idleSec: () => 60 });
-  assert.deepEqual(res, []);
-});
-
-// brook 11-24: "retire the auto-close service, some sessions just got removed". The sync tick never kills a Pi.
-test("sync tick kills no Pi, not even an old idle one without a pane", async () => {
+// brook 11-24: "retire the auto-close service, some sessions just got removed". The sync has no way to stop a Pi or close a pane.
+test("sync tick only reports: Otty panes the hub lacks are listed, Otty down changes nothing, no kill or close in the code", async () => {
   const { ottySyncTick } = await import("../../../plugins/remote/mac/otty-sync.ts");
-  const killed = [], logs = [];
-  const deps = {
-    otty: async () => otty,
-    ps: async () => "100 1 03-00:00:00 pi\n200 1 03-00:00:00 pi\n300 100 00:05 pi\n400 1 03-00:00:00 pi\n",
-    connections: async () => "p400\nf12\n",
-    pidSessions: () => new Map([[100, "gone"], [200, "01a17640-photo"], [300, "child"], [400, "conn"]]),
-    idleSec: () => 2 * 86400,
-    kill: pid => killed.push(pid),
-    log: l => logs.push(l),
-    now: () => 0,
-  };
-  const r = await ottySyncTick(deps, ["phi-foryou"], {}, new Set([999]));
-  assert.deepEqual(killed, []);
-  assert.deepEqual(r.killed, []); assert.deepEqual(r.closed, []);
+  const r = await ottySyncTick({ otty: async () => otty, now: () => 0 }, ["phi-foryou"], {});
   assert.deepEqual(r.unregistered.map(p => p.name), ["photo-brighten", "news-docs"]);
-  killed.length = 0;
-  await ottySyncTick({ ...deps, otty: async () => null }, ["x"], {}, new Set());
-  assert.deepEqual(killed, [], "Otty down: no kills");
+  const down = await ottySyncTick({ otty: async () => null, now: () => 10 ** 9 }, ["x"], { x: 0 });
+  assert.deepEqual([down.unregistered, down.states, down.drop], [[], {}, []]);
+  for (const f of ["otty-sync.ts", "otty-reconcile.ts"]) assert.doesNotMatch(readFileSync(new URL(`../../../plugins/remote/mac/${f}`, import.meta.url), "utf8"), /\.kill\(|SIGTERM|SIGKILL|"close"/, f);
 });
 
 test("hub shows unregistered Pi panes and dead labels in the session list", async t => {
@@ -114,7 +65,7 @@ test("hub shows unregistered Pi panes and dead labels in the session list", asyn
   const dir = await mkdtemp(join(tmpdir(), "phi-otty-")); t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
   t.mock.timers.enable({ apis: ["setInterval"] });
   const token = "hub-token-1234567890abcdef";
-  const hub = await startRemoteHub({ token, port: 0, home: dir, memoryRoot: join(dir, "hub"), ottySync: () => ({ otty: async () => otty, ps: async () => "", connections: async () => "", pidSessions: () => new Map(), idleSec: () => undefined, kill: () => { throw new Error("no kill"); }, log: () => {}, now: () => 0 }) });
+  const hub = await startRemoteHub({ token, port: 0, home: dir, memoryRoot: join(dir, "hub"), ottySync: () => ({ otty: async () => otty, now: () => 0 }) });
   t.after(() => hub.close());
   const base = `http://127.0.0.1:${hub.port}`, auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
   await fetch(`${base}/agent/phi-foryou`, { method: "PUT", headers: auth, body: JSON.stringify({ name: "for-you", cwd: dir, busy: true, messages: [] }) });

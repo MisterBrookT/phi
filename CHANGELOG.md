@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- The unused code that could stop an idle Pi without an Otty pane is gone (`findOrphans`, `readPidFiles`, the kill and close-pane hooks); nothing had called it since 11-24. The Otty sync only reports. Test: `tests/remote/mac/otty-reconcile.test.mjs`.
 - The upgrade check keeps the socket of an old tmux server it could not stop and names it in the log; before, the socket was removed and nothing could reach that server. Test: `tests/scripts/flow-release-upgrade.test.mjs`.
 - A test run keeps everything in one temp root, `$TMPDIR/pt/<pid>-xxxxxx`, and removes it at the end; the next run removes what a killed run left, its tmux servers first (tools 12-25: 377,754 entries in the Mac's temp folder). The test home is now `h` (socket paths have at most 103 characters), and `PHI_AGY` is empty unless a test sets it. Test: `tests/scripts/flow-test-temp.test.mjs`.
 - The upgrade check lists only its own folder (`$TMPDIR/phi-upgrade`), never the whole temp folder, gives up on a tmux server that does not answer within 5 s, and logs its sweep and cleanup times (tools 12-25: 240 s used up with no step logged). Test: `tests/scripts/flow-release-upgrade.test.mjs`.
