@@ -6,7 +6,7 @@
 // `hub renew`: the hub swaps its worker for a new one, which loads the add-on parts installed now. An add-on's update calls it.
 // skill show asks a headless Pi (`--mode rpc`, no session) for get_commands, with the user's own settings and agent dir.
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -56,6 +56,16 @@ export function skillText(commands) {
 }
 
 const read = f => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
+const inode = f => statSync(f, { throwIfNoEntry: false })?.ino;
+/** What is added to `file` from now on, also after the hub moved it to `file`.1 (at 200 KB) and began a new one. */
+function follow(file) {
+	const ino = inode(file), from = read(file).length;
+	return () => {
+		if (inode(file) === ino) return read(file).slice(from);
+		const moved = ino === undefined ? "" : read(`${file}.1`);
+		return (inode(`${file}.1`) === ino ? moved.slice(from) : moved) + read(file);
+	};
+}
 /** SIGUSR1 to the hub's supervisor (apps/phi-hub), then its answer from relay.log. -> {ok, text}. The old worker serves until
  *  the new one is ready, so sessions, terminals and the phone stay connected. */
 export async function renewHub({ pidFile = process.env.PHI_HUB_PIDFILE || join(homedir(), ".pi/agent/phi-remote/hub-supervisor.pid"), timeoutMs = 7 * 60_000 } = {}) {
@@ -63,10 +73,10 @@ export async function renewHub({ pidFile = process.env.PHI_HUB_PIDFILE || join(h
 	const command = pid > 0 ? spawnSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim() : "";
 	// Only the Rust supervisor: the pid may since belong to anything else, and SIGUSR1 opens a Node process's inspector.
 	if (!/(^|\/)phi-hub-[0-9a-f]+$/.test(command.split(/\s+/)[0])) return { ok: true, text: "no hub is running; it loads the installed parts when it starts" };
-	const from = read(logFile).length, asked = Date.now(), mine = ` pid=${pid} hub-service hub handoff `;
+	const added = follow(logFile), asked = Date.now(), mine = ` pid=${pid} hub-service hub handoff `;
 	process.kill(pid, "SIGUSR1");
 	for (const end = asked + timeoutMs; Date.now() < end; await new Promise(r => setTimeout(r, 200))) {
-		for (const line of read(logFile).slice(from).split("\n").filter(l => l.includes(mine))) {
+		for (const line of added().split("\n").filter(l => l.includes(mine))) {
 			const done = /handoff (\d+) -> (\d+) in (\d+) ms/.exec(line);
 			if (!done) return { ok: false, text: line.slice(line.indexOf("hub handoff")) };
 			// A swap that began before this call may have loaded the old parts; ours follows it.
