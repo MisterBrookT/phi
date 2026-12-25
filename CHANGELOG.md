@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- `nightly.json` always names the files that failed: the ratchet saves them in its own result, and `junit.xml` is no longer read. The first night on main had 20 failures and named none. Test: `tests/scripts/nightly-github.test.mjs`.
 - Test runs on macOS put their temp root in `/tmp` instead of the long per-user folder. In a full run the tests' terminal socket paths had 104 to 113 characters, over the system's 103, so no terminal started: 18 tests in 4 files failed in the first full run on GitHub. A socket path that is too long now gives an error that says so. Test: `tests/scripts/flow-test-temp.test.mjs`.
 - The GitHub night installs LibreOffice, Java and TLC, so the tests that need them run, and one test no longer starts a second full suite inside it.
 - The full suite also runs every night on GitHub (`.github/workflows/nightly.yml`, macOS runner) and saves its result as `nightly.json`. The Mac's own night run stays until a red GitHub run is proven to reach the alerts. Test: `tests/scripts/nightly-github.test.mjs`.
