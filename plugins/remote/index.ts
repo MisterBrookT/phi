@@ -32,6 +32,7 @@ import { currentSubagentRows } from "../core/subagent-line.ts";
 import { currentLiveSession } from "../core/live-session.ts";
 import { screenKey } from "../core/live-line.ts";
 import { registerServices } from "./session/services.ts";
+import { registerSessionEvents } from "./session/session-events.ts";
 import { codeVersion, createAutoReload, phiCodeVersion, movedRelease, restartProcess, restoreDraft, runReload } from "./session/remote-autoreload.ts";
 import { QUESTION_ANSWER, QUESTION_CLOSE, QUESTION_OPEN, cancelQuestions, openQuestions } from "../core/question-events.ts";
 import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts";
@@ -91,6 +92,7 @@ const nextSession = "__next";
 
 export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions = {}) {
   registerServices(pi);
+  registerSessionEvents(pi); // after registerServices: its answer to phi:host:state must be the last one
   // Mac cover and keep-awake: manual toggles in phone Settings (and their shortcuts).
   registerHubPlugin("mac-controls", macControlsHub(), macControlsRelayAllowed);
   registerHubPlugin("code", codeServerHub(), codeRelayAllowed);
