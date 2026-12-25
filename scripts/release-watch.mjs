@@ -4,12 +4,11 @@
 // just before the flip is back within MISSING_MS of dropping out (a reload drops it for seconds; a session whose pid is
 // gone exited on its own and does not count). brook 12-14: while the Mac is overloaded (release-gate.mjs overloaded) a
 // check is not judged (a hub timeout at load 36 is the machine, not the release); the window grows by the skipped time. A failed check flips ~/.phi/live back to the release before, holds the bad one (release.mjs --follow leaves a
-// held sha alone until a newer commit), logs it, and puts one 4u item up saying which release, what failed, and that it
-// was rolled back. A newer release flipping in during the watch ends it quietly.
+// held sha alone until a newer commit), logs it, and notes it in phi.db (noteRollback) until a later
+// release holds up. A newer release flipping in during the watch ends it quietly.
 //   node scripts/release-watch.mjs --release <dir> --previous <dir> --before '<snapshot json>'
 // release.mjs takes the snapshot (sessionsSnapshot) right before the flip and starts this detached, its output in release.log.
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -86,8 +85,8 @@ export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = 
 	return "";
 }
 
-/** Flip live back to `previous`, hold `release` (--follow waits for a newer commit), and put up one 4u item. */
-export async function rollBack({ phiHome, release, previous, why, addFourU: add4u = addFourU, restart = () => {} }) {
+/** Flip live back to `previous`, hold `release` (--follow waits for a newer commit), and note it. */
+export async function rollBack({ phiHome, release, previous, why, restart = () => {} }) {
 	const id = basename(release);
 	// Lazy: release.mjs imports this file from inside its top-level await; a static import back is a cycle that never settles.
 	const { rollBackTo } = await import("./release.mjs"), { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
@@ -96,17 +95,14 @@ export async function rollBack({ phiHome, release, previous, why, addFourU: add4
 	kvSet("release-flipped-at", Date.now(), phiHome); // a rollback reloads every session too: it counts toward release.everyMin
 	restart();
 	log(`ROLLED BACK: ${id} failed after going live (${why}); live -> ${basename(previous)}; ${id} is held until a newer commit`);
-	try { add4u({ phiHome, key: `release-rollback-${id}`, text: `Phi release ${id} was rolled back to ${basename(previous)}: ${why}` }); }
-	catch (e) { log(`4u item not added: ${e.message}`); }
+	noteRollback({ phiHome, release, to: previous, why }, kvSet);
 	return true;
 }
 
-/** One 4u item through the intake script of the release now live (phi-personal's scripts/4u.mjs). */
-export function addFourU({ phiHome, key, text }) {
-	const script = join(phiHome, "live/scripts/4u.mjs");
-	if (!existsSync(script)) throw Error(`no ${script}`);
-	const r = spawnSync(process.execPath, [script, "add", "--source", "release", "--key", key, "--text", text], { encoding: "utf8", timeout: 30_000 });
-	if (r.status !== 0) throw Error((r.stderr || `exit ${r.status}`).trim());
+/** kv row a health check reads to alert the release's owner: {release, to, why, at}; "" once a later release held up. */
+export const ROLLED_BACK = "release-rolled-back";
+export function noteRollback({ phiHome, release, to, why }, kvSet) {
+	kvSet(ROLLED_BACK, { release: basename(release), to: basename(to), why, at: Date.now() }, phiHome);
 }
 
 /** A slow hub under load is the machine, not the release (12-14: two rollbacks at load 30-36): not judged ("" = hold). */
@@ -120,7 +116,7 @@ function judged(why, busy) {
 /** Watch `release` for `watchMs`; -> "ok" | "rolled back" | "replaced" (a newer release went live). `busy()` -> a reason
  *  the machine is overloaded (or ""): that check is skipped and the window grows by it, up to `maxMs`. `sleep`/`now`: a
  *  test passes a fake clock so the window costs no wall time. */
-export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, addFourU, restart, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now }) {
+export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, restart, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now }) {
 	const live = join(phiHome, "live"), start = now();
 	let end = start + watchMs;
 	log(`watching ${basename(release)} for ${Math.round(watchMs / 60_000)} min (${before.length} sessions before the flip)`);
@@ -137,8 +133,10 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 		const why = await judged(await checkOnce({ hub, before, runDir, isAlive, missing, recovered, missingMs, now: now() }), busy);
 		if (!why) { strikes = 0; continue; }
 		if (++strikes < STRIKES) { log(`check ${strikes} of ${STRIKES} failed: ${why}; checking again`); continue; }
-		return await rollBack({ phiHome, release, previous, why, addFourU, restart }) ? "rolled back" : "failed";
+		return await rollBack({ phiHome, release, previous, why, restart }) ? "rolled back" : "failed";
 	}
+	const { kvSet } = await import("../plugins/core/phidb.ts");
+	kvSet(ROLLED_BACK, "", phiHome);
 	log(`${basename(release)} held up for ${Math.round((now() - start) / 60_000)} min`);
 	return "ok";
 }

@@ -1,5 +1,7 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 export const AUTO_KEY = "phi-auto/auto";
+/** Auto under either provider name: pi-x renames phi-auto to pi-auto (2026-12-25), and phi and pi-x update apart. */
+export const isAuto = (m: { provider?: string; id?: string } | undefined): boolean => m?.id === "auto" && (m.provider === "phi-auto" || m.provider === "pi-auto");
 export function effectiveAutoModel(pi: ExtensionAPI, ctx: ExtensionContext) {
  const q: { model?: typeof ctx.model } = {};
  pi.events.emit("phi:auto-model:query", q);
@@ -9,8 +11,8 @@ export function effectiveAutoModel(pi: ExtensionAPI, ctx: ExtensionContext) {
 export function modelLabel(selected: { provider: string; id: string; name?: string } | undefined, effective: { id: string; name?: string } | undefined, thinking?: string): string {
  if (!selected) return "no-model";
  const t = thinking && thinking !== "off" ? thinking : "";
- if (`${selected.provider}/${selected.id}` === AUTO_KEY) {
-  const real = effective && `${(effective as any).provider}/${effective.id}` !== AUTO_KEY ? effective.name || effective.id : "";
+ if (isAuto(selected)) {
+  const real = effective && !isAuto(effective) ? effective.name || effective.id : "";
   return ["Auto" + (real ? `: ${real}` : ""), t].filter(Boolean).join(", ");
  }
  return [selected.id, t].filter(Boolean).join(" ");
