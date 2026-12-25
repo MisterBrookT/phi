@@ -1,4 +1,4 @@
-// @area ui-phone @speed nightly @real
+// @area ui-phone @speed nightly
 // brook 11-02 (iPad): the chat kept jumping during busy turns. Recorded on the live hub (.private/jump): every new message
 // slid the hub's 200-message window by one, the page's patcher matched rows by position, so it rebuilt the whole chat
 // (tool images reloaded at a placeholder height, then grew) and the view jumped up by 20-350px per message.
@@ -7,6 +7,8 @@
 // a steer, status heartbeats. Every painted frame is checked.
 // Pass: following the end, the view never moves up and never leaves the bottom; read higher up, the row in view stays put
 // (no shift > 2px) while new content lands at the end.
+// Never tagged real: it then ran on the user's own ~/.phi when started by hand, where a saved web tab hid the chat and its
+// hub started the live terminal host (2026-12-26).
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync } from "node:fs";
