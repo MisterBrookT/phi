@@ -92,7 +92,7 @@ export function fetchFailStep(prev, ok) {
 
 /** Each enabled transport with a deploy step (config remote.transports; plugins/remote/transports/index.ts) is deployed after
  *  a release when its inputs changed since the sha it last deployed. brook 11-26 ("why didn't it auto deploy?"): merges
- *  happen on GitHub, where the post-commit hook never runs, so the live release deploys itself. A transport that is off
+ *  happen on GitHub, so the live release deploys itself. A transport that is off
  *  deploys nothing. brook 12-04: a blocked deploy (gate check timed out twice) left the phone page two merges behind in
  *  silence. Now a failed deploy is retried on later --follow ticks with backoff (DEPLOY_RETRY_MIN x 2^(tries-1)), at most
  *  DEPLOY_TRIES times per sha; after the last one the health runner (check release) puts it on 4u. kv <kv>-deployed = sha, <kv>-deploy-failed = {sha, tries, next}. */

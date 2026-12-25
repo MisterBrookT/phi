@@ -35,7 +35,7 @@ Adapted from hub [skills/code/testing.md](https://github.com/MisterBrookT/my-age
 | A package (phi-personal) runs the same four checks from its pinned base: `node node_modules/@brooktang/pi-x/scripts/checks.mjs` (eslint, file-size, knip, types on its own files and baselines) | brook 12-10 repo split | `scripts/checks.mjs` |
 | No dead code: no new unused file, export, type or dependency | 170 un-exported helpers and dead exports removed by hand (brook 11-20) | knip (`knip.json`), `tests/flow-knip.test.mjs` + baseline `tests/knip-baseline.json` (only shrinks) |
 | Every repo path, path glob, `npm run` script and relative link named in AGENTS.md, README.md, docs/ or a folder README exists | README.md and docs/architecture.md linked a removed docs/method/foryou.md; 4 plugin READMEs named test globs that matched nothing (audit 12-15) | `tests/flow-docs-paths.test.mjs` |
-| Relay deploys only from main | a worker commit on a worktree branch went live (844b33b7) | `tests/scripts/flow-safety-hooks.test.mjs` |
+| The relay deploys only merged code: a release, or a clean checkout whose HEAD is in origin/main | a worker commit on a worktree branch went live (844b33b7) | `tests/scripts/flow-deploy-relay-merged.test.mjs` |
 | A real Pi session still starts (chain smoke) | helpers crashed on Pi 1.5 while a tool-exists check passed (598448e) | `scripts/smoke-session.mjs`, `tests/scripts/flow-safety-hooks.test.mjs` |
 
 ## Tests
@@ -62,7 +62,7 @@ The rules, tiers, budgets and runs are hub skills/code/testing.md; numbers live 
 | nightly | `scripts/nightly.mjs` (launchd `dev.brook.phi-nightly`, 04:00) | 60 min | Fresh worktree at origin/main; a newer pi gets its own PR (below); every tier incl. `@mac` and quarantined files, coverage ratchet, flake quarantine (flaky tonight = quarantined; 3 green nights in a row = out); perf (`npm run perf`, `scripts/perf.mjs`: pi, phi-mac `--run` proxy, hub, page, terminal echo; one row a night in `~/.phi/perf.jsonl`, 60 days; a metric +20% over its 7-day median is a red `perf:` line, `scripts/perf-rule.mjs`) |
 | nightly on GitHub | `.github/workflows/nightly.yml` (19:43 UTC, or started by hand) | 120 min | The full suite with coverage on main, on a macOS runner; `scripts/nightly-github.mjs` saves the artifact `nightly` (`nightly.json`: sha, at, ok, files, breaks, flaky, known, problem) and fails the run on a new break |
 
-Deploy checks (no tiers): release = `scripts/release.mjs --follow` (launchd `dev.brook.phi-release`, every 15 s; relay through `mls gate --checks phi`); live = none yet (gap: the chain smoke against live is not scheduled). Other hooks: `post-commit` (`scripts/deploy-commit.mjs`) deploys the relay when its inputs change; `post-merge` runs `scripts/smoke-session.mjs`.
+Deploy checks (no tiers): release = `scripts/release.mjs --follow` (launchd `dev.brook.phi-release`, every 15 s; relay through `mls gate --checks phi`); live = none yet (gap: the chain smoke against live is not scheduled). Other hook: `post-merge` runs `scripts/smoke-session.mjs`.
 
 ## Resource use
 

@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base the post-commit deploy hook is deleted (2026-12-26) and only its cases went; the other cases are unchanged
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
@@ -59,7 +60,7 @@ test("checks run in parallel, are timed, and one over the 30 s budget fails loud
   assert.deepEqual(ok.failed, []);
 });
 
-test("the relay deploy (post-commit hook) goes through the one gate, mls gate --checks phi, with a rollback that flips KV back", () => {
+test("the relay deploy goes through the one gate, mls gate --checks phi, with a rollback that flips KV back", () => {
   const src = readFileSync(new URL("../../scripts/deploy-relay.mjs", import.meta.url), "utf8");
   assert.deepEqual(gateArgs("D", "R"), ["gate", "--checks", "phi", "--rollback", "R", "--", "D"], "mls usage: --rollback before --");
   assert.match(src, /gateArgs\(`bash -c \$\{q\(deploy\)\}`, plan\.rollback\)/);

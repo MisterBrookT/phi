@@ -1,6 +1,6 @@
 # remote/transports
 
-How the phone reaches the hub (phi-rc). One interface (`index.ts` `Transport`), one folder per transport, enabled and ordered by config `remote.transports` (default `["cloudflare", "tailscale"]`, the first is the primary). The hub, the session plugin, release and the post-commit hook only talk to this interface. Design: docs/method/remote.md.
+How the phone reaches the hub (phi-rc). One interface (`index.ts` `Transport`), one folder per transport, enabled and ordered by config `remote.transports` (default `["cloudflare", "tailscale"]`, the first is the primary). The hub, the session plugin and release only talk to this interface. Design: docs/method/remote.md.
 
 ## How it is built
 
