@@ -16,6 +16,7 @@ const hlKind={id:'health',label:'Health',plus:'',list:async()=>(ui.health?[ui.he
   rows:()=>ui.health?[{id:'health',kind:'health',created:ui.health.created||0,updated:ui.health.created||0,program:'health',folder:'Health',running:false,doneAt:0,session:{id:'health',name:'Health'}}]:[],
   async mount(info,el){const box=document.createElement('div');box.className='hl';box.onclick=e=>{const x=e.target.closest('[data-v]');if(x)void hlShow(box,x.dataset.v)};el.append(box);void hlShow(box,'');
     return{id:info.id,focus:()=>{},resize:()=>{},dispose:()=>box.remove(),close:()=>{delete ui.health;void saveUi(['health'])}}}};
-tabKind(hlKind);
-void (async()=>{for(let n=0;n<5;n++)try{hlKind.plus=(await pageApi('getHealthTab')).available?'Health':'';return}catch{await new Promise(r=>setTimeout(r,3000))}})();
+/* A package that still brings its own Health tab keeps it (pi-x, until its web/ is deleted). */
+if(!tabKinds.has('health')){tabKind(hlKind);
+void (async()=>{for(let n=0;n<5;n++)try{hlKind.plus=(await pageApi('getHealthTab')).available?'Health':'';return}catch{await new Promise(r=>setTimeout(r,3000))}})();}
 `;

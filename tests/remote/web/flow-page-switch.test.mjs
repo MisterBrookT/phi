@@ -68,7 +68,7 @@ for (const [device, viewport] of [["iphone", { width: 402, height: 874 }], ["ipa
 		await Promise.all([page.waitForNavigation(), page.evaluate(() => document.getElementById("pageRow").click())]);
 		assert.equal(await isV2(page), true, "on: the new page at /");
 		await ready(page);
-		assert.deepEqual(await page.evaluate(() => [...tabKinds.keys()].sort()), ["chat", "file", "terminal", "web"], "kinds come through the slot");
+		assert.deepEqual(await page.evaluate(() => [...tabKinds.keys()].sort()), ["chat", "file", "health", "terminal", "web"], "kinds come through the slot");
 		await page.evaluate(() => { showSettings(); setPage("device"); });
 		assert.equal(await page.getAttribute("#pageRow", "aria-checked"), "true");
 		await Promise.all([page.waitForNavigation(), page.click("#pageRow")]);

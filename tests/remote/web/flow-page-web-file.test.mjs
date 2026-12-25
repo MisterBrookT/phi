@@ -123,7 +123,7 @@ async function clickInTerm(page, line, needle, mods = {}) {
 for (const [device, viewport] of [["iphone", { width: 402, height: 874 }], ["ipad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
 	test(`${device}: the web and file kinds come through the slot`, async t => {
 		const { page, errors } = await open(t, viewport);
-		assert.deepEqual(await page.evaluate(() => [...tabKinds.keys()].sort()), ["chat", "file", "terminal", "web"]);
+		assert.deepEqual(await page.evaluate(() => [...tabKinds.keys()].sort()), ["chat", "file", "health", "terminal", "web"]);
 		assert.deepEqual(errors, []);
 	});
 
