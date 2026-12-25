@@ -5,7 +5,7 @@ Every value is tagged: **[doc]** from docs.otty.sh, **[theme]** from `~/.config/
 
 ## Phi selectable styles
 
-Phi exposes exactly three selectable styles, each with the visual contract below.
+Phi ships three styles, each with the visual contract below; a user's own `.ottytheme` files add more ([themes](themes.md)).
 
 | Style | Contract |
 |---|---|
