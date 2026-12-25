@@ -22,6 +22,20 @@ function subagentRunsDir(env: NodeJS.ProcessEnv = process.env): string {
   return join(root ? resolve(root) : join(tmpdir(), `pi-subagents-${scope}`), "async-subagent-runs");
 }
 
+/** Finished runs of this session whose saved result pi-subagents will not deliver: this same Pi process started them under another
+ *  owner id (a restart keeps the pid). A dead owner's result is handed over; a workflow reports its own children. */
+export function refusedResults(sessionFile: string | undefined, owner: string | undefined, { dir = join(dirname(subagentRunsDir()), "async-subagent-results"), pid = process.pid } = {}): string[] {
+  if (!sessionFile || !owner) return [];
+  let names: string[];
+  try { names = readdirSync(dir).filter(n => n.endsWith(".json")); } catch { return []; }
+  return names.flatMap(n => {
+    try {
+      const r = JSON.parse(readFileSync(join(dir, n), "utf8"));
+      return r.sessionId === sessionFile && !r.parentWorkflowRunId && r.completionOwnerProcess?.pid === pid && r.completionOwnerId !== owner ? [String(r.id)] : [];
+    } catch { return []; }
+  });
+}
+
 const alive = (pid: unknown) => {
   if (typeof pid !== "number" || pid <= 0) return true;
   try { process.kill(pid, 0); return true; } catch (error: any) { return error?.code === "EPERM"; }

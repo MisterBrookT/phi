@@ -237,6 +237,18 @@ test("a restart keeps the owner id of the session's subagent results", async () 
 	}
 });
 
+// tools 12-25: the live loss was seen once and not reproduced; a next one must show in the log. pi-subagents refuses silently.
+test("a saved subagent result this Pi may not take, because its owner id is another one, is named", async t => {
+	const { refusedResults } = await import("../../../plugins/remote/session/remote-helpers.ts");
+	const dir = await mkdtemp(join(tmpdir(), "phi-refused-")); t.after(() => rm(dir, { recursive: true, force: true }));
+	const put = (id, o) => writeFile(join(dir, `${id}.json`), JSON.stringify({ id, sessionId: "/s.jsonl", completionOwnerId: "old", completionOwnerProcess: { pid: 7 }, ...o }));
+	await put("lost", {}); await put("mine", { completionOwnerId: "new" }); await put("other-session", { sessionId: "/t.jsonl" });
+	await put("dead-owner", { completionOwnerProcess: { pid: 8 } }); await put("workflow-child", { parentWorkflowRunId: "w" }); await writeFile(join(dir, "half.json"), "{");
+	assert.deepEqual(refusedResults("/s.jsonl", "new", { dir, pid: 7 }), ["lost"]);
+	assert.deepEqual(refusedResults("/s.jsonl", undefined, { dir, pid: 7 }), [], "no pi-subagents here");
+	assert.deepEqual(refusedResults("/s.jsonl", "new", { dir: join(dir, "none"), pid: 7 }), []);
+});
+
 test("a restart keeps node's own flags and adds Phi's heap limits a Pi lacks", async () => {
 	const { restartArgv } = await import("../../../plugins/remote/session/remote-autoreload.ts");
 	const { PI_NODE_FLAGS } = await import("../../../plugins/core/launch.ts");

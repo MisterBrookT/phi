@@ -1,5 +1,6 @@
 import { quietly } from "../../core/stale.ts";
 import { markTurnResume, TURN_RESUME_TEXT } from "../../core/turn-resume.ts";
+import { refusedResults } from "./remote-helpers.ts";
 import { readConfig } from "../../core/config.ts";
 import { PI_NODE_FLAGS } from "../../core/launch.ts";
 // Detects that Phi code on disk changed since this Pi session loaded it, so a remote session can reload itself.
@@ -126,6 +127,14 @@ export const restartArgv = (args: string[], execPath = process.execPath, execArg
  *  owner looks alive and a result that finished just before it would never arrive: the id goes along, for this pid only. */
 const OWNER = Symbol.for("pi-subagents.completion-owner-id"), OWNER_ENV = "PI_SUBAGENT_OWNER";
 const owned = globalThis as { [OWNER]?: string };
+/** Name saved results pi-subagents refuses silently, once it has looked at them itself. */
+export function logRefusedResults(ctx: { hasUI: boolean; sessionManager: { getSessionFile?(): string | undefined } }, log: (line: string) => void, waitMs = 15_000): void {
+  if (!ctx.hasUI) return;
+  setTimeout(quietly(() => {
+    const ids = refusedResults(ctx.sessionManager.getSessionFile?.(), owned[OWNER]);
+    if (ids.length) log(`subagent result not delivered, its owner id is not this session's: ${ids.join(", ")}`);
+  }), waitMs).unref();
+}
 export function restoreSubagentOwner(env: NodeJS.ProcessEnv = process.env, pid = process.pid): void {
   const [owner, id] = (env[OWNER_ENV] ?? "").split(":");
   delete env[OWNER_ENV];
