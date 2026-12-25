@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base 2026-12-26 flake fix: no 10 s limit on the base check; same rule
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base a timing limit loosened to stop a CI flake, no new behaviour
 // brook 2026-12-03 (dev loop redesign): "One required check: keep `test (locked)`; move `test (latest)` to the nightly. npm ci

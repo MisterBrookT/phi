@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base 2026-12-26 flake fix: longer waits for a busy machine; same rules
 // brook 2026-12-14: "4 `node --test` runs of tests/remote/hub/groups.test.mjs lived 14 h at ~50% CPU each": a read loop
 // spun on a closed stream (a starved event loop, so --test-timeout never fired) and their caller had died. Fix: an
 // out-of-process watchdog in tests/helpers/hermetic.mjs, and scripts/test-run.mjs kills its process groups when it ends.

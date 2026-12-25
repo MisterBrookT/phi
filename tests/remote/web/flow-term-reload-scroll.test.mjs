@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 2026-12-26 flake fix: waits for the scroll restore instead of 300 ms; same rule
 // brook 2026-12-19 (v2 audit, before switching to the New page): "resume after a reload: page reload keeps the open
 // session/tab and scroll". The tab came back (?tab=) with its scrollback, but always scrolled to the bottom.
 // Rule: a reload keeps each terminal tab's scroll position (lines from the bottom, saved for this browser tab when the page

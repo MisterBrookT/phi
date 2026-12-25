@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 2026-12-26 flake fix: the slow list is held back until the paint instead of a 1.4 s limit; same rule
 // brook 11-25 (approved the one-cursor protocol): "The phone gets a session through ONE request: 'messages after N'.
 // Opening is after=0, and reconnect or catch-up is after=<last seen cursor>." Live updates are a small
 // "session X now at cursor M" nudge; no patch/base/keep and no open-again fallback. Phone cache: one per session,

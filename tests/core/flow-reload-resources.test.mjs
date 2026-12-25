@@ -1,4 +1,5 @@
 // @area health @speed commit
+// @passes-on-base 2026-12-26 flake fix: writes the watched file until the watcher answers; same rule
 // 2026-12-20: "nothing survives a reload" even if the new copy never registers the old names.
 import test from "node:test";
 import assert from "node:assert/strict";

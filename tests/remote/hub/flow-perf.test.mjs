@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr @mac
+// @passes-on-base 2026-12-26 the times moved to scripts/perf.mjs; same size budgets
 // @mac: the chat-image thumbnail check needs macOS sips (remote-thumb.ts); on Linux the hub falls back to the original, ratio 1
 // What the phone downloads for a heavy, fixed session (tests/helpers/remote-perf.mjs). Times are not judged here: a busy
 // machine fails them with nothing wrong. The nightly tracks them (scripts/perf.mjs, phone.*).

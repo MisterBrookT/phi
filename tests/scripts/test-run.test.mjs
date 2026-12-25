@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base 2026-12-26 only the check of the removed PDF limit is gone
 // @passes-on-base 2026-12-26: only the cases of the removed commit mode were dropped
 // @passes-on-base the test of the nightly Stryker step is removed with that step; nothing new to fail
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged

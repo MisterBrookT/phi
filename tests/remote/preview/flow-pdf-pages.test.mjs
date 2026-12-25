@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr @mac
+// @passes-on-base 2026-12-26 the 2 s limit is gone; same rules
 // @mac: pages render with pdftoppm (poppler), installed on the Mac, not on the CI runner
 // brook 2026-11-25 (iPad screenshot of a 6-page 75 KB PDF from the 4u feed): "Clutter / AI slop: a floating '< Feed' pill
 // overlaps the header's Download button; under the title extra small grey lines '75 KB', '6 pages, double-tap or hold a

@@ -1,4 +1,5 @@
 // @area chat @speed pr
+// @passes-on-base 2026-12-26 flake fix: the 5 s limit on the folder chip is gone; same rule
 // @passes-on-base test audit 2026-12-14: a timed-out wait now fails instead of being swallowed (flake hygiene, same behaviour)
 // @passes-on-base the model sheet now opens from the strip text instead of the removed composer button (brook 12-04); flow-composer-pill.test.mjs carries the rule
 // New session like ChatGPT/Claude: tap New session, land in an empty chat (still cup, input focused), no folder

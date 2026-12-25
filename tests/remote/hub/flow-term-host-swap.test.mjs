@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base 2026-12-26 flake fix: waits up to 20 s for the host to stop; same rule
 // brook 12-20 (via tools): after the 02:38 release the terminal host still ran 01:28's build half an hour later, with no tab
 // open. Why: it compared the hash of its own files with itself, and each release is its own folder
 // (~/.phi/releases/<id>/...), so its files never change; it could never see a new release. Rule: the hub sends the hash of
