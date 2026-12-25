@@ -1,6 +1,6 @@
 # Themes
 
-The phone page is themed by `.ottytheme` files (TOML, the format of the Otty terminal). Three ship, written for phi (no Otty copies: those carry no license): `plugins/remote/web/themes/glass-light.ottytheme`, `glass-dark.ottytheme` and `floating-card.ottytheme`. Your own go in `~/.phi/config/themes/`. Add a theme: drop another `.ottytheme` into that folder and add one import line to `themes/files.worker.ts` (the relay Worker has no file system; `tests/remote/web/flow-theme.test.mjs` fails until the two match). Settings > Appearance then lists it by `[meta].name`.
+The phone page is themed by `.ottytheme` files (TOML, the format of the Otty terminal). Three ship, written for phi (no Otty copies: those carry no license): `plugins/remote/web/themes/glass-light.ottytheme`, `glass-dark.ottytheme` and `floating-card.ottytheme`. A theme of your own: drop an `.ottytheme` file into `~/.phi/config/themes/`. To ship one with phi: put it in `plugins/remote/web/themes/` and add one import line to `themes/files.worker.ts` (the relay Worker has no file system; `tests/remote/web/flow-theme.test.mjs` fails until the two match). Settings > Appearance then lists it by `[meta].name`.
 
 - Parser: `smol-toml` (`themes/index.ts`). Loader: `plugins/remote/web/core/css/00-theme.ts` `themeVars()`, the only place a theme becomes CSS.
 - Missing keys fall back to `DEFAULTS` (light or dark by `[meta].mode`), so any Otty theme renders, even an empty file.
