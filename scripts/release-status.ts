@@ -56,3 +56,13 @@ export function releaseStatus(home = phiHome()) {
 		held: kvGet("release-held", "", home), failed: kvGet("release-failed", "", home),
 	};
 }
+
+/** Median of allOn - merged over the last 20 rows of kv release-merge-to-sessions (null = over, counted as the slowest);
+ *  red over 180 s (milestone 2: merge to live in 3 min). median null = the median row never had all sessions on it. */
+export function mergeToSessionsMedian(home = phiHome(), limit = 20) {
+	const rows = kvGet<{ merged: number; allOn: number | null }[]>("release-merge-to-sessions", [], home).slice(-limit);
+	const d = rows.map(r => (r.allOn === null ? Infinity : r.allOn - r.merged)).sort((a, b) => a - b);
+	if (!d.length) return { n: 0, median: null as number | null, red: false };
+	const mid = d.length / 2, m = d.length % 2 ? d[Math.floor(mid)] : (d[mid - 1] + d[mid]) / 2;
+	return { n: d.length, median: Number.isFinite(m) ? m : null, red: m > 180_000 };
+}

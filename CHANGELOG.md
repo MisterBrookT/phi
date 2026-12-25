@@ -4,6 +4,8 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- The release watch now measures merge to sessions: once every alive Pi loads the new release it logs the time from the merge (from the run files' loadedAt) and records it in kv `release-merge-to-sessions`; `release.mjs --status` prints the median of the last 20, red over 180 s.
+
 - A restart onto a new release keeps the session's owner id for subagent results. Once, a result that finished just before such a restart stayed on disk and never reached its session; it was not reproduced in 6 tries, and the cause (pi-subagents sees a new owner under the same process id) is inferred. A result refused for that reason is now named in the relay log. Test: `tests/remote/session/remote-autoreload.test.mjs`.
 - A release that was rolled back and put live again by hand is no longer marked bad or held once it holds up for 10 min. Before, the mark stayed until the next release went live, so a rollback by hand to test the way back kept a good release out of --follow. Test: `tests/scripts/flow-release-watch.test.mjs`.
 - Every merge goes live at once: a release no longer waits for a quiet minute, for brook to be away or for the night, and idle sessions take it 15 s after the flip instead of 2 min (a dev checkout keeps 2 min). Merges during a build go together into the next release; only an overloaded Mac still holds one. The config keys `release.everyMin`, `activeMin`, `night` and `quietS` are gone; a config that still has them loads. Tests: `tests/scripts/flow-release-pairing.test.mjs`, `tests/remote/session/remote-autoreload.test.mjs`.
