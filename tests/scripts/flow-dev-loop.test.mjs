@@ -41,6 +41,7 @@ test("the PR runs what the hook dropped: the base check, the repo rules, and the
 	assert.match(runs(jobs.checks), /test-run\.mjs --base-check/); assert.match(runs(jobs.checks), /test-run\.mjs --meta/);
 	for (const f of ["tests/flow-knip.test.mjs", "tests/flow-types.test.mjs", "tests/flow-eslint.test.mjs", "tests/scripts/file-size.test.mjs", "tests/flow-tests-layout.test.mjs"]) assert.ok(SMOKE.includes(f), `${f} runs on every PR`);
 	assert.equal(jobs.mac["runs-on"], "macos-latest");
+	assert.match(runs(jobs.mac), /brew install .*poppler/, "without it the document previews fail there, on main too, so nothing blocks");
 	assert.match(runs(jobs.mac), /--base-check --mac/); assert.match(runs(jobs.mac), /--mac --tier pr --affected --ci/);
 	const mac = spawnSync(process.execPath, ["scripts/test-run.mjs", "--mac", "--tier", "pr", "--ci", "--list"], { cwd: root, encoding: "utf8" }).stdout.trim().split("\n");
 	assert.ok(mac.length > 3 && mac.every(f => tagsOf(f).mac), "--mac lists the @mac files, also on CI");

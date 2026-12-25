@@ -159,6 +159,10 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
       - run: npx playwright install chromium
+      # The document previews call pdfinfo and pdftoppm, as on brook's Mac.
+      - run: brew install --quiet poppler
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
       # On Linux a new @mac test fails on any code, so its fails-on-base check runs here.
       - run: node scripts/test-run.mjs --base-check --mac --base ${{ github.event.pull_request.base.sha }}
       - run: node scripts/test-run.mjs --mac --tier pr --affected --ci --base ${{ github.event.pull_request.base.sha }}

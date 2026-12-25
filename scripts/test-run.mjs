@@ -469,8 +469,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (tier) {
     const { report, drift, readTiers } = await import("./tiers.mjs");
     console.log(`${jobs} workers, ${availableParallelism()} cores, ${availableMb()} MB free at the end`); console.log(report(name, ms, r.rows));
-    // tests/tiers.json holds CI seconds; a local affected run (the Mac, loaded) is not compared against them.
-    const bad = tier === "pr" && !o.area && ci ? drift(r.rows, readTiers().seconds) : [];
+    // tests/tiers.json holds CI seconds, from Linux (the macOS job is not compared either); a local affected run (the Mac, loaded) is not compared against them.
+    const bad = tier === "pr" && !o.area && ci && !o.mac ? drift(r.rows, readTiers().seconds) : [];
     if (bad.length) { if (driftFails(o)) r.ok = false; console.error(`tier drift (scripts/tiers.mjs)${driftFails(o) ? "" : ", a warning on a CI shard"}:\n${bad.join("\n")}`); }
   }
   process.exit(r.ok ? 0 : 1);
