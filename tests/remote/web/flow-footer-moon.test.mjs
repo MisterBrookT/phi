@@ -24,6 +24,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.locator("#piFooter .pf-notices").waitFor();
 		const r = await page.$eval("#piFooter .pf-notices", e => { const b = e.getBoundingClientRect(); return { left: b.left, right: b.right, text: e.textContent, clip: e.scrollWidth > e.clientWidth }; });
 		assert.equal(r.text, "☾");
+		assert.equal(await page.locator("#piFooter .pf-moon").getAttribute("title"), "evening");
 		assert.ok(r.left >= 0 && r.right <= viewport.width, `moon inside the viewport (${r.left}-${r.right})`);
 		assert.equal(r.clip, false, "the moon is not truncated");
 		if (shots) await page.locator("#piFooter").screenshot({ path: `${shots}/footer-moon-${viewport.width}.png` });

@@ -86,6 +86,8 @@ import jChatTab from "./features/chat-tab/script/40-chat-tab.ts";
 import jFileTab from "./features/file-tab/script/41-file-tab.ts";
 import jWebTab from "./features/web-tab/script/42-web-tab.ts";
 import cWebTab from "./features/web-tab/style/42-web-tab.ts";
+import jHealthTab from "./features/health-tab/script/44-health-tab.ts";
+import cHealthTab from "./features/health-tab/style/44-health-tab.ts";
 import cPasskey from "./features/passkey/css/38-passkey.ts";
 import jInbox from "./features/inbox/js/43-inbox.ts";
 import cInbox from "./features/inbox/css/43-inbox.ts";
@@ -188,6 +190,7 @@ export const v2CssPieces: [string, string, string][] = [
 	["core", "core/css/07-board-tree.ts", cTree],
 	["settings", "features/settings/css/16-settings.ts", c21],
 	["web-tab", "features/web-tab/style/42-web-tab.ts", cWebTab],
+	["health-tab", "features/health-tab/style/44-health-tab.ts", cHealthTab],
 	["passkey", "features/passkey/css/38-passkey.ts", cPasskey],
 	["inbox", "features/inbox/css/43-inbox.ts", cInbox],
 ];
@@ -213,6 +216,7 @@ export const v2JsPieces: [string, string, string][] = [
 	["chat-tab", "features/chat-tab/script/40-chat-tab.ts", jChatTab],
 	["file-tab", "features/file-tab/script/41-file-tab.ts", jFileTab],
 	["web-tab", "features/web-tab/script/42-web-tab.ts", jWebTab],
+	["health-tab", "features/health-tab/script/44-health-tab.ts", jHealthTab],
 	["path-probe", "features/path-probe/js/37-path-probe.ts", jProbe],
 	["passkey", "features/passkey/js/38-passkey.ts", jPasskey],
 	["page-switch", "features/page-switch/js/39-page-switch.ts", jPage],

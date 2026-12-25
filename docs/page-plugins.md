@@ -59,6 +59,12 @@ Settings > Accounts lists the accounts and takes one off the list. pi-x owns the
 runs pi-x's accounts command (`list` or `remove`) the same way as the Roles tab (`plugins/remote/hub/package-command.ts`). A row
 shows Sign in when it carries `signIn`, whatever its state. The sign-in routes (`/api/accounts/signin*`) belong to pi-x.
 
+## Health tab
+
+The new page's Health tab (`features/health-tab/`, from the + menu) shows the `/health` views. pi-x makes them; the hub
+(`plugins/remote/hub/health.ts`) runs pi-x's health command (`[view] [argument]`) the same way as the Roles tab. No package has
+the command: no Health in the + menu.
+
 ## Board tab
 
 The inspector's Board tab (today's page: section `board`, in the default tabs Info, Board, Files; the new page: the details

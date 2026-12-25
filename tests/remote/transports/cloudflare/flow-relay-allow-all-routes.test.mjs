@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base health.ts (the Health tab) joins the routers it checks; the base has no such routes
 // @passes-on-base accounts.ts (Settings > Accounts) joins the routers it checks; the base has no such routes
 // @passes-on-base groups.ts (the board, phi #303) joins the routers it checks
 // @passes-on-base model-roles.ts (the Roles tab) joins the routers it checks; the base has no such routes
@@ -25,6 +26,7 @@ const ROUTERS = {
 	"plugins/remote/hub/model-roles.ts": "modelRolesRelayAllowed",
 	"plugins/remote/hub/accounts.ts": "accountsRelayAllowed",
 	"plugins/remote/hub/groups.ts": "groupsRelayAllowed",
+	"plugins/remote/hub/health.ts": "healthRelayAllowed",
 	"plugins/remote/hub/open-quickly.ts": "openQuicklyRelayAllowed",
 	"plugins/foryou/hub.ts": "forYouRelayAllowed",
 	"plugins/account/hub.ts": "relay",

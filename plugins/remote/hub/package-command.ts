@@ -2,7 +2,7 @@
 // and never imports it. The command prints one JSON object: exit 0 = done, 2 = refused with only {error}, 1 = crashed.
 // A first read took 27 s on a busy Mac (2026-12-25) and the relay gives up after 15 s: after ANSWER_MS the answer is
 // {pending: run} and the page asks for that run. A write cut off at LIMIT_MS may still have been done: {unsure: true}, and the
-// page reads again before it says anything. Users: model-roles.ts, accounts.ts.
+// page reads again before it says anything. Users: model-roles.ts, accounts.ts, health.ts.
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
