@@ -6,12 +6,6 @@
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 2
-    },
-    {
-      "file": "tests/remote/web/flow-composer-steady.test.mjs",
-      "at": "2026-12-24",
-      "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 2
     }
   ]
 }
