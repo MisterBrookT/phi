@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { allTests, tagsOf, AREAS, filesFor } from "../../scripts/test-run.mjs";
 
 // brook 2026-12-02 (test cost): speed tags became groups (when a file runs), set by measurement (scripts/test-cost.mjs).
-// brook 2026-12-03 (test tiers): `@speed commit|pr|nightly` (12-08 rename): commit = pre-commit hook, pr = PR run, nightly = nightly run only.
+// brook 2026-12-03 (test tiers): `@speed commit|pr|nightly` (12-08 rename): commit and pr = PR run (12-26: the commit hook runs no tests), nightly = nightly run only.
 test("every test file has one known area and one speed tier", () => {
 	const bad = allTests().filter(f => { const t = tagsOf(f); return !t || !AREAS.includes(t.area) || !["commit", "pr", "nightly"].includes(t.speed); });
 	assert.deepEqual(bad, []);

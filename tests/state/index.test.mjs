@@ -1,9 +1,10 @@
+// @area health @speed commit
 import test from "node:test";
 import assert from "node:assert/strict";
 import { appendFileSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { emit, pathOf, read, sessionState, sessions, subjects } from "./index.ts";
+import { emit, pathOf, read, sessionState, sessions, subjects } from "../../state/index.ts";
 
 const tmp = () => mkdtempSync(join(tmpdir(), "state-"));
 
@@ -44,7 +45,7 @@ test("session state: model and status fold; unknown stays null; silent sessions 
 });
 
 test("default root matches mlkit: ~/.phi/state/events on the Mac, ~/.cache/mlkit/events elsewhere; STATE_EVENTS overrides", async () => {
-	const { root } = await import("./index.ts");
+	const { root } = await import("../../state/index.ts");
 	const old = process.env.STATE_EVENTS; delete process.env.STATE_EVENTS;
 	try { assert.match(root(), process.platform === "darwin" ? /\/\.phi\/state\/events$/ : /\/\.cache\/mlkit\/events$/); }
 	finally { if (old !== undefined) process.env.STATE_EVENTS = old; }
@@ -52,7 +53,7 @@ test("default root matches mlkit: ~/.phi/state/events on the Mac, ~/.cache/mlkit
 });
 
 test("runs: folded per part; any open part keeps the run active; retrofit-only running part is untracked; stalled needs a fresh mirror", async () => {
-	const { runs } = await import("./index.ts");
+	const { runs } = await import("../../state/index.ts");
 	const { writeFileSync } = await import("node:fs");
 	const r = tmp(), ev = (part, event, ts, f = {}, source = "launcher") => emit("run", "x112", event, { root: r, ts, part, source, fields: f });
 	// The real x112 shape (11-06): two blocks done, v2 FP8 started but only reconstructed, a spend-only part.

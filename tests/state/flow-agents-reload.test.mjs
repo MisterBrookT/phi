@@ -4,7 +4,7 @@
 // neither `reload` nor `ended` before it did crash.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { report } from "./agents.ts";
+import { report } from "../../state/agents.ts";
 
 const run = (...evs) => report("s", evs.map(([ts, event, more]) => ({ v: 1, ts, event, ...more })), 0, 100);
 

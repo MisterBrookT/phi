@@ -95,7 +95,7 @@ flowchart LR
 ```bash
 npm install          # also enables the git hooks
 npm test             # the tests this branch can affect (once, before the PR)
-npm run check        # what the commit hook runs: lint, touched tests, base check
+npm run check        # what the commit hook runs: lint, file size, types (no tests)
 npm run doctor       # one line per live part
 ```
 

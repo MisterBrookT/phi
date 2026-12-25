@@ -1,11 +1,8 @@
 #!/usr/bin/env node
 // brook 11-09: tests split by feature area; brook 2026-12-03 (test tiers): and by speed tier = when they run, placed by
-// the per-file medians in ~/.phi/timings.jsonl: `commit` (pre-commit hook, nearest the change), `pr` (PR run: commit + pr),
+// the per-file medians in ~/.phi/timings.jsonl: `commit` (cheap and fast), `pr` (PR run: commit + pr),
 // `nightly` (nightly full run only). Each test file says `// @area <area> @speed <tier>` in its first lines; `@deploy`
 // marks the deploy-gate set.
-//   node scripts/test-run.mjs --check                the pre-commit hook = `npm run check`: lint of the changed files +
-//                                                    the commit tests nearest the change + --base-check (the changes vs
-//                                                    the merge base with origin/main, uncommitted files included)
 //   node scripts/test-run.mjs --area chat            commit + pr tests of one area
 //   node scripts/test-run.mjs --affected             `npm test`: on the Mac the fast tests that import or name a changed file
 //                                                    (vs the merge base with origin/main, uncommitted included): no browser,
@@ -16,12 +13,13 @@
 //   node scripts/test-run.mjs --tier commit          every commit test; --tier pr = commit + pr (CI, not the Mac);
 //                                                    --tier nightly = all (the nightly job only)
 //   node scripts/test-run.mjs --deploy               the deploy set (before and after the upload)
-//   node scripts/test-run.mjs --base-check           new or changed test files must fail on the merge base (in --check, CI)
+//   node scripts/test-run.mjs --base-check           new or changed test files must fail on the merge base (CI)
 //   node scripts/test-run.mjs --meta                 the repo-wide meta tests (tags, file size, tiers) when a test file
 //                                                    changed vs the merge base (CI)
 //   node scripts/test-run.mjs --list ...             print the files instead of running them
 //   node scripts/test-run.mjs --slowest              10 slowest files/checks and anything 2x slower than its median
 //   --ci                                             skip `@mac` files (also when $CI is set)
+//   --mac                                            only the `@mac` files (the PR's macOS job; also with --base-check)
 // brook 11-10: unknown/positional args are refused. brook 2026-12-03: four numbers, all in BUDGET below (tier wall time
 // over budget = warning with the 10 slowest files; over 2x = failure; a file past the hang timeout is killed). Every run
 // appends {at, name, ms, ok, cpuMs, rssMb} to ~/.phi/timings.jsonl.
@@ -77,9 +75,9 @@ export function filesFor({ tier, deploy, areas, ci, withQuarantined } = {}) {
   return allTests().filter(f => { const t = tagsOf(f); return t && (tier === "nightly" || !t.nightly) && !q.includes(f) && upto.includes(t.speed) && (!deploy || t.deploy) && (!areas || areas.includes(t.area)) && !(ci && t.mac); });
 }
 // brook 2026-12-03 (dev loop): the full suite runs only in the nightly job, which launchd starts with XPC_SERVICE_NAME =
-// its label (nobody types it; no env bypass). Everyone else runs the tests their change touches (`npm run check`).
+// its label (nobody types it; no env bypass). Everyone else runs the tests their change touches (`npm test`).
 export const NIGHTLY_JOB = "dev.brook.phi-nightly";
-export const FULL_RUN_REFUSED = "full run is nightly only; npm run check runs the tests your change touches";
+export const FULL_RUN_REFUSED = "full run is nightly only; npm test runs the tests your change touches";
 export const fullRunAllowed = (env = process.env) => env.XPC_SERVICE_NAME === NIGHTLY_JOB;
 /** Is this run refused here? --tier nightly: outside the nightly; an unfiltered --tier pr: on the Mac outside the nightly
  *  (CI is Linux). brook 2026-12-21 (dev-loop): `--tier pr --affected` (npm test) runs on the Mac: the files the branch can
@@ -133,23 +131,6 @@ const BROWSER_HELPER = /^\s*import\b[^\n]*["'][^"']*helpers\/(browser|ui-net)\.m
 export const usesBrowser = file => { try { const s = readFileSync(join(root, file), "utf8"); return BROWSER.test(s) || BROWSER_HELPER.test(s); } catch { return false; } };
 export const isBrowserTest = file => { try { return BROWSER.test(readFileSync(join(root, file), "utf8")); } catch { return false; } };
 
-// brook 2026-12-09 ("commit budget 30 s -> 10 s"): `--check` (hook and `npm run check`) runs only the commit tests
-// nearest the change: a changed commit test runs itself, and a changed source file runs the commit files that name it
-// (an import or a path: `plugins/core/ask-timeout.ts` -> every commit test mentioning `plugins/core/ask-timeout`). No browser
-// files, no whole areas; the PR job runs the rest.
-const stem = p => p.replace(/\.(ts|mjs|js|json)$/, "");
-export function checkSelection(changed, { ci } = {}) {
-  const own = changed.filter(p => TEST.test(p) && existsSync(join(root, p)) && tagsOf(p)?.speed === "commit");
-  const src = changed.filter(p => !TEST.test(p) && /\.(ts|mjs|js|json)$/.test(p) && !p.startsWith("tests/")).map(stem);
-  const near = src.length ? filesFor({ tier: "commit", ci }).filter(f => { const t = readFileSync(join(root, f), "utf8"); return src.some(s => t.includes(s)); }) : [];
-  return { files: [...new Set([...near, ...own])].filter(f => !usesBrowser(f) || own.includes(f)) };
-}
-/** The hook's one line: total and its slowest part; over BUDGET.commitMs a warning (never a failure). */
-export function checkLine(ms, parts) {
-  const [name, pms] = [...parts].sort((x, y) => y[1] - x[1])[0] ?? ["nothing", 0], s = x => `${(x / 1000).toFixed(1)} s`;
-  return `check: ${s(ms)} (slowest: ${name} ${s(pms)})${ms > BUDGET.commitMs ? `; WARNING over the ${BUDGET.commitMs / 1000} s budget` : ""}`;
-}
-
 // brook 2026-12-06: page bugs from our own PRs (#124, #128, #131) reached main because CI ran with --no-browser. A PR that
 // touches a page input (RELAY_INPUTS, the relay deploy's list) also runs the phone-page browser tests of the pr tier on
 // CI (chromium only; webkit files and the pixel goldens stay Mac/nightly: fonts differ on the Linux runner).
@@ -179,14 +160,12 @@ const gitEnv = () => Object.fromEntries(Object.entries(process.env).filter(([k])
 let baseArg; // --base <sha> (CI: the PR's base; a flag, not env, so the tests' own git runs never see it)
 export const mergeBase = () => baseArg || process.env.PHI_BASE || git(["merge-base", "origin/main", "HEAD"]).trim();
 /** Paths changed since the merge base: commits, uncommitted edits and new untracked files. */
-/** brook 2026-12-09: the commit moment's change = staged + unstaged edits vs HEAD + new untracked files (not the branch). */
-const changedNow = () => [...new Set([...git(["diff", "--name-only", "HEAD"]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))];
 const changedPaths = () => [...new Set([...git(["diff", "--name-only", mergeBase()]).split("\n"), ...git(["ls-files", "--others", "--exclude-standard"]).split("\n")].filter(Boolean))];
 
 // ---- brook 11-10: hard to misuse, timed, budgeted ----
 const HINT = "did you mean --tier commit?";
-const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--check": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--all": 0, "--meta": 0, "--shard": 1, "--affected": 0, "--slow": 0, "--flaky-out": 1, "--base": 1 };
-const WHAT = ["tier", "deploy", "area", "check", "base-check", "slowest", "page", "meta", "affected"];
+const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--mac": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--all": 0, "--meta": 0, "--shard": 1, "--affected": 0, "--slow": 0, "--flaky-out": 1, "--base": 1 };
+const WHAT = ["tier", "deploy", "area", "base-check", "slowest", "page", "meta", "affected"];
 /** brook 2026-12-21 (dev-loop): `--affected` alone = the pr tier the branch can affect (npm test). */
 const affectedTier = o => o.affected && !o.tier && !o.area && !o.deploy ? { ...o, tier: "pr" } : o;
 /** Strict CLI parsing: a positional or unknown argument throws (`test-run.mjs fast` once ran all ~317 files and hung). */
@@ -394,47 +373,6 @@ export async function baseCheck(only) {
   console.error(`base check: ${files.length} test file(s) against ${base.slice(0, 7)} in ${((Date.now() - t0) / 1000).toFixed(1)} s${weak.length ? `; ${weak.length} pass there` : ""}`);
   return !weak.length;
 }
-/** ESLint on the changed JS/TS files (the commit moment's lint). -> ok. */
-export function lintChanged(paths) {
-  const files = paths.filter(p => /\.(ts|mjs|js)$/.test(p) && existsSync(join(root, p)));
-  if (!files.length) return true;
-  const r = spawnSync(process.execPath, [join(root, "node_modules/eslint/bin/eslint.js"), "--no-warn-ignored", ...files], { cwd: root, stdio: "inherit" });
-  // brook 12-05: a file in tests/file-size-baseline.json (already over 500 code lines) may only shrink.
-  const size = spawnSync(process.execPath, [join(root, "scripts/file-size.mjs"), ...files], { cwd: root, stdio: "inherit" });
-  return r.status === 0 && size.status === 0;
-}
-
-/** The repo rules a change can break (most red PR runs of 12-17 to 12-24 broke only these): types, knip, test tags, test
- *  layout, cargo fmt. -> {rules: checks.mjs names, tests: rule test files, crates: apps/<crate> to format-check}.
- *  Left to CI (over the 10 s budget): the whole-repo and type-aware ESLint, dependency-cruiser. */
-export function repoRules(changed) {
-  const code = changed.some(p => /\.(ts|mjs|js)$/.test(p) || /^(package|knip|tsconfig)\.json$/.test(p));
-  const typed = changed.some(p => /^(plugins|state|scripts)\/.*\.ts$/.test(p) || /^(package|tsconfig)\.json$/.test(p));
-  const tests = changed.some(p => TEST.test(p) || p === "tests/tests-layout.json" || p === "scripts/test-areas.json");
-  return {
-    rules: [...typed ? ["types"] : [], ...code ? ["knip"] : []],
-    tests: tests ? ["tests/scripts/flow-test-tags.test.mjs", "tests/flow-tests-layout.test.mjs"].filter(f => existsSync(join(root, f))) : [],
-    crates: [...new Set(changed.map(p => /^apps\/([^/]+)\/.*\.rs$/.exec(p)?.[1]).filter(c => c && existsSync(join(root, "apps", c, "Cargo.toml"))))],
-  };
-}
-/** Run a command without blocking the others. -> {ok, ms}; its output is printed when it fails. */
-const step = (cmd, args, cwd = root) => new Promise(done => {
-  const t0 = Date.now(), p = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"], env: childEnv() });
-  let out = ""; p.stdout.on("data", d => out += d); p.stderr.on("data", d => out += d);
-  p.on("error", e => { console.error(`${cmd} did not start: ${e.message}`); done({ ok: false, ms: Date.now() - t0 }); });
-  p.on("close", code => { if (code !== 0) console.error(out.trim()); done({ ok: code === 0, ms: Date.now() - t0 }); });
-});
-/** The changed files' repo rules, side by side. -> [name, ms, ok] per rule. A Mac without cargo leaves the format to CI. */
-export async function checkRules({ rules, crates }) {
-  const cargo = !crates.length || spawnSync("cargo", ["--version"], { stdio: "ignore" }).status === 0;
-  if (!cargo) console.error("cargo is not installed: cargo fmt left to CI");
-  const runs = [
-    ...rules.map(r => [r, () => step(process.execPath, [join(root, "scripts/checks.mjs"), "--changed", r])]),
-    ...cargo ? crates.map(c => [`cargo fmt ${c}`, () => step("cargo", ["fmt", "--check"], join(root, "apps", c))]) : [],
-  ];
-  return Promise.all(runs.map(async ([name, run]) => { const r = await run(); return [name, r.ms, r.ok]; }));
-}
-
 const median = xs => { const s = [...xs].sort((a, b) => a - b); return s[Math.floor((s.length - 1) / 2)]; };
 /** -> {top: 10 slowest names by latest run, slower: names whose latest run is >= 2x their median}. */
 export function slowest(rows) {
@@ -457,27 +395,10 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   baseArg = o.base;
   // brook 2026-12-03 (dev loop): one base check for the commit moment and CI: each new or changed test file runs
   // against the merge base's code (a temp git worktree) and must fail there.
-  if (o["base-check"]) process.exit(await baseCheck() ? 0 : 1);
+  if (o["base-check"]) process.exit(await baseCheck(o.mac ? changedPaths().filter(f => TEST.test(f) && existsSync(join(root, f)) && tagsOf(f)?.mac) : undefined) ? 0 : 1);
   const ci = o.ci || !!process.env.CI;
-  let files, pre = true, tCheck = Date.now();
-  const parts = [];
-  if (o.check) {
-    // brook 2026-12-09: lint + nearest commit tests + base check; one line at the end with the total and slowest part.
-    const changed = changedNow();
-    let t0 = Date.now();
-    const repo = repoRules(changed), rules = checkRules(repo);
-    pre = lintChanged(changed);
-    if (!pre) console.error("lint failed");
-    parts.push(["lint", Date.now() - t0]); t0 = Date.now();
-    pre = await baseCheck(changed) && pre;
-    parts.push(["base check", Date.now() - t0]);
-    for (const [name, ms, ok] of await rules) { parts.push([name, ms]); if (!ok) { console.error(`${name} failed`); pre = false; } }
-    files = checkSelection(changed, { ci }).files;
-    // brook 2026-12-21 (via tools): the commit check under the npm test bar (<= 10 s): of the commit tests near the change,
-    // a changed test runs itself; the rest only if fast (start no browser, hub, Pi or tmux; ran <= 2 s).
-    if (!ci) { const { localPick } = await import("./test-fast.mjs"), own = new Set(changed); const p = localPick(files.filter(f => !own.has(f)), { root, log: TIMINGS }); files = [...p.fast, ...files.filter(f => own.has(f))]; }
-    files = [...new Set([...files, ...repo.tests])];
-  } else if (o.meta) {
+  let files;
+  if (o.meta) {
     files = metaSelection(changedPaths());
     if (!files.length) { console.error("no test file changed: no meta tests"); process.exit(0); }
   } else if (o.page) {
@@ -485,7 +406,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // A run of main itself (workflow_dispatch) has no change to select by: `--page --all` runs every chromium file.
     files = pageSelection(o.all ? [] : changedPaths(), p => RELAY_INPUTS.test(p), { ci, all: o.all });
     if (!files.length) { console.error("no page input changed: no page browser tests"); process.exit(0); }
-  } else files = filesFor({ tier: o.tier, deploy: o.deploy, areas: o.area?.split(","), ci, withQuarantined: o.affected && ci });
+  } else files = filesFor({ tier: o.tier, deploy: o.deploy, areas: o.area?.split(","), ci: ci && !o.mac, withQuarantined: o.affected && ci }).filter(f => !o.mac || tagsOf(f).mac);
   // brook 12-14 (testing.md, the pr row): the gate runs the files the diff can affect (scripts/test-select.mjs); the whole
   // tier only when a shared foundation changed. The quarantined files among them run non-blocking.
   const changed = o.affected ? changedPaths() : [];
@@ -514,7 +435,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (o["no-browser"] || (o.affected && !ci && !o.slow)) { const n = files.length; files = files.filter(f => !usesBrowser(f)); if (o.affected && !ci && n > files.length) console.log(`${n - files.length} browser files left to CI (npm run test:page runs them here)`); }
   if (o.shard) { const { readTiers } = await import("./tiers.mjs"); files = shardOf(files, o.shard, readTiers().seconds); }
   if (o.list) { console.log(files.join("\n")); process.exit(0); }
-  if (!files.length) { console.log(o.check ? checkLine(Date.now() - tCheck, parts) : "no tests match"); process.exit(pre ? 0 : 1); }
+  if (!files.length) { console.log("no tests match"); process.exit(0); }
   yieldToHub();
   // brook 2026-12-21: heavy local runs (browser, hub, Pi, tmux) take one machine-wide lock, shared with phi-personal.
   if (!ci && (o.slow || o.page)) { const { heavyLock } = await import("./heavy-lock.mjs"); await heavyLock(`${root} ${o.slow ? "test:slow" : "test:page"}`); }
@@ -537,22 +458,19 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // The gate's flaky files, for the quarantine job ({file, why} per line).
   if (o["flaky-out"] && r.flaky?.length) appendFileSync(o["flaky-out"], r.flaky.map(file => JSON.stringify({ file, why: r.why[file] }) + "\n").join(""));
   if (!o.deploy) recordPeak("phi-test", r.rows, jobs);
-  if (!pre) r.ok = false;
-  const ms = Date.now() - t0, tier = o.check ? undefined : !o.area && !o.deploy ? o.tier : undefined;
-  const name = `tier ${o.check ? "check" : o.meta ? "meta" : o.page ? "page" : o.deploy ? "deploy" : [o.tier, o.area].filter(Boolean).join(" ")}`;
+  const ms = Date.now() - t0, tier = !o.area && !o.deploy ? o.tier : undefined;
+  const name = `tier ${o.meta ? "meta" : o.page ? "page" : o.deploy ? "deploy" : [o.tier, o.area].filter(Boolean).join(" ")}`;
   const v = tier ? budgetVerdict(tier, ms, r.rows) : { level: "ok" };
   if (v.level === "fail") r.ok = false;
   logTiming([{ name, ms, ok: r.ok, ...(v.level !== "ok" ? { over: v.level } : {}) }]);
-  if (o.check) for (const x of r.rows) parts.push([x.name, x.ms]);
   console.log(`${r.ok ? "ok" : "FAIL"}: ${files.length} files in ${(ms / 1000).toFixed(1)} s${r.failed.length ? `; failed: ${r.failed.join(", ")}` : ""}${r.flaky?.length ? `; flaky (passed alone, quarantined): ${r.flaky.join(", ")}` : ""}${r.reported?.length ? `; quarantined, failed (not blocking): ${r.reported.join(", ")}` : ""}`);
   if (v.message) console.error(v.message);
-  if (o.check) console.log(checkLine(Date.now() - tCheck, parts));
   // brook 2026-12-08: every tier run prints its total and 10 slowest; the pr run also checks each file against tests/tiers.json.
-  if (tier && !o.check) {
+  if (tier) {
     const { report, drift, readTiers } = await import("./tiers.mjs");
     console.log(`${jobs} workers, ${availableParallelism()} cores, ${availableMb()} MB free at the end`); console.log(report(name, ms, r.rows));
-    // tests/tiers.json holds CI seconds; a local affected run (the Mac, loaded) is not compared against them.
-    const bad = tier === "pr" && !o.area && ci ? drift(r.rows, readTiers().seconds) : [];
+    // tests/tiers.json holds CI seconds, from Linux (the macOS job is not compared either); a local affected run (the Mac, loaded) is not compared against them.
+    const bad = tier === "pr" && !o.area && ci && !o.mac ? drift(r.rows, readTiers().seconds) : [];
     if (bad.length) { if (driftFails(o)) r.ok = false; console.error(`tier drift (scripts/tiers.mjs)${driftFails(o) ? "" : ", a warning on a CI shard"}:\n${bad.join("\n")}`); }
   }
   process.exit(r.ok ? 0 : 1);

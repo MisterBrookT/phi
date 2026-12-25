@@ -44,7 +44,7 @@ jobs:
       # brook 11-30: the chain smoke, a real Pi session answers a prompt and runs two helpers (faux model, ~3 s).
       - run: node scripts/smoke-session.mjs
         timeout-minutes: 1
-      # Backstop for the commit hook: new tests must fail on the merge base.
+      # New or changed tests must fail on the merge base (the commit hook runs no tests).
       - if: github.event_name == 'pull_request'
         run: node scripts/test-run.mjs --base-check
         env:
@@ -131,6 +131,42 @@ jobs:
           path: ${{ runner.temp }}/flaky.jsonl
           if-no-files-found: ignore
 
+  # brook 2026-12-26: the commit hook runs no tests, so the @mac files (sips, qlmanage, macOS browser keys) run here on a macOS
+  # runner (free: the repo is public), those the diff can affect. None: the job stops after counting, on Linux time only.
+  mac-count:
+    name: mac tests, count
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      files: ${{ steps.n.outputs.files }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # the diff against the PR's base picks the tests
+      - uses: ./.github/actions/setup
+      - id: n
+        run: echo "files=$(node scripts/test-run.mjs --mac --tier pr --affected --ci --base ${{ github.event.pull_request.base.sha }} --list | grep -c '^tests/' || true)" >> "$GITHUB_OUTPUT"
+  mac:
+    name: mac tests
+    needs: mac-count
+    if: needs.mac-count.outputs.files != '0' && needs.mac-count.outputs.files != ''
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - run: npx playwright install chromium
+      # The document previews call pdfinfo and pdftoppm, as on brook's Mac.
+      - run: brew install --quiet poppler
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+      # On Linux a new @mac test fails on any code, so its fails-on-base check runs here.
+      - run: node scripts/test-run.mjs --base-check --mac --base ${{ github.event.pull_request.base.sha }}
+      - run: node scripts/test-run.mjs --mac --tier pr --affected --ci --base ${{ github.event.pull_request.base.sha }}
+
   # brook 2026-12-24 (no-pin): phi and pi-x go live as their newest mains, so a phi change that breaks pi-x must show here.
   # pi-x's main runs its tests that this PR's phi files reach (scripts/package-tests.mjs), linked to this checkout. None
   # reached: the shard stops after counting.
@@ -202,7 +238,7 @@ jobs:
   test:
     name: test (locked)
     if: always()
-    needs: [pr, checks, page, package, mac-app]
+    needs: [pr, checks, page, package, mac-count, mac, mac-app]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

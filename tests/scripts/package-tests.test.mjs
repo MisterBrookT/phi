@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-12-26: names only the pi-x job in the required check's list; that every job is in it: flow-dev-loop
 // brook 2026-12-24 (no-pin): "phi CI should run pi-x's tests that touch phi, so a break shows before merge." The package's
 // tests a phi change reaches are picked through the folders linked to phi and the import graph; phi's docs and CI files
 // reach none; phi's package files reach all.
@@ -33,5 +34,5 @@ test("pr.yml runs pi-x's main on the PR's phi, inside the required check", () =>
 	const y = readFileSync(new URL("../../.github/workflows/pr.yml", import.meta.url), "utf8");
 	assert.match(y, /repository: MisterBrookT\/pi-x\n\s+ref: main/);
 	assert.match(y, /package-tests\.mjs \.packages\/pi-x --base \S.* --shard/);
-	assert.match(y, /needs: \[pr, checks, page, package, mac-app\]/);
+	assert.match(y, /needs: \[[^\]]*\bpackage\b[^\]]*\]/);
 });

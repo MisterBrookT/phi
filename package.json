@@ -30,7 +30,7 @@
     "test:cost": "node scripts/test-cost.mjs --check",
     "test:slowest": "node scripts/test-run.mjs --slowest",
     "typecheck": "tsc -p .",
-    "check": "node scripts/test-run.mjs --check",
+    "check": "node scripts/checks.mjs --changed eslint file-size types",
     "ratchet": "node scripts/ratchet.mjs",
     "lint": "eslint .",
     "agents": "node scripts/agents.mjs",

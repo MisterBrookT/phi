@@ -1,10 +1,11 @@
 // @area tools @speed commit
+// @passes-on-base 2026-12-26: only the cases of the removed commit mode were dropped
 // brook 2026-12-21 (via tools): "Mark tests by what they start (detect it from imports/helpers, not a hand list that
 // drifts), so npm test picks affected AND fast; print what it left to CI." Rule: a test starts what its own text or any
 // helper/script it imports (through chains) launches; a local run keeps the files that start nothing and ran <= 2 s.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { leftLine, localPick, startsOf } from "../../scripts/test-fast.mjs";
@@ -46,11 +47,4 @@ test("local pick: keeps the ones that start nothing and ran <= 2 s; names why th
 	assert.equal(p.left.get("tests/web.test.mjs"), "starts browser");
 	assert.match(p.left.get("tests/slow.test.mjs"), /^9\.0 s$/);
 	assert.equal(leftLine(p.left), "left to CI: 2 files (1 slow (> 2 s), 1 starts browser); npm run test:slow runs them here");
-});
-
-// brook 2026-12-21 (via tools): "npm run check under the same bar if it isn't" (the commit check had a median of 19 s).
-// Rule: the commit check keeps a changed test file, and of the other commit tests near the change only the fast ones.
-test("npm run check keeps a changed test and the fast tests near the change", () => {
-	const s = readFileSync(new URL("../../scripts/test-run.mjs", import.meta.url), "utf8");
-	assert.match(s, /localPick\(files\.filter\(f => !own\.has\(f\)\), \{ root, log: TIMINGS \}\); files = \[\.\.\.p\.fast, \.\.\.files\.filter\(f => own\.has\(f\)\)\]/);
 });

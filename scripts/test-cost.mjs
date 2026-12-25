@@ -2,7 +2,7 @@
 // belongs in CI, not on the Mac." Each test file runs alone and is measured: wall, CPU seconds (it and its children),
 // peak RSS of its process tree, and processes (1 + every node it starts; `spawned` counts every program). A fixed rule
 // assigns the tier; `// @speed <t>` in the file's head must agree (1.5x noise band, both ways):
-//   commit   wall < 2 s, 1 process, peak RSS < 500 MB          (pre-commit hook)
+//   commit   wall < 2 s, 1 process, peak RSS < 500 MB          (cheap and fast)
 //   pr       over the commit budget, up to 60 s                 (PR gate, CI)
 //   nightly  over 60 s, or `@real` (real programs or network)   (nightly full run)
 //   node scripts/test-cost.mjs [--check] [--out F.jsonl] [--jobs N] [--tier t] [files...]
