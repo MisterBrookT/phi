@@ -1,12 +1,13 @@
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { AUTO_KEY } from "../../core/model-auto.ts";
+import { AUTO_KEY, isAuto } from "../../core/model-auto.ts";
 
 export const modelKey = (model: { provider: string; id: string }) => `${model.provider}/${model.id}`;
 
 export function modelCatalog(ctx: Pick<ExtensionContext, "modelRegistry" | "scopedModels">, autoName: string) {
-  const item = (m: { id: string; provider: string; name?: string }) => ({ id: modelKey(m), name: modelKey(m) === AUTO_KEY ? autoName : m.name || m.id });
+  const item = (m: { id: string; provider: string; name?: string }) => ({ id: modelKey(m), name: isAuto(m) ? autoName : m.name || m.id });
+  const available = ctx.modelRegistry.getAvailable(), auto = available.find(isAuto);
   return {
-    models: [{ id: AUTO_KEY, name: autoName }, ...ctx.modelRegistry.getAvailable().filter(m => modelKey(m) !== AUTO_KEY).map(item)],
+    models: [{ id: auto ? modelKey(auto) : AUTO_KEY, name: autoName }, ...available.filter(m => !isAuto(m)).map(item)],
     scopedModels: ctx.scopedModels.map(({ model }) => item(model)),
   };
 }

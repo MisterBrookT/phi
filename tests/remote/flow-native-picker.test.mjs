@@ -14,3 +14,10 @@ test("Scoped follows the current native order without changing the All catalog",
   assert.deepEqual(modelCatalog(ctx, "Auto").scopedModels, []);
   assert.deepEqual(ids(modelCatalog(ctx, "Auto").models), ["phi-auto/auto", "test/a", "test/b"]);
 });
+
+// 2026-12-25: the list names Auto as the session does, once, so a pick or a new chat never asks for a provider that is gone.
+test("Auto is listed first and once, under the name this session has", () => {
+  const list = (...models) => modelCatalog({ modelRegistry: { getAvailable: () => models }, scopedModels: [] }, "Auto: X").models;
+  for (const provider of ["phi-auto", "pi-auto"]) assert.deepEqual(list(model("a"), model("auto", provider)), [{ id: `${provider}/auto`, name: "Auto: X" }, { id: "test/a", name: "a" }]);
+  assert.equal(list(model("a"))[0].id, "phi-auto/auto", "no Auto available: as before");
+});
