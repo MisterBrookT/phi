@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- A subagent result that finishes just before its session restarts onto a new release is delivered after the restart. Before, pi-subagents saw the restarted Pi as another owner and the result stayed on disk. Test: `tests/remote/session/remote-autoreload.test.mjs`.
 - phi's package is called `@brooktang/phi`; it still had pi-x's old name. The published `@brooktang/pi-x` 0.7.2 on npm stays as it is, and the README installs phi from GitHub. The lookup knows both names while older releases are around. Test: `tests/core/flow-installed-found.test.mjs`.
 - A terminal in the page always ends at the size of its pane. Before, the second of two size changes within 50 ms was lost, so after closing a split the remaining terminal could stay at half width. Test: `tests/remote/web/flow-term-middle.test.mjs`, off the quarantine list again.
 - The package lookup knows phi as `@brooktang/pi-x` and as `@brooktang/phi`, so a checkout and a release with different names still count as one phi. The rename itself comes in a later release. Test: `tests/core/flow-installed-found.test.mjs`.

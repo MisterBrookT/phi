@@ -122,9 +122,21 @@ export const restartArgv = (args: string[], execPath = process.execPath, execArg
   const has = (flag: string) => execArgv.some(a => a.startsWith(flag.split("=")[0] + "="));
   return [execPath, ...execArgv, ...PI_NODE_FLAGS.filter(f => !has(f)), ...args];
 };
+/** pi-subagents delivers a result only to the owner id of the Pi that started the run. A restart keeps the pid, so the old
+ *  owner looks alive and a result that finished just before it would never arrive: the id goes along, for this pid only. */
+const OWNER = Symbol.for("pi-subagents.completion-owner-id"), OWNER_ENV = "PI_SUBAGENT_OWNER";
+const owned = globalThis as { [OWNER]?: string };
+export function restoreSubagentOwner(env: NodeJS.ProcessEnv = process.env, pid = process.pid): void {
+  const [owner, id] = (env[OWNER_ENV] ?? "").split(":");
+  delete env[OWNER_ENV];
+  if (id && owner === String(pid)) owned[OWNER] ??= id;
+}
+restoreSubagentOwner(); // while phi loads, before pi-subagents reads the id
 export function restartProcess(ctx: { shutdown(): void }, args: string[]): void {
   const env = { ...process.env };
   delete env.PHI_RESTARTING;
+  const id = owned[OWNER];
+  if (id) env[OWNER_ENV] = `${process.pid}:${id}`;
   process.once("exit", quietly(() => process.execve!(process.execPath, restartArgv(args), env)));
   process.env.PHI_RESTARTING = "1";
   ctx.shutdown();
