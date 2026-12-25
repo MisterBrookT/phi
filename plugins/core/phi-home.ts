@@ -1,10 +1,14 @@
 // The one resolver for the phi home: PHI_HOME, else ~/.phi (tests get a temp HOME and PHI_HOME from tests/helpers/hermetic.mjs).
 import { realpathSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, resolve } from "node:path";
 
 export function phiHome(env: NodeJS.ProcessEnv = process.env): string {
-	if (env.PHI_HOME) return env.PHI_HOME;
+	if (env.PHI_HOME) {
+		// `process.env.PHI_HOME = undefined` stores the text "undefined": a test did that, and its log landed in the repo.
+		if (!isAbsolute(env.PHI_HOME)) throw new Error(`PHI_HOME must be an absolute path, got "${env.PHI_HOME}"`);
+		return env.PHI_HOME;
+	}
 	return join(homedir(), ".phi");
 }
 

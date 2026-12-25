@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base only its cleanup changed (2026-12-26): an unset PHI_HOME is deleted again, not set to the text undefined
 // brook 2026-12-10: "pi exiting due to uncaughtException: Error: database is locked at logAdd <- recordUsage <-
 // core/stale.ts quiet() <- a setTimeout. Fix with one design: a background timer in a plugin must never crash pi. The
 // one timer helper catches and logs errors (one health row, rate-limited); concurrent writers with a held write
@@ -49,7 +50,7 @@ test("quiet() drops a stale error silently, returns values, and turns a rejectio
 test("a timer error is dropped even when the log write itself fails", () => {
 	db.closePhiDb();
 	const old = process.env.PHI_HOME; process.env.PHI_HOME = "/dev/null/not-a-dir";
-	try { assert.equal(quiet(() => { throw new Error("db down too"); }), undefined); } finally { process.env.PHI_HOME = old; }
+	try { assert.equal(quiet(() => { throw new Error("db down too"); }), undefined); } finally { if (old === undefined) delete process.env.PHI_HOME; else process.env.PHI_HOME = old; }
 });
 
 // Another process holds the write lock for 1.5 s (a long transaction); writers in this process wait for it instead of

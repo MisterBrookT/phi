@@ -59,3 +59,9 @@ test("everything a test process puts in the temp folder is gone after it exits; 
 		assert.ok(r.stdout.trim().length - tmp.length <= 9, r.stdout);
 	} finally { rmSync(tmp, { recursive: true, force: true }); }
 });
+// tools 2026-12-26: a test set PHI_HOME back to an unset value, which stores the text "undefined"; its log went into the repo.
+test("PHI_HOME unset or empty means ~/.phi; a relative one, such as the text \"undefined\", is refused", () => {
+	for (const env of [{}, { PHI_HOME: "" }]) assert.equal(phiHome(env), join(homedir(), ".phi"));
+	assert.equal(phiHome({ PHI_HOME: "/x/phi" }), "/x/phi");
+	for (const PHI_HOME of ["undefined", "phi", "./phi"]) assert.throws(() => phiHome({ PHI_HOME }), /absolute path/);
+});

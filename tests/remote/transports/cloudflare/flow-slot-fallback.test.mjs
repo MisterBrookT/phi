@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base only its cleanup changed (2026-12-26): an unset PHI_HOME is deleted again, not set to the text undefined
 // brook 11-17 ~19:58: "about 1h ago, my phone cannot connect to it. so if the blue-green ready, later hope the connection
 // is stable?" One stuck case: the live slot loses the Mac's socket (the Mac still holds the other slot) and the phone sits
 // on "agent-offline" forever. Real Chromium at iPhone 402 and iPad 1180, a local stand-in for router + both slots, the real
@@ -61,7 +62,7 @@ for (const width of [402, 1180]) {
 		await agents.ready;
 		for (let i = 0; i < 100 && (relay.agents("green") < 1 || relay.agents("blue") < 1); i++) await new Promise(r => setTimeout(r, 50));
 		const browser = await chromium.launch();
-		t.after(async () => { process.env.PHI_HOME = prevHome; await browser.close(); agents.stop(); await hub.close(); relay.close(); });
+		t.after(async () => { if (prevHome === undefined) delete process.env.PHI_HOME; else process.env.PHI_HOME = prevHome; await browser.close(); agents.stop(); await hub.close(); relay.close(); });
 		const page = await (await browser.newContext({ viewport: { width, height: width < 600 ? 874 : 820 }, hasTouch: true, serviceWorkers: "block" })).newPage();
 		await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
 		await page.goto(`${relay.origin}/#key=${secret}`);

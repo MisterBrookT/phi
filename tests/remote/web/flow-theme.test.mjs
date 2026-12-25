@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base the Worker's theme list was already right (2026-12-26); the new case keeps it so
 // @passes-on-base over-tests 2026-12-25: drops the theme list, colour and px cases; the Settings case gains Auto/system checks
 // @passes-on-base --depth (a nested sidebar row, set per row) joins the run-time variables; the rule is unchanged
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged; 12-13 inspector PR 3: section headers (h2) are left out of the one-size check, the Info section always shows one
@@ -18,7 +19,7 @@
 // brook 2026-12-14 (a local run matches CI): load the hermetic env here too, so a bare `node --test` never sees this Mac's ~/.phi.
 import '../../helpers/hermetic.mjs';
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync, readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -116,7 +117,7 @@ test("Settings > Appearance: picking a theme changes the page and sticks; Auto f
 test("an open page applies shared settings and local theme edits without reloading", async t => {
 	const previous = process.env.PHI_HOME, h = mkdtempSync(join(tmpdir(), "phi-theme-"));
 	process.env.PHI_HOME = h;
-	t.after(() => { process.env.PHI_HOME = previous; rmSync(h, { recursive: true, force: true }); });
+	t.after(() => { if (previous === undefined) delete process.env.PHI_HOME; else process.env.PHI_HOME = previous; rmSync(h, { recursive: true, force: true }); });
 	const dir = join(h, "config", "themes"); mkdirSync(dir, { recursive: true });
 	const { page } = await open(t, { width: 1180, height: 820 }, "light");
 	await page.evaluate(() => { window.samePage = true; sideConfigAdd({id:"shared",levels:[],parts:["name"]}); });
@@ -132,3 +133,12 @@ test("an open page applies shared settings and local theme edits without reloadi
 });
 
 assert.ok(remoteAppHtml.length > 0);
+
+// docs/themes.md: the relay Worker has no file system, so files.worker.ts names every theme; a missing one is not on the phone.
+test("the relay Worker's theme list is the .ottytheme files in the folder, each under its own name", () => {
+	const dir = new URL("../../../plugins/remote/web/themes/", import.meta.url), src = readFileSync(new URL("files.worker.ts", dir), "utf8");
+	const file = Object.fromEntries([...src.matchAll(/^import (\w+) from "\.\/([\w-]+)\.ottytheme";$/gm)].map(m => [m[1], m[2]]));
+	const listed = [...src.slice(src.indexOf("themeTexts")).matchAll(/"([\w-]+)": (\w+)/g)];
+	for (const [, slug, name] of listed) assert.equal(file[name], slug, `${slug} is its own file`);
+	assert.deepEqual(listed.map(m => m[1]).sort(), readdirSync(dir).filter(f => f.endsWith(".ottytheme")).map(f => f.slice(0, -10)).sort());
+});

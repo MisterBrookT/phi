@@ -10,9 +10,9 @@ Dev and ops tools. Nothing here is loaded by Pi.
 | launchd | `dev.brook.phi-release.plist` (release every 15 s), `dev.brook.phi-nightly.plist` (04:00 ratchet) |
 | Git hooks | `git-hooks/` (pre-commit = `npm run check`, post-commit relay deploy) |
 | Phone UI | `sim`, `sim-dev.mjs`, `remote-drill.mjs` (manual: live relay on slow 4G, network drop and cut sockets; times to recover), `verify-*.mjs` (Playwright checks), `verify-remote-simulator.sh`, `remote-simulator-fixture.mjs`, `fixtures/` |
-| Smoke | `smoke-live.mjs`, `smoke-session.mjs`, `smoke-phi-anthropic.mjs` |
+| Smoke | `smoke-session.mjs` |
 | CLI | `phi.mjs skill show` (the phi skill's live text: every slash command and skill the installed Pi loads, from Pi's own `get_commands`) |
-| Other | `foryou-replay.mjs` (replay a 4u round), `move-dir.mjs` (move a data dir; refuses an existing target or running inside it), `rename-check.mjs <old>` (leftovers of an old name across repos, LaunchAgents, svkit), `migrate-model-ids.mjs` (one-time rename of stored provider ids to phi-* in pi sessions and settings) |
+| Other | `move-dir.mjs` (move a data dir; refuses an existing target or running inside it), `rename-check.mjs <old>` (leftovers of an old name across repos, LaunchAgents, svkit), `migrate-model-ids.mjs` (one-time rename of stored provider ids to phi-* in pi sessions and settings) |
 
 ## Release flow
 
