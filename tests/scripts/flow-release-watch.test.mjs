@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base guard: the watch does not change; every Pi now has a run file, and one without remote must still not count as missing.
 // brook 2026-12-12: "a release must never break my running sessions again." Rule: for 10 minutes after a release goes
 // live, every 30 s, the phi hub answers, the page loads, and every session registered just before the flip is back
 // within 2 min (brook 12-14: the old "at most 1 dropped" missed a single lost session; a session whose pid is gone
