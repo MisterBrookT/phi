@@ -1,5 +1,5 @@
 // @area ui-phone @speed pr
-// 2026-12-25 (phi and pix separate): phi without an add-on shows no broken or empty screen. Rules: Settings has no Accounts and
+// 2026-12-25 (phi and pi-x separate): phi without an add-on shows no broken or empty screen. Rules: Settings has no Accounts and
 // no Behavior section; Open Quickly has no Text tab while the Mac has no conversation index, and gets it back once there is
 // one. One case per layout: iPhone 402, iPad 1180, monitor 1920, on both pages.
 import "../../helpers/hermetic.mjs";
