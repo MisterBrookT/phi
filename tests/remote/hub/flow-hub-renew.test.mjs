@@ -13,6 +13,7 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import WebSocket from "ws";
+import { renewHub } from "../../../scripts/phi.mjs";
 import { startSupervisor } from "../../helpers/hub-supervisor.mjs";
 import { tmuxEnv } from "../../helpers/tmux-socket.mjs";
 import { startRecordedPi, until } from "../../helpers/tui-recorder.mjs";
@@ -75,3 +76,21 @@ test("phi hub renew without a running hub is no error and signals no other proce
 	assert.match((await renew(pidFile)).stdout, /^no hub is running/);
 	assert.equal(other.exitCode ?? other.signalCode, null);
 });
+
+// phi-personal 2026-12-26: relay.log passed 200 KB and was moved to relay.log.1 during the swap; the hub had renewed, but renew
+// waited 420 s for an answer it had skipped, and a false alert went out. The answer counts on either side of the move.
+for (const [where, answerFirst, grow] of [["the new log", false, 0], ["a new log already longer than the old one", false, 9000], ["the moved log", true, 0]]) {
+	test(`phi hub renew finds the answer when the log is rotated meanwhile: in ${where}`, async t => {
+		const dir = mkdtempSync(join(tmpdir(), "renew-rotate-")), pidFile = join(dir, "hub-supervisor.pid"), log = join(dir, "relay.log");
+		writeFileSync(log, "2026-12-26T00:00:00.000Z pid=1 an older line\n".repeat(100));
+		// Stands in for the supervisor: same process name, answers SIGUSR1 in the log and rotates it.
+		const code = `const fs = require("node:fs"), log = ${JSON.stringify(log)};
+			const answer = () => fs.appendFileSync(log, new Date().toISOString() + " pid=" + process.pid + " hub-service hub handoff 11 -> 22 in 0 ms\\n");
+			process.on("SIGUSR1", () => { if (${answerFirst}) answer(); fs.renameSync(log, log + ".1"); fs.writeFileSync(log, "x".repeat(${grow}) + "\\n"); if (!${answerFirst}) answer(); });
+			setInterval(() => {}, 1000); console.log("ready");`;
+		const sup = spawn(process.execPath, ["-e", code], { argv0: join(dir, "phi-hub-ab12"), stdio: ["ignore", "pipe", "inherit"] });
+		t.after(() => { sup.kill("SIGKILL"); rmSync(dir, { recursive: true, force: true }); });
+		await new Promise(r => sup.stdout.once("data", r)); writeFileSync(pidFile, String(sup.pid));
+		assert.deepEqual(await renewHub({ pidFile, timeoutMs: 3000 }), { ok: true, text: "hub renewed in 0.0 s (worker 11 -> 22)" });
+	});
+}
