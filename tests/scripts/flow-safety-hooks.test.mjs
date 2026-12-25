@@ -5,12 +5,11 @@ import { readFileSync, statSync } from "node:fs";
 
 const hook = n => new URL(`../../scripts/git-hooks/${n}`, import.meta.url);
 
-// brook 2026-12-04 (3 moments): the commit hook = `npm run check` (lint + touched commit tests + base check); no
-// pre-push hook (GitHub's ruleset protects main).
+// The commit hook = `npm run check` (what it runs: flow-dev-loop); no pre-push hook (GitHub's ruleset protects main).
 test("pre-commit runs the check, refuses on failure, names the bypass", () => {
   const s = readFileSync(hook("pre-commit"), "utf8");
   assert.ok(statSync(hook("pre-commit")).mode & 0o111, "executable");
-  assert.match(s, /test-run\.mjs --check/);
+  assert.match(s, /npm run -s check/);
   assert.match(s, /exit 1/);
   assert.match(s, /PHI_SKIP_PRECOMMIT=1/);
 });

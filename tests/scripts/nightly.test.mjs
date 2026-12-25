@@ -25,7 +25,7 @@ test("guard: a full run is allowed only inside the nightly launchd job", () => {
 	assert.equal(fullRunAllowed({ PHI_FULL_RUN: "1" }), false, "the old env bypass is gone");
 	assert.equal(fullRunAllowed({ XPC_SERVICE_NAME: "dev.brook.phi-proactive" }), false);
 	assert.equal(fullRunAllowed({ XPC_SERVICE_NAME: NIGHTLY_JOB }), true);
-	assert.equal(FULL_RUN_REFUSED, "full run is nightly only; npm run check runs the tests your change touches");
+	assert.equal(FULL_RUN_REFUSED, "full run is nightly only; npm test runs the tests your change touches");
 });
 
 const outside = () => { const env = { ...process.env, PHI_FULL_RUN: "1" }; delete env.NODE_TEST_CONTEXT; delete env.XPC_SERVICE_NAME; return env; };

@@ -2,6 +2,10 @@
 
 Newest first. `docs/` describes the current state only; history lives here.
 
+## 2026-12-26
+
+- The commit hook runs no tests: ESLint and the file-size limit on the changed files and the type check, 3 to 5 s (it was 15 to 40 s). The PR job covers what it dropped, and more: `@mac` tests now run on a macOS runner when the diff can affect them, with their fails-on-base check. `state/*.test.mjs` moved to `tests/state/`; no PR ran them there. Test: `tests/scripts/flow-dev-loop.test.mjs`.
+
 ## 2026-12-25
 
 - The release watch now measures merge to sessions: once every alive Pi loads the new release it logs the time from the merge (from the run files' loadedAt) and records it in kv `release-merge-to-sessions`; `release.mjs --status` prints the median of the last 20, red over 180 s.

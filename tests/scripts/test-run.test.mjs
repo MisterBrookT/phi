@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base 2026-12-26: only the cases of the removed commit mode were dropped
 // @passes-on-base the test of the nightly Stryker step is removed with that step; nothing new to fail
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // brook 11-10: "#2 okay. #3 yes, you just decide. optimize these all" — tests and deploy fast and hard to misuse:
@@ -294,7 +295,6 @@ test("worker count from `jobs` on macOS; --tier pr and nightly are refused on th
 	assert.equal(refused({ tier: "nightly" }, { env: {}, platform: "linux" }), true);
 	assert.equal(refused({ tier: "nightly" }, { env: { XPC_SERVICE_NAME: NIGHTLY_JOB }, platform: "darwin" }), false);
 	assert.equal(refused({ tier: "commit" }, { env: {}, platform: "darwin" }), false);
-	assert.equal(refused({ check: true }, { env: {}, platform: "darwin" }), false);
 });
 
 // brook 2026-12-02 (test cost, PR #74): `--no-browser` let through files that drive a browser via helpers (browser.mjs,

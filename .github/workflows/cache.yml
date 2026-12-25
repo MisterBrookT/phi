@@ -9,10 +9,13 @@ on:
   workflow_dispatch:
 jobs:
   warm:
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]  # macos: the PR's `mac tests` job
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
-          chromium: "true"
+          chromium: ${{ matrix.os == 'ubuntu-latest' }}
