@@ -63,7 +63,10 @@ test("the hub starts and keeps its tmux server; POST /api/tmux ensures one for c
 	const opt = (...a) => server.tmux("show-options", "-s", ...a);
 	assert.match(opt("extended-keys"), /extended-keys on/);
 	assert.match(opt("extended-keys-format"), /csi-u/);
+	// 2026-12-26: tmux 3.8 has the mouse on by default and takes the drag, so text selected in the page was not copied.
+	server.tmux("set-option", "-g", "mouse", "on");
 	assert.equal((await post({ socket })).status, 200, "ensuring a running server again is fine");
+	assert.match(server.tmux("show-options", "-g", "mouse"), /mouse off/);
 	assert.equal(opt("terminal-features").split("\n").filter(l => l.includes("extkeys")).length, 1);
 	// 12-19: a server keeps its start cwd for life; started in a release folder, it kept that release from pruning. It starts in $HOME.
 	const pid = server.tmux("display-message", "-p", "#{pid}");
