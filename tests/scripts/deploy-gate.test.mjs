@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base the post-commit deploy hook is deleted (2026-12-26) and only its cases went; the other cases are unchanged
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";

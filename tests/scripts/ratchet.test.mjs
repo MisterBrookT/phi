@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base the post-commit deploy hook is deleted (2026-12-26) and only its cases went; the other cases are unchanged
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base the hook list drops pre-push (deleted); the rule itself is unchanged.
 // @passes-on-base 12-21: an example path changed to one no file has (naming plugins/remote/index.ts made this test run on every remote change); the rule is unchanged.

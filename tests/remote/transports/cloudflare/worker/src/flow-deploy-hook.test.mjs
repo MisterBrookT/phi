@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base the post-commit deploy hook is deleted (2026-12-26) and only its cases went; the other cases are unchanged
 // @passes-on-base brook 12-09 prepare for public: the example host replaces brook's real one; same behaviour checked
 import { dirname, join } from "node:path";
 import test from "node:test";
