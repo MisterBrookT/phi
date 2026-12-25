@@ -4,5 +4,5 @@ What one Pi session publishes to the hub and receives back: the chat state the p
 
 ## Ownership
 
-- **Writes:** ~/.phi/run/<pid>.json (run-file.ts); nothing else (index.ts posts to the hub).
+- **Writes:** ~/.phi/run/<pid>.json (run-file.ts), session events in ~/.phi/state/events/session/<id>.jsonl (session-events.ts); nothing else (index.ts posts to the hub).
 - **Check:** `tests/remote/session/`.

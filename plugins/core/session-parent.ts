@@ -1,5 +1,5 @@
 // brook 12-11: worker sessions nest under the session that started them. The one rule for "who started me", used by the
-// hub snapshot (remote/index.ts) and mirrored in phi-personal's state plugin (its `started` event).
+// hub snapshot (remote/index.ts) and the session's `started` event (remote/session/session-events.ts).
 //   1. A helper (subagent) session file sits in <parent session>/<run id>/run-<n>/: that names its parent and run.
 //   2. Else a worker started from a session's bash tool (tmux, print mode) inherits PI_SESSION_ID, which Pi's bash tool
 //      sets to the calling session. Risk: tmux's global env can carry a stale PI_SESSION_ID from whichever session started

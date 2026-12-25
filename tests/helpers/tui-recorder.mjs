@@ -59,10 +59,10 @@ async function startIn(home, saved, { columns, rows, history, beforeStart, tools
 	return { setOnWrite: (f) => { onWrite = f; }, mode, runtime, faux, probe, writes, screen, terminal, home, stop };
 }
 
-/** Wait until `cond()` holds, polling on real time; fails after `ms`. */
+/** Wait until `cond()` (sync or async) holds, polling on real time; fails after `ms`. */
 export async function until(cond, ms = 10_000, what = "condition") {
 	const t0 = Date.now();
-	while (!cond()) {
+	while (!(await cond())) {
 		if (Date.now() - t0 > ms) throw new Error(`timed out waiting for ${what}`);
 		await new Promise((r) => setTimeout(r, 10));
 	}
