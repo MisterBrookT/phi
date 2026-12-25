@@ -7,7 +7,6 @@ import { singleInterval } from "../core/single-timer.ts";
 import { writePidFile, removePidFile } from "./mac/otty-sync.ts";
 import { createHash } from "node:crypto";
 import { unlink } from "node:fs/promises";
-import { appendFileSync, existsSync, renameSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile, execFileSync } from "node:child_process";
@@ -23,6 +22,7 @@ import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
 import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
+import { relayLog } from "./session/relay-log.ts"; import { hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
@@ -169,14 +169,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     ...init, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers ?? {}) },
   });
 
-  // One line per relay state change, so "Mac is not connected" on the phone can be checked later.
-  const logRelay = (state: string) => {
-    try {
-      const file = join(dirname(options.tokenPath ?? remoteTokenPath), "relay.log");
-      if (existsSync(file) && statSync(file).size > 200_000) renameSync(file, file + ".1");
-      appendFileSync(file, `${new Date().toISOString()} pid=${process.pid} ${state}\n`);
-    } catch {}
-  };
+  const logRelay = relayLog(options.tokenPath ?? remoteTokenPath), signOff = hubSignOff(request);
   // Reload this session when Phi code on disk changes, so the hub and phone never run stale code.
   const phiRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
   const loaded = (() => {
@@ -444,13 +437,14 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     clearInterval(heartbeat); clearInterval(liveWatch); onScreenChange("remote-push", undefined);
     clearTimeout(pushTimer);
     pushTimer = undefined;
-    if (!keep && sessionId && token) try { await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "DELETE", signal: AbortSignal.timeout(1_000) }); } catch {}
+    if (!keep && sessionId && token) await signOff.send(sessionId);
     const cleanup = cleanupPairing; cleanupPairing = undefined;
     try { ctx?.ui.setStatus("phi-remote", undefined); } finally { await cleanup?.(); }
   };
 
   const connect = async (next: ExtensionContext, phase = (_name: string) => {}) => {
     ctx = next;
+    await signOff.settled();
     phase("token"); token ||= await readRemoteToken(options.tokenPath);
     phase("hub"); await ensureHub();
     phase("setup"); sessionId = next.sessionManager.getSessionId();
