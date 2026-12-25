@@ -4,7 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
-- phi without an add-on shows no empty screen: Settings hides Accounts when the hub answers 404, Open Quickly drops its Text tab while the Mac has no conversation index, and Settings > Behavior is gone (it only displayed values of `config.json`). A `web.ts` of an add-on that does not load is skipped and logged; before, it took the whole page down. Tests: `tests/remote/web/flow-phi-alone.test.mjs`, `tests/core/flow-installed-found.test.mjs`.
+- phi without an add-on shows no empty screen: Settings hides Accounts and Behavior when the hub answers 404 and Open Quickly drops its Text tab while the Mac has no conversation index. A `web.ts` of an add-on that does not load is skipped and logged; before, it took the whole page down. Tests: `tests/remote/web/flow-phi-alone.test.mjs`, `tests/core/flow-installed-found.test.mjs`.
 - Every Pi process writes `~/.phi/run/<pid>.json` at session start, with remote on or off, so release cleanup keeps the folder it runs from; before, only a Pi with remote on did (tools 12-25: finbench-3). Only a real quit deletes it. Cleanup logs a live Pi without a file once. Tests: `tests/remote/session/run-file.test.mjs`, `tests/scripts/release.test.mjs`.
 - The unused code that could stop an idle Pi without an Otty pane is gone (`findOrphans`, `readPidFiles`, the kill and close-pane hooks); nothing had called it since 11-24. The Otty sync only reports. Test: `tests/remote/mac/otty-reconcile.test.mjs`.
 - The upgrade check keeps the socket of an old tmux server it could not stop and names it in the log; before, the socket was removed and nothing could reach that server. Test: `tests/scripts/flow-release-upgrade.test.mjs`.

@@ -21,6 +21,16 @@ document.addEventListener('change',e=>{const s=e.target.closest?.('select[data-t
 document.addEventListener('change',e=>{const s=e.target.closest?.('select[data-font-size]');if(s)setFontSize(+s.value)});
 settingsSection({id:'look',label:'Appearance',icon:'palette',html:()=>setRow('appearance-theme','Theme','Auto follows this device\'s light or dark mode.',setSelect('data-theme','appearance-theme',[['auto','Auto'],...setThemes],setThemeNow()))+(settingsHost.fontSize&&typeof fontSizes!=='undefined'?setRow('appearance-size','Font size','One size for the whole page; ⌘+ and ⌘− step it.',setSelect('data-font-size','appearance-size',fontSizes.map(v=>[v,v+' px']),fontSizeValue()||themeFontSize())):'')});
 settingsSection({id:'accounts',label:'Accounts',icon:'users',card:'accountsRows',when:()=>typeof accountRowsHtml==='function'&&typeof loadAccounts==='function'&&!accountsGone,html:()=>accountRowsHtml()});
+/* Behavior (Phi-wide, saved on the Mac in ~/.phi/config.json). */
+let behaviorData=null,behaviorFailed=false,behaviorGone=false;
+function behaviorChip(k,v){return k.off!==undefined&&v===k.off?(k.key==='questionTimeoutMin'?'Off, wait':'Off'):v+(k.unit?' '+k.unit:'')}
+/* Behavior choices are a few short values: a segmented pill (radios keep data-behavior / data-value / aria-checked). */
+const setSeg=(attr,id,list,on)=>'<div class="set-seg" role="radiogroup" aria-labelledby="'+id+'">'+list.map(([v,l])=>'<button type="button" role="radio" '+attr+' data-value="'+esc(v)+'" aria-checked="'+(String(on)===String(v))+'">'+esc(l)+'</button>').join('')+'</div>';
+function behaviorHtml(){const K=behaviorData?.knobs;if(!K)return setRow('bh-none',behaviorFailed?'Not available':'Loading','');return K.map(k=>{const ch=[...new Set([...k.choices,k.value])].sort((a,b)=>a-b);return setRow('bh-'+k.key,esc(k.label),esc(k.help),setSeg('data-behavior="'+k.key+'"','bh-'+k.key,ch.map(v=>[v,behaviorChip(k,v)]),k.value))}).join('')}
+const paintBehavior=()=>{const el=document.getElementById('behaviorRows');if(el)el.innerHTML=behaviorHtml()};
+async function loadBehavior(){try{behaviorData=await api('/api/behavior');behaviorFailed=false;behaviorGone=false}catch(err){behaviorFailed=!behaviorData;/* 404: no add-on has this page */if(err?.status===404)behaviorGone=true}setSectionGone('behavior',behaviorGone);paintBehavior()}
+document.addEventListener('click',async e=>{const b=e.target.closest?.('button[data-behavior]');if(!b)return;const key=b.dataset.behavior,value=Number(b.dataset.value);for(const x of document.querySelectorAll('button[data-behavior="'+key+'"]'))x.setAttribute('aria-checked',String(x===b));try{behaviorData=await api('/api/behavior',{method:'POST',body:JSON.stringify({key,value})});paintBehavior();document.querySelector('#behaviorRows [data-behavior="'+key+'"][aria-checked="true"]')?.focus()}catch{loadBehavior()}});
+settingsSection({id:'behavior',label:'Behavior',icon:'sliders-horizontal',card:'behaviorRows',when:()=>!behaviorGone,html:behaviorHtml});
 settingsSection({id:'insp',label:'Inspector',icon:'panel-right',card:'inspSetRows',when:()=>typeof inspSetHtml==='function'&&!!document.getElementById('inspWork'),html:()=>{inspEdit=null;return inspSetHtml()}});
 /* Mac: the privacy cover and keep-awake, turned on by hand only (here or ⌃⌥C / ⌃⌥W), saved on the Mac in phi.db. */
 let macData=null,macFailed=false;
@@ -81,7 +91,7 @@ function setFind(q){const r=setRoot();if(!r)return;q=q.trim().toLowerCase();for(
   for(const row of sec.querySelectorAll('.set-card>*:not(#shortcutRows),#shortcutRows>*')){const hit=!q||row.textContent.toLowerCase().includes(q)||sec.querySelector('.set-h').textContent.toLowerCase().includes(q);row.classList.toggle('set-miss',!hit);any=any||hit}
   sec.classList.toggle('set-miss',!!q&&!any);if(q)sec.classList.remove('set-off')}
   if(q)r.querySelector('.set-crumb b').textContent='Search';else setPage(setCur)}
-function showSettings(){if(typeof loadAccounts==='function')loadAccounts(true);void loadMac();
+function showSettings(){if(typeof loadAccounts==='function')loadAccounts(true);void loadBehavior();void loadMac();
   const on=s=>!s.when||s.when();
   const html='<div class="set-root"><nav class="set-nav" aria-label="Settings sections"><label class="set-search">'+lucideSvg('search',13,'set-ic-s')+'<input type="search" placeholder="Search" aria-label="Search settings" autocomplete="off"></label>'
     +settingsSections.map(s=>'<button type="button" data-set-nav="'+s.id+'" aria-current="false"'+(on(s)?'':' hidden')+'>'+lucideSvg(s.icon,20,'set-ic')+'<span>'+s.label+'</span></button>').join('')

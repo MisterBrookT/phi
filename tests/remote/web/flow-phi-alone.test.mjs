@@ -34,10 +34,12 @@ for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820]
 	writeFileSync(historyDb, "");
 	await open(); await tabsAre([first, "Files", "Folders", "Conversations", "Text"]); await close();
 
-	const asked = page.waitForResponse(r => r.url().endsWith("/api/accounts"));
-	await page.evaluate(() => showSettings()); assert.equal((await asked).status(), 404);
-	await page.locator('[data-set-nav="accounts"]').waitFor({ state: "hidden", timeout: 10000 });
-	assert.equal(await page.locator("#set-accounts").isVisible(), false);
-	assert.equal(await page.locator("#set-behavior").count(), 0);
+	const asked = ["accounts", "behavior"].map(id => page.waitForResponse(r => r.url().endsWith(`/api/${id}`)));
+	await page.evaluate(() => showSettings());
+	for (const r of await Promise.all(asked)) assert.equal(r.status(), 404);
+	for (const id of ["accounts", "behavior"]) {
+		await page.waitForFunction(i => document.querySelector(`[data-set-nav="${i}"]`)?.hidden && document.querySelector(`#set-${i}`)?.hidden, id, { timeout: 10000 });
+		assert.equal(await page.locator(`#set-${id}`).isVisible(), false);
+	}
 	assert.deepEqual(errors, []);
 });
