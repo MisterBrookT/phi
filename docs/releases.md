@@ -56,7 +56,7 @@ Each flip reloads every session and hands the hub over, so `--follow` asks `scri
 | Night (`night`, 02:00-08:00) or brook away (no Pi session file written for `activeMin`, 30 min) | now |
 | Brook active | at most once per `everyMin` (180 min) since the last flip or rollback |
 
-A check that only runs out of time (the release check's 60 s, or a wait inside it or the upgrade check) is no verdict on the candidate: the same pair is checked again after 5, then 10 min, once the load is under 0.4 x `loadPerCpu` x CPUs (0.8 x CPUs by default), and refused after the third timeout. A step that fails for any other reason refuses at once. Both checks log each step's time.
+A check that only runs out of time (the release check's 60 s, or a wait inside it or the upgrade check) is no verdict on the candidate: the same pair is checked again after 5, then 10 min, then every hour, once the load is under 0.4 x `loadPerCpu` x CPUs (0.8 x CPUs by default). The finished build is kept, so a retry costs a check, not a build; a newer commit replaces the pair. After the third timeout phi is told once, with the slowest step; `--status` says `waiting, next try at ...`. A step that fails for any other reason refuses at once. Both checks log each step's time.
 
 After a refused or timed-out candidate its commits are usually over 5 min old, so the next merge builds at once, without the quiet wait.
 
@@ -72,7 +72,7 @@ A release is the newest main of phi and the newest main of each package in confi
 |---|---|
 | passes | the pair goes live; the 10 min watch and the rollback apply |
 | a step failed | refused at once; the last good pair stays live; not tried again until either main moves. The refusal names the side that moved (`moved: personal 1a2b3c4d -> 5e6f7a8b`) |
-| it ran out of time, no step failed | no verdict: checked again later, refused the third time (see "When live may move" above) |
+| it ran out of time, no step failed | no verdict: checked again later, from the third time every hour (see "When live may move" above) |
 
 A break should show before the merge: pi-x's CI tests against phi's main, and phi's CI runs the pi-x tests a PR's files reach (`scripts/package-tests.mjs`, jobs `pi-x n/3`).
 

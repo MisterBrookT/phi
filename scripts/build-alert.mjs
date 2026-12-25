@@ -55,9 +55,11 @@ async function scanRepo(ctx, repo) {
  for (const pr of prs) await scanPr(ctx,repo,pr);
 }
 async function refused(ctx,refusal) {
- const {sha,why,at} = refusal;
- ctx.next.refused = sha;
- if (ctx.previous.refused === sha) return;
+ const {sha,why,at,late} = refusal;
+ // A pair whose check only ran out of time is no owner's fault: phi hears it once. A real failure of that pair later is new.
+ const state = ctx.next.refused = late ? `${sha}:late` : sha;
+ if (ctx.previous.refused === state) return;
+ if (late) return ctx.notify({repo:ctx.repos[0],kind:'late',text:`release ${sha} is waiting, not refused: ${why}. Tried again every hour.`,run:String(at)});
  const parts = sha.split('+');
  for (const repo of ctx.repos) {
   const part = repo.endsWith('/pi-x') ? parts.find(p=>p.startsWith('personal-'))?.slice(9) : parts[0];

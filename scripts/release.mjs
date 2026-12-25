@@ -42,18 +42,26 @@ export function movedSides(sha, live) {
 }
 
 /** A check that only ran out of time says nothing about the candidate (tools 2026-12-24: three pairs in a night were refused
- *  with every finished step ok). The same pair is checked again later, on a quiet machine, CHECK_TRIES times in all; then it
- *  is refused. A step that failed for any other reason refuses at once. */
-export const CHECK_TRIES = 3, CHECK_RETRY_MIN = 5;
+ *  with every finished step ok). The same pair is checked again later, on a quiet machine: after 5 and 10 min, then every hour
+ *  until it passes, fails or a newer commit replaces it (tools 2026-12-25). `tell`: the third timeout, said once per pair. */
+export const CHECK_TRIES = 3, CHECK_RETRY_MIN = 5, CHECK_HOURLY_MIN = 60;
 export function lateCheckStep(prev, sha, now = Date.now()) {
-  const tries = prev?.sha === sha ? prev.tries + 1 : 1;
-  return { row: { sha, tries, next: now + CHECK_RETRY_MIN * 60_000 * 2 ** (tries - 1) }, refuse: tries >= CHECK_TRIES };
+  const tries = prev?.sha === sha ? prev.tries + 1 : 1, min = tries < CHECK_TRIES ? CHECK_RETRY_MIN * 2 ** (tries - 1) : CHECK_HOURLY_MIN;
+  return { row: { sha, tries, next: now + min * 60_000 }, tell: tries === CHECK_TRIES };
 }
+/** The step that took longest in a check's output, "name (48.4 s)", or "" when it names none. */
+export function slowestStep(out) {
+  const done = [...out.matchAll(/^\[[\w-]+\] (?:ok|FAIL) +(.+?) \((?:step took )?([\d.]+) s\)$/gm)].map(m => [m[1].split(": ")[0], m[2]]);
+  const open = [...out.matchAll(/(?:: |, )([^:,()]+) \(([\d.]+) s, not finished\)/g)].map(m => [m[1], m[2]]);
+  const top = [...done, ...open].sort((a, b) => b[1] - a[1])[0];
+  return top ? `${top[0]} (${top[1]} s)` : "";
+}
+const clock = at => new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 /** `perCpu` = config release.loadPerCpu, the load no release flips over; a retry wants less than 0.4 of it (0.8 x CPUs). */
 export function lateCheckWait(row, sha, { now = Date.now(), load = loadavg()[0], cpus = availableParallelism(), perCpu = 2 } = {}) {
   if (row?.sha !== sha) return "";
-  if (now < row.next) return `check ran out of time (try ${row.tries} of ${CHECK_TRIES}); waiting to retry`;
-  return load > 0.4 * perCpu * cpus ? `check ran out of time (try ${row.tries} of ${CHECK_TRIES}); waiting for a quiet machine` : "";
+  if (now < row.next) return `waiting, next try at ${clock(row.next)} (the check ran out of time, ${row.tries} so far)`;
+  return load > 0.4 * perCpu * cpus ? `waiting, next try on a quiet machine (the check ran out of time, ${row.tries} so far)` : "";
 }
 
 /** brook 12-02: a dead proxy made `git fetch` fail 860 times in silence and nothing went live for days. Count failures in a row
@@ -217,13 +225,16 @@ export function rollBackTo(home, to, { kvGet, kvSet }) {
   return "";
 }
 
+/** Finished: checked, or built with its packages and kept for the retry of a check that ran out of time. */
+const isBuilt = dir => [".release-ok", ".release-built"].some(f => existsSync(join(dir, f)));
+
 /** A release folder of `sha`: the committed tree (git archive) plus its own dependencies. The checkout's node_modules is
  * cloned (APFS, no extra disk) only when it was installed from the same lockfile; otherwise `npm ci` installs the
  * release's lockfile (brook 12-03: #97 added katex, the checkout lacked it, the release check failed). */
 /** brook 12-09 (Goal 2): the live release's tree is tried first (its lockfile rarely changes; the checkout's node_modules
  * is often on another branch's lockfile, which cost an npm ci of ~15 s per release). */
 export function build(sha, { repoDir = repo, dir = join(releases, sha), install = npmCi, liveDir = target(live) } = {}) {
-  if (existsSync(join(dir, ".release-ok"))) return dir;
+  if (isBuilt(dir)) return dir;
   rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true });
   execFileSync("sh", ["-c", `git -C '${repoDir}' archive ${sha} | tar -x -C '${dir}'`]);
   const nm = [liveDir, repoDir].filter(Boolean).map(d => join(d, "node_modules")).find(n => sameLock(join(n, ".package-lock.json"), join(dir, "package-lock.json")));
@@ -525,8 +536,12 @@ if (import.meta.main) {
   if (follow) recordChecked(phiHome, repo, sha);
   const t0 = Date.now();
   log(`building ${sha}`);
+  const old = kvGet("release-check-late", null, phiHome);
+  if (old && old.sha !== sha) { dropFailed(join(releases, old.sha)); kvDel("release-check-late", phiHome); }
+  const kept = isBuilt(join(releases, sha));
+  if (kept) log(`reusing the finished build of ${sha}`);
   const dir = build(baseSha, { dir: join(releases, sha) });
-  if (pkgs.length && !existsSync(join(dir, ".release-ok"))) addPackages(dir, pkgs);
+  if (pkgs.length && !kept) addPackages(dir, pkgs);
   // phi-perf 12-20: the terminal host and the hub supervisor are Rust binaries built from the release's own source (cached
   // by hash in ~/.phi/bin); built here so a crate that does not build fails the release, never the hub's start or a tab.
   log("Rust binaries: build or reuse (phi-term-host, phi-hub)");
@@ -539,13 +554,16 @@ if (import.meta.main) {
     kvSet("release-refusal", { sha, why, at: Date.now() }, phiHome);
   };
   const { LATE } = await import("./release-check.mjs");
-  /** A check that ran out of time: come back for the same pair later; returns only when its tries are used up. */
+  /** A check that ran out of time: come back for the same pair later, with this build; returns when it was no timeout. */
   const retryLater = (what, r) => {
     if (r.status !== LATE && r.error?.code !== "ETIMEDOUT") return;
     const step = lateCheckStep(kvGet("release-check-late", null, phiHome), sha);
-    if (step.refuse) return;
-    kvSet("release-check-late", step.row, phiHome); dropFailed(dir);
-    log(`${what} of ${sha} ran out of time (try ${step.row.tries} of ${CHECK_TRIES}), no verdict on it; retry after ${new Date(step.row.next).toLocaleTimeString()}; live stays ${cur ? basename(cur) : "(none)"}`);
+    kvSet("release-check-late", step.row, phiHome);
+    writeFileSync(join(dir, ".release-built"), "");
+    // pi-x's health plugin hands this row to build-alert.mjs, which tells phi.
+    if (step.tell) { const slow = slowestStep(`${r.stdout}\n${r.stderr}`); kvSet("release-refusal", { sha, late: true, why: `${what} ran out of time ${step.row.tries} times${slow ? `; slowest step: ${slow}` : ""}`, at: Date.now() }, phiHome); }
+    report(lateCheckWait(step.row, sha));
+    log(`${what} of ${sha} ran out of time (try ${step.row.tries}), no verdict on it; next try at ${clock(step.row.next)}; live stays ${cur ? basename(cur) : "(none)"}`);
     end(0);
   };
   if (bins.status !== 0) { refuse("a Rust binary did not build"); log(`NOT released: ${sha}: a Rust binary did not build; live stays ${cur ? basename(cur) : "(none)"}`); dropFailed(dir); end(1); }
