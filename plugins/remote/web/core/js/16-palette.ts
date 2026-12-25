@@ -60,7 +60,9 @@ async function paletteOpen(items,opts={}){await paletteLoad();paletteEl||=palett
   paletteTabs();
   if(opts.scopes)paletteScopeSet(opts.scopes[0][0]);else{paletteEl.placeholder='Type a command';paletteSet(paletteItems)}
   await paletteEl.updateComplete;
-  if(!paletteEl.visible)paletteBefore=document.activeElement;paletteEl.open()}
+  if(!paletteEl.visible)paletteBefore=document.activeElement;paletteEl.open();
+  /* ninja focuses its search box a frame later; a key pressed before that went to the page. */
+  await paletteEl.updateComplete;if(paletteEl.visible)paletteEl.shadowRoot.querySelector('ninja-header')?.shadowRoot.querySelector('input')?.focus()}
 function paletteClose(){if(paletteEl?.visible)paletteEl.close()}
 function paletteOpenNow(){return !!paletteEl?.visible}
 `;

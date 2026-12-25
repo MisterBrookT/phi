@@ -1,6 +1,6 @@
 name: pr
 # brook 2026-12-08 (hub testing.md rule 14): the one required CI check = the pr run. Other version/OS matrices are gone
-# from PRs; the nightly on the Mac runs every tier with latest pi.
+# from PRs; the nightly runs every tier. A new Pi version gets its own PR with the full suite (job pi-update).
 # brook 2026-12-09 (Goal 2, "commit -> deployed in under 3 min on a clean run"): GitHub-hosted ubuntu-latest (no queue
 # behind the one DGX runner), parallel jobs, one aggregate check `test (locked)` so the ruleset still names one check.
 # The DGX runner stays as a dispatch fallback (runner=dgx). brook 2026-12-14: the repo is public, so hosted minutes are free;
@@ -206,6 +206,22 @@ jobs:
       - if: steps.n.outputs.files != '0'
         run: node scripts/package-tests.mjs .packages/pi-x --base ${{ github.event.pull_request.base.sha }} --shard ${{ matrix.shard }}
 
+  # tools 2026-12-26: a new Pi version (scripts/nightly.mjs opens its PR, branch nightly/pi-<version>) merges only when the
+  # full suite passes on it. No other PR runs this job.
+  pi-update:
+    name: full suite on the new Pi
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'nightly/pi-')
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          # The branch's own commit: on GitHub's merge commit a test skips itself, and a skip that is not listed is red.
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/full-suite
+
   # brook 2026-12-09: the Mac app (Tauri, docs/mac-app.md) keeps fmt, clippy and its tests green. Only when it changed.
   mac-app:
     name: mac app
@@ -238,7 +254,7 @@ jobs:
   test:
     name: test (locked)
     if: always()
-    needs: [pr, checks, page, package, mac-count, mac, mac-app]
+    needs: [pr, checks, page, package, mac-count, mac, pi-update, mac-app]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

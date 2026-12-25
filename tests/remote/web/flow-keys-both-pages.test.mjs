@@ -140,6 +140,28 @@ for (const [vp, viewport] of Object.entries(LAYOUTS)) {
 	});
 }
 
+// 2026-12-26 (timed out once on GitHub): the terminal engine focuses itself again a moment later, which took the keyboard from
+// a palette opened right after a new tab: Esc and typed text went to the shell and the palette stayed open.
+test("the palette opened right after a new tab has the keyboard; closed, the new tab has it", async t => {
+	const { page, errors } = await openNew(t, LAYOUTS.monitor);
+	for (let i = 0; i < 4; i++) {
+		const n = await page.evaluate(() => window.__tabs.size);
+		await page.keyboard.press("Control+Shift+KeyT");
+		await page.waitForFunction(k => window.__tabs.size === k + 1, n, { timeout: 10000, polling: 5 });
+		await page.keyboard.press("Meta+Shift+KeyP");
+		await page.waitForFunction(() => paletteOpenNow(), null, { timeout: 10000, polling: 5 });
+		if (i % 2) {
+			await page.waitForTimeout(400); // after the engine's late focus
+			await page.keyboard.type("spl");
+			assert.equal(await page.evaluate(() => paletteEl._search), "spl", `round ${i}: typed text goes to the palette`);
+		}
+		await page.keyboard.press("Escape");
+		await page.waitForFunction(() => !paletteOpenNow(), null, { timeout: 3000 });
+		await page.waitForFunction(() => document.activeElement?.closest?.(".term.on.kind-terminal"), null, { timeout: 3000 });
+	}
+	assert.deepEqual(errors, []);
+});
+
 test("a chat tab: tab keys inside it reach the new page, chat keys on the new page reach the chat", async t => {
 	const page = await newPage(t, { viewport: LAYOUTS.ipad }), errors = [];
 	page.on("pageerror", e => errors.push(e.message));

@@ -64,7 +64,7 @@ function termDrop(id){const v=termViews.get(id);if(!v)return;termViews.delete(id
 const termTyping=()=>{const a=document.activeElement;return !!a?.closest?.('input,textarea,select,[contenteditable],ninja-keys')&&!termBox.contains(a)&&!termSideBox.contains(a)};
 const termFocus=v=>{if(matchMedia('(pointer:fine)').matches&&!termTyping())v.t.focus()};
 /* The engine's open() focuses itself, now and again a moment later: it opens without its focus(), termFocus decides. */
-function termOpenIn(v){v.t.focus=()=>{};try{v.t.open(v.el)}finally{delete v.t.focus}}
+function termOpenIn(v){const own=v.t.focus;v.t.focus=()=>{};try{v.t.open(v.el)}finally{v.t.focus=own}}
 /* What is typed goes to Pi, and the view back to the live screen. */
 const termSend=(v,d)=>{histClose(v);sendInput(v,d)};
 /* The engine sends Shift+Enter as Enter; Pi needs it as itself (a new line). */

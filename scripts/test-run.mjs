@@ -78,8 +78,8 @@ export function filesFor({ tier, deploy, areas, ci, withQuarantined } = {}) {
 // its label (nobody types it; no env bypass). Everyone else runs the tests their change touches (`npm test`).
 export const NIGHTLY_JOB = "dev.brook.phi-nightly";
 export const FULL_RUN_REFUSED = "full run is nightly only; npm test runs the tests your change touches";
-/** Also in the GitHub workflow `nightly` (.github/workflows/nightly.yml): GitHub sets both names there. */
-export const fullRunAllowed = (env = process.env) => env.XPC_SERVICE_NAME === NIGHTLY_JOB || (env.GITHUB_ACTIONS === "true" && env.GITHUB_WORKFLOW === "nightly");
+/** Also on GitHub: in the workflow `nightly` (nightly.yml) and on a Pi update's PR (pr.yml, job pi-update). GitHub sets these names. */
+export const fullRunAllowed = (env = process.env) => env.XPC_SERVICE_NAME === NIGHTLY_JOB || (env.GITHUB_ACTIONS === "true" && (env.GITHUB_WORKFLOW === "nightly" || (env.GITHUB_WORKFLOW === "pr" && env.GITHUB_JOB === "pi-update")));
 /** Is this run refused here? --tier nightly: outside the nightly; an unfiltered --tier pr: on the Mac outside the nightly
  *  (CI is Linux). brook 2026-12-21 (dev-loop): `--tier pr --affected` (npm test) runs on the Mac: the files the branch can
  *  affect. --list only prints, so it is never refused. */
