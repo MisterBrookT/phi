@@ -11,7 +11,7 @@
 Requires [Pi](https://github.com/earendil-works/pi-mono) and Node.js 22+.
 
 ```bash
-pi install npm:@brooktang/pi-x     # or: pi install git:github.com/MisterBrookT/phi
+pi install git:github.com/MisterBrookT/phi
 ```
 
 Restart Pi. Typing `pi` behaves like native Pi; phi adds the phone link (`/rc`), the hub, the relay and the Mac app. The feature plugins (subagents, background jobs, todo, footer, web search, ...) live in the package [phi-personal](https://github.com/MisterBrookT/phi-personal), installed next to this one. macOS is the main platform; Linux mostly works; Windows is not verified.

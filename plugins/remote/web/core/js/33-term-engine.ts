@@ -84,7 +84,9 @@ function connectTab(tab){let first=true;
     close:code=>{tab.up=false;if(code===4000)return tab.exit?.();if(tab.live?.())tab.retry=setTimeout(async()=>{try{await tab.again?.()}catch{}if(tab.live())connectTab(tab)},document.hidden?3000:800)}})}
 /* Keys typed while the tab's stream is down (Mac away, relay swap) wait here and go out once it reopens. */
 const sendInput=(tab,d)=>{if(!tab||tab.mute)return;const f=JSON.stringify({t:'i',d});if(tab.up)tab.sock?.send(f);else(tab.pend||=[]).push(f)};
-function sendSize(tab){if(!tab?.t)return;try{tab.fit.fit()}catch{}tab.sock?.send(JSON.stringify({t:'r',cols:tab.t.cols,rows:tab.t.rows}))}
+/* Not fit.fit(): ghostty-web's ignores every call in the 50 ms after a resize, so the second of two quick changes was lost and the
+   terminal kept the first size. */
+function sendSize(tab){if(!tab?.t)return;try{const d=tab.fit.proposeDimensions();if(d?.cols>0&&d.rows>0&&(d.cols!==tab.t.cols||d.rows!==tab.t.rows))tab.t.resize(d.cols,d.rows)}catch{}tab.sock?.send(JSON.stringify({t:'r',cols:tab.t.cols,rows:tab.t.rows}))}
 /* brook 12-19: an image pasted into a terminal (the engines read only text) is saved on the Mac (POST /api/term/upload, 1 MB
    pieces) and its path pasted, as a Mac terminal does with a dropped file, so pi reads it. */
 async function termUpload(file){const size=800000,parts=Math.max(1,Math.ceil(file.size/size)),upload=Date.now().toString(36)+Math.random().toString(36).slice(2,10);let r;

@@ -1,5 +1,5 @@
 {
-  "name": "@brooktang/pi-x",
+  "name": "@brooktang/phi",
   "version": "0.7.2",
   "description": "The phi base: plain Pi plus the phone app (hub, relay, Mac app). Feature plugins live in phi-personal.",
   "type": "module",
