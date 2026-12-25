@@ -210,6 +210,45 @@ test("restart marks shutdown immediately, but execve gets a fresh env without th
   }
 });
 
+// 12-25 (real-session check of the phi/pi-x switch): a subagent finished just before its session restarted onto a new release.
+// pi-subagents gives a result only to the owner id of the process that started it; the restart kept the pid but made a new id,
+// so the old owner looked alive and the result was never delivered. The id must survive the restart, for the same pid only.
+test("a restart keeps the owner id of the session's subagent results", async () => {
+	const { restoreSubagentOwner } = await import("../../../plugins/remote/session/remote-autoreload.ts");
+	const KEY = Symbol.for("pi-subagents.completion-owner-id"), before = globalThis[KEY], execve = process.execve, marker = process.env.PHI_RESTARTING;
+	const listeners = process.listeners("exit"), calls = [];
+	try {
+		globalThis[KEY] = "owner-1";
+		process.execve = (...args) => calls.push(args);
+		restartProcess({ shutdown() {} }, ["/bin/pi"]);
+		process.listeners("exit").find(fn => !listeners.includes(fn))();
+		const env = calls[0][2];
+		delete globalThis[KEY];
+		restoreSubagentOwner({ ...env }, process.pid + 1);
+		assert.equal(globalThis[KEY], undefined, "a Pi started from this session's shell is another owner");
+		restoreSubagentOwner(env, process.pid);
+		assert.equal(globalThis[KEY], "owner-1");
+		assert.ok(!Object.values(env).some(v => String(v).includes("owner-1")), "read once, not passed on to children");
+	} finally {
+		process.execve = execve;
+		for (const fn of process.listeners("exit")) if (!listeners.includes(fn)) process.removeListener("exit", fn);
+		if (before === undefined) delete globalThis[KEY]; else globalThis[KEY] = before;
+		if (marker === undefined) delete process.env.PHI_RESTARTING; else process.env.PHI_RESTARTING = marker;
+	}
+});
+
+// tools 12-25: the live loss was seen once and not reproduced; a next one must show in the log. pi-subagents refuses silently.
+test("a saved subagent result this Pi may not take, because its owner id is another one, is named", async t => {
+	const { refusedResults } = await import("../../../plugins/remote/session/remote-helpers.ts");
+	const dir = await mkdtemp(join(tmpdir(), "phi-refused-")); t.after(() => rm(dir, { recursive: true, force: true }));
+	const put = (id, o) => writeFile(join(dir, `${id}.json`), JSON.stringify({ id, sessionId: "/s.jsonl", completionOwnerId: "old", completionOwnerProcess: { pid: 7 }, ...o }));
+	await put("lost", {}); await put("mine", { completionOwnerId: "new" }); await put("other-session", { sessionId: "/t.jsonl" });
+	await put("dead-owner", { completionOwnerProcess: { pid: 8 } }); await put("workflow-child", { parentWorkflowRunId: "w" }); await writeFile(join(dir, "half.json"), "{");
+	assert.deepEqual(refusedResults("/s.jsonl", "new", { dir, pid: 7 }), ["lost"]);
+	assert.deepEqual(refusedResults("/s.jsonl", undefined, { dir, pid: 7 }), [], "no pi-subagents here");
+	assert.deepEqual(refusedResults("/s.jsonl", "new", { dir: join(dir, "none"), pid: 7 }), []);
+});
+
 test("a restart keeps node's own flags and adds Phi's heap limits a Pi lacks", async () => {
 	const { restartArgv } = await import("../../../plugins/remote/session/remote-autoreload.ts");
 	const { PI_NODE_FLAGS } = await import("../../../plugins/core/launch.ts");

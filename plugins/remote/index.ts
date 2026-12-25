@@ -33,7 +33,7 @@ import { currentLiveSession } from "../core/live-session.ts";
 import { screenKey } from "../core/live-line.ts";
 import { registerServices } from "./session/services.ts";
 import { registerSessionEvents } from "./session/session-events.ts";
-import { codeVersion, createAutoReload, loadedVersion, phiCodeVersion, movedRelease, restartProcess, restoreDraft, runReload } from "./session/remote-autoreload.ts";
+import { codeVersion, createAutoReload, loadedVersion, phiCodeVersion, movedRelease, restartProcess, logRefusedResults, restoreDraft, runReload } from "./session/remote-autoreload.ts";
 import { QUESTION_ANSWER, QUESTION_CLOSE, QUESTION_OPEN, cancelQuestions, openQuestions } from "../core/question-events.ts";
 import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts";
 import remend from "remend";
@@ -515,6 +515,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   // /reload replaces this extension instance; remember "remote on" so the new instance resumes it.
   // Quitting or switching sessions still turns remote off.
   pi.on("session_start", async (event, next) => { if (next.hasUI) setTimeout(quietly(() => restoreDraft(next.ui)), 0);
+    logRefusedResults(next, logRelay);
     processFile.start(next);
     // Every interactive Pi turns remote on by itself when a device is paired (see remoteAutostartMode).
     // It never blocks startup: an unreachable hub or relay only logs, and the session keeps working.
