@@ -2,11 +2,10 @@
 // The nightly full run (brook 11-20, option A): launchd (scripts/dev.brook.phi-nightly.plist, 04:00) runs
 // `nice -n 10 npm run ratchet` (launchd's XPC_SERVICE_NAME lets it run; nothing else may). Its result ("N tests broke since
 // yesterday; likely commits <shas>", the pi bump, flaky and quarantined files) goes to kv `nightly`; the health runner puts it on 4u.
-// It runs main as pinned first (brook 12-06), then auto-updates pi (the latest-pi run, not a PR check), green or red night
-// (brook 12-14), runs again and keeps the new pi (commit + global install) unless a test green on main fails; that reverts.
+// It runs main as pinned, then opens a PR for a newer pi and waits for it: the full suite on that PR decides (piUpdate).
 // brook 2026-11-22: flaky files (failed in the run, passed alone; .ratchet/last.json `flaky`) are named in the log.
 // brook 12-05: the night never runs in the dev checkout (its local main went stale and agents work there): nightlyPlan
-// fetches origin, adds a detached worktree at origin/main, `npm ci` there; ratchet, pi bump and quarantine run there; the
+// fetches origin, adds a detached worktree at origin/main, `npm ci` there; ratchet, pi update and quarantine run there; the
 // .ratchet results are copied back to the checkout's .ratchet (doctor reads them) and the worktree is removed.
 // Last night's head and failures live in phi.db kv `nightly`. Log: ~/.phi/logs/nightly.log (launchd stdout/stderr).
 import { execFileSync, spawn, spawnSync } from "node:child_process";
@@ -65,8 +64,7 @@ const packageLine = (head, p) => `package ${p.name}${p.sha ? ` (${p.sha})` : ""}
  *  brook 12-05 (B v2): the night writes no 4u items. Its result goes to phi.db kv `nightly` ({head, fails, ok, at, text,
  *  flaky, quarantined, bump}); the health runner (plugins/health/runner.ts, checks nightly and pi-bump) reads it.
  *  brook 12-06 (baseline first): the suite runs on origin/main as pinned first; red main = "main broke: <tests>".
- *  brook 12-14: then pi is bumped and the suite runs again in the same worktree (at most two full runs), on a red night
- *  too; the bump fails only on tests that passed on main and fail on the new pi (tests red before never count against pi). brook 12-06 (loop): real failures (red when rerun alone) get a culprit (scripts/culprit.mjs) and the record
+ *  tools 12-26: then a newer pi goes through its own PR (piUpdate), on a red night too. brook 12-06 (loop): real failures (red when rerun alone) get a culprit (scripts/culprit.mjs) and the record
  *  a failure list; the text is the health item's, self-contained for the session brook hands it to. No auto-revert. */
 export async function runNightly(d) {
 	const last = d.kvGet("nightly"), baseCode = await d.ratchet(), head = d.head();
@@ -104,18 +102,8 @@ export async function runNightly(d) {
 	if (pkgText) { d.log(`red: ${pkgText}`); text = [text, pkgText].filter(Boolean).join("; "); }
 	if (known.length) d.log(`known flaky, red tonight: ${known.map(k => `${k.file} (in quarantine since ${k.at})`).join(", ")}`);
 	if (picked.handout.length) d.log(`handed out: ${picked.handout.map(h => `${h.repo} ${h.file} (${h.kind})`).join(", ")}`);
-	bump = d.bump ? await d.bump() : null; // {from, to} when a newer pi was installed
-	if (bump) {
-		const bumpCode = await d.ratchet(), green = new Set(tonight.filter(t => t.status === "pass").map(key));
-		const broke = d.results().filter(t => t.status === "fail" && green.has(key(t))).map(key);
-		if (!broke.length) { await d.keepBump(bump); bump = { ...bump, kept: true }; d.log(`pi ${bump.from} -> ${bump.to}: no test broke (exit ${bumpCode}), kept`); }
-		else {
-			let revertError;
-			try { await d.revertBump(bump); } catch (e) { revertError = String(e.message ?? e).split("\n").slice(0, 2).join(" "); d.log(`could not revert pi ${bump.to}: ${revertError}`); }
-			d.log(`pi ${bump.to} broke ${broke.length} test(s) green on main: ${broke.slice(0, 10).map(k => k.replace("\0", " > ")).join(", ")}; staying on ${bump.from}`);
-			bump = { ...bump, kept: false, broke: broke.slice(0, 20), ...(revertError ? { revertError } : {}) };
-		}
-	}
+	try { bump = await d.piUpdate?.() ?? null; } catch (e) { d.log(`pi update: did not run: ${String(e.message ?? e).split("\n")[0]}`); }
+	if (bump) d.log(bump.kept ? `pi ${bump.from} -> ${bump.to}: the full suite passed on its PR, merged (${bump.url})` : `red: pi ${bump.to} not merged: ${bump.why}; staying on ${bump.from} (${bump.url})`);
 	const flaky = d.flaky?.() ?? [];
 	if (flaky.length) d.log(`flaky: ${flaky.join(", ")}`);
 	// brook 12-14 (testing.md rule 8): a file flaky tonight is quarantined at once; 3 green nights in a row release one.
@@ -230,20 +218,41 @@ let dir = root;
 const git = (...a) => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
 const sh = (cmd, a) => execFileSync(cmd, a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
 export const PI_PKGS = ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "@earendil-works/pi-agent-core"];
-const piBump = async () => {
-	const from = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).devDependencies[PI_PKGS[1]];
-	let to; try { to = sh("npm", ["view", PI_PKGS[1], "version"]); } catch { return null; }
-	if (!to || to === from) return null;
-	sh("npm", ["install", "--save-dev", "--save-exact", ...PI_PKGS.map(p => `${p}@${to}`)]);
-	return { from, to };
-};
 const prFailed = e => console.error(`[nightly] no PR: ${String(e?.message ?? e).split("\n")[0]}`);
-const keepBump = async ({ to }) => {
-	try { autoMergePr({ branch: `nightly/pi-${to}`, title: `deps: pi ${to} (nightly auto-update, full run green)`, files: ["package.json", "package-lock.json"] }); } catch (e) { prFailed(e); }
-	try { sh("npm", ["install", "-g", `${PI_PKGS[1]}@${to}`]); } catch {}
-};
-// brook 12-01: a git error here (once: core.bare = true on the checkout) crashed the night; it is reported instead.
-const revertBump = async () => { git("checkout", "--", "package.json", "package-lock.json"); sh("npm", ["install"]); };
+const RED = ["FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE"];
+const redChecks = pr => (pr.statusCheckRollup ?? []).filter(c => RED.includes(c.conclusion ?? c.state)).map(c => c.name ?? c.context);
+/** Why an update's PR will not merge; "" while it still can. */
+function stopped(pr) {
+	if (pr.state === "CLOSED") return "its PR was closed";
+	const red = redChecks(pr);
+	return red.includes("test (locked)") ? `red on its PR: ${red.filter(n => n !== "test (locked)").join(", ")}` : "";
+}
+/** Wait until GitHub merged the PR; red or too late: close it. -> "" when merged, else why not. */
+async function mergedOrClosed(url, { run, wait, everyMs, limitMs }) {
+	const read = () => { try { return JSON.parse(run("gh", ["pr", "view", url, "--json", "state,statusCheckRollup"])); } catch { return {}; } }; // {}: GitHub cannot be asked now
+	let why = "";
+	for (let left = limitMs; left > 0 && !why; left -= everyMs) {
+		await wait(everyMs);
+		const pr = read(); if (pr.state === "MERGED") return "";
+		why = stopped(pr);
+	}
+	try { run("gh", ["pr", "close", url, "--delete-branch"]); } catch { if (read().state === "MERGED") return ""; } // merged just now
+	return why || `no result after ${Math.round(limitMs / 60_000)} min`;
+}
+/** tools 2026-12-26: a newer Pi is a PR like any other. The full suite runs on it on GitHub (pr.yml, job pi-update) and GitHub
+ *  merges it only when green; only then is it installed on this Mac. Otherwise the PR is closed and the next night tries again.
+ *  -> null when Pi is the newest, else {from, to, url, kept, why?}. */
+export async function piUpdate({ run = sh, pin = () => JSON.parse(readFileSync(join(dir, "package.json"), "utf8")).devDependencies[PI_PKGS[1]],
+	open = autoMergePr, wait = ms => new Promise(r => setTimeout(r, ms)), everyMs = 60_000, limitMs = 90 * 60_000 } = {}) {
+	const from = pin(), to = run("npm", ["view", PI_PKGS[1], "version"]);
+	if (!to || to === from) return null;
+	run("npm", ["install", "--ignore-scripts", "--save-dev", "--save-exact", ...PI_PKGS.map(p => `${p}@${to}`)]);
+	const url = open({ branch: `nightly/pi-${to}`, title: `deps: pi ${to} (nightly update, full suite on this PR)`, files: ["package.json", "package-lock.json"] });
+	const why = await mergedOrClosed(url, { run, wait, everyMs, limitMs });
+	if (why) return { from, to, url, kept: false, why };
+	run("npm", ["install", "-g", `${PI_PKGS[1]}@${to}`]);
+	return { from, to, url, kept: true };
+}
 const timings = () => { try { return readFileSync(TIMINGS, "utf8").split("\n").filter(Boolean).map(l => { try { return JSON.parse(l); } catch {} }).filter(Boolean); } catch { return []; } };
 /** One test file run alone in the night's worktree. -> true when it fails. */
 const runAlone = file => spawnSync(process.execPath, [...suitePreload(dir), ...TEST_FLAGS, "--test", file], { cwd: dir, env: suiteEnv(process.env, ""), stdio: "ignore", timeout: BUDGET.hangMs }).status !== 0;
@@ -252,7 +261,7 @@ const realDeps = async () => {
 	const { readConfig } = await import("../plugins/core/config.ts");
 	const packages = readConfig().release.packages;
 	return {
-		bump: piBump, keepBump, revertBump,
+		piUpdate,
 		ratchet: () => new Promise(done => {
 			// brook 2026-12-03: the nightly tier's wall time against BUDGET.nightlyMs (over = warning, over 2x = red).
 			const t0 = Date.now(), p = spawn("nice", ["-n", "10", "npm", "run", "ratchet"], { cwd: dir, env: process.env, stdio: ["ignore", "inherit", "inherit"] });

@@ -1,0 +1,34 @@
+name: full suite
+description: every test with coverage on macOS -> artifact nightly (nightly.json); fails when red. For nightly.yml and the Pi update's PR (pr.yml).
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: npx playwright install chromium webkit
+    - shell: bash
+      run: brew install --quiet poppler tmux ffmpeg openjdk && brew install --quiet --cask libreoffice
+      env:
+        HOMEBREW_NO_AUTO_UPDATE: "1"
+    # TLC for tests/core/flow-spec-phone-sync.test.mjs (spec/README.md); 1.7.4 lacks a flag spec/tlc.sh needs.
+    - shell: bash
+      run: mkdir -p ~/.local/lib && curl -fsSL --retry 3 -o ~/.local/lib/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
+    # nightly-github.mjs decides red or green from its result.
+    - shell: bash
+      run: npm run ratchet || true
+    - shell: bash
+      run: node scripts/nightly-github.mjs
+    - if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: nightly
+        path: nightly.json
+    - if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: nightly-log
+        path: |
+          .ratchet/last.json
+          .ratchet/junit.xml
+          .ratchet/last.log
+        include-hidden-files: true
+        if-no-files-found: ignore
