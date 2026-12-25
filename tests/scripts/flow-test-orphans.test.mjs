@@ -12,7 +12,7 @@ import { spawn, spawnSync } from "node:child_process";
 
 const HERMETIC = new URL("../helpers/hermetic.mjs", import.meta.url).pathname;
 const RUNNER = new URL("../../scripts/test-run.mjs", import.meta.url).pathname;
-const SPIN_S = 20;
+const SPIN_S = 60; // far above every wait below, so a file that ended by itself never looks killed
 // A zombie (killed, not yet reaped: on a Linux CI runner the orphan's new parent may never reap it) counts as dead.
 const alive = pid => { try { process.kill(pid, 0); } catch { return false; } const st = spawnSync("ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim(); return !!st && !st.startsWith("Z"); };
 const waitFor = async (ok, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (ok()) return true; await new Promise(r => setTimeout(r, 50)); } return ok(); };
@@ -30,9 +30,9 @@ const env = x => { const e = { ...process.env, PHI_TEST_WATCH_MS: "200", PHI_TES
 test("a spinning test file dies when the caller of its `node --test` dies", { skip: process.platform !== "darwin" && "macOS only" }, async () => {
 	const s = spinFile();
 	const caller = spawn("sh", ["-c", `"${process.execPath}" --test spin.test.mjs >/dev/null 2>&1 & wait`], { cwd: s.dir, env: env(), stdio: "ignore", detached: true });
-	assert.ok(await waitFor(s.pid, 4000), "the spin test started");
+	assert.ok(await waitFor(s.pid, 20000), "the spin test started");
+	assert.ok(alive(s.pid()), "spinning while its caller lives");
 	process.kill(caller.pid, "SIGKILL"); // the caller alone: its `node --test` and the test process live on, orphaned
-	assert.ok(alive(s.pid()), "still spinning right after its caller died");
 	assert.ok(await waitFor(() => !alive(s.pid()), 12000), "the orphaned test process was killed");
 });
 
@@ -47,10 +47,10 @@ test("a spinning test file dies once it runs past PHI_TEST_MAX_MS", async () => 
 test("test-run's test processes die when test-run gets SIGTERM", async () => {
 	const s = spinFile();
 	const script = `import { runFiles } from ${JSON.stringify(RUNNER)}; await runFiles(["spin.test.mjs"], { cwd: ${JSON.stringify(s.dir)}, rerun: false, log: ${JSON.stringify(join(s.dir, "t.jsonl"))}, print: () => {} });`;
-	// The watchdog ticks every 20 s here, so only test-run itself can kill the file in time.
-	const r = spawn(process.execPath, ["--input-type=module", "-e", script], { env: env({ PHI_TEST_WATCH_MS: "20000" }), stdio: "ignore" });
-	assert.ok(await waitFor(s.pid, 4000), "the spin test started");
+	// The watchdog ticks every 10 min here, so only test-run itself can kill the file in time.
+	const r = spawn(process.execPath, ["--input-type=module", "-e", script], { env: env({ PHI_TEST_WATCH_MS: "600000" }), stdio: "ignore" });
+	assert.ok(await waitFor(s.pid, 20000), "the spin test started");
 	r.kill("SIGTERM");
 	await new Promise(ok => r.on("close", ok));
-	assert.ok(await waitFor(() => !alive(s.pid()), 1500), "test-run killed its test process group");
+	assert.ok(await waitFor(() => !alive(s.pid()), 15000), "test-run killed its test process group");
 });

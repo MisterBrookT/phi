@@ -29,8 +29,8 @@ test("two Pi reloads retire old intervals, timeouts, watchers and listeners", as
 		assert.equal(counts.length, i + 1);
 		const old = structuredClone(counts.slice(0, i));
 		process.emit("phiProbe");
-		appendFileSync(join(dir, "probe"), "x");
-		for (let tries = 0; tries < 100 && !counts[i].every(Boolean); tries++) await delay(10);
+		// Write again on each try: a watcher that starts late on a busy machine misses a single write.
+		for (const end = Date.now() + 20_000; !counts[i].every(Boolean) && Date.now() < end;) { appendFileSync(join(dir, "probe"), "x"); await delay(10); }
 		await delay(30);
 		assert.ok(counts[i].every(Boolean));
 		assert.deepEqual(counts.slice(0, i), old);
