@@ -12,7 +12,8 @@ import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { autoMergePr, newFailures, PI_PKGS, runNightly } from "../../scripts/nightly.mjs";
+import { parse } from "yaml";
+import { autoMergePr, newFailures, PI_PKGS, piUpdate, runNightly } from "../../scripts/nightly.mjs";
 import { fullRunAllowed, FULL_RUN_REFUSED, NIGHTLY_JOB } from "../../scripts/test-run.mjs";
 
 const root = new URL("../..", import.meta.url).pathname;
@@ -20,7 +21,7 @@ const root = new URL("../..", import.meta.url).pathname;
 // brook 2026-12-03 (dev loop redesign): "The full suite and coverage ratchet run only in the nightly; outside the
 // nightly job a full run is refused deterministically (no env bypass; the nightly job identifies itself in a way agents
 // don't type, e.g. launchd sets it)." launchd sets XPC_SERVICE_NAME to the job label; no PHI_FULL_RUN, no TTY exception.
-test("guard: a full run is allowed only inside the nightly launchd job and the GitHub workflow nightly", () => {
+test("guard: a full run is allowed only in the nightly launchd job, the GitHub workflow nightly and a Pi update's PR", () => {
 	assert.equal(NIGHTLY_JOB, "dev.brook.phi-nightly");
 	assert.equal(fullRunAllowed({}), false);
 	assert.equal(fullRunAllowed({ PHI_FULL_RUN: "1" }), false, "the old env bypass is gone");
@@ -28,6 +29,8 @@ test("guard: a full run is allowed only inside the nightly launchd job and the G
 	assert.equal(fullRunAllowed({ XPC_SERVICE_NAME: NIGHTLY_JOB }), true);
 	assert.equal(fullRunAllowed({ GITHUB_ACTIONS: "true", GITHUB_WORKFLOW: "nightly" }), true);
 	assert.equal(fullRunAllowed({ GITHUB_ACTIONS: "true", GITHUB_WORKFLOW: "pr" }), false);
+	assert.equal(fullRunAllowed({ GITHUB_ACTIONS: "true", GITHUB_WORKFLOW: "pr", GITHUB_JOB: "pi-update" }), true, "a Pi update's PR");
+	assert.equal(fullRunAllowed({ GITHUB_ACTIONS: "true", GITHUB_WORKFLOW: "pr", GITHUB_JOB: "checks" }), false);
 	assert.equal(FULL_RUN_REFUSED, "full run is nightly only; npm test runs the tests your change touches");
 });
 
@@ -118,64 +121,58 @@ test("the launchd agent source runs the nightly at 04:00, nice 10, logs under ~/
 	assert.match(readFileSync(join(root, "scripts/nightly.mjs"), "utf8"), /"nice", \["-n", "10"/);
 });
 
-// brook 2026-11-22: "my goal is 1) simple 2) auto-update". The nightly installs the newest pi; green keeps it
-// (commit + global install), red reverts to the old pin and records 'pi X broke tests; staying on Y'.
-// brook 2026-12-06: "run the suite on origin/main as pinned FIRST. ... The pi-bump check only fails on tests that pass on
-// main and fail with the new pi. ... don't run the full suite more than twice." (12-03..12-05 pi 1.8.0 was blamed for page
-// bugs from our own PRs.) brook 2026-12-14: "keep the new pi only if no test that passes on the current pi fails on the new
-// one (tests already red before don't count against pi)": the bump is tried on a red night too, judged on main's green tests.
-const T = (name, status) => ({ file: "tests/a.test.mjs", name, status });
-const night = async ({ main, bumped = main, bump = { from: "1.5.2", to: "1.6.0" }, mainCode = main.some(t => t.status === "fail") ? 1 : 0, revert }) => {
-	const kv = new Map(), calls = [], logs = []; let runs = 0;
-	const code = await runNightly({
-		bump: async () => { calls.push(["bump", runs]); return bump; }, keepBump: async b => calls.push(["keep", b.to]),
-		revertBump: revert ?? (async b => calls.push(["revert", b.to])),
-		ratchet: async () => { runs++; return runs === 1 ? mainCode : bumped.some(t => t.status === "fail") ? 1 : 0; },
-		results: () => runs === 1 ? main : bumped, problems: () => [], head: () => "aaaaaaa", commits: () => [],
-		kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: m => logs.push(m),
-	});
-	return { code, n: kv.get("nightly"), calls, runs, logs: logs.join("\n") };
+// brook 2026-11-22: "my goal is 1) simple 2) auto-update". tools 2026-12-26: "the Pi update opens a PR, the full suite runs on
+// that PR on GitHub, and it merges only on green. No separate path for it." The Mac installs it only after the merge.
+const LOCKED = conclusion => ({ name: "test (locked)", conclusion });
+const update = async (answers, { latest = "1.6.0", closeFails = false } = {}) => {
+	const calls = [], opened = []; let n = 0;
+	const run = (cmd, a) => {
+		calls.push([cmd, ...a].join(" "));
+		if (a[0] === "view") return latest;
+		if (a[1] === "close" && closeFails) throw Error("already merged");
+		if (a[1] === "view") { const x = answers[Math.min(n++, answers.length - 1)]; if (x instanceof Error) throw x; return JSON.stringify(x); }
+		return "";
+	};
+	const r = await piUpdate({ run, pin: () => "1.5.2", open: o => { opened.push(o); return "https://pr/1"; }, wait: async () => {}, everyMs: 1, limitMs: 4 });
+	return { r, opened, installed: calls.some(c => c.startsWith("npm install -g")), closed: calls.some(c => c.startsWith("gh pr close")) };
 };
-test("baseline first: a red main says 'main broke: <tests>'; the pi bump is still tried and judged only on main's green tests", async () => {
-	const r = await night({ main: [T("x", "fail"), T("y", "pass")] });
-	assert.equal(r.code, 1);
-	assert.equal(r.runs, 2, "main's run, then the bump's");
-	assert.match(r.n.text, /^main broke: a x1 .*rerun: node --test tests\/a\.test\.mjs$/);
-	assert.deepEqual(r.calls, [["bump", 1], ["keep", "1.6.0"]], "x was red before the bump: not pi's fault");
-	assert.equal(r.n.ok, false, "the night stays red");
-	const broke = await night({ main: [T("x", "fail"), T("y", "pass")], bumped: [T("x", "fail"), T("y", "fail")] });
-	assert.deepEqual(broke.calls, [["bump", 1], ["revert", "1.6.0"]]);
-	assert.deepEqual(broke.n.bump.broke, ["tests/a.test.mjs\0y"]);
+test("pi update: one PR with the new version; installed here only after GitHub merged it", async () => {
+	const u = await update([{ state: "OPEN", statusCheckRollup: [] }, Error("network"), { state: "MERGED", statusCheckRollup: [LOCKED("SUCCESS")] }]);
+	assert.deepEqual(u.r, { from: "1.5.2", to: "1.6.0", url: "https://pr/1", kept: true });
+	assert.deepEqual([u.opened.length, u.opened[0].branch, u.opened[0].files], [1, "nightly/pi-1.6.0", ["package.json", "package-lock.json"]]);
+	assert.deepEqual([u.installed, u.closed], [true, false]);
+	const same = await update([], { latest: "1.5.2" });
+	assert.deepEqual([same.r, same.opened.length, same.installed], [null, 0, false], "already the newest: nothing happens");
 });
-test("pi bump on a green main: tried after main's run, at most two full runs, kept when nothing green broke", async () => {
-	const g = await night({ main: [T("x", "pass")] });
-	assert.equal(g.runs, 2);
-	assert.deepEqual(g.calls, [["bump", 1], ["keep", "1.6.0"]], "bump only after main's run");
-	assert.deepEqual(g.n.bump, { from: "1.5.2", to: "1.6.0", kept: true });
-	assert.equal(g.n.ok, true);
-	assert.deepEqual((await night({ main: [T("x", "pass")], bump: null })).calls, [["bump", 1]]);
+test("pi update: red or no result closes the PR and installs nothing", async () => {
+	const red = await update([{ state: "OPEN", statusCheckRollup: [{ name: "full suite on the new Pi", conclusion: "FAILURE" }, LOCKED("FAILURE")] }]);
+	assert.deepEqual([red.r.kept, red.r.why, red.installed, red.closed], [false, "red on its PR: full suite on the new Pi", false, true]);
+	const late = await update([{ state: "OPEN", statusCheckRollup: [{ name: "pr 2/3", conclusion: "FAILURE" }] }]);
+	assert.deepEqual([late.r.kept, late.installed, late.closed], [false, false, true], "waits for the one required check, then gives up");
+	const justMerged = await update([{ state: "OPEN" }, { state: "OPEN" }, { state: "OPEN" }, { state: "OPEN" }, { state: "MERGED" }], { closeFails: true });
+	assert.deepEqual([justMerged.r.kept, justMerged.installed], [true, true], "merged while it gave up");
 });
-test("pi bump fails only on tests green on main that fail on the new pi", async () => {
-	const red = await night({ main: [T("x", "pass"), T("s", "skip")], bumped: [T("x", "fail"), T("s", "fail"), T("new", "fail")] });
-	assert.deepEqual(red.calls, [["bump", 1], ["revert", "1.6.0"]]);
-	assert.deepEqual(red.n.bump, { from: "1.5.2", to: "1.6.0", kept: false, broke: ["tests/a.test.mjs\0x"] });
-	assert.equal(red.n.ok, true, "main itself was green");
-	assert.equal(red.code, 0);
-	const other = await night({ main: [T("x", "pass"), T("s", "skip")], bumped: [T("x", "pass"), T("s", "fail")] });
-	assert.equal(other.n.bump.kept, true, "a test not green on main does not blame pi");
+test("the full suite runs on a Pi update's PR and on no other, and the merge waits for it", () => {
+	const pr = parse(readFileSync(join(root, ".github/workflows/pr.yml"), "utf8")).jobs, night = parse(readFileSync(join(root, ".github/workflows/nightly.yml"), "utf8")).jobs;
+	const suite = "./.github/actions/full-suite";
+	assert.deepEqual(Object.keys(pr).filter(k => pr[k].steps.some(s => s.uses === suite)), ["pi-update"]);
+	assert.match(pr["pi-update"].if, /startsWith\(github\.head_ref, 'nightly\/pi-'\)/);
+	assert.ok(pr.test.needs.includes("pi-update"));
+	assert.ok(night.suite.steps.some(s => s.uses === suite), "the same suite as the night's");
 });
-
-// brook 2026-12-01: "make nightly.mjs not crash on git errors (report instead)" — revertBump died on
-// 'fatal: this operation must be run in a work tree' (core.bare = true on the checkout) and the night ended in a stack trace.
-test("a git error while reverting the pi bump is recorded (revertError), not a crash", async () => {
-	const kv = new Map();
-	const code = await runNightly({
-		bump: async () => ({ from: "1.5.2", to: "1.6.0" }), revertBump: async () => { throw Error("Command failed: git checkout\nfatal: this operation must be run in a work tree"); },
-		ratchet: (n => async () => n++)(0), results: (n => () => [{ file: "f", name: "t", status: n++ ? "fail" : "pass" }])(0), problems: () => [], head: () => "aaaaaaa", commits: () => [],
-		kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: () => {},
-	});
-	assert.equal(code, 0);
-	assert.match(kv.get("nightly").bump.revertError, /work tree/);
+test("runNightly: the pi update's result is in kv nightly for the health check; a crash in it only logs", async () => {
+	const night = async piUpdate => {
+		const kv = new Map(), logs = [];
+		const code = await runNightly({ piUpdate, ratchet: async () => 0, results: () => [{ file: "f", name: "t", status: "pass" }], problems: () => [], head: () => "aaaaaaa", commits: () => [],
+			kvGet: k => kv.get(k), kvSet: (k, v) => kv.set(k, v), log: m => logs.push(m) });
+		return { code, bump: kv.get("nightly").bump, logs: logs.join("\n") };
+	};
+	const red = await night(async () => ({ from: "1.5.2", to: "1.6.0", url: "u", kept: false, why: "red on its PR: x" }));
+	assert.deepEqual([red.code, red.bump.kept, red.bump.to], [0, false, "1.6.0"], "main itself was green");
+	assert.match(red.logs, /red: pi 1\.6\.0 not merged: red on its PR: x; staying on 1\.5\.2/);
+	const crash = await night(async () => { throw Error("npm is down\nmore"); });
+	assert.deepEqual([crash.code, crash.bump], [0, undefined]);
+	assert.match(crash.logs, /pi update: did not run: npm is down$/m);
 });
 
 // brook 2026-11-22: flaky files (failed in the full run, passed alone) are named in the log (B v2, 12-05: and kept in

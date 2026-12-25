@@ -20,28 +20,4 @@ jobs:
         with:
           fetch-depth: 0
       - uses: ./.github/actions/setup
-      - run: npx playwright install chromium webkit
-      - run: brew install --quiet poppler tmux ffmpeg openjdk && brew install --quiet --cask libreoffice
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-      # TLC for tests/core/flow-spec-phone-sync.test.mjs (spec/README.md); 1.7.4 lacks a flag spec/tlc.sh needs.
-      - run: mkdir -p ~/.local/lib && curl -fsSL --retry 3 -o ~/.local/lib/tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.8.0/tla2tools.jar
-      # nightly-github.mjs decides red or green from its result.
-      - run: npm run ratchet
-        continue-on-error: true
-      - run: node scripts/nightly-github.mjs
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: nightly
-          path: nightly.json
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: nightly-log
-          path: |
-            .ratchet/last.json
-            .ratchet/junit.xml
-            .ratchet/last.log
-          include-hidden-files: true
-          if-no-files-found: ignore
+      - uses: ./.github/actions/full-suite
