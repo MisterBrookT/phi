@@ -512,7 +512,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   const resume = remoteResume(connect, disconnect, logRelay, (next, phase) => next.ui.notify(`Remote control could not resume after reload (${phase}). Run /rc to turn it on.`, "warning"));
   // /reload replaces this extension instance; remember "remote on" so the new instance resumes it.
   // Quitting or switching sessions still turns remote off.
-  pi.on("session_start", async (event, next) => { processFile.start(next); if (next.hasUI) setTimeout(quietly(() => restoreDraft(next.ui)), 0);
+  pi.on("session_start", async (event, next) => { if (next.hasUI) setTimeout(quietly(() => restoreDraft(next.ui)), 0);
+    processFile.start(next);
     // Every interactive Pi turns remote on by itself when a device is paired (see remoteAutostartMode).
     // It never blocks startup: an unreachable hub or relay only logs, and the session keeps working.
     // brook 11-24 ("all sessions automatically connected to remote, that is /rc on"): a reload turns it on too, not only
