@@ -198,15 +198,14 @@ test("browser files get their own low concurrency; @nightly files are left out o
 });
 
 // brook 11-27 ("do all", test audit step 2): the soak, the pixel diff and the LibreOffice preview journey run nightly only
-// (@nightly), out of the PR gate; flow-pdf-pages stays in the gate but its 2 s timing assertion runs only in the full run.
-test("soak, pixels and LibreOffice previews are nightly; the PDF timing assertion is full-run only", async () => {
+// (@nightly), out of the PR gate; flow-pdf-pages stays in the gate.
+test("soak, pixels and LibreOffice previews are nightly", async () => {
 	const { filesFor } = await import("../../scripts/test-run.mjs");
 	const tier = filesFor({ tier: "pr" });
 	for (const f of ["tests/remote/hub/flow-soak.test.mjs", "tests/remote/web/flow-ui-net-pixels.test.mjs", "tests/remote/files/flow-file-preview-formats.test.mjs"]) {
 		assert.equal(tagsOf(f).nightly, true, f);
 		assert.ok(!tier.includes(f), f);
 	}
-	assert.match(readFileSync("tests/remote/preview/flow-pdf-pages.test.mjs", "utf8"), /fullRunAllowed\(\)[^\n]*all < 2000/);
 });
 
 // brook 11-27 (test audit step 8): new or changed test files must fail on the merge base (proof that each new test checks

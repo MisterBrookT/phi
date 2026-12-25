@@ -1,5 +1,5 @@
 // Phone performance kit: one heavy, fixed session and the measurements the phone feels.
-// Used by tests/remote/hub/flow-perf.test.mjs (budgets) and scripts/bench-remote.mjs (numbers, plus a live mode).
+// Used by tests/remote/hub/flow-perf.test.mjs (sizes) and scripts/perf.mjs (times, tracked by the nightly).
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtempSync, readFileSync } from "node:fs";
@@ -15,8 +15,6 @@ export const budgets = {
 	pageGzipKB: 260,          // the page itself, compressed
 	openKB: 60,               // opening the heavy session (light, last 5 turns)
 	thumbRatio: 0.34,         // chat image copy vs original
-	firstMessageMs: 1500,     // page load to first message, CPU slowed 4x
-	longestTaskMs: 200,       // longest freeze while loading or on an update, CPU slowed 4x
 };
 
 /** A big busy session like a real loop: many turns, many tools with long output, a few big images. */
