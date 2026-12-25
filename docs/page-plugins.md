@@ -53,6 +53,12 @@ roles and their file; the hub (`plugins/remote/hub/model-roles.ts`) runs pi-x's 
 command (`read` or `set`, its path is in that file) for a live session. No package has it: no tab. A slow answer is `{pending: run}` and the page asks for that
 run again; a save cut off by the time limit is `{unsure}`, and the page reads again before it says saved or not.
 
+## Accounts list
+
+Settings > Accounts lists the accounts and takes one off the list. pi-x owns them; the hub (`plugins/remote/hub/accounts.ts`)
+runs pi-x's accounts command (`list` or `remove`) the same way as the Roles tab (`plugins/remote/hub/package-command.ts`). A row
+shows Sign in when it carries `signIn`, whatever its state. The sign-in routes (`/api/accounts/signin*`) belong to pi-x.
+
 ## Board tab
 
 The inspector's Board tab (today's page: section `board`, in the default tabs Info, Board, Files; the new page: the details

@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base accounts.ts (Settings > Accounts) joins the routers it checks; the base has no such routes
 // @passes-on-base groups.ts (the board, phi #303) joins the routers it checks
 // @passes-on-base model-roles.ts (the Roles tab) joins the routers it checks; the base has no such routes
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
@@ -22,6 +23,7 @@ const ROUTERS = {
 	"plugins/remote/mac/mac-controls.ts": "macControlsRelayAllowed",
 	"plugins/remote/hub/inspector-routes.ts": "inspectorRelayAllowed",
 	"plugins/remote/hub/model-roles.ts": "modelRolesRelayAllowed",
+	"plugins/remote/hub/accounts.ts": "accountsRelayAllowed",
 	"plugins/remote/hub/groups.ts": "groupsRelayAllowed",
 	"plugins/remote/hub/open-quickly.ts": "openQuicklyRelayAllowed",
 	"plugins/foryou/hub.ts": "forYouRelayAllowed",
