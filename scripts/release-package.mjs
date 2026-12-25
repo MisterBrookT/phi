@@ -3,7 +3,7 @@
 //   node scripts/release-package.mjs <out folder>   (pr.yml, job release-package)
 // The package is phi-<tree>.tar.gz: the committed files and bin/ with the Rust binaries, named after the git tree, because a
 // merge almost always has exactly the PR's tree. node_modules is not in it. The check runs on the unpacked package, not on
-// the checkout: today's release check (release-check.mjs), with the package's own binaries.
+// the checkout: today's release check (release-check.mjs), then both binaries are started (package-binaries.mjs).
 import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -45,12 +45,12 @@ if (import.meta.main) {
 	const work = mkdtempSync(join(tmpdir(), "phi-package-")), dir = join(work, "phi");
 	let status = 1;
 	try {
-		const binaries = await timed("binaries", () => buildAll(root));
+		const binaries = await timed("build binaries", () => buildAll(root));
 		const p = await timed("pack", () => pack({ repoDir: root, out: resolve(out), binaries }));
 		await timed("unpack", () => unpack({ file: p.file, dir, modules: join(root, "node_modules") }));
 		// PHI_BIN_DIR: a binary missing from the package is not taken from this machine's cache.
-		const r = await timed("check", () => spawnSync(process.execPath, [join(dir, "scripts/release-check.mjs")], { cwd: dir, stdio: "inherit", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: "", PHI_BIN_DIR: join(dir, "bin") } }));
-		status = r.status ?? 1;
+		const run = script => spawnSync(process.execPath, [join(dir, "scripts", script)], { cwd: dir, stdio: "inherit", timeout: 120_000, env: { ...process.env, PHI_REMOTE_AUTOSTART: "", PHI_PACKAGES: "", PHI_BIN_DIR: join(dir, "bin") } }).status ?? 1;
+		status = await timed("check", () => run("release-check.mjs")) || await timed("binaries run", () => run("package-binaries.mjs"));
 		console.log(`[release-package] ${status ? "FAILED its check" : "ok"}: ${basename(p.file)}, ${(p.bytes / 1e6).toFixed(1)} MB, sha256 ${p.sha256}`);
 	} finally { rmSync(work, { recursive: true, force: true }); }
 	console.log(`[release-package] ${times.join(", ")}`);
