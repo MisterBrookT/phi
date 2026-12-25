@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { parse } from "yaml";
+import { wrongBuild } from "../../scripts/package-binaries.mjs";
 import { pack, unpack } from "../../scripts/release-package.mjs";
 
 test("the package is the committed tree plus the binaries, named after the tree, with its sha256", t => {
@@ -48,4 +49,15 @@ test("the PR job: macOS, only this repo's own branches, read only, no secrets, k
 	assert.equal(job.steps[0].with["persist-credentials"], false);
 	assert.ok(job.steps.some(s => /release-package\.mjs/.test(s.run ?? "")));
 	assert.equal(job.steps.at(-1).with["retention-days"], 3);
+});
+
+// tools 2026-12-26: "Also check they are built for this Mac's architecture and macOS version."
+test("a binary for another chip, a newer macOS, or with a library outside the system is refused", () => {
+	const mac = { arch: "arm64", macos: "26.5" }, ok = { archs: "arm64\n", load: "    minos 11.0\n      sdk 26.5\n         name /usr/lib/libSystem.B.dylib (offset 24)\n" };
+	assert.equal(wrongBuild(ok, mac), "");
+	assert.equal(wrongBuild({ ...ok, archs: "x86_64 arm64\n", load: "minos 26.5" }, mac), "");
+	assert.match(wrongBuild({ ...ok, archs: "x86_64\n" }, mac), /built for x86_64, not arm64/);
+	for (const v of ["26.6", "27.0"]) assert.match(wrongBuild({ ...ok, load: `minos ${v}` }, mac), new RegExp(`needs macOS ${v}`));
+	assert.match(wrongBuild({ ...ok, load: "" }, mac), /names no macOS version/);
+	assert.match(wrongBuild({ ...ok, load: `${ok.load}         name /opt/homebrew/lib/libfoo.dylib (offset 24)\n` }, mac), /needs \/opt\/homebrew\/lib\/libfoo\.dylib/);
 });
