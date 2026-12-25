@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "page-recycle",
+  "description": "The hub page may ask for its hidden window to be replaced by a fresh one (main.rs page_recycle); nothing else.",
+  "windows": ["main"],
+  "remote": { "urls": ["http://127.0.0.1:*", "http://localhost:*"] },
+  "permissions": ["allow-page-recycle"]
+}

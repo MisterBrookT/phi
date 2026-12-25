@@ -35,7 +35,10 @@ settingsSection({id:'insp',label:'Inspector',icon:'panel-right',card:'inspSetRow
 /* Mac: the privacy cover and keep-awake, turned on by hand only (here or ⌃⌥C / ⌃⌥W), saved on the Mac in phi.db. */
 let macData=null,macFailed=false;
 const macKnobs=[['cover','Cover the Mac screen','⌃⌥C','A sleeping-dog picture over the Mac displays. Moving the Mac mouse or typing on it lifts it.'],['awake','Keep the Mac awake','⌃⌥W','Stops idle sleep while on. Off by default.']];
-function macHtml(){if(!macData)return setRow('mac-none',macFailed?'Not available':'Loading','');return macKnobs.map(([k,l,key,help])=>setRow('mac-'+k,l+' <kbd>'+key+'</kbd>',help,setToggle('data-mac="'+k+'"','mac-'+k,macData[k]))).join('')
+/* Mac app only, per device (localStorage.phiRecycle, page-recycle.ts): a fresh web view after 10 min hidden frees its memory. */
+const recycleRow=()=>document.documentElement.classList.contains('is-mac-app')?setRow('mac-recycle','Refresh when hidden','After 10 minutes hidden, the window\'s web view is replaced by a fresh one to free memory; the session, tab, scroll and draft come back.',setToggle('data-recycle="1"','mac-recycle',(()=>{try{return localStorage.phiRecycle!=='off'}catch{return true}})())):'';
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-recycle]');if(!b)return;const on=b.getAttribute('aria-checked')!=='true';try{if(on)delete localStorage.phiRecycle;else localStorage.phiRecycle='off'}catch{}b.setAttribute('aria-checked',String(on))});
+function macHtml(){if(!macData)return setRow('mac-none',macFailed?'Not available':'Loading','')+recycleRow();return recycleRow()+macKnobs.map(([k,l,key,help])=>setRow('mac-'+k,l+' <kbd>'+key+'</kbd>',help,setToggle('data-mac="'+k+'"','mac-'+k,macData[k]))).join('')
   +setRow('mac-autoAwake','Keep awake while an agent works','Holds off idle sleep only while some session is working; lets the Mac sleep when none is.',setToggle('data-mac="autoAwake"','mac-autoAwake',macData.autoAwake))}
 /* Notifications (brook 12-18, Otty's per-event toggles): which agent events push to the phone; saved with the Mac controls. */
 const notifyKnobs=[['working','Agent starts working','A session starts a turn.'],['done','Task complete','A session finishes and waits for you.'],['ask','Awaiting input','A session asks you a question.']];
