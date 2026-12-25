@@ -7,6 +7,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
+import { stopServer } from "./upgrade-check.mjs";
 
 /** Where the package must run: brook's Mac. A newer deployment target or a library outside the system would not start there. */
 export const MAC = { arch: "arm64", macos: "26.5" };
@@ -40,7 +41,7 @@ async function echoes(port, token, id) {
 }
 
 async function runBoth(root, log) {
-	const bin = join(root, "bin"), names = readdirSync(bin), of = crate => join(bin, names.find(n => n.startsWith(`${crate}-`)) ?? `${crate} is missing`);
+	const bin = join(root, "bin"), names = readdirSync(bin), of = crate => { const n = names.find(f => f.startsWith(`${crate}-`)); if (!n) throw Error(`${crate} is not in the package`); return join(bin, n); };
 	for (const b of ["phi-hub", "phi-term-host"].map(of)) {
 		const why = wrongBuild({ archs: tool("lipo", "-archs", b), load: tool("otool", "-l", b) });
 		if (why) throw Error(`${b}: ${why}`);
@@ -70,6 +71,7 @@ async function runBoth(root, log) {
 	} finally {
 		await api("/api/term/quit", {}).catch(() => {}); // the terminal host outlives its hub
 		hub.kill("SIGTERM"); await gone;
+		stopServer(join(home, "s")); // the hub's own tmux server outlives it too
 		rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 	}
 }
