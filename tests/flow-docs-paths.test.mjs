@@ -9,7 +9,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, globSync, readFileSync, readdirSync, statSync } from "node:fs";
-import { dirname, join, relative } from "node:path";
+import { execFileSync } from "node:child_process";
+import { basename, dirname, join, relative } from "node:path";
 
 const root = join(import.meta.dirname, "..");
 const SKIP = new Set(["node_modules", ".git", "backend"]); // plugins/subagents/backend is the owned upstream copy, its own docs
@@ -49,6 +50,16 @@ test("every repo path and npm script named in AGENTS.md, docs/ and plugin README
 		for (const g of globs) if (!globSync(g, { cwd: root }).length) bad.push(`${relative(root, f)}: ${g} (matches nothing)`);
 		for (const s of npm) if (!(s in scripts)) bad.push(`${relative(root, f)}: npm run ${s}`);
 	}
+	assert.deepEqual(bad, []);
+});
+
+// tools 2026-12-26: scripts/README.md and plugins/core/README.md named six files that had moved or gone, by file name only.
+test("every source file named without a folder in those docs exists somewhere in the repo", () => {
+	const names = new Set(execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").map(f => basename(f)));
+	names.add("hub.ts").add("net.sh"); // an add-on plugin's file (docs/architecture.md), and mlschedule's
+	const bad = [];
+	for (const f of docFiles()) for (const [, name] of readFileSync(f, "utf8").matchAll(/`([\w.-]+\.(?:mjs|ts|sh|rs|swift))(?=[`\s:])/g))
+		if (!names.has(name)) bad.push(`${relative(root, f)}: ${name}`);
 	assert.deepEqual(bad, []);
 });
 

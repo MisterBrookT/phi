@@ -16,6 +16,12 @@ test("repo root tracks only project files", () => {
 	assert.deepEqual(files.filter(f => !f.includes("/") && !isProjectFile(f)), []);
 });
 
+// tools 2026-12-26: a test's undefined/remote/access.log was in the public repo for 11 days.
+test("no log file and no folder named undefined is tracked", () => {
+	const files = execSync("git ls-files", { cwd: root, encoding: "utf8" }).trim().split("\n");
+	assert.deepEqual(files.filter(f => /\.log$|(^|\/)undefined\//.test(f)), []);
+});
+
 test("scratch is gitignored", () => {
 	for (const f of [".manus/x", "pv.mjs", "prof-1.cpuprofile", "pi-session-1.html", ".shots/a.png", "services.toml"]) {
 		const out = execSync(`git check-ignore --no-index -q ${f} && echo yes || echo no`, { cwd: root, encoding: "utf8" }).trim();
