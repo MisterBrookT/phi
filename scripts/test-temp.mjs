@@ -1,4 +1,4 @@
-// One temp root per test run: $TMPDIR/pt/<pid>-xxxxxx (tools 2026-12-25). The runner (test-run.mjs, ratchet.mjs) makes it and its
+// One temp root per test run: <base>/pt/<pid>-xxxxxx (tools 2026-12-25). The runner (test-run.mjs, ratchet.mjs) makes it and its
 // test processes inherit it as TMPDIR; a file run by hand makes its own (tests/helpers/hermetic.mjs). It goes when the run ends. A
 // killed run cannot do that, so the next one removes the roots whose process is gone. Only `pt` is listed, never the temp folder.
 import { spawnSync } from "node:child_process";
@@ -33,11 +33,15 @@ export function sweepTestRoots(pt, { alive = pidAlive, stop = stopServers } = {}
 	}
 	return gone;
 }
-/** A new root in `base`, after a sweep; this process removes it on exit. jiti's compile cache in it is a link to the shared one. */
-export function makeTestRoot(base = tmpdir()) {
+/** Where roots go: the temp folder, or /tmp for the Mac's own per-user one. That one has 48 characters, and a unix socket path at
+ *  most 103: under a full run's root the tests' terminal sockets had 104 to 113, so no terminal started (GitHub, 2026-12-26). */
+export const rootBase = (dir = tmpdir()) => /^(\/private)?\/var\/folders\//.test(dir) ? "/tmp" : dir;
+/** A new root for temp folder `tmp`, after a sweep; this process removes it on exit. jiti's compile cache in it is a link to the shared one. */
+export function makeTestRoot(tmp = tmpdir()) {
+	const base = rootBase(tmp);
 	const pt = join(base, "pt"); mkdirSync(pt, { recursive: true }); sweepTestRoots(pt);
 	const root = mkdtempSync(join(pt, `${process.pid}-`));
-	mkdirSync(join(base, "jiti"), { recursive: true }); symlinkSync(join(base, "jiti"), join(root, "jiti"));
+	mkdirSync(join(tmp, "jiti"), { recursive: true }); symlinkSync(join(tmp, "jiti"), join(root, "jiti"));
 	process.on("exit", () => { try { rmSync(root, { recursive: true, force: true, maxRetries: 2 }); } catch { /* the next run removes it */ } });
 	return root;
 }

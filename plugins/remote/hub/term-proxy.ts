@@ -12,6 +12,8 @@ import { phiHome } from "../../core/phi-home.ts";
 import { crateBinary, crateDir, crateHash } from "./rust-bin.ts";
 
 const termSocketPath = (home = phiHome()) => join(home, "term.sock");
+/** The longest unix socket path the system takes (sun_path less its end byte). */
+const maxSocketPath = process.platform === "darwin" ? 103 : 107;
 /** The code the hub would start (x-phi-host-code). Each release is its own folder, so a host can't see a new release by
  *  re-reading its own files: a host whose --code differs swaps itself out at the next moment no tab is open (brook 12-20:
  *  the host stayed on 01:28's build for half an hour after a release). */
@@ -28,6 +30,7 @@ export function termProxy(o: { socket?: string; start?: boolean; session?: (id: 
 	let starting: Promise<void> | undefined;
 	const ensure = () => starting ??= (async () => {
 		if (await alive(socket)) return;
+		if (Buffer.byteLength(socket) > maxSocketPath) throw Error(`terminal host cannot start: its socket path has ${Buffer.byteLength(socket)} characters, over the system's ${maxSocketPath}: ${socket}`);
 		if (o.start !== false) spawn(await crateBinary("phi-term-host"), ["--socket", socket, "--parent", String(process.pid), "--code", currentHostCode()], { detached: true, stdio: "ignore", env: process.env }).unref();
 		for (let i = 0; i < 100; i++) { if (await alive(socket)) return; await new Promise(r => setTimeout(r, 50)); }
 		throw Error("terminal host did not start");
