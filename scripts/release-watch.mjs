@@ -6,9 +6,10 @@
 // check is not judged (a hub timeout at load 36 is the machine, not the release); the window grows by the skipped time. A failed check flips ~/.phi/live back to the release before, holds the bad one (release.mjs --follow leaves a
 // held sha alone until a newer commit), logs it, and notes it in phi.db (noteRollback) until a later
 // release holds up. A newer release flipping in during the watch ends it quietly.
-//   node scripts/release-watch.mjs --release <dir> --previous <dir> --before '<snapshot json>'
+//   node scripts/release-watch.mjs --release <dir> --previous <dir> --before '<snapshot json>' [--merged <ms> --live <ms>]
+// It also logs once how long from the merge until every alive Pi loads from the release (kv release-merge-to-sessions).
 // release.mjs takes the snapshot (sessionsSnapshot) right before the flip and starts this detached, its output in release.log.
-import { readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -28,6 +29,41 @@ export function sessionPids(runDir = join(homedir(), ".phi/run")) {
 	const out = {};
 	try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f)) { try { const j = JSON.parse(readFileSync(join(runDir, f), "utf8")); if (j?.sessionId) out[j.sessionId] = Number(j.pid); } catch {} } } catch {}
 	return out;
+}
+
+/** Every alive Pi process from its run file: [{pid, root, loadedAt}] (root: the release folder it loads from). */
+export function runProcesses(runDir = join(homedir(), ".phi/run"), isAlive = alive) {
+	const out = [];
+	try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f)) { try { const j = JSON.parse(readFileSync(join(runDir, f), "utf8")); const pid = Number(j?.pid ?? f.split(".")[0]); if (pid && isAlive(pid)) out.push({ pid, root: j.root, loadedAt: Number(j.loadedAt) }); } catch {} } } catch {}
+	return out;
+}
+
+/** kv row of merge-to-sessions times: [{sha, merged, live, allOn, n}], the last 20; allOn null = not all on it by the watch's end. */
+export const MERGE_TO_SESSIONS = "release-merge-to-sessions";
+const real = p => { try { return realpathSync(p); } catch { return p; } };
+
+/** brook 2026-12-25 (milestone 2, "merge to live in 3 min"): when every alive Pi loads from `release`, log once how long
+ *  from the merge (times from loadedAt, not from when this noticed) and record it. -> true once recorded. */
+export function mergeToSessions({ phiHome, release, merged, live, runDir, isAlive = alive, final = false }) {
+	const want = real(release), sha = basename(release);
+	const procs = runProcesses(runDir, isAlive), off = procs.filter(p => !p.root || real(p.root) !== want);
+	const s = ms => Math.round(ms / 1000);
+	let allOn = null;
+	if (!off.length && procs.length) {
+		allOn = Math.max(...procs.map(p => p.loadedAt));
+		log(`${sha}: merge to all ${procs.length} sessions on it in ${s(allOn - merged)} s (live after ${s(live - merged)} s, last reload ${s(allOn - live)} s after the flip)`);
+	} else if (!final) return false;
+	else log(`${sha}: not all sessions on it by the watch's end: ${off.map(p => `${p.pid} on ${p.root ?? "(unknown)"}`).join(", ") || "(no sessions)"}`);
+	return import("../plugins/core/phidb.ts").then(({ kvGet, kvSet }) => {
+		kvSet(MERGE_TO_SESSIONS, [...kvGet(MERGE_TO_SESSIONS, [], phiHome), { sha, merged, live, allOn, n: procs.length }].slice(-20), phiHome);
+		return true;
+	});
+}
+
+/** mergeToSessions at each check until it records; a no-op without merge and live times. */
+function mergeTracker(o) {
+	let done = !(o.merged && o.live);
+	return async (final = false) => { if (!done) done = await mergeToSessions({ ...o, final }); };
 }
 
 /** The registered sessions now, each with its pid when known: [{id, pid}]. Throws when the hub does not answer. */
@@ -115,7 +151,7 @@ function judged(why, busy) {
 /** Watch `release` for `watchMs`; -> "ok" | "rolled back" | "replaced" (a newer release went live). `busy()` -> a reason
  *  the machine is overloaded (or ""): that check is skipped and the window grows by it, up to `maxMs`. `sleep`/`now`: a
  *  test passes a fake clock so the window costs no wall time. */
-export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, restart, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now }) {
+export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, restart, merged, live: liveAt, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now }) {
 	const live = join(phiHome, "live"), start = now();
 	let end = start + watchMs;
 	log(`watching ${basename(release)} for ${Math.round(watchMs / 60_000)} min (${before.length} sessions before the flip)`);
@@ -123,9 +159,11 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 	// gate's browser run). A failure must hold for STRIKES checks in a row (~1 min) before it counts.
 	let strikes = 0, last = now();
 	const missing = new Map(), recovered = new Set();
+	const track = mergeTracker({ phiHome, release, merged, live: liveAt, runDir, isAlive });
 	while (now() < end) {
 		await sleep(everyMs);
 		if (target(live) !== release) { log(`${basename(release)} is no longer live; watch ends`); return "replaced"; }
+		await track();
 		const over = busy();
 		if (over) { end = Math.min(start + maxMs, end + (now() - last)); last = now(); log(`not judging: ${over}`); continue; }
 		last = now();
@@ -134,6 +172,7 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 		if (++strikes < STRIKES) { log(`check ${strikes} of ${STRIKES} failed: ${why}; checking again`); continue; }
 		return await rollBack({ phiHome, release, previous, why, restart }) ? "rolled back" : "failed";
 	}
+	await track(true);
 	const { kvGet, kvSet } = await import("../plugins/core/phidb.ts"), name = basename(release);
 	kvSet(ROLLED_BACK, "", phiHome);
 	// Rolled back once, put live again by hand, held up now: no longer bad or held.
@@ -150,6 +189,7 @@ if (import.meta.main) {
 	const { overloaded, releaseKnobs } = await import("./release-gate.mjs");
 	const { loadPerCpu } = await releaseKnobs().catch(() => ({ loadPerCpu: 2 }));
 	const out = await watch({ phiHome, release: arg("--release"), previous: arg("--previous"), before: JSON.parse(arg("--before") ?? "[]"),
+		merged: Number(arg("--merged")) || undefined, live: Number(arg("--live")) || undefined,
 		busy: () => overloaded({ perCpu: loadPerCpu }), restart: process.env.PHI_RELEASE_HOME ? undefined : restartLive });
 	if (arg("--flip") && (out === "ok" || out === "failed")) {
 		const { watchResult } = await import("./release-status.ts");

@@ -443,6 +443,9 @@ if (import.meta.main) {
     log(`live: ${state.live || "(none)"} (${state.stability}); previous: ${target(prevLink) ?? "(none)"}`);
     if (state.candidate) log(`candidate: ${state.candidate}: ${state.reason}`);
     if (state.held) log(`rolled back: ${state.held}`);
+    const { mergeToSessionsMedian } = await import("./release-status.ts");
+    const m = mergeToSessionsMedian(phiHome);
+    if (m.n) log(`merge to all sessions: median ${m.median === null ? "over the watch" : `${Math.round(m.median / 1000)} s`} over the last ${m.n} releases${m.red ? " (red: over 180 s)" : ""}`);
     process.exit(0);
   }
   if (process.argv.includes("--rollback")) {
@@ -598,6 +601,7 @@ if (import.meta.main) {
   const previous = cur && previousFor({ home: phiHome, cur, dir, stable: releaseStatus(phiHome).stability === "stable" }, { kvGet, kvSet });
   setPrevious(phiHome, previous);
   flip(live, dir);
+  const liveAt = Date.now(), mergedAt = Number(spawnSync("git", ["log", "-1", "--format=%ct", baseSha], { cwd: repo, encoding: "utf8" }).stdout?.trim()) * 1000 || 0;
   kvDel("release-refusal", phiHome); kvDel("release-check-late", phiHome);
   // tools 12-20: a new hub supervisor (apps/phi-hub, or the first release with it) takes over by exiting the running one;
   // the supervisor is what keeps the hub up, so a guard rolls back by itself if the hub then stops answering.
@@ -626,7 +630,7 @@ if (import.meta.main) {
     const watcher = watcherFor(dir, cur);
     if (watcher) {
       const flipId = watchResult(phiHome, sha, "awaiting stability");
-      spawn(process.execPath, [watcher, "--release", dir, ...(previous ? ["--previous", previous] : []), "--before", JSON.stringify(before), "--flip", flipId ?? ""], { detached: true, stdio: ["ignore", out, out] }).unref();
+      spawn(process.execPath, [watcher, "--release", dir, ...(previous ? ["--previous", previous] : []), "--before", JSON.stringify(before), ...(mergedAt ? ["--merged", String(mergedAt), "--live", String(liveAt)] : []), "--flip", flipId ?? ""], { detached: true, stdio: ["ignore", out, out] }).unref();
       log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
     }
   }
