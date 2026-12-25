@@ -4,7 +4,7 @@ import { onScreenChange } from "../core/screen-state.ts";
 import { markBrookMessage } from "../core/ask-timeout.ts";
 import { statusOnce } from "../core/status-once.ts";
 import { singleInterval } from "../core/single-timer.ts";
-import { writePidFile, removePidFile } from "./mac/otty-sync.ts";
+import { runFile } from "./session/run-file.ts";
 import { createHash } from "node:crypto";
 import { unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
@@ -448,7 +448,6 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     phase("token"); token ||= await readRemoteToken(options.tokenPath);
     phase("hub"); await ensureHub();
     phase("setup"); sessionId = next.sessionManager.getSessionId();
-    writePidFile(sessionId, undefined, undefined, loaded);
     uploadedMedia.clear(); lastPut = "";
     busy = !next.isIdle();
     connected = true;
@@ -513,7 +512,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   const resume = remoteResume(connect, disconnect, logRelay, (next, phase) => next.ui.notify(`Remote control could not resume after reload (${phase}). Run /rc to turn it on.`, "warning"));
   // /reload replaces this extension instance; remember "remote on" so the new instance resumes it.
   // Quitting or switching sessions still turns remote off.
-  pi.on("session_start", async (event, next) => { if (next.hasUI) setTimeout(quietly(() => restoreDraft(next.ui)), 0);
+  pi.on("session_start", async (event, next) => { processFile.start(next); if (next.hasUI) setTimeout(quietly(() => restoreDraft(next.ui)), 0);
     // Every interactive Pi turns remote on by itself when a device is paired (see remoteAutostartMode).
     // It never blocks startup: an unreachable hub or relay only logs, and the session keeps working.
     // brook 11-24 ("all sessions automatically connected to remote, that is /rc on"): a reload turns it on too, not only
@@ -542,9 +541,9 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       await disconnect(); next.ui.notify(`Remote control could not resume after reload: ${error instanceof Error ? error.message : String(error)}`, "warning");
     }
   });
-  pi.on("session_shutdown", async (event) => {
+  pi.on("session_shutdown", async (event, next) => {
+    processFile.stop(next, event.reason);
     const pending = await resume.cancel();
-    if (event.reason !== "reload") removePidFile();
     if (event.reason === "reload" && (connected || pending) && sessionId) reloadResume.set(sessionId, true);
     // A restart onto a new release (restartProcess: same pid) comes right back too, so its row stays; if it never does, the hub's pid sweep drops it.
     await disconnect(event.reason === "reload" || process.env.PHI_RESTARTING === "1", pending);

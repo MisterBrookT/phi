@@ -163,6 +163,18 @@ test("a session that reloads under a new id in the same process is back", async 
 	assert.equal(await checkOnce(at(6)), `1 of 2 sessions not back within 2 min (ml ${ml})`);
 });
 
+// tools 2026-12-25: every Pi now has a run file, also one without remote. The watch counts only sessions the hub listed before
+// the flip, so such a Pi never counts as one that failed to come back (that would roll a good release back).
+test("a pi with a run file but no remote is never counted as missing", async t => {
+	const { writeFileSync } = await import("node:fs"), { sessionsSnapshot } = await import("../../scripts/release-watch.mjs");
+	const runDir = mkdtempSync(join(tmpdir(), "phi-watch-noremote-")); t.after(() => rmSync(runDir, { recursive: true, force: true }));
+	writeFileSync(join(runDir, "11.json"), JSON.stringify({ pid: 11, sessionId: "listed" }));
+	writeFileSync(join(runDir, "12.json"), JSON.stringify({ pid: 12, sessionId: "no-remote" }));
+	const at = await hub(t, () => [{ id: "listed" }]), before = await sessionsSnapshot(at, runDir), missing = new Map();
+	assert.deepEqual(before, [{ id: "listed", pid: 11 }]);
+	for (const min of [0, 10]) assert.equal(await checkOnce({ hub: at, before, runDir, missing, isAlive: () => true, now: min * 60_000 }), "");
+});
+
 test("a retained stale row is not recovery; preexisting stale rows still count if missing", async t => {
   const { checkOnce } = await import("../../scripts/release-watch.mjs");
   let rows = [{ id: "healthy", stale: true }, { id: "old", stale: true }];

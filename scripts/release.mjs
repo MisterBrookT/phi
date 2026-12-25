@@ -378,7 +378,7 @@ export const watcherFor = (dir, cur) => [dir, cur].filter(Boolean).map(d => join
 /** Release folders a running process still loads code from. brook 12-12: a6458ab3 was pruned while a long-running pi
  *  ran from it; its next subagent start failed (ERR_MODULE_NOT_FOUND). A pi session holds no file of its release open
  *  (Node reads a module and closes it), so lsof alone misses it: each session's pid file (~/.phi/run/<pid>.json,
- *  otty-sync.ts) names its code root, and lsof adds any process with a release file or cwd open (hub, cover). */
+ *  plugins/remote/session/run-file.ts) names its code root, and lsof adds any process with a release file or cwd open (hub, cover). */
 export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), alive = pidAlive, startedAt = processStart, scan = spawnSync } = {}) {
   const prefix = dir.replace(/\/$/, "") + "/", used = new Set();
   const add = path => { if (path.startsWith(prefix)) used.add(prefix + path.slice(prefix.length).split("/")[0]); };
@@ -413,6 +413,16 @@ function* parsePaths(stdout) {
     if (line.startsWith("n/")) { pathSeen = true; yield line.slice(1); }
   }
   if (!pathSeen) throw Error("no file paths in lsof scan");
+}
+/** Live Pi processes without a run file: cleanup cannot know their release, so each is logged once, never waited for.
+ *  -> what to remember for the next call. A Pi younger than a minute may not have written its file yet. */
+export function logPisWithoutFile(known, { runDir = join(homedir(), ".phi/run"), now = Date.now(), scan = spawnSync, say = log } = {}) {
+  const r = scan("ps", ["-axo", "pid=,lstart=,comm="], { encoding: "utf8", timeout: 5_000, env: { ...process.env, LC_ALL: "C" } });
+  if (r.status !== 0) return known;
+  const rows = r.stdout.split("\n").map(l => /^\s*(\d+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d+)\s+(?:.*\/)?pi\s*$/.exec(l)).filter(Boolean);
+  const without = rows.filter(([, pid, at]) => now - Date.parse(at) > 60_000 && !existsSync(join(runDir, `${pid}.json`))).map(([, pid, at]) => `${pid} since ${at}`);
+  for (const p of without) if (!known.includes(p)) say(`prune: pi ${p} has no run file, so its release folder may be deleted`);
+  return without;
 }
 /** When a process started (ms), or NaN when ps gives no clear answer. */
 function processStart(pid) {
@@ -622,6 +632,7 @@ if (import.meta.main) {
     for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
     if (setPiRetry()) log("Pi settings: network retry budget set");
   }
+  if (!process.env.PHI_RELEASE_HOME) kvSet("release-no-run-file", logPisWithoutFile(kvGet("release-no-run-file", [], phiHome)), phiHome);
   prune([...new Set([dir, previous, cur])].filter(Boolean));
   // phi-perf 12-20: binaries of releases no longer on disk, and the cargo build dirs, go too.
   // Not from a scratch release home: the binaries are the live hub's and terminals' (~/.phi/bin, whatever HOME says).

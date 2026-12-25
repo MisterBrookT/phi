@@ -24,7 +24,7 @@ export function hubOf({ port = Number(process.env.PHI_REMOTE_PORT || 8787), toke
 	return { base: `http://127.0.0.1:${port}`, token };
 }
 
-/** Pid of each session, from the pid files every session writes (~/.phi/run/<pid>.json, otty-sync.ts writePidFile). */
+/** Pid of each session, from the file every Pi process writes (~/.phi/run/<pid>.json, session/run-file.ts), also one the hub does not list. */
 export function sessionPids(runDir = join(homedir(), ".phi/run")) {
 	const out = {};
 	try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f)) { try { const j = JSON.parse(readFileSync(join(runDir, f), "utf8")); if (j?.sessionId) out[j.sessionId] = Number(j.pid); } catch {} } } catch {}
