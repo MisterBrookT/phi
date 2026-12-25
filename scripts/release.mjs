@@ -414,16 +414,6 @@ function* parsePaths(stdout) {
   }
   if (!pathSeen) throw Error("no file paths in lsof scan");
 }
-/** Live Pi processes without a run file: cleanup cannot know their release, so each is logged once, never waited for.
- *  -> what to remember for the next call. A Pi younger than a minute may not have written its file yet. */
-export function logPisWithoutFile(known, { runDir = join(homedir(), ".phi/run"), now = Date.now(), scan = spawnSync, say = log } = {}) {
-  const r = scan("ps", ["-axo", "pid=,lstart=,comm="], { encoding: "utf8", timeout: 5_000, env: { ...process.env, LC_ALL: "C" } });
-  if (r.status !== 0) return known;
-  const rows = r.stdout.split("\n").map(l => /^\s*(\d+)\s+(\w+\s+\w+\s+\d+\s+[\d:]+\s+\d+)\s+(?:.*\/)?pi\s*$/.exec(l)).filter(Boolean);
-  const without = rows.filter(([, pid, at]) => now - Date.parse(at) > 60_000 && !existsSync(join(runDir, `${pid}.json`))).map(([, pid, at]) => `${pid} since ${at}`);
-  for (const p of without) if (!known.includes(p)) say(`prune: pi ${p} has no run file, so its release folder may be deleted`);
-  return without;
-}
 /** When a process started (ms), or NaN when ps gives no clear answer. */
 function processStart(pid) {
   return Date.parse(spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000, env: { ...process.env, LC_ALL: "C" } }).stdout);
@@ -632,7 +622,8 @@ if (import.meta.main) {
     for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
     if (setPiRetry()) log("Pi settings: network retry budget set");
   }
-  if (!process.env.PHI_RELEASE_HOME) kvSet("release-no-run-file", logPisWithoutFile(kvGet("release-no-run-file", [], phiHome)), phiHome);
+  if (!process.env.PHI_RELEASE_HOME) try { const { logPisWithoutFile } = await import("./release-run-files.mjs"); kvSet("release-no-run-file", logPisWithoutFile(kvGet("release-no-run-file", [], phiHome), { say: log }), phiHome); }
+  catch (e) { log(`run files: ${e.message}`); }
   prune([...new Set([dir, previous, cur])].filter(Boolean));
   // phi-perf 12-20: binaries of releases no longer on disk, and the cargo build dirs, go too.
   // Not from a scratch release home: the binaries are the live hub's and terminals' (~/.phi/bin, whatever HOME says).

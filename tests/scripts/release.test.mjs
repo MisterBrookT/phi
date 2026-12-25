@@ -251,7 +251,7 @@ test("a pid file older than its process is skipped; a live session's without a r
 });
 // tools 2026-12-25: a live Pi without a run file is logged once, not at every release, and cleanup goes on.
 test("a live pi without a run file is logged once; one with a file or just started is not", async () => {
-	const { logPisWithoutFile } = await import("../../scripts/release.mjs");
+	const { logPisWithoutFile } = await import("../../scripts/release-run-files.mjs");
 	const runDir = mkdtempSync(join(tmpdir(), "rel-nofile-")); writeFileSync(join(runDir, "101.json"), "{}");
 	const said = [], now = Date.parse("Fri Dec 25 14:00:00 2026");
 	const stdout = "  101 Thu Dec 24 15:30:52 2026     pi\n  102 Thu Dec 24 15:31:38 2026     /opt/homebrew/bin/pi\n  103 Fri Dec 25 13:59:30 2026     pi\n  104 Thu Dec 24 15:31:38 2026     /x/cli-proxy-api\n";
