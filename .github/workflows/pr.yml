@@ -206,6 +206,30 @@ jobs:
       - if: steps.n.outputs.files != '0'
         run: node scripts/package-tests.mjs .packages/pi-x --base ${{ github.event.pull_request.base.sha }} --shard ${{ matrix.shard }}
 
+  # Release design step 1 (tools 2026-12-26): the release's package is built and checked before the merge. Nobody installs it
+  # yet; the job gives the times. Only this repo's own branches, no secrets, kept 3 days.
+  release-package:
+    name: release package
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: macos-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: npx playwright install --only-shell chromium
+      - run: node scripts/release-package.mjs "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-package
+          path: ${{ runner.temp }}/package
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
+
   # tools 2026-12-26: a new Pi version (scripts/nightly.mjs opens its PR, branch nightly/pi-<version>) merges only when the
   # full suite passes on it. No other PR runs this job.
   pi-update:
@@ -254,7 +278,7 @@ jobs:
   test:
     name: test (locked)
     if: always()
-    needs: [pr, checks, page, package, mac-count, mac, pi-update, mac-app]
+    needs: [pr, checks, page, package, mac-count, mac, release-package, pi-update, mac-app]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
