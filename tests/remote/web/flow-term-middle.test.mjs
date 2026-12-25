@@ -391,6 +391,18 @@ for (const device of ["ipad", "mac"]) {
 		assert.equal(clientPids("alpha"), a, "still the same terminal"); tmux("has-session", "-t", "=beta");
 	});
 }
+// The gate of #295 (12-25) once left a pane at half width after its neighbour closed: ghostty-web's fit() skips every call in the
+// 50 ms after a resize, and nothing asked again. Two size changes in a row must end at the last size.
+test("a terminal whose pane changes size twice in a row ends at the last size", { skip }, async t => {
+	const { page } = await open(t, "mac", "terminal"); await shows(page, "terminal", "alpha"); await page.waitForTimeout(300);
+	const [full, half, end] = await page.evaluate(async () => {
+		const cols = () => termNow().t.cols, frames = async () => { for (let i = 0; i < 2; i++) await new Promise(requestAnimationFrame); }, full = cols();
+		termStage.style.width = "50%"; while (cols() === full) await frames();
+		const half = cols(); termStage.style.width = ""; await new Promise(r => setTimeout(r, 1000));
+		return [full, half, cols()];
+	});
+	assert.ok(half < full, `${half} of ${full} columns in half the width`); assert.equal(end, full, "back at the full width");
+});
 test("iphone keeps chat even when the switch is on", { skip }, async t => {
 	const { page } = await open(t, "iphone", "terminal");
 	await shows(page, "chat", "alpha");

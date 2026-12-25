@@ -5,6 +5,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 ## 2026-12-25
 
 - phi's package is called `@brooktang/phi`; it still had pi-x's old name. The published `@brooktang/pi-x` 0.7.2 on npm stays as it is, and the README installs phi from GitHub. The lookup knows both names while older releases are around. Test: `tests/core/flow-installed-found.test.mjs`.
+- A terminal in the page always ends at the size of its pane. Before, the second of two size changes within 50 ms was lost, so after closing a split the remaining terminal could stay at half width. Test: `tests/remote/web/flow-term-middle.test.mjs`, off the quarantine list again.
 - The package lookup knows phi as `@brooktang/pi-x` and as `@brooktang/phi`, so a checkout and a release with different names still count as one phi. The rename itself comes in a later release. Test: `tests/core/flow-installed-found.test.mjs`.
 - `node ~/.phi/live/scripts/phi.mjs hub renew`: the hub swaps its worker and serves the add-on parts installed now, without a phi release; sessions and open terminals stay. Before, a new add-on part waited for the next phi release. Test: `tests/remote/hub/flow-hub-renew.test.mjs`.
 - An automatic rollback is noted in phi.db (kv `release-rolled-back`: release, to, why, at) until a later release has held up, for a health check to alert on. Before, phi tried to add a 4u item, which 4u always refused, so the notice was lost. Tests: `tests/scripts/flow-release-watch.test.mjs`, `tests/scripts/hub-guard.test.mjs`.
