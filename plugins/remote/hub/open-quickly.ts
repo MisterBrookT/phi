@@ -5,7 +5,7 @@ import { matchPageRoute } from "../api/session-routes.ts";
 // panel's own path rules), skipping dot names and build/dependency folders; capped, cached 20 s per folder.
 // GET /api/open/folder/<folder, URL-encoded>: the same for a folder (the new page's terminal tab has a folder, not a session).
 // POST /api/open/text {q}: conversation text from ~/.phi/history.db, read-only. The history plugin (phi-personal) owns and
-// writes that index (user and assistant text, compaction summaries, redacted); without it the scope finds nothing.
+// writes that index (user and assistant text, compaction summaries, redacted); without it: 404, and the page drops the Text tab.
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -39,7 +39,7 @@ interface TextHit { file: string; session: string; name: string; at: string; rol
 /** Trigram FTS needs 3+ characters a word: each such word a quoted phrase, all of them first, any of them as the fallback. */
 function searchText(db: string, q: string): TextHit[] {
 	const words = q.split(/\s+/).map(w => w.replace(/"/g, "")).filter(w => [...w].length >= 3);
-	if (!words.length || !existsSync(db)) return [];
+	if (!words.length) return [];
 	const d = new DatabaseSync(db, { readOnly: true });
 	try {
 		const run = (match: string) => d.prepare(`SELECT docs.file, docs.at, docs.role, docs.text, files.session, files.name FROM fts JOIN docs ON docs.rowid=fts.rowid
@@ -89,6 +89,7 @@ export const openQuicklyHub = (opts: { home?: string; historyDb?: string } = {})
 				return { status: 200, body: { root: root.path, entries: t.entries } };
 			}
 			if (!matchPageRoute("postOpenText", method, path)) return undefined;
+			if (!existsSync(historyDb())) return { status: 404, body: { error: "No conversation index" } };
 			return (async () => {
 				const q = (await body())?.q;
 				return { status: 200, body: { hits: typeof q === "string" ? searchText(historyDb(), q.slice(0, 200)) : [] } };
