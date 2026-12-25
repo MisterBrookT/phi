@@ -19,12 +19,14 @@ const root = new URL("../..", import.meta.url).pathname;
 // brook 2026-12-03 (dev loop redesign): "The full suite and coverage ratchet run only in the nightly; outside the
 // nightly job a full run is refused deterministically (no env bypass; the nightly job identifies itself in a way agents
 // don't type, e.g. launchd sets it)." launchd sets XPC_SERVICE_NAME to the job label; no PHI_FULL_RUN, no TTY exception.
-test("guard: a full run is allowed only inside the nightly launchd job", () => {
+test("guard: a full run is allowed only inside the nightly launchd job and the GitHub workflow nightly", () => {
 	assert.equal(NIGHTLY_JOB, "dev.brook.phi-nightly");
 	assert.equal(fullRunAllowed({}), false);
 	assert.equal(fullRunAllowed({ PHI_FULL_RUN: "1" }), false, "the old env bypass is gone");
 	assert.equal(fullRunAllowed({ XPC_SERVICE_NAME: "dev.brook.phi-proactive" }), false);
 	assert.equal(fullRunAllowed({ XPC_SERVICE_NAME: NIGHTLY_JOB }), true);
+	assert.equal(fullRunAllowed({ GITHUB_ACTIONS: "true", GITHUB_WORKFLOW: "nightly" }), true);
+	assert.equal(fullRunAllowed({ GITHUB_ACTIONS: "true", GITHUB_WORKFLOW: "pr" }), false);
 	assert.equal(FULL_RUN_REFUSED, "full run is nightly only; npm test runs the tests your change touches");
 });
 

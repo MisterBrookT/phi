@@ -20,4 +20,5 @@ plugins/remote/*-mock.html
 .shots/
 # npm run ratchet: the last result (doctor reads it) and its log
 .ratchet/
+nightly.json
 .metadata_never_index
