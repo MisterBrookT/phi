@@ -20,8 +20,9 @@ const keyFolder=()=>sideItems.find(x=>x.id===(tabs.get(active)?.kind==='terminal
 const keyOqCtx=()=>{const cwd=keyFolder();return{files:cwd?pagePath('getOpenFolderItem',cwd):'',noFolder:'Open a terminal tab first',
   live:sideItems.filter(x=>x.session).map(x=>({id:x.session.id,name:tabTitle(x,ui),cwd:x.cwd,open:()=>void(x.outside?openOutside(x):activate(x.id))})),
   openFile:p=>void hooks.run('openPath',p),resume:f=>oqResume(f).then(()=>composerStatus('Resuming…'),err=>composerStatus(err.message||'Could not resume'))}};
-keyRun.openQuickly=()=>{if(typeof paletteOpen!=='function')return false;oqReset();
-  void paletteOpen(keyTabItems(),{scopes:[['tabs','Tabs','Jump to a tab or session…'],...OQ_SCOPES],query:(scope,q,again)=>oqQuery(scope,q,keyOqCtx(),again)})};
+keyRun.openQuickly=()=>{if(typeof paletteOpen!=='function')return false;const scopes=()=>[['tabs','Tabs','Jump to a tab or session…'],...oqScopes()];
+  const opts={scopes:scopes(),query:(scope,q,again)=>oqQuery(scope,q,keyOqCtx(),again)};oqReset(()=>paletteScopes(opts,scopes()));
+  void paletteOpen(keyTabItems(),opts)};
 keyRun.jumpTo=()=>{const tab=tabs.get(active);if(!tab?.t||typeof paletteOpen!=='function')return false;const b=tab.t.buffer.active,seen=new Set(),out=[];
   for(let y=b.length-1;y>=0&&out.length<50;y--)for(const m of (b.getLine(y)?.translateToString(true)||'').matchAll(/https?:\/\/[^\s'"<>]+|(?:~\/|\/)[\w.@+-]+(?:\/[\w.@+-]+)+/g))
     if(!seen.has(m[0])){seen.add(m[0]);out.push({id:'jump:'+out.length,title:m[0],section:/^http/.test(m[0])?'Links':'Paths',handler:()=>/^http/.test(m[0])?termLink(m[0],{}):hooks.run('openPath',m[0])})}

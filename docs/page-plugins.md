@@ -55,7 +55,7 @@ run again; a save cut off by the time limit is `{unsure}`, and the page reads ag
 
 ## Accounts list
 
-Settings > Accounts lists the accounts and takes one off the list. pi-x owns them; the hub (`plugins/remote/hub/accounts.ts`)
+Settings > Accounts lists the accounts and takes one off the list; without an add-on that has accounts the section is hidden. pi-x owns them; the hub (`plugins/remote/hub/accounts.ts`)
 runs pi-x's accounts command (`list` or `remove`) the same way as the Roles tab (`plugins/remote/hub/package-command.ts`). A row
 shows Sign in when it carries `signIn`, whatever its state. The sign-in routes (`/api/accounts/signin*`) belong to pi-x.
 

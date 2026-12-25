@@ -60,4 +60,12 @@ export function hostParts(roots?: string[]) {
  *  the real path: its realpath cache lives for the whole process, so after an in-place reload onto a new release it
  *  still mapped ~/.phi/live to the old one and every plugin loading a part moved since then failed (12-11 18:40Z). */
 export const installed = <T>(file: "config.ts" | "web.ts", key: string, roots?: string[]): T[] =>
-	pluginFiles(file, roots).map(f => (load(real(f)) as Record<string, T>)[key]).filter(Boolean);
+	pluginFiles(file, roots).flatMap(f => {
+		try { return (load(real(f)) as Record<string, T>)[key] ?? []; }
+		catch (e) {
+			// An add-on updates without phi: its broken page part is left out, the page itself still loads. A broken config part stays an error.
+			if (file !== "web.ts") throw e;
+			console.error(`[phi] page part skipped: ${f}: ${(e as Error)?.message ?? e}`);
+			return [];
+		}
+	});

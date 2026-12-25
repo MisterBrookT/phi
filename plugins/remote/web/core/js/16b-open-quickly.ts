@@ -1,7 +1,8 @@
 // Open Quickly scopes on both pages (brook 12-18, Otty's Open Quickly; 12-19 v2 audit: one copy for both pages). The scopes,
 // their data (hub/open-quickly.ts, GET /api/past, POST /api/resume) and ranking live here; each page only draws the list:
 // today's page in its switcher (features/switcher), the new page in the palette (term/script/08-keys.ts).
-// API: OQ_SCOPES [[id, label, placeholder]]; oqReset() at each open; oqQuery(scope, q, ctx, again) -> {items, note} where an
+// API: oqScopes() -> [[id, label, placeholder]], without Text when the Mac has no conversation index; oqReset(changed) at each
+// open asks for that index and calls changed() when the list of scopes is another one; oqQuery(scope, q, ctx, again) -> {items, note} where an
 // item is {id, icon, title, sub, run} and again() is called when data that was loading arrives. ctx: {files (the URL that
 // lists the folder's files, or '' when there is none), live ([{id, name, cwd, open()}]), openFile(path, kind)}.
 // Uses document.* and api() only, like core/js/16-palette.ts.
@@ -11,7 +12,11 @@ const oqShort=p=>String(p||'').replace(/^\/Users\/[^/]+(?=\/|$)/,'~');
 const oqBase=p=>String(p||'').split('/').pop()||p,oqDir=p=>p.includes('/')?p.slice(0,p.lastIndexOf('/')):'';
 const oqRank=(list,score)=>list.map((x,i)=>({x,s:score(x),i})).filter(r=>r.s>0).sort((a,b)=>b.s-a.s||a.i-b.i).map(r=>r.x);
 let oqData={},oqTextTimer=0,oqTextSeq=0,oqTextHits=null;
-function oqReset(){oqData={};oqTextHits=null;clearTimeout(oqTextTimer)}
+let oqTextGone=false;
+const oqScopes=()=>OQ_SCOPES.filter(x=>x[0]!=='text'||!oqTextGone);
+function oqReset(changed){oqData={};oqTextHits=null;clearTimeout(oqTextTimer);
+  const text=gone=>{if(gone!==oqTextGone){oqTextGone=gone;changed?.()}};
+  pageApi('postOpenText',[],'',{body:'{"q":""}'}).then(()=>text(false),err=>{if(err?.status===404)text(true)})}
 function oqLoad(key,get,again){if(oqData[key]===undefined){oqData[key]=null;get().then(v=>{oqData[key]=v},err=>{oqData[key]={error:err.message||'Could not load'}}).finally(()=>again?.())}return oqData[key]}
 /* A saved session resumes in its own folder; the page's session list shows it once it starts. */
 function oqResume(file){return pageApi('postResume',[],'',{body:JSON.stringify({path:file})})}

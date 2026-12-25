@@ -51,9 +51,13 @@ function paletteFill(){const sc=paletteOpts.scopes,first=!sc||paletteScope===sc[
 function paletteScopeSet(id){paletteScope=id;const sc=paletteOpts.scopes||[],tabs=paletteEl.querySelector('.palette-scopes');
   for(const b of tabs.children){const on=b.dataset.scope===id;b.setAttribute('aria-selected',String(on));b.style.background=on?'var(--pill)':'transparent';b.style.color=on?'var(--text)':'var(--muted)'}
   paletteEl.placeholder=sc.find(x=>x[0]===id)?.[2]||'Type a command';paletteFill();paletteEl.shadowRoot?.querySelector('ninja-header')?.focusSearch?.()}
+function paletteTabs(){const tabs=paletteEl.querySelector('.palette-scopes');tabs.hidden=!paletteOpts.scopes;
+  tabs.innerHTML=(paletteOpts.scopes||[]).map(([id,label])=>'<button type="button" role="tab" tabindex="-1" data-scope="'+id+'" style="flex:none;border:0;border-radius:999px;padding:5px 11px;min-height:30px;font:inherit;white-space:nowrap;cursor:pointer">'+label+'</button>').join('');}
+/* The scopes of opts changed: redraw the tabs and keep the chosen one if it is still there. Before paletteOpen has drawn these
+   opts (the palette loads on first use) there is nothing to redraw; it draws the new list itself. */
+function paletteScopes(opts,list){opts.scopes=list;if(paletteOpts!==opts)return;paletteTabs();paletteScopeSet((list.find(x=>x[0]===paletteScope)||list[0])[0])}
 async function paletteOpen(items,opts={}){await paletteLoad();paletteEl||=paletteMake();paletteOpts=opts;paletteItems=items||[];
-  const tabs=paletteEl.querySelector('.palette-scopes');tabs.hidden=!opts.scopes;
-  tabs.innerHTML=(opts.scopes||[]).map(([id,label])=>'<button type="button" role="tab" tabindex="-1" data-scope="'+id+'" style="flex:none;border:0;border-radius:999px;padding:5px 11px;min-height:30px;font:inherit;white-space:nowrap;cursor:pointer">'+label+'</button>').join('');
+  paletteTabs();
   if(opts.scopes)paletteScopeSet(opts.scopes[0][0]);else{paletteEl.placeholder='Type a command';paletteSet(paletteItems)}
   await paletteEl.updateComplete;
   if(!paletteEl.visible)paletteBefore=document.activeElement;paletteEl.open()}

@@ -44,6 +44,17 @@ test("a package's plugin parts are found and loaded; its symlinked base folders 
 	assert.deepEqual(packageRoots(""), [baseRoot], "PHI_PACKAGES='' = the base alone");
 });
 
+// 2026-12-25 (phi and pi-x separate): an add-on updates without phi, so one broken web.ts must not take phi's whole page down.
+test("a web.ts that does not load is skipped and logged; the other packages' pieces still load", t => {
+	const web = file => `export const web = { css: [], js: [{ feature: "core", file: "${file}", after: "x", text: "" }] };\n`;
+	const broken = pkg(join(tmp, "broken"), "addon-broken", { bad: { "web.ts": 'throw new Error("boom");\n' }, good: { "web.ts": web("good.ts") } });
+	const said = t.mock.method(console, "error", () => {});
+	const parts = installed("web.ts", "web", [broken]);
+	assert.deepEqual(parts.map(w => w.js[0].file), ["good.ts"]);
+	assert.equal(said.mock.callCount(), 1);
+	assert.match(said.mock.calls[0].arguments.join(" "), /broken\/plugins\/bad\/web\.ts.*boom/);
+});
+
 test("the relay bundles the found web pieces as static imports", () => {
 	const src = installedWebModule(["/a/plugins/x/web.ts", "/b/plugins/y/web.ts"]);
 	assert.match(src, /import \{ web as w0 \} from "\/a\/plugins\/x\/web.ts";/);
