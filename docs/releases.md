@@ -60,6 +60,8 @@ A check that only runs out of time (the release check's 60 s, or a wait inside i
 
 After a refused or timed-out candidate its commits are usually over 5 min old, so the next merge builds at once, without the quiet wait.
 
+Each check that ends normally (released, waiting, refused, timed out, nothing new) writes its time and the checkout the job starts from to kv `release-checked`; a crash or a failed fetch does not. A build also writes it at the first start of a candidate. pi-x's health plugin reads it to tell phi when checks have stopped.
+
 A waiting sha is logged once (`waiting with <sha>: ...`), not every tick.
 
 ## The pair
