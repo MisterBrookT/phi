@@ -19,7 +19,7 @@ Phi is the base Pi package: plain Pi plus the phone app (brook 12-11: typing `pi
 | Part | Plugins |
 |---|---|
 | Base (phi) | core, remote (phone, rc, relay, `/tool`, `/code`); plus `state/` (the event log library the hub prunes) |
-| phi-personal | Pi extras: background, context, editor, fast-mode, footer, math, mermaid, question, resume, state, subagents, terminal-support, todo, web; personal: foryou, account, phi-anthropic, phi-codex, chat, health, history, btw, image-gen, computer, time |
+| phi-personal | the list is `pi.extensions` in its package.json |
 
 The base never imports a personal plugin (ESLint and dependency-cruiser, see [code quality](code_quality.md)). A personal plugin reaches the base only through the public plugin API, `plugins/core/hub-plugin.ts`, and by registering (`hub.ts`, `web.ts`, `config.ts` found by `plugins/core/installed.ts`; Mac-side `register*` calls), never by being named. Page hooks: `plugins/remote/web/core/js/01-core-api.ts`.
 
@@ -51,7 +51,6 @@ flowchart LR
   T <--> Ph[phone page]
   D[4u daemon] --> F[(~/.phi/proactive)]
   F --> H
-  D -- new messages --> U[4u session]
 ```
 
 - The Mac TUI and the phone draw the same rows from `core/screen-state`; neither decides what shows.
@@ -63,7 +62,7 @@ flowchart LR
 | Place | Holds |
 |---|---|
 | `~/.phi/state/events/` | Event log (session, loop, account, run, watchdog). Source of truth for history |
-| `~/.phi/proactive/` | 4u: config, inbox, judgments, notebook files |
+| `~/.phi/proactive/` | 4u: inbox, judgments, notebook files (its settings are `foryou` in config.json) |
 | `~/.phi/` other | knobs, accounts, routing log, history.db, logs |
 | `~/.pi/agent/` | Pi's own dirs: sessions, tool prefs (`phi-tools.json`), remote keys (`phi-remote/`), chat |
 

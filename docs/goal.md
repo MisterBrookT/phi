@@ -26,6 +26,6 @@ Phi is Pi set up the way brook works every day: on the Mac and on the phone.
 | Phone = Mac | Every screen draws one ordered state; no screen filters on its own | `plugins/core/screen-state.ts`, `phi-personal:tests/remote/hub/flow-mac-phone-same-items.test.mjs` |
 | Event-driven | Changes push through events, not polls | `onScreenChange`, `BACKGROUND_CHANGED` |
 | Every model tested | Every model in the chain is pickable and answers a real prompt | `phi-personal:tests/account/flow-picker-has-chain.test.mjs`, `phi-personal:npm run smoke:live` |
-| One batch, phone checked | One commit with its tests; check the phone before "done" | `npm run check` (nearest tests), deploy gate |
+| One batch, phone checked | One commit with its tests; check the phone before "done" | `npm test` (affected tests), deploy gate |
 
 Behavior rules live in `tests/`, one comment per test. These docs explain; the tests decide.

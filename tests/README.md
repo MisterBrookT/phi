@@ -11,4 +11,4 @@ The rules. Each test carries a comment quoting brook's request and date; behavio
 
 ## Running
 
-`node --test tests/<file>.test.mjs` while working; `npm test` (commit tier); `npm run check` = the commit hook (lint, file size, types; no tests); `npm run ratchet` nightly only.
+`node --test tests/<file>.test.mjs` while working; `npm test` (the tests the change affects); `npm run check` = the commit hook (lint, file size, types; no tests); `npm run ratchet` nightly only.

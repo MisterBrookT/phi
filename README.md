@@ -51,7 +51,7 @@ The relay is optional: with neither transport set up, phi runs on the Mac alone.
 
 ## Setup notes
 
-- **Phone:** pick transports in `~/.phi/config.json` `remote.transports` (default `["cloudflare", "tailscale"]`, the first is primary). Cloudflare: set `remote.cloudflare.origin` to a relay you run (`plugins/remote/transports/cloudflare/worker/` is a Worker you deploy yourself); frames are end-to-end encrypted and the key lives only in the QR link, so treat the QR as a password. Tailscale: `tailscale serve` on the Mac (docs/tailscale.md). Once paired, sessions share themselves on start (`PHI_REMOTE_AUTOSTART=0` to stop).
+- **Phone:** pick transports in `~/.phi/config.json` `remote.transports` (default `["cloudflare", "tailscale"]`, the first is primary). Cloudflare: set `remote.cloudflare.origin` to a relay you run (`plugins/remote/transports/cloudflare/worker/` is a Worker you deploy yourself); frames are end-to-end encrypted and the key is in the QR link and on the Mac (`~/.pi/agent/phi-remote/relay-key`), never readable by the relay, so treat the QR as a password. Tailscale: `tailscale serve` on the Mac (docs/tailscale.md). Once paired, sessions share themselves on start (`PHI_REMOTE_AUTOSTART=0` to stop).
 - **Claude subscription:** sign in with Claude Code, pick a `phi-anthropic` model. phi reads the credentials and never stores them. It is an unofficial transport and may risk the account; Pi's own `anthropic` provider is unchanged. `PHI_ANTHROPIC_API_KEY` uses API billing instead.
 - **Computer use:** `pi install npm:@injaneity/pi-computer-use`, then grant Accessibility and Screen Recording.
 - **MCP:** Pi's built-in `mcp` extension (`/mcp`). **LSP:** install the language servers you need.

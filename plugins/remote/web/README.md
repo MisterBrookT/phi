@@ -5,7 +5,7 @@ Served by the hub (/) and by the cloudflare Worker (transports/cloudflare/worker
 
 ## Themes
 
-`.ottytheme` files (TOML, Otty's format; phi's own) in `themes/`: glass-light and glass-dark ship. `core/css/00-theme.ts` is the only loader; the key -> variable table, the window material rule and how to add a theme are in docs/themes.md. No colour, font or px font size literal elsewhere in the page CSS or the CSS scripts inline (`tests/remote/web/flow-theme.test.mjs`).
+`.ottytheme` files (TOML, Otty's format; phi's own) in `themes/`: glass-light, glass-dark and floating-card ship. `core/css/00-theme.ts` is the only loader; the key -> variable table, the window material rule and how to add a theme are in docs/themes.md. No colour, font or px font size literal elsewhere in the page CSS or the CSS scripts inline (`tests/remote/web/flow-theme.test.mjs`).
 
 ## Ownership
 
