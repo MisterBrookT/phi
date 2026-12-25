@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- `flow-soak` runs in a temp home like the other tests. Started by hand it used the real `~/.phi`: a web tab saved there opened instead of the test's chat, so it failed, and its hub could start the live terminal host.
 - A new Pi version is a PR like any other: the full suite runs on that PR on GitHub, it merges only when green, and the Mac installs it only after the merge. Before, the Mac ran the full suite a second time to decide. Test: `tests/scripts/nightly.test.mjs`.
 - The nightly no longer records coverage of the tools a check starts (ESLint, tsc, knip): the type-aware lint took three times as long with it. Test: `tests/scripts/checks.test.mjs`.
 - `flow-term-middle` runs in about 68 s instead of 92 s: its wheel scrolls send 4 larger events instead of 10 or 25, as each waits for a drawn frame and a browser without a GPU takes 100 to 300 ms for one.
