@@ -444,8 +444,10 @@ if (import.meta.main) {
     if (state.candidate) log(`candidate: ${state.candidate}: ${state.reason}`);
     if (state.held) log(`rolled back: ${state.held}`);
     const { mergeToSessionsMedian } = await import("./release-status.ts");
-    const m = mergeToSessionsMedian(phiHome);
-    if (m.n) log(`merge to all sessions: median ${m.median === null ? "over the watch" : `${Math.round(m.median / 1000)} s`} over the last ${m.n} releases${m.red ? " (red: over 180 s)" : ""}`);
+    for (const [who, key] of [["phi", "release-merge-to-sessions"], ["pi-x", "pix-merge-to-sessions"]]) {
+      const m = mergeToSessionsMedian(phiHome, 20, key);
+      if (m.n) log(`${who} merge to all sessions: median ${m.median === null ? "over the watch" : `${Math.round(m.median / 1000)} s`} over the last ${m.n} releases${m.red ? " (red: over 180 s)" : ""}`);
+    }
     process.exit(0);
   }
   if (process.argv.includes("--rollback")) {

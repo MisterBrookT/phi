@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- `release.mjs --status` shows pi-x's merge-to-sessions median next to phi's (kv `pix-merge-to-sessions`, written by pi-x's update). Test: `tests/scripts/flow-merge-to-sessions.test.mjs`.
 - The release watch now measures merge to sessions: once every alive Pi loads the new release it logs the time from the merge (from the run files' loadedAt) and records it in kv `release-merge-to-sessions`; `release.mjs --status` prints the median of the last 20, red over 180 s.
 
 - The look tests no longer pin pixels, colours, SVG paths or font sizes: `flow-term-look` and `flow-page-look` are gone, and one layout smoke (`tests/remote/web/flow-layout-smoke.test.mjs`) checks that at 402, 1180 and 1920 px the sidebar, chat, inspector and phone tab bar fit the window without overlapping and that phone session rows are 44 px. No test writes screenshots to `~/.phi/shots` or `.shots/` any more.

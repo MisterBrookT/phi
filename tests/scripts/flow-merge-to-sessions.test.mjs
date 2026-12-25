@@ -70,3 +70,15 @@ test("the median of the last 20 merge-to-sessions times, null rows as over, is r
 	kvSet("release-merge-to-sessions", [...Array(20).fill(500), 100, 100].map(row), h);
 	assert.equal(mergeToSessionsMedian(h).red, true);
 });
+
+// phi-personal 12-25: pi-x's update writes the same row as kv pix-merge-to-sessions; --status shows both medians.
+test("--status prints phi's and pi-x's medians", async t => {
+	const { h } = setup(t);
+	const { kvSet } = await import("../../plugins/core/phidb.ts");
+	kvSet("release-merge-to-sessions", [{ sha: "a", merged: 0, live: 0, allOn: 117_000, n: 19 }], h);
+	kvSet("pix-merge-to-sessions", [{ sha: "p", merged: 0, live: 0, allOn: 200_000, n: 19 }], h);
+	const { spawnSync } = await import("node:child_process");
+	const r = spawnSync(process.execPath, [new URL("../../scripts/release.mjs", import.meta.url).pathname, "--status"], { env: { ...process.env, PHI_RELEASE_HOME: h }, encoding: "utf8" });
+	assert.match(r.stdout, /phi merge to all sessions: median 117 s over the last 1 releases\n/);
+	assert.match(r.stdout, /pi-x merge to all sessions: median 200 s over the last 1 releases \(red: over 180 s\)/);
+});
