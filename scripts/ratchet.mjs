@@ -14,7 +14,7 @@
 //                                     env list is itself a ratchet, tests/core/env.test.mjs)
 //   npm run ratchet -- --from <dir>   check an earlier run's v8/ (NODE_V8_COVERAGE) + junit.xml instead of running the suite
 // Line coverage is c8's (`c8 report --reporter=json-summary --all` over that dir), tests/ and vendored packages/ left out.
-// Not part of pre-push or post-commit: it takes many minutes.
+// Not part of a git hook: it takes many minutes.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";

@@ -4,7 +4,7 @@
 // The domain is served by the router (worker/router/, Worker pix-remote-relay); this script only uploads the slot Workers
 // pix-relay-blue/green and flips KV `live`. Rollback = flip KV back. There is no single-Worker path (brook 11-17 root fix).
 import { spawnSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { logTiming } from "./test-run.mjs";
@@ -54,7 +54,21 @@ export async function readLive(origin, fetcher = fetch) {
   try { const r = await fetcher(origin.replace(/\/$/, "") + "/slots", { cache: "no-store", signal: AbortSignal.timeout(8000) }); if (!r.ok) return undefined; const v = await r.json(); return v?.live === "blue" || v?.live === "green" ? v.live : undefined; } catch { return undefined; }
 }
 
+/** Why this tree may not go live, or "". Only merged code does: a release folder (RELEASE file, no .git), or a checkout with
+ *  nothing uncommitted whose HEAD is in origin/main. The branch name proves nothing: a local main can hold unpushed commits. */
+export function deployRefusal(root) {
+  if (!existsSync(join(root, ".git"))) return existsSync(join(root, "RELEASE")) ? "" : `${root} is neither a release nor a git checkout`;
+  const git = (...a) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8" });
+  const status = git("status", "--porcelain");
+  if (status.status !== 0) return `git status failed: ${status.stderr.trim()}`;
+  if (status.stdout) return `uncommitted files:\n${status.stdout.trimEnd()}`;
+  if (git("merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main").status !== 0) return "HEAD is not in origin/main; merge it first, or run `git fetch` if it is merged";
+  return "";
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
+  const refusal = deployRefusal(join(import.meta.dirname, ".."));
+  if (refusal) { console.error(`[relay deploy] refused, nothing changed: ${refusal}`); process.exit(1); }
   const relay = new URL("../plugins/remote/transports/cloudflare/worker/", import.meta.url).pathname, scripts = new URL("./", import.meta.url).pathname;
   const log = m => console.log(`[relay deploy] ${m}`);
   const { cloudflareOrigin } = await import("../plugins/remote/transports/cloudflare/origin.ts");

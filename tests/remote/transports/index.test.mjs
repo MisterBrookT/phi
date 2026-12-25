@@ -14,7 +14,6 @@ import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { startHubService } from "../../../plugins/remote/hub/hub-service.ts";
 import { DEFAULT_TRANSPORTS, enabledDeploys, enabledTransports, registerTransport, remoteConfig, startTransports } from "../../../plugins/remote/transports/index.ts";
 import { transportDeploys } from "../../../scripts/release.mjs";
-import { deploysFor } from "../../../scripts/deploy-commit.mjs";
 
 const token = "t".repeat(40);
 /** A third transport: records what the hub asks of it. */
@@ -90,14 +89,14 @@ test("hub service: only tailscale starts no relay agent; only cloudflare runs no
   assert.deepEqual(both.started, ["cloudflare", "tailscale"]); assert.match(both.lines, /transports: cloudflare, tailscale/);
 });
 
-test("release and post-commit deploy only enabled transports: tailscale alone skips the relay deploy", async () => {
+test("a release deploys only enabled transports: tailscale alone skips the relay deploy", async () => {
   const root = new URL("../../../", import.meta.url).pathname;
   assert.deepEqual((await transportDeploys(root, { remote: { transports: ["tailscale"] } })).map(d => d.name), []);
   assert.deepEqual((await transportDeploys(root, {})).map(d => [d.name, d.script]), [["cloudflare", "scripts/deploy-relay.mjs"]], "default: the relay deploys");
-  const page = ["plugins/remote/web/core/js/02-stream.ts"];
-  assert.deepEqual(deploysFor(page, enabledDeploys({})).map(d => d.name), ["cloudflare"]);
-  assert.deepEqual(deploysFor(page, enabledDeploys({ remote: { transports: ["tailscale"] } })), []);
-  assert.deepEqual(deploysFor(["plugins/some-plugin/logic.ts"], enabledDeploys({})), [], "a Mac-only change deploys nothing");
+  const [relay] = enabledDeploys({});
+  assert.match("plugins/remote/web/core/js/02-stream.ts", relay.inputs);
+  assert.deepEqual(enabledDeploys({ remote: { transports: ["tailscale"] } }), []);
+  assert.doesNotMatch("plugins/some-plugin/logic.ts", relay.inputs, "a Mac-only change deploys nothing");
 });
 
 test("pairing uses the primary: its link, and the others are listed", async () => {

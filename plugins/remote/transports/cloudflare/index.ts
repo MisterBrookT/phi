@@ -7,7 +7,7 @@ import type { Transport } from "../types.ts";
 import { readRelayKey, relayKeyPath, relayOrigin, startRelayAgents } from "./relay-agent.ts";
 import { startShareAgents } from "./share-links.ts";
 
-/** What the Worker bundles: a change here redeploys it (release --follow, post-commit). */
+/** What the Worker bundles: a change here redeploys it (release --follow). */
 export const RELAY_INPUTS = /^(plugins\/remote\/transports\/cloudflare\/worker\/|plugins\/remote\/(web|api)\/|plugins\/[a-z-]+\/web\.ts$|plugins\/[a-z-]+\/web\/|plugins\/core\/installed\.ts$|plugins\/core\/(subagent-line|live-line|strip-line|hub-plugin)\.ts$|plugins\/core\/config-defaults\.json$)/;
 
 
