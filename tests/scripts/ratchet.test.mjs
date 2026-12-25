@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base the post-commit deploy hook is deleted (2026-12-26) and only its cases went; the other cases are unchanged
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base the hook list drops pre-push (deleted); the rule itself is unchanged.
 // @passes-on-base 12-21: an example path changed to one no file has (naming plugins/remote/index.ts made this test run on every remote change); the rule is unchanged.
@@ -199,7 +200,7 @@ test("doctor: one `tests` line from the last ratchet run: when, pass/fail, cover
 test("wiring: npm run ratchet exists, is not in a git hook, writes to a git-ignored path; its globs cover every test file", () => {
 	assert.equal(pkg.scripts.ratchet, "node scripts/ratchet.mjs");
 	assert.match(readFileSync(join(root, "scripts/ratchet.mjs"), "utf8"), /yieldToHub\(\)/, "lowered (the hub goes first)");
-	for (const h of ["pre-commit", "post-commit", "post-merge"]) assert.doesNotMatch(readFileSync(join(root, "scripts/git-hooks", h), "utf8"), /ratchet/, h);
+	for (const h of ["pre-commit", "post-merge"]) assert.doesNotMatch(readFileSync(join(root, "scripts/git-hooks", h), "utf8"), /ratchet/, h);
 	assert.match(readFileSync(join(root, ".gitignore"), "utf8"), /^\.ratchet\/$/m);
 	// Every test file the repo's runner knows is inside those globs (so ratchet and test-run agree on the suite).
 	const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(f => /\.test\.(mjs|ts|js)$/.test(f));

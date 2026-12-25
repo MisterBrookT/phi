@@ -21,7 +21,7 @@ The contract is the `Transport` interface in `plugins/remote/transports/index.ts
 
 
 - **Config** (`~/.phi/config.json`, docs/data-model.md): `remote.transports` = the enabled names in order, the first is the primary; default `["cloudflare", "tailscale"]`. Per transport: `remote.cloudflare.origin`, `remote.tailscale.{socket, owner}`.
-- **Off means off:** a transport not listed is never constructed: no relay agent, no share agents, no deploy on release or post-commit (cloudflare); no Serve check, no owner trust, no tailnet probe (tailscale).
+- **Off means off:** a transport not listed is never constructed: no relay agent, no share agents, no deploy on release (cloudflare); no Serve check, no owner trust, no tailnet probe (tailscale).
 - **Plug in a new one:** a folder with a factory, then `registerTransport`; config picks it. No hub change (tested with a fake third transport).
 - `/rc pair` shows the primary's link as a QR and lists the others; `/rc status` shows each transport's state. A phone-launched session gets `PHI_REMOTE_AUTOSTART=1`; it only talks to the hub over loopback.
 
@@ -64,6 +64,6 @@ flowchart LR
 
 ## Deploy and check
 
-- With `cloudflare` enabled, a commit on main touching the Worker or the phone page deploys it through the gate (`mls gate --checks phi`; `scripts/deploy-commit.mjs`); by hand `npm run deploy:relay`.
+- With `cloudflare` enabled, a release that changes the Worker or the phone page deploys it through the gate (`mls gate --checks phi`). By hand: `npm run deploy:relay`, from a clean checkout of merged code only.
 - `node scripts/deploy-gate.mjs --check --only phone` checks the phone path.
 - Dev loop: `npm run sim` (iPhone Simulator against the live hub), `scripts/sim shot`.

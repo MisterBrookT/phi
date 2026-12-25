@@ -16,4 +16,4 @@ flowchart LR
   P[phone] <--> RT[router] <--> S[slot blue/green] <--> A[Mac relay agent ../relay-agent.ts] <--> H[hub :8787]
 ```
 
-Deploy: `npm run deploy:relay` (`scripts/deploy-relay.mjs`, gated by `scripts/deploy-gate.mjs`); also automatic from the post-commit hook and `scripts/release.mjs --follow` while `cloudflare` is in config `remote.transports`.
+Deploy: `npm run deploy:relay` (`scripts/deploy-relay.mjs`, gated by `scripts/deploy-gate.mjs`); also automatic from `scripts/release.mjs --follow` while `cloudflare` is in config `remote.transports`.

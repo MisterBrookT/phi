@@ -30,7 +30,7 @@ export function enabledTransports(config?: Record<string, any>, given?: Transpor
   const c = remoteConfig(config);
   return c.transports.map(n => registry().get(n)!(c.settings(n)));
 }
-/** The deploy steps of the enabled transports (release --follow, post-commit). */
+/** The deploy steps of the enabled transports (release --follow). */
 export function enabledDeploys(config?: Record<string, any>): (TransportDeploy & { name: string })[] {
   return enabledTransports(config).flatMap(t => t.deploy ? [{ name: t.name, ...t.deploy }] : []);
 }

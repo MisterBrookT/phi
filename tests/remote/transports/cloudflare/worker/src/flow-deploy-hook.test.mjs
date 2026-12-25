@@ -1,11 +1,12 @@
 // @area relay/pins @speed commit
+// @passes-on-base the post-commit deploy hook is deleted (2026-12-26) and only its cases went; the other cases are unchanged
 // @passes-on-base brook 12-09 prepare for public: the example host replaces brook's real one; same behaviour checked
 import { dirname, join } from "node:path";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-// The post-commit hook must deploy whenever anything the relay Worker bundles changes.
+// A release must deploy the relay whenever anything the relay Worker bundles changes.
 test("the cloudflare deploy watches every file the relay bundles", async () => {
   const { RELAY_INPUTS: pattern } = await import("../../../../../../plugins/remote/transports/cloudflare/index.ts");
   const W = "plugins/remote/transports/cloudflare/worker/";
@@ -34,11 +35,4 @@ test("the relay page lets pi-rc tabs frame https pages (no frame-src fell back t
   assert.match(csp, /frame-src https:(;|$)/, "https pages only; http stays blocked (mixed content), the page shows Open normally");
   assert.match(csp, /frame-ancestors 'none'/, "nobody may frame the relay page itself");
   assert.match(csp, /default-src 'none'/);
-});
-
-// 4u 11-10: a worker's commit on a worktree branch (update-plan) ran this hook and put branch code live.
-test("post-commit relay deploy runs only on main, never from a worktree branch", () => {
-  const src = readFileSync(new URL("../../../../../../scripts/deploy-commit.mjs", import.meta.url), "utf8");
-  const guard = src.indexOf('!== "main") process.exit(0)'), deploy = src.indexOf("spawnSync(process.execPath");
-  assert.ok(guard > 0 && guard < deploy, "the main-branch guard comes before the deploy");
 });

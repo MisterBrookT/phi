@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- `npm run deploy:relay` refuses code that is not merged: it needs a release folder, or a clean checkout whose HEAD is in origin/main. The post-commit deploy hook, `scripts/deploy-commit.mjs` and the dead `scripts/deploy-relay.sh` are gone: a new local commit is never in origin/main, and releases deploy the relay.
 - `scripts/build-alert.mjs` is gone: the scan for red PRs lives in pi-x's health plugin since 12-25 and nothing called phi's copy. `recordOwner` and the failed-check list moved to `scripts/wait.mjs`.
 - Every PR also builds the release's package on a macOS runner and runs the release check on it (`scripts/release-package.mjs`, job `release package`). It also starts both Rust binaries from the package: `phi-hub` must answer a request, `phi-term-host` must open a terminal that echoes (`scripts/package-binaries.mjs`). Nobody installs it yet: this step measures the times. Test: `tests/scripts/release-package.test.mjs`.
 - `flow-soak` runs in a temp home like the other tests. Started by hand it used the real `~/.phi`: a web tab saved there opened instead of the test's chat, so it failed, and its hub could start the live terminal host.
