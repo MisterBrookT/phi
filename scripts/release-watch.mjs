@@ -8,8 +8,7 @@
 // release holds up. A newer release flipping in during the watch ends it quietly.
 //   node scripts/release-watch.mjs --release <dir> --previous <dir> --before '<snapshot json>'
 // release.mjs takes the snapshot (sessionsSnapshot) right before the flip and starts this detached, its output in release.log.
-import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync, readdirSync, readlinkSync } from "node:fs";
+import { readFileSync, readdirSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
