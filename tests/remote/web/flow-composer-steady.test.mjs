@@ -31,28 +31,34 @@ for (const vp of Object.keys(LAYOUTS)) test(`composer (${vp} ${LAYOUTS[vp].width
 	await page.click("#input");
 	for (const mode of ["end", "reading"]) {
 		await page.evaluate(() => { const i = document.getElementById("input"); i.value = ""; i.dispatchEvent(new Event("input")); });
-		await page.waitForFunction(() => document.getElementById("input").value === "");
+		// The emptied box makes the chat taller. A new observer reports after the page's own, so the page has handled it by then.
+		await page.evaluate(() => new Promise(done => { const o = new ResizeObserver(() => { o.disconnect(); requestAnimationFrame(() => done()); }); o.observe(document.getElementById("chat")); }));
 		// A finger touched the chat and never lifted (touchstart + touchmove, no touchend).
 		if (vp !== "monitor") await page.evaluate(() => { const c = document.getElementById("chat"); c.dispatchEvent(new Event("touchstart")); c.dispatchEvent(new Event("touchmove")); });
-		await page.evaluate(m => { const c = document.getElementById("chat"); if (m === "reading") { setFollow(false); c.scrollTop = 2000; } else { setFollow(true); c.scrollTop = c.scrollHeight; } }, mode);
+		await page.evaluate(m => { const c = document.getElementById("chat"); if (m === "end") { setFollow(true); c.scrollTop = c.scrollHeight; } }, mode);
+		// A real wheel, as a reader scrolls. Set from code, the page could take the reader to be at the end and follow again (2026-12-26).
+		if (mode === "reading") { await page.locator("#chat").hover({ position: { x: 150, y: 200 } }); await page.mouse.wheel(0, -900); await page.waitForFunction(() => !follow); }
 		await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-		// After paint: a task queued from rAF runs once the frame (layout, ResizeObserver, paint) is done.
-		await page.evaluate(() => { window.__f = []; window.__on = true; const tick = () => { if (!__on) return; setTimeout(() => { const ms = [...document.querySelectorAll("#messages [data-key]")], last = ms[ms.length - 1], top = ms.find(e => e.getBoundingClientRect().bottom > 5);
-			__f.push({ gap: Math.round(document.getElementById("form").getBoundingClientRect().top - last.getBoundingClientRect().bottom), key: top.dataset.key, y: Math.round(top.getBoundingClientRect().top), ft: Math.round(document.getElementById("form").getBoundingClientRect().top) }); }, 0); requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
+		// Each frame as painted: an IntersectionObserver reports the layout of its own frame, after the page's ResizeObservers. A
+		// timer after the frame could see a later key's layout before it was painted.
+		await page.evaluate(() => { window.__f = []; window.__on = true; const form = document.getElementById("form"), tick = () => { if (!__on) return;
+			const io = new IntersectionObserver(es => { io.disconnect(); const ft = es.find(e => e.target === form).boundingClientRect.top, ms = es.filter(e => e.target !== form), top = ms.find(e => e.boundingClientRect.bottom > 5);
+				__f.push({ gap: Math.round(ft - ms[ms.length - 1].boundingClientRect.bottom), key: top.target.dataset.key, y: Math.round(top.boundingClientRect.top), ft: Math.round(ft) }); });
+			for (const e of document.querySelectorAll("#messages [data-key]")) io.observe(e); io.observe(form); requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
 		for (let k = 0; k < 6; k++) { await page.keyboard.type("line " + k, { delay: 15 }); await page.keyboard.press("Shift+Enter"); await page.waitForTimeout(50); }
 		await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 		await page.waitForFunction(() => __f.length > 3, null, { timeout: 30_000 }); // brook 12-01: frames, not time (rAF slows under load)
 		const f = await page.evaluate(() => { __on = false; return __f; });
 		assert.ok(f.length > 3, `frames sampled ${f.length}`);
 		if (mode === "end") { const gaps = new Set(f.map(x => x.gap)); assert.equal(gaps.size, 1, `end: one fixed gap above the composer on every frame (${[...gaps]})`); assert.ok([...gaps][0] >= 0, "the end sits above the composer"); assert.equal(await page.locator("#toBottom").isHidden(), true, "still following: no ↓"); }
-		else for (let k = 1; k < f.length; k++) {
+		else assert.equal(await page.evaluate(() => follow), false, "reading: still where the reader scrolled, not following the end");
+		if (mode === "reading") assert.ok(Math.abs(f.at(-1).gap - f[0].gap) <= 2, `reading: the lines above the composer stay in view as it grows (${f[0].gap} -> ${f.at(-1).gap})`);
+		if (mode === "reading") for (let k = 1; k < f.length; k++) {
 			const a = f[k - 1], b = f[k], dy = a.key === b.key ? b.y - a.y : null;
 			if (dy === null) continue;
 			assert.ok(dy <= 0, `reading: nothing moves down (${a.y} -> ${b.y})`);
-			/* brook 2026-12-11 (nightly red under load, -34 px): a keystroke that adds a line changes the textarea value at once but
-			 * the composer grows a frame or more later, so equal line counts did not mean "nothing should move". The condition is the
-			 * composer itself: while its top stays put (this and the two samples before), the chat must not move. */
-			if (a.ft === b.ft && (f[k - 2]?.ft ?? a.ft) === a.ft) assert.equal(dy, 0, `reading: a keystroke that adds no line moves nothing (frames ${JSON.stringify(f.slice(Math.max(0, k - 4), k + 3))})`);
+			// The composer's top is the condition, not the line count: it grows a frame or more after the text changes (12-11).
+			if (a.ft === b.ft) assert.equal(dy, 0, `reading: a keystroke that adds no line moves nothing (frames ${JSON.stringify(f.slice(Math.max(0, k - 4), k + 3))})`);
 		}
 	}
 	await ctx.close();
