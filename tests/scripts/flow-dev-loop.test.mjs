@@ -75,7 +75,9 @@ test("CI has one required check, test (locked), over every job; latest pi is the
 	assert.deepEqual([...gate[0].needs].sort(), Object.keys(jobs).filter(k => jobs[k] !== gate[0]).sort(), "it needs every other job");
 	// brook 2026-12-08 (testing.md rule 14): one workflow, one job; version/OS matrices (phi-fast on macOS) are nightly's.
 	// brook 2026-12-21 (dev-loop): plus cache.yml, which only saves main's caches for PRs (no tests, not a check).
-	assert.deepEqual(readdirSync(join(root, ".github/workflows")).sort(), ["cache.yml", "pr.yml"]);
+	// brook 2026-12-26 (via tools): plus nightly.yml, the full suite on a schedule or by hand, never on a PR or a push.
+	assert.deepEqual(readdirSync(join(root, ".github/workflows")).sort(), ["cache.yml", "nightly.yml", "pr.yml"]);
+	assert.deepEqual(Object.keys(parse(read(".github/workflows/nightly.yml")).on).sort(), ["schedule", "workflow_dispatch"]);
 	const warm = parse(read(".github/workflows/cache.yml"));
 	assert.deepEqual(warm.on.push.branches, ["main"]);
 	assert.ok(!JSON.stringify(warm.jobs).includes("test-run"), "cache.yml runs no tests");

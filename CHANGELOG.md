@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- The full suite also runs every night on GitHub (`.github/workflows/nightly.yml`, macOS runner) and saves its result as `nightly.json`. The Mac's own night run stays until a red GitHub run is proven to reach the alerts. Test: `tests/scripts/nightly-github.test.mjs`.
 - A session still busy when the proxy comes back is continued once it settles (looked at for up to 2 min). Before, it was skipped and stayed stopped. Test: `tests/remote/hub/net-env.test.mjs`.
 - The merge-to-sessions time leaves out one-shot background workers: they end with their task and never reload. Test: `tests/scripts/flow-merge-to-sessions.test.mjs`.
 - Flaky tests wait for the event they check instead of a time limit. The phone's first-message and longest-freeze times moved from a test to the nightly's perf history (`phone.*` in `scripts/perf.mjs`), and the 2 s limit for a 6-page PDF is gone.
