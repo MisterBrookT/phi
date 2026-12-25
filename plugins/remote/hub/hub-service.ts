@@ -58,6 +58,7 @@ const remoteOwn = [
 	{ name: "open-quickly", load: async () => ({ hub: (await import("./open-quickly.ts")).openQuicklyHub() }), relay: async () => (await import("./open-quickly.ts")).openQuicklyRelayAllowed },
 	{ name: "inspector", load: async () => ({ hub: (await import("./inspector-routes.ts")).inspectorHub() }), relay: async () => (await import("./inspector-routes.ts")).inspectorRelayAllowed },
 	{ name: "model-roles", load: async () => ({ hub: (await import("./model-roles.ts")).modelRolesHub() }), relay: async () => (await import("./model-roles.ts")).modelRolesRelayAllowed },
+	{ name: "accounts", load: async () => ({ hub: (await import("./accounts.ts")).accountsHub() }), relay: async () => (await import("./accounts.ts")).accountsRelayAllowed },
 	{ name: "groups", load: async () => ({ hub: (await import("./groups.ts")).groupsHub() }), relay: async () => (await import("./groups.ts")).groupsRelayAllowed },
 	{ name: "code", load: async () => ({ hub: (await import("./code-server.ts")).codeServerHub() }), relay: async () => (await import("./code-server.ts")).codeRelayAllowed },
 ];

@@ -116,7 +116,7 @@ console.log("LOADED " + s.loaded.join(","));`;
 	t.after(() => child.kill("SIGKILL"));
 	let out = ""; child.stdout.on("data", d => out += d); child.stderr.on("data", d => out += d);
 	for (let i = 0; i < 200 && !/LOADED/.test(out); i++) await sleep(50);
-	assert.match(out, /LOADED extra,mac-controls,open-quickly,inspector,model-roles,groups,code/, out); // brook 2026-12-11: question's hub.ts moved to phi-personal; 12-18 Open Quickly scopes
+	assert.match(out, /LOADED extra,mac-controls,open-quickly,inspector,model-roles,accounts,groups,code/, out); // brook 2026-12-11: question's hub.ts moved to phi-personal; 12-18 Open Quickly scopes
 	const auth = { authorization: `Bearer ${token}` };
 	for (const p of ["/api/extra", "/api/mac"]) assert.equal((await fetch(`http://127.0.0.1:${port}${p}`, { headers: auth })).status, 200, p);
 	const check = spawn(process.execPath, [new URL("../../../plugins/remote/hub/hub-service.ts", import.meta.url).pathname, "--check"], { env, stdio: "ignore" });
