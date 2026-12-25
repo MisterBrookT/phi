@@ -2,11 +2,11 @@
 // @area relay/pins @speed commit
 // @passes-on-base config PR 2a: fixture moved from the old accounts.json/knobs form to config.json (strict schema), behavior unchanged
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { createAutoReload, phiCodeVersion, restartProcess } from "../../../plugins/remote/session/remote-autoreload.ts";
+import { createAutoReload, loadedVersion, phiCodeVersion, RELOAD_ASKED, restartProcess } from "../../../plugins/remote/session/remote-autoreload.ts";
 import { setKnobs, tempKnobsHome } from "../../helpers/knobs-file.mjs";
 tempKnobsHome();
 import { BACKGROUND_STATE_QUERY, backgroundState } from "../../../plugins/core/background-state.ts";
@@ -29,6 +29,7 @@ test("phiCodeVersion changes when plugins/ files change, not other files", async
 });
 
 const harness = (overrides = {}) => {
+  delete globalThis[RELOAD_ASKED]; delete process.env.PHI_RELOAD_TRIED; // each case is its own Pi process
   const state = { version: "v1", ready: true, reloads: 0, logs: [], reads: 0 };
   const auto = createAutoReload({
     version: () => { state.reads++; return state.version; }, ready: () => state.ready,
@@ -71,6 +72,48 @@ test("auto-reload is not fired when a change reverts", () => {
   state.version = "v2"; auto.tick(30_000);
   state.version = "v1"; auto.tick(40_000); auto.tick(80_000);
   assert.equal(state.reloads, 0);
+});
+
+// 2026-12-25 (phi and pi-x separate, agreed with phi-personal): both follow their own link, and one restart loads both. Whoever asks
+// first leaves the time under Symbol.for("pi.reload-asked"); the other does not ask while that is under 2 min old.
+test("a reload pi-x asked for less than 2 min ago is not asked for again; if it never happened, phi asks", () => {
+  const { state, auto } = harness();
+  assert.equal(RELOAD_ASKED, Symbol.for("pi.reload-asked"), "the name pi-x uses");
+  state.version = "v2"; auto.tick(30_000); globalThis[RELOAD_ASKED] = 35_000;
+  auto.tick(45_000); auto.tick(154_000);
+  assert.equal(state.reloads, 0);
+  auto.tick(155_000);
+  assert.equal(state.reloads, 1); assert.equal(globalThis[RELOAD_ASKED], 155_000, "phi leaves its own note");
+});
+
+test("phi notes the time before it reloads, so pi-x sees it at once", () => {
+  let seen; const { state, auto } = harness({ reload: () => { seen = globalThis[RELOAD_ASKED]; } });
+  state.version = "v2"; auto.tick(30_000); auto.tick(40_000);
+  assert.equal(seen, 40_000);
+});
+
+test("a release that went live while this Pi was starting is not missed", () => {
+  const { state, auto } = harness({ loaded: "v0" });
+  auto.tick(30_000); auto.tick(40_000);
+  assert.equal(state.reloads, 1, "loaded v0, the link already says v1");
+});
+
+test("a Pi whose restart brings back the same folder (pinned to a release) does not restart forever", () => {
+  const first = harness({ loaded: "pinned" });
+  first.auto.tick(30_000); first.auto.tick(40_000); assert.equal(first.state.reloads, 1);
+  let version = "v1", reloads = 0; delete globalThis[RELOAD_ASKED];
+  const next = createAutoReload({ loaded: "pinned", version: () => version, ready: () => true, reload: () => reloads++, log() {}, checkMs: 30_000, stableMs: 10_000 });
+  next.tick(30_000); next.tick(40_000); next.tick(400_000);
+  assert.equal(reloads, 0, "same folder, same target: tried once");
+  version = "v2"; next.tick(430_000); next.tick(440_000);
+  assert.equal(reloads, 1, "a newer release is tried again");
+});
+
+test("loadedVersion: a release is the folder the code runs from, a checkout its files", async t => {
+  const root = await mkdtemp(join(tmpdir(), "phi-loaded-")); t.after(() => rm(root, { recursive: true, force: true }));
+  const release = join(root, "releases", "abc"); await mkdir(join(release, "plugins"), { recursive: true });
+  assert.equal(loadedVersion(release), await realpath(release));
+  assert.equal(loadedVersion(root), phiCodeVersion(root));
 });
 
 test("brook 11-09: config.json knobs.reload.afterDeploy, words not numbers: idle waits for the turn to end, now reloads mid-turn, off never", () => {
