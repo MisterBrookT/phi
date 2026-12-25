@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base 2026-12-26 it failed only inside the GitHub workflow nightly, whose name the refused runs inherited
 // @passes-on-base no-pin (2026-12-24): only the cases of the removed pin bump went; the other cases are unchanged
 // @passes-on-base 12-24: the PI_PKGS[1] line guards the list's order, which main already has right; adding pi-agent-core at the front would have made the nightly install another package as Pi
 // @passes-on-base only the gh mock changed (it answers `gh api user`); flow-nightly-noreply.test.mjs checks the new rule
@@ -30,7 +31,9 @@ test("guard: a full run is allowed only inside the nightly launchd job and the G
 	assert.equal(FULL_RUN_REFUSED, "full run is nightly only; npm test runs the tests your change touches");
 });
 
-const outside = () => { const env = { ...process.env, PHI_FULL_RUN: "1" }; delete env.NODE_TEST_CONTEXT; delete env.XPC_SERVICE_NAME; return env; };
+// 2026-12-26: with GITHUB_WORKFLOW=nightly left in, this started a second full suite inside the GitHub night, which emptied its
+// coverage and junit.xml.
+const outside = () => { const env = { ...process.env, PHI_FULL_RUN: "1" }; delete env.NODE_TEST_CONTEXT; delete env.XPC_SERVICE_NAME; delete env.GITHUB_WORKFLOW; return env; };
 test("guard: ratchet and the nightly tier refuse in one line outside the nightly, even with PHI_FULL_RUN=1", () => {
 	for (const args of [["scripts/ratchet.mjs"], ["scripts/test-run.mjs", "--tier", "nightly"], ["scripts/nightly.mjs"]]) {
 		const r = spawnSync(process.execPath, args.map((a, i) => i ? a : join(root, a)), { cwd: root, env: outside(), stdio: ["pipe", "pipe", "pipe"], encoding: "utf8", timeout: 20_000 });

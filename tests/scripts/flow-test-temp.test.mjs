@@ -9,7 +9,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, 
 import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { inTestRoot, makeTestRoot, sweepTestRoots } from "../../scripts/test-temp.mjs";
+import { inTestRoot, makeTestRoot, rootBase, sweepTestRoots } from "../../scripts/test-temp.mjs";
 
 const mod = JSON.stringify(new URL("../../scripts/test-temp.mjs", import.meta.url).href), hermetic = join(import.meta.dirname, "../helpers/hermetic.mjs");
 const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
@@ -43,6 +43,12 @@ test("a root whose server cannot be stopped stays; other names in pt are not tou
 
 test("a run inside a root makes no second one", () => {
 	assert.ok(inTestRoot("/tmp/pt/12-abcdef")); assert.ok(inTestRoot("/tmp/pt/12-abcdef/t-xyz")); assert.ok(!inTestRoot("/tmp/pt")); assert.ok(!inTestRoot("/tmp/other"));
+});
+
+// 2026-12-26: under a full run on macOS the tests' terminal sockets had 104 to 113 characters; 21 tests failed on GitHub.
+test("the Mac's long per-user temp folder is not used for roots: the longest terminal socket a test makes fits in 103", () => {
+	assert.equal(rootBase("/var/folders/mj/s5jdkc9n7zx_thl1pzrl8tsc0000gn/T"), "/tmp"); assert.equal(rootBase("/private/var/folders/a/b/T"), "/tmp"); assert.equal(rootBase("/tmp/tt-1"), "/tmp/tt-1");
+	assert.ok(`/private${rootBase("/var/folders/a/b/T")}/pt/12345-abcdef/t-abcdef/phi-sidebar-groups-abcdef/.phi/term.sock`.length <= 103);
 });
 
 test("a file run by hand gets its own root, gone at exit; its default terminal socket fits; agy is off", () => {
