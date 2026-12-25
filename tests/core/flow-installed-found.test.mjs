@@ -36,7 +36,9 @@ test("a package's plugin parts are found and loaded; its symlinked base folders 
 	});
 	symlinkSync(join(baseRoot, "plugins/remote"), join(personal, "plugins/remote"));
 	const copy = pkg(join(tmp, "copy"), "@brooktang/pi-x", { dup: { "config.ts": "export const config = {};\n" } });
-	const roots = packageRoots([personal, copy].join(":"));
+	// 2026-12-25: phi's package will be renamed. A checkout and a release may then differ in name and are still one phi.
+	const renamed = pkg(join(tmp, "renamed"), "@brooktang/phi", { dup: { "config.ts": "export const config = {};\n" } });
+	const roots = packageRoots([personal, copy, renamed].join(":"));
 	assert.deepEqual(roots, [baseRoot, personal]);
 	assert.ok(pluginFiles("config.ts", roots).includes(join(personal, "plugins/mine/config.ts")));
 	assert.ok(!pluginFiles("hub.ts", roots).some(f => f.startsWith(personal)), "the linked remote folder is the base's");
