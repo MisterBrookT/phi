@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- phi and pi-x do not both restart a Pi when they change close together: whoever asks first leaves the time in the process (`Symbol.for("pi.reload-asked")`), and phi does not ask while that is under 2 min old. A release that went live while a Pi was starting is no longer missed; a Pi pinned to one release folder tries each new release once. Test: `tests/remote/session/remote-autoreload.test.mjs`.
 - phi without an add-on shows no empty screen: Settings hides Accounts and Behavior when the hub answers 404 and Open Quickly drops its Text tab while the Mac has no conversation index. A `web.ts` of an add-on that does not load is skipped and logged; before, it took the whole page down. Tests: `tests/remote/web/flow-phi-alone.test.mjs`, `tests/core/flow-installed-found.test.mjs`.
 - Every Pi process writes `~/.phi/run/<pid>.json` at session start, with remote on or off, so release cleanup keeps the folder it runs from; before, only a Pi with remote on did (tools 12-25: finbench-3). Only a real quit deletes it. Cleanup logs a live Pi without a file once. Tests: `tests/remote/session/run-file.test.mjs`, `tests/scripts/release.test.mjs`.
 - The unused code that could stop an idle Pi without an Otty pane is gone (`findOrphans`, `readPidFiles`, the kill and close-pane hooks); nothing had called it since 11-24. The Otty sync only reports. Test: `tests/remote/mac/otty-reconcile.test.mjs`.

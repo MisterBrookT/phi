@@ -34,6 +34,22 @@ export function codeVersion(root: string, live = join(process.env.PHI_RELEASE_HO
   try { return realpathSync(live); } catch { return root; }
 }
 
+/** What this Pi really runs, in codeVersion's terms: a release's own folder, not the link's target, which can move while Pi starts. */
+export function loadedVersion(root: string): string {
+  if (!/\/releases\/[^/]+$/.test(root)) return phiCodeVersion(root);
+  try { return realpathSync(root); } catch { return root; }
+}
+
+/** When a reload was last asked for in this process (ms), by phi or by pi-x's update plugin: a restart loads the newest of both, so
+ *  the other one does not ask as well. It counts for 2 min, because an in-place reload keeps it in memory. */
+export const RELOAD_ASKED = Symbol.for("pi.reload-asked");
+const ASKED_MS = 120_000;
+const notes = globalThis as { [RELOAD_ASKED]?: unknown };
+const justAsked = (now: number) => { const at = notes[RELOAD_ASKED]; return typeof at === "number" && now >= at && now - at < ASKED_MS; };
+/** "<loaded>\n<target>" of the last reload; the environment survives a restart. A Pi pinned to a folder comes back with the same
+ *  pair: it has been tried, so it does not restart again until the target is another one. */
+const TRIED_ENV = "PHI_RELOAD_TRIED";
+
 /** config.json knobs reload.afterDeploy (brook 11-09): "idle" (default) reloads when the turn ends, "now" right away even
  *  mid-turn, "off" only by hand. Read on every tick, so a change applies without a restart. */
 type ReloadMode = "idle" | "now" | "off";
@@ -41,6 +57,8 @@ const reloadMode = (): ReloadMode => readConfig().knobs.reload.afterDeploy;
 
 export interface AutoReloadOptions {
   version: () => string;
+  /** The version this Pi runs; defaults to version() now. */
+  loaded?: string;
   /** Idle, no question dialog waiting, no background jobs running. */
   ready: () => boolean;
   /** force: reload.afterDeploy "now" (stop a busy turn first). */
@@ -58,7 +76,9 @@ export interface AutoReloadOptions {
 export function createAutoReload(options: AutoReloadOptions) {
   const checkMs = options.checkMs ?? 30_000;
   const stableMs = options.stableMs ?? 120_000;
-  const loaded = options.version();
+  const loaded = options.loaded ?? options.version();
+  const tried = process.env[TRIED_ENV], pair = (target: string) => `${loaded}\n${target}`;
+  const nothingNew = (target: string) => target === loaded || tried === pair(target);
   let lastCheck = -Infinity;
   let candidate: string | undefined;
   let since = 0;
@@ -71,10 +91,12 @@ export function createAutoReload(options: AutoReloadOptions) {
       if (fired || (candidate === undefined && now - lastCheck < checkMs)) return;
       lastCheck = now;
       const current = options.version();
-      if (current === loaded) { candidate = undefined; return; }
+      if (nothingNew(current)) { candidate = undefined; return; }
       if (current !== candidate) { candidate = current; since = now; return; }
-      if (now - since < stableMs || (m === "idle" && !options.ready()) || options.hold?.()) return;
+      if (now - since < stableMs || (m === "idle" && !options.ready()) || options.hold?.() || justAsked(now)) return;
       fired = true;
+      notes[RELOAD_ASKED] = now;
+      process.env[TRIED_ENV] = pair(current);
       options.log(`autoreload: Phi code changed on disk; reloading ${m === "now" ? "now (reload.afterDeploy=now)" : "idle session"}`);
       options.reload(m === "now");
     },
