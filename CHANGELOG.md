@@ -4,6 +4,8 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- phi writes the session events itself (started, model, busy, idle, tool, reload, ended), in the same files and format, also with remote off. Before, only pi-x wrote them, so without pi-x the new page listed no Pi session. The writer of an older pi-x goes quiet while this phi is loaded, so nothing is written twice. Tests: `tests/remote/session/session-events.test.mjs`, `tests/remote/session/flow-session-listed.test.mjs`.
+- The test helper `until` (`tests/helpers/tui-recorder.mjs`) awaits an async condition; before, such a wait passed at once.
 - Every Pi process writes `~/.phi/run/<pid>.json` at session start, with remote on or off, so release cleanup keeps the folder it runs from; before, only a Pi with remote on did (tools 12-25: finbench-3). Only a real quit deletes it. Cleanup logs a live Pi without a file once. Tests: `tests/remote/session/run-file.test.mjs`, `tests/scripts/release.test.mjs`.
 - The unused code that could stop an idle Pi without an Otty pane is gone (`findOrphans`, `readPidFiles`, the kill and close-pane hooks); nothing had called it since 11-24. The Otty sync only reports. Test: `tests/remote/mac/otty-reconcile.test.mjs`.
 - The upgrade check keeps the socket of an old tmux server it could not stop and names it in the log; before, the socket was removed and nothing could reach that server. Test: `tests/scripts/flow-release-upgrade.test.mjs`.

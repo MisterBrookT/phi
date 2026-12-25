@@ -2,8 +2,9 @@
 // pid, model, parent), model, busy/idle, one `tool` line per call (tool, short label, ms, ok), reload, ended. The new page's
 // sidebar lists sessions from it (apps/phi-term-host/src/sessions.rs). Never message text or a command's arguments.
 // The writer came from pi-x (2026-12-25). An older pi-x still has its own, which asks `phi:host:state` for its write function at
-// every event: it gets one that does nothing, so each event is written once whatever loads first (services.ts leaves that name
-// to this file). pi-x's `turn` and `account` events in the same files come from its account plugin and are not touched.
+// every event: it gets one that does nothing, so each event is written once whatever loads first. index.ts registers this
+// after services.ts, which hands out the add-on's own write function: the last answer wins.
+// pi-x's `turn` and `account` events in the same files come from its account plugin and are not touched.
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { commandLabel } from "../../../state/agents.ts";
 import { emit } from "../../../state/index.ts";

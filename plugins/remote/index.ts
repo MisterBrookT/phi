@@ -92,7 +92,7 @@ const nextSession = "__next";
 
 export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions = {}) {
   registerServices(pi);
-  registerSessionEvents(pi);
+  registerSessionEvents(pi); // after registerServices: its answer to phi:host:state must be the last one
   // Mac cover and keep-awake: manual toggles in phone Settings (and their shortcuts).
   registerHubPlugin("mac-controls", macControlsHub(), macControlsRelayAllowed);
   registerHubPlugin("code", codeServerHub(), codeRelayAllowed);
