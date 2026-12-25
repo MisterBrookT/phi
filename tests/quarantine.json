@@ -74,12 +74,6 @@
       "at": "2026-12-24",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
-    },
-    {
-      "file": "tests/remote/web/flow-term-middle.test.mjs",
-      "at": "2026-12-25",
-      "pr": 295,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: timed out: one pane at full width"
     }
   ]
 }
