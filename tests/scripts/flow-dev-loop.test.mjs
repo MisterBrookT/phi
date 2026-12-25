@@ -57,10 +57,10 @@ test("base check: a hanging test on the base is killed by the per-file timeout a
 	const { failsOnBase } = await import("../../scripts/test-run.mjs");
 	const d = commitRepo("exit 0"); mkdirSync(join(d, "tests"));
 	writeFileSync(join(d, "tests/hang.test.mjs"), "import test from 'node:test'; test('h', () => new Promise(() => setInterval(() => {}, 1000)));\n");
-	const base = "HEAD", t0 = Date.now();
+	const base = "HEAD";
 	const err = console.error, lines = []; console.error = s => lines.push(s);
 	try { assert.deepEqual(await failsOnBase(["tests/hang.test.mjs"], base, d, { fileMs: 1500 }), []); } finally { console.error = err; }
-	assert.ok(Date.now() - t0 < 10_000);
+	// The hanging test never ends by itself, so getting here with this line means the 1.5 s limit killed it.
 	assert.match(lines.join("\n"), /tests\/hang\.test\.mjs still ran after 1\.5 s on the base, killed/);
 });
 

@@ -6,14 +6,14 @@
 // A proxy watch pushes brook once when the proxy is down (2 failed checks in a row) and once when it is back.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { startHubService } from "../../../plugins/remote/hub/hub-service.ts";
-import { parseNetEnv, startNetEnv, startProxyWatch } from "../../../plugins/remote/hub/net-env.ts";
+import { continueStopped, parseNetEnv, startNetEnv, startProxyWatch } from "../../../plugins/remote/hub/net-env.ts";
 import { until } from "../../helpers/tui-recorder.mjs";
 
 const token = "s".repeat(40);
@@ -92,6 +92,21 @@ test("proxy watch: down (2 fails in a row) pushes once, back pushes once; no str
 	assert.equal(pushes[1].title, "Proxy back");
 	await after(3);
 	assert.equal(pushes.length, 2);
+});
+
+// 2026-12-26: a session whose last retry was still ending when the proxy came back was skipped, and nothing looked at it again.
+test("proxy back: a session still busy at that moment is continued once it settles; one that finished well is left alone", async t => {
+	const dir = await tmp(); t.after(() => rm(dir, { recursive: true, force: true })); await mkdir(join(dir, "proj"));
+	const file = (id, message) => writeFile(join(dir, "proj", `2026-12-26T00-00-00-000Z_${id}.jsonl`), `${JSON.stringify({ type: "session", id })}\n${JSON.stringify({ type: "message", message: { role: "assistant", ...message } })}\n`);
+	const stopped = "0199aaaa-0000-7000-8000-000000000001", fine = "0199aaaa-0000-7000-8000-000000000002";
+	await file(stopped, { stopReason: "error", errorMessage: "fetch failed" }); await file(fine, { stopReason: "stop" });
+	let looks = 0; const queued = [];
+	// Busy for the first looks, then settled.
+	const liveSessions = () => { const busy = ++looks < 5; return [{ id: stopped, busy }, { id: fine, busy }]; };
+	await continueStopped({ liveSessions, queue: (id, text) => { queued.push([id, text]); return true; } }, dir, () => {}, { everyMs: 5 });
+	assert.deepEqual(queued, [[stopped, "continue"]]);
+	// Never settles: the wait ends by itself.
+	assert.deepEqual(await continueStopped({ liveSessions: () => [{ id: stopped, busy: true }], queue: () => true }, dir, () => {}, { waitMs: 20, everyMs: 5 }), []);
 });
 
 // brook 2026-12-19 (net-safety A, via tools): when the proxy is back, a session whose last turn ended on a network error after

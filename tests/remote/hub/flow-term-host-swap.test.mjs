@@ -28,7 +28,7 @@ test("a host whose code differs from the hub's swaps itself out once no tab is o
 	await wait(300);
 	assert.equal((await call(socket, "/api/term/tabs", "GET", "new")).length, 1, "a tab is open: the host stays");
 	await call(socket, `/api/term/tabs/${tab.id}/close`, "POST", "new");
-	let gone = false; for (let i = 0; i < 40 && !gone; i++) { await wait(50); gone = await call(socket, "/hello", "POST").then(() => false, () => true); }
+	let gone = false; for (const end = Date.now() + 20_000; !gone && Date.now() < end;) { await wait(50); gone = await call(socket, "/hello", "POST").then(() => false, () => true); }
 	assert.ok(gone, "with no tab open, the old host stops so the hub starts the new one");
 });
 

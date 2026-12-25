@@ -37,7 +37,8 @@ for (const [layout, viewport, engine] of [["iPhone", { width: 402, height: 874 }
 		assert.equal(before.up, 100, "scrolled 100 lines up");
 		await page.reload(); await ready(page);
 		await waitText(page, new RegExp(`^mark-${viewport.width}$`, "m"));
-		await page.waitForTimeout(300);
+		// The page scrolls back once the replay has settled, and drops the saved place then.
+		await page.waitForFunction(() => !termScrollSaved[active], null, { timeout: 15000 });
 		assert.deepEqual({ id: await page.evaluate(() => active), up: await fromBottom(page) }, before, "same tab, same place");
 		// At the bottom: stays at the bottom.
 		await page.evaluate(() => tabs.get(active).t.scrollToBottom());
