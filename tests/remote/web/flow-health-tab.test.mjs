@@ -15,7 +15,7 @@ import { healthHub } from "../../../plugins/remote/hub/health.ts";
 const dir = mkdtempSync(join(tmpdir(), "hl-")), fake = fakeHealth(dir); useBrowser();
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts"), token = "h".repeat(32);
 let hub, base;
-test.before(async () => { hub = await startRemoteHub({ token, port: 0, transports: [], plugins: [healthHub({ answerMs: 100, freshMs: 0 })], termSocket: join(dir, "term.sock") }); base = `http://127.0.0.1:${hub.port}`; });
+test.before(async () => { hub = await startRemoteHub({ token, port: 0, transports: [], plugins: [healthHub({ answerMs: 400, freshMs: 0 })], termSocket: join(dir, "term.sock") }); base = `http://127.0.0.1:${hub.port}`; });
 test.after(async () => { await fetch(`${base}/api/term/quit`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {}); await hub.close(); rmSync(dir, { recursive: true, force: true }); });
 test.beforeEach(() => { process.env.PHI_PACKAGES = dir; fake.reset(); });
 
@@ -50,6 +50,29 @@ for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820]
 	assert.equal(await title("mac detail").count(), 1, "the slow Dev answer does not replace Mac");
 	fake.mode({});
 	await box.locator('.hl-nav [data-v="dev"]').first().click(); await box.locator('td [data-v="kestrel"]').click(); await title("kestrel detail").waitFor({ timeout: 15000 });
+	assert.deepEqual(errors, []);
+});
+
+// 2026-12-25: a view can take over a minute or fail. The page says it is loading, then what went wrong; the other views stay one
+// click away, and Try again asks for the same view.
+test("iPhone 402: a slow view says it is loading; a failed one keeps the other views and can be tried again", async t => {
+	const { page, errors } = await open(t, 402, 874);
+	await plus(page); await page.locator('.menu button[data-item="Health"]').click();
+	await page.evaluate(() => document.body.classList.remove("show-side"));
+	const box = page.locator(".term.on .hl"), title = text => box.locator("h3", { hasText: text }), nav = v => box.locator(`.hl-nav [data-v="${v}"]`).first();
+	await title("Health").waitFor({ timeout: 15000 });
+	fake.mode({ slow: "agents", ms: 2000 });
+	await nav("agents").click(); await box.locator("pre", { hasText: "Loading…" }).waitFor({ timeout: 2500 });
+	assert.equal(await nav("agents").getAttribute("aria-pressed"), "true");
+	await title("agents detail").waitFor({ timeout: 15000 });
+	fake.mode({ crash: true });
+	await nav("dev").click(); await box.getByText("Health did not load: The health command failed").waitFor({ timeout: 15000 });
+	fake.mode({});
+	await nav("mac").click(); await title("mac detail").waitFor({ timeout: 15000 });
+	fake.mode({ crash: true });
+	await nav("agents").click(); const again = box.getByRole("button", { name: "Try again" }); await again.waitFor({ timeout: 15000 });
+	fake.mode({});
+	await again.click(); await title("agents detail").waitFor({ timeout: 15000 });
 	assert.deepEqual(errors, []);
 });
 

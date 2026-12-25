@@ -41,6 +41,15 @@ test("a slow view is pending, then fetched by its run; a crash is an error", asy
 	assert.deepEqual(await hub()("/api/health"), { status: 502, body: { error: "The health command failed" } });
 });
 
+// 2026-12-25: agents and rhythm took 75 and 82 s on a cold cache. Past the limit the answer says so, and asking again is a new run.
+test("a view over the time limit says so, and the next ask runs the command again", async () => {
+	fake.mode({ slow: "rhythm", ms: 60_000 });
+	const call = hub({ limitMs: 1500 });
+	assert.deepEqual(await call("/api/health/rhythm"), { status: 504, body: { error: "Health took over 2 s; try again" } });
+	fake.mode({});
+	assert.equal((await call("/api/health/rhythm")).body.view, "rhythm"); assert.equal(fake.calls().length, 2);
+});
+
 test("the tab is offered only when a package has the command", async () => {
 	const call = hub();
 	assert.deepEqual(await call("/api/health-tab"), { status: 200, body: { available: true } });
