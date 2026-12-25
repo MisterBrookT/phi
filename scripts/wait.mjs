@@ -16,13 +16,20 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { failedChecks, recordOwner } from './build-alert.mjs';
+import { kvGet, kvSet } from "../plugins/core/phidb.ts";
 import { releaseStatus } from "./release-status.ts";
 import { releaseId } from './release.mjs';
-export { scanBuilds } from './build-alert.mjs';
 const phiHome = process.env.PHI_HOME ?? join(homedir(), ".phi");
 const sh = (cmd, args, opt = {}) => execFileSync(cmd, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"], ...opt }).trim();
 
+/** Which session opened a PR (`wait.mjs owner <url>`, called by `pr`): pi-x's health tells it when the PR stays red. */
+export function recordOwner(url, session = process.env.PI_SESSION_ID) {
+	const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/.exec(url);
+	if (!match || !session) return;
+	const id = `pr-owner:${match[1].toLowerCase()}#${match[2]}`;
+	if (!kvGet(id)) kvSet(id, session);
+}
+const failedChecks = pr => (pr.statusCheckRollup ?? []).filter(c => ["FAILURE", "TIMED_OUT", "CANCELLED", "ERROR"].includes(c.conclusion ?? c.state));
 /** A PR's state from gh: {state: MERGED|CLOSED|OPEN, failed: names of failed required checks}. */
 export function prState(pr, repo, run = sh) {
 	const j = JSON.parse(run("gh", ["pr", "view", String(pr), ...(repo ? ["-R", repo] : []), "--json", "state,statusCheckRollup,url,mergeCommit"]));

@@ -552,7 +552,7 @@ if (import.meta.main) {
     const step = lateCheckStep(kvGet("release-check-late", null, phiHome), sha);
     kvSet("release-check-late", step.row, phiHome);
     writeFileSync(join(dir, ".release-built"), "");
-    // pi-x's health plugin hands this row to build-alert.mjs, which tells phi.
+    // pi-x's health plugin (build-scan.ts) reads this row and tells phi.
     if (step.tell) { const slow = slowestStep(`${r.stdout}\n${r.stderr}`); kvSet("release-refusal", { sha, late: true, why: `${what} ran out of time ${step.row.tries} times${slow ? `; slowest step: ${slow}` : ""}`, at: Date.now() }, phiHome); }
     report(lateCheckWait(step.row, sha));
     log(`${what} of ${sha} ran out of time (try ${step.row.tries}), no verdict on it; next try at ${clock(step.row.next)}; live stays ${cur ? basename(cur) : "(none)"}`);

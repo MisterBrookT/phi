@@ -2,6 +2,7 @@
 // brook 2026-12-21 (dev-loop): sessions polled `gh pr view` and release.log with `sleep 60-570` in their turn, each wait a
 // one-off script (after-pr.sh, release-1220.sh). Rule: one script, run as a background job, ends when the PRs merge or the
 // release is live, and ends at once with the reason when a PR closes, its check fails, or the release is refused.
+import "../helpers/hermetic.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { checkLive, liveVerdict, liveWant, prState, prVerdict, wantedId } from "../../scripts/wait.mjs";
@@ -63,4 +64,13 @@ test("liveWant: phi's url from package.json, the newest main of every side", () 
 	const list = [{ name: "other", repo: "https://example.test/other.git" }];
 	assert.equal(liveWant({ manifest, list, head: url => heads[url] }), "aaaaaaaaaaaa+other-bbbbbbbb");
 	assert.throws(() => liveWant({ manifest, list, head: () => { throw Error("no network"); } }), /no network/);
+});
+
+// `pr` calls `wait.mjs owner <url>`; pi-x's health reads kv `pr-owner:<repo>#<n>` to tell that session about a PR that stays red.
+test("the session that opened a PR is recorded once, under the lower-case repo", async () => {
+	const { recordOwner } = await import("../../scripts/wait.mjs"), { kvGet } = await import("../../plugins/core/phidb.ts");
+	recordOwner("https://github.com/Example/Phi/pull/7", "first"); recordOwner("https://github.com/Example/Phi/pull/7", "second");
+	assert.equal(kvGet("pr-owner:example/phi#7"), "first", "a later call does not take the PR over");
+	recordOwner("https://github.com/Example/Phi/issues/8", "first"); recordOwner("https://github.com/Example/Phi/pull/9", "");
+	assert.equal(kvGet("pr-owner:example/phi#8") ?? null, null); assert.equal(kvGet("pr-owner:example/phi#9") ?? null, null);
 });
