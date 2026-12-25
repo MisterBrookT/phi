@@ -109,6 +109,46 @@ test("a Pi whose restart brings back the same folder (pinned to a release) does 
   assert.equal(reloads, 1, "a newer release is tried again");
 });
 
+// brook 12-25 ("every merge live at once"; more reloads are fine): a release is finished when the link moves, so sessions take it
+// 15 s later. A dev checkout is still being written to and keeps the 2 min.
+test("a release reaches a session within 25 s of the flip, a dev checkout after 2 min", async () => {
+  const { reloadTiming } = await import("../../../plugins/remote/session/remote-autoreload.ts");
+  const reloadedAt = (root, flip) => {
+    const { state, auto } = harness(reloadTiming(root));
+    for (let t = 0; t < 400_000; t += 8_000) { if (t >= flip) state.version = "v2"; auto.tick(t); if (state.reloads) return t - flip; }
+  };
+  for (const flip of [8_001, 12_000, 16_000]) {
+    const took = reloadedAt("/h/.phi/releases/abc", flip);
+    assert.ok(took >= 15_000 && took <= 25_000, `release: ${took} ms`);
+  }
+  assert.ok(reloadedAt("/h/workspace/phi", 8_001) >= 120_000, "a checkout waits until its files are quiet");
+});
+
+test("a rollback reaches a session that already runs the bad release", () => {
+  const first = harness({ loaded: "good" }); first.state.version = "bad";
+  first.auto.tick(30_000); first.auto.tick(40_000); assert.equal(first.state.reloads, 1);
+  // The restarted process: a fresh memory, the same environment.
+  delete globalThis[RELOAD_ASKED]; let reloads = 0;
+  const next = createAutoReload({ loaded: "bad", version: () => "good", ready: () => true, reload: () => reloads++, log() {}, checkMs: 0, stableMs: 15_000 });
+  next.tick(50_000); next.tick(66_000);
+  assert.equal(reloads, 1);
+});
+
+test("an answer cut by two releases in a row is taken up again both times", async () => {
+  const { runReload } = await import("../../../plugins/remote/session/remote-autoreload.ts");
+  const { TURN_RESUME_TEXT } = await import("../../../plugins/core/turn-resume.ts");
+  const argv = process.argv, prompts = []; let aborted = 0;
+  try {
+    for (let i = 0; i < 2; i++) {
+      let idle = false;
+      const ctx = { sessionManager: { getSessionId: () => "s", getSessionFile: () => "/s.jsonl" }, isIdle: () => idle, abort() { aborted++; idle = true; }, waitForIdle: async () => {}, reload: async () => assert.fail("a new release restarts"), ui: { notify() {} } };
+      await runReload(ctx, true, { restart: args => { prompts.push(args.at(-1)); process.argv = ["/bin/node", ...args]; } });
+    }
+  } finally { process.argv = argv; }
+  assert.equal(aborted, 2);
+  assert.deepEqual(prompts, [TURN_RESUME_TEXT, TURN_RESUME_TEXT]);
+});
+
 test("loadedVersion: a release is the folder the code runs from, a checkout its files", async t => {
   const root = await mkdtemp(join(tmpdir(), "phi-loaded-")); t.after(() => rm(root, { recursive: true, force: true }));
   const release = join(root, "releases", "abc"); await mkdir(join(release, "plugins"), { recursive: true });

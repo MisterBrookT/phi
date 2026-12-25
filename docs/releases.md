@@ -96,8 +96,8 @@ Matched by id alone it never came back, which rolled back a healthy release on 1
 
 - A session keeps the code it loaded until it reloads. A flip does not touch it mid-turn.
 - `/reload` (or `/rc reload`) picks it up now.
-- Auto-reload (`plugins/remote/session/remote-autoreload.ts`) checks every 8 s. It reloads once the flip is 2 min
-  old **and** the session is idle: no turn running, no open question, no draft in the input box, no background
+- Auto-reload (`plugins/remote/session/remote-autoreload.ts`) checks every 8 s. It reloads once the flip is 15 s
+  old (a dev checkout: once its files are quiet for 2 min) **and** the session is idle: no turn running, no open question, no draft in the input box, no background
   job or helper running. `reload.afterDeploy` in `~/.phi/config.json`: `idle` (default), `now` (stop the turn and
   reload), `off` (by hand only).
 
