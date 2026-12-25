@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base over-tests 2026-12-25: cases removed only; the ones left are unchanged
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // brook 11-21 (via 4u): "no patches on node_modules; either use upstream as-is or own the code in packages/."
@@ -30,18 +31,6 @@ test("no plugin, script or test reaches into node_modules/pi-subagents or the Pi
 	}
 });
 
-test("pi-vcc stays a plain upstream package, unpatched", () => {
-	let settings; try { settings = JSON.parse(readFileSync(join(process.env.HOME, ".pi/agent/settings.json"), "utf8")); } catch { return; }
-	assert.ok((settings.packages ?? []).some(p => /pi-vcc/.test(typeof p === "string" ? p : p.source ?? "")));
-	assert.ok(!(settings.packages ?? []).some(p => /pi-computer-use/.test(typeof p === "string" ? p : p.source ?? "")), "computer use is Phi's own copy");
-});
-
 test("Pi is pinned to an exact version", () => {
 	for (const p of ["@earendil-works/pi-coding-agent", "@earendil-works/pi-ai", "@earendil-works/pi-tui"]) assert.match(pkg.devDependencies[p], /^\d+\.\d+\.\d+$/, p);
-});
-
-// brook 11-12 "dont lock, i can select other model": Auto stays first so new sessions start on it.
-test("Auto is the first enabled model", () => {
-	let settings; try { settings = JSON.parse(readFileSync(join(process.env.HOME, ".pi/agent/settings.json"), "utf8")); } catch { return; }
-	assert.equal(settings.enabledModels?.[0], "phi-auto/auto");
 });

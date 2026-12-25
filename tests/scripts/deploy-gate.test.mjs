@@ -1,14 +1,11 @@
 // @area relay/pins @speed commit
-// @passes-on-base on base the mls usage check is skipped under the nightly launchd PATH, and a skip passes; the nightly ratchet catches skips.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deploySetTree, linkUp, realChecks, runChecks, CHECK_BUDGET_MS, budgetFor } from "../../scripts/deploy-gate.mjs";
-import { gateArgs, gateBin, gateEnv, relayPlan, flipCmd } from "../../scripts/deploy-relay.mjs";
-import { execFileSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { gateArgs, gateBin, gateEnv, gateFits, relayPlan, flipCmd } from "../../scripts/deploy-relay.mjs";
 
 test("phi checks cover the relay page, the phone->relay->Mac path, the proxy; a token link's 302 counts as up", () => {
   assert.ok(linkUp(200) && linkUp(302) && linkUp(401) && !linkUp(404) && !linkUp(502)); // brook 11-10: a login wall (401) is up
@@ -76,13 +73,10 @@ test("the gate binary is mls, found at ~/.local/bin or PHI_MLS; no old mk path",
   assert.match(gateBin({}), /\.local\/bin\/mls$/);
   assert.ok(!readFileSync(new URL("../../scripts/deploy-relay.mjs", import.meta.url), "utf8").includes("mlkit/mk"), "no old mk path");
 });
-// @mac: when mls is installed, its own usage line agrees with gateArgs' order.
-test("gateArgs matches the installed mls gate usage", t => {
-  // The hermetic HOME hides ~/.local/bin, and the nightly's launchd PATH lacks it: look in the user's real home (userInfo
-  // reads the account, not HOME), then on PATH; CI has none.
-  const bin = [join(userInfo().homedir, ".local/bin"), ...(process.env.PATH ?? "").split(":")].map(d => join(d, "mls")).find(existsSync); if (!bin) return t.skip("mls not installed (CI)");
-  let usage; try { usage = execFileSync(bin, ["gate", "--help"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }); } catch (e) { usage = String(e.stdout ?? "") + String(e.stderr ?? ""); }
-  assert.match(usage, /--checks NAME .*--rollback CMD\] -- DEPLOY_CMD/);
+// The deploy itself reads the installed mls's help and stops when it changed (deploy-relay.mjs), so no test needs mls here.
+test("a changed mls gate is noticed before the deploy", () => {
+  assert.ok(gateFits("usage: gate --checks NAME (--only | [--rollback CMD] -- DEPLOY_CMD)"));
+  assert.ok(!gateFits("usage: mls gate --verify NAME -- DEPLOY_CMD"));
 });
 
 // brook 11-09: "how to ensure this consistency so later footer changes don't destroy it": typing speed rides in the gate.

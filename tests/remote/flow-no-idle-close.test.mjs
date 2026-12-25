@@ -1,20 +1,39 @@
-// @area tools @speed commit
-// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
+// @area tools @speed pr
 // brook 2026-11-18: "remove idle auto-close of sessions entirely, from the root. Sessions only close when brook closes them."
-// Rule: nothing closes an idle session: the remote heartbeat never quits it,
-// and there is no session.closeIdleHours knob or Settings row.
-import test from "node:test";
+// Rule: a session left alone for two days neither quits nor leaves the list; brook's own Close quits it.
 import assert from "node:assert/strict";
-import { existsSync, readFileSync } from "node:fs";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import registerRemote from "../../plugins/remote/index.ts";
+import { piSession, say } from "../helpers/pi-session.mjs";
+import { sessionHub } from "../helpers/session-hub.mjs";
 
-const src = f => readFileSync(new URL(`../../${f}`, import.meta.url), "utf8");
+test("two idle days close nothing; Close does", async t => {
+	const dir = await mkdtemp(join(tmpdir(), "phi-idle-")), tokenPath = join(dir, "token");
+	t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+	const { port } = await sessionHub(t, tokenPath, { transports: [], phiHome: dir }), base = `http://127.0.0.1:${port}`;
+	const headers = { authorization: `Bearer ${(await readFile(tokenPath, "utf8")).trim()}`, "content-type": "application/json" };
+	// Every timer the session starts, by hand: only its callbacks see the later clock.
+	const timers = [], real = globalThis.setInterval;
+	globalThis.setInterval = (fn, ms, ...a) => { timers.push(fn); return real(fn, ms, ...a); };
+	t.after(() => { globalThis.setInterval = real; });
+	const h = await piSession(t, () => say("ok"), { tools: [], extensions: [pi => registerRemote(pi, { port, tokenPath, transports: [] })] });
+	let quits = 0; await h.session.bindExtensions({ mode: "rpc", shutdownHandler: () => { quits++; } });
+	await h.session.prompt("/rc");
+	globalThis.setInterval = real;
+	const id = h.session.sessionManager.getSessionId(), listed = async () => (await (await fetch(`${base}/api/sessions`, { headers })).json()).some(s => s.id === id);
+	assert.ok(timers.length >= 2, "the heartbeat and the screen watch run");
 
-test("the remote heartbeat never closes or quits an idle session", () => {
-	const s = src("plugins/remote/index.ts");
-	assert.doesNotMatch(s, /autoClose|auto-close|keepOpen|closeIdleHours/);
-	const beat = s.split("\n").find(l => l.includes('singleInterval("remote-heartbeat"'));
-	assert.ok(beat, "heartbeat found");
-	assert.doesNotMatch(beat, /close|shutdown|quit/i, "the heartbeat only pushes and checks reload");
-	assert.equal(s.match(/ctx\.shutdown\(\)/g)?.length, 1, "the only quit is brook's own close action");
-	assert.equal(existsSync(new URL("../../plugins/core/auto-close.ts", import.meta.url)), false);
+	const now = Date.now; t.after(() => { Date.now = now; });
+	for (let hour = 1; hour <= 48; hour++) { Date.now = () => now() + hour * 3600_000; for (const tick of timers) tick(); }
+	Date.now = now; await delay(300);
+	assert.equal(quits, 0, "no quit");
+	assert.equal(await listed(), true, "still listed");
+
+	assert.equal((await fetch(`${base}/api/sessions/${id}/action`, { method: "POST", headers, body: JSON.stringify({ action: "close" }) })).status, 202);
+	for (let i = 0; i < 60 && !quits; i++) await delay(50);
+	assert.equal(quits, 1, "Close quits");
 });

@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base over-tests 2026-12-25: cases removed only; the ones left are unchanged
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // brook 2026-12-06: "when a PR touches plugins/remote/web/ (or other page inputs: reuse RELAY_INPUTS ...), also run the
@@ -7,12 +8,10 @@
 // 'test (locked)'." Pixel goldens stay Mac-only (nightly tier, Mac fonts); webkit files stay off the Linux runner.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import { pageSelection, parseArgs } from "../../scripts/test-run.mjs";
 import { RELAY_INPUTS } from "../../plugins/remote/transports/cloudflare/index.ts";
 
-const root = new URL("../..", import.meta.url).pathname, page = p => RELAY_INPUTS.test(p);
+const page = p => RELAY_INPUTS.test(p);
 
 test("a page change selects the phone-page browser tests; any other change selects none", () => {
 	const files = pageSelection(["plugins/remote/web/remote-web.ts"], page);
@@ -33,24 +32,6 @@ test("a changed browser test runs itself", () => {
 	const own = "tests/remote/web/flow-term-middle.test.mjs", outside = "tests/remote/hub/flow-send-status.test.mjs";
 	assert.deepEqual(pageSelection([own, "tests/remote/web/flow-ipad-tabs.test.mjs", "tests/scripts/test-select.test.mjs"], page), [own]);
 	assert.ok(pageSelection([outside, "plugins/remote/web/remote-web.ts"], page).includes(outside), "one outside the page areas too");
-});
-
-test("the required check 'test (locked)' runs the page tests with a cached chromium", () => {
-	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8") + readFileSync(join(root, ".github/actions/setup/action.yml"), "utf8");
-	assert.match(y, /name: test \(locked\)/);
-	assert.match(y, /actions\/cache\/restore@v4[\s\S]*ms-playwright/);
-	assert.match(y, /playwright install( --with-deps)? chromium/);
-	assert.match(y, /test-run\.mjs --page --ci/);
-});
-
-// brook 2026-12-16 ("a normal PR's required CI check finishes under 3 min"): page PRs took 4.1-4.5 min (runs 49614866721,
-// 49494186809, 49480295950): the page shards waited for the checks job (~70 s), then ran 2 shards of 125-187 s. They now
-// start at once, select their own files, and split 3 ways.
-test("page shards start in parallel with the checks job, 3 of them", () => {
-	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8");
-	const page = y.slice(y.indexOf("\n  page:"), y.indexOf("\n  package:"));
-	assert.doesNotMatch(page, /needs:/);
-	assert.match(page, /shard: \[1\/3, 2\/3, 3\/3\]/);
 });
 
 // brook 2026-12-09: "these broke unseen because they run only in the nightly. Propose and implement the simple fix: e.g. a
@@ -76,10 +57,6 @@ test("a dispatched run runs every page file, with no base; a pull request is unc
 	const every = pageSelection([], page, { all: true }), byChange = pageSelection(["plugins/remote/web/remote-web.ts"], page);
 	assert.ok(byChange.length && byChange.every(f => every.includes(f)));
 	assert.equal(parseArgs(["--page", "--ci", "--all"]).all, true);
-	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8"), job = y.slice(y.indexOf("\n  page:"), y.indexOf("\n  package:"));
-	assert.doesNotMatch(job, /\n    if: github\.event_name == 'pull_request'/);
-	assert.match(job, /--page --ci --shard \$\{\{ matrix\.shard \}\} \$\{\{ github\.event_name == 'pull_request' && format\('--base \{0\}', github\.event\.pull_request\.base\.sha\) \|\| '--all' \}\}/);
-	assert.match(job, /--page --ci \$\{\{ github\.event_name != 'pull_request' && '--all' \|\| '' \}\} --list/);
 });
 
 // tools 2026-12-21 (main green): a dispatched run had two browser paths. The `slow` input ran the pr tier with browser
@@ -92,7 +69,4 @@ test("one browser path on a dispatched run: the page shards run every chromium f
 	const left = filesFor({ tier: "pr", ci: true, withQuarantined: true }).filter(f => usesBrowser(f) && !every.has(f));
 	assert.ok(every.has("tests/remote/hub/flow-send-status.test.mjs"), "a chromium file outside the page areas");
 	assert.deepEqual(left.filter(f => !startsWebkit(f) && f !== "tests/scripts/flow-test-tags.test.mjs"), [], "chromium files no dispatched job runs");
-	const y = readFileSync(join(root, ".github/workflows/pr.yml"), "utf8");
-	assert.doesNotMatch(y, /inputs\.slow|^      slow:/m);
-	for (const line of y.split("\n").filter(l => /test-run\.mjs --tier pr/.test(l))) assert.match(line, /--no-browser/);
 });

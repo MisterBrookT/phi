@@ -45,6 +45,8 @@ export function relayPlan({ relay, scripts, live, changed = [], web = "" }) {
  *  `mls` is found on PATH (~/.local/bin); PHI_MLS overrides it. */
 export const gateArgs = (deploy, rollback) => ["gate", "--checks", "phi", "--rollback", rollback, "--", deploy];
 export const gateBin = (env = process.env) => env.PHI_MLS ?? join(homedir(), ".local/bin/mls");
+/** Does this `mls gate --help` text take gateArgs' order? mls is another repo's tool: when it changes, the deploy stops here and says so. */
+export const gateFits = usage => /--checks NAME .*--rollback CMD\] -- DEPLOY_CMD/.test(usage);
 export const gateEnv = (scripts, env = process.env) => ({ ...env, PHI_DIR: join(scripts, "..") });
 /** Live slot from the router, or undefined when /slots cannot be read. */
 export async function readLive(origin, fetcher = fetch) {
@@ -71,6 +73,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     mkdirSync(join(homedir(), ".phi"), { recursive: true });
     const deploy = plan.steps.map(s => `echo '[relay deploy] ${s.name}' && ${s.cmd}`).join(" && ") + (process.env.PHI_DEPLOY_DRILL === "1" ? " && false" : "");
     const mls = gateBin();
+    const help = spawnSync(mls, ["gate", "--help"], { encoding: "utf8", timeout: 30_000 });
+    if (!help.error && !gateFits(`${help.stdout}${help.stderr}`)) { log(`${mls} gate takes other arguments than gateArgs sends (see \`mls gate --help\`); not deployed, nothing changed`); process.exit(1); }
     const t0 = Date.now();
     const r = spawnSync(mls, gateArgs(`bash -c ${q(deploy)}`, plan.rollback), { stdio: "inherit", env: gateEnv(scripts) });
     if (r.error) log(`could not run ${mls}: ${r.error.message}. Not deployed; the commit is kept.`);
