@@ -3,7 +3,7 @@
 // the hub up, and brook may be asleep when it swaps. A guard started detached before a swap: if the hub does not answer
 // /api/ping for `--within` (default 60 s) in a row during `--for` (default 15 min), it rolls back by itself: live flips to
 // --previous (release.mjs --rollback's flip, release held), svkit gets a fresh try at phi-hub (touching services.toml
-// clears a give-up), and the old supervisor is killed so svkit starts the previous release's. One 4u item says so.
+// clears a give-up), and the old supervisor is killed so svkit starts the previous release's. The rollback is noted in phi.db (release-watch.mjs noteRollback).
 //   node scripts/hub-guard.mjs --previous <release dir> [--within 60] [--for 900] [--port 8787] [--home ~/.phi]
 //        [--services ~/workspace/tools/mackit/svkit/services.toml]
 import { execFileSync } from "node:child_process";
@@ -46,14 +46,13 @@ const commandOf = pid => { try { return execFileSync("ps", ["-o", "command=", "-
 export const isHubCommand = cmd => /hub-service\.ts/.test(cmd) || /(^|\/)phi-hub-[0-9a-f]+(\s|$)/.test(cmd.trim().split(/\s+/)[0] ?? "");
 
 /** Live back to `previous`, a fresh svkit try, the stuck supervisor gone. */
-export async function rollBackHub({ previous, phiHome, services, why, kill = pid => { try { process.kill(pid, "SIGKILL"); } catch {} }, isHub = pid => isHubCommand(commandOf(pid)), add4u = true }) {
+export async function rollBackHub({ previous, phiHome, services, why, kill = pid => { try { process.kill(pid, "SIGKILL"); } catch {} }, isHub = pid => isHubCommand(commandOf(pid)) }) {
 	const { rollBackTo } = await import("./release.mjs");
 	const cur = (() => { try { return basename(readlinkSync(join(phiHome, "live"))); } catch { return ""; } })();
-	const refused = rollBackTo(phiHome, previous, await import("../plugins/core/phidb.ts"));
+	const db = await import("../plugins/core/phidb.ts"), refused = rollBackTo(phiHome, previous, db);
 	freshTry({ services, kill, isHub }); // a stuck supervisor gets a fresh start even when there is nothing to go back to
 	log(refused ? `NOT rolled back: ${why}; ${refused}; the supervisor gets a fresh start` : `ROLLED BACK: ${why}; live -> ${basename(previous)}${cur ? `, ${cur} held` : ""}`);
-	const end = refused ? `not rolled back: ${refused}` : `rolled back to ${basename(previous)}`;
-	if (add4u) try { const { addFourU } = await import("./release-watch.mjs"); addFourU({ phiHome, key: `hub-guard-${cur || "x"}`, text: `Phi hub did not answer after the supervisor swap (${why}); ${end}` }); } catch (e) { log(`4u item not added: ${e.message}`); }
+	if (!refused) { const { noteRollback } = await import("./release-watch.mjs"); noteRollback({ phiHome, release: cur, to: previous, why }, db.kvSet); }
 }
 
 if (import.meta.main) {

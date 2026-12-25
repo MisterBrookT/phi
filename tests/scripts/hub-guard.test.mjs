@@ -36,17 +36,19 @@ test("the rollback flips live to the release before, holds the bad one, clears s
 	const pidFile = join(home, "hub-supervisor.pid"); writeFileSync(pidFile, "4242");
 	process.env.PHI_HUB_PIDFILE = pidFile;
 	const killed = [];
-	await rollBackHub({ previous: join(rel, "good"), phiHome: home, services, why: "test", kill: p => killed.push(p), isHub: p => p === 4242, add4u: false });
+	await rollBackHub({ previous: join(rel, "good"), phiHome: home, services, why: "test", kill: p => killed.push(p), isHub: p => p === 4242 });
 	assert.equal(readlinkSync(join(home, "live")), join(rel, "good"));
 	assert.throws(() => readlinkSync(join(home, "live.previous")), "the bad one is no rollback target");
 	const { kvGet } = await import("../../plugins/core/phidb.ts");
 	assert.equal(kvGet("release-held", "", home), "bad", "release.mjs --follow does not take the bad one again");
+	const { at, ...row } = kvGet("release-rolled-back", null, home);
+	assert.deepEqual(row, { release: "bad", to: "good", why: "test" }); assert.ok(Date.now() - at < 60_000);
 	assert.ok(statSync(services).mtimeMs > old.getTime() + 1000, "services.toml touched: svkit clears a give-up on reload");
 	assert.deepEqual(killed, [4242]);
 	assert.equal(readFileSync(pidFile, "utf8"), "4242");
 	// A recorded pid that is not a hub supervisor now (pid reuse) is never killed.
 	killed.length = 0;
-	await rollBackHub({ previous: join(rel, "good"), phiHome: home, services, why: "test", kill: p => killed.push(p), isHub: () => false, add4u: false });
+	await rollBackHub({ previous: join(rel, "good"), phiHome: home, services, why: "test", kill: p => killed.push(p), isHub: () => false });
 	assert.deepEqual(killed, []);
 	const { isHubCommand } = await import("../../scripts/hub-guard.mjs");
 	assert.ok(isHubCommand("/opt/homebrew/bin/node /u/.phi/live/plugins/remote/hub/hub-service.ts"));

@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- An automatic rollback is noted in phi.db (kv `release-rolled-back`: release, to, why, at) until a later release has held up, for a health check to alert on. Before, phi tried to add a 4u item, which 4u always refused, so the notice was lost. Tests: `tests/scripts/flow-release-watch.test.mjs`, `tests/scripts/hub-guard.test.mjs`.
 - The upgrade check also checks a release without a job tool (phi without pi-x): one turn, then the same reload in place. Before, it reported itself broken and the release went out unchecked. A job tool that is there but hidden still counts as a broken check. Test: `tests/scripts/flow-release-upgrade.test.mjs`.
 - phi knows Auto as `phi-auto` and as `pi-auto`, so pi-x can rename its provider later: label, context figure, model list and new chat use the name the session has. Tests: `tests/core/model-auto.test.mjs`, `tests/remote/flow-native-picker.test.mjs`, `tests/remote/hub/flow-auto-picker.test.mjs`.
 - phi and pi-x do not both restart a Pi when they change close together: whoever asks first leaves the time in the process (`Symbol.for("pi.reload-asked")`), and phi does not ask while that is under 2 min old. A release that went live while a Pi was starting is no longer missed; a Pi pinned to one release folder tries each new release once. Test: `tests/remote/session/remote-autoreload.test.mjs`.
