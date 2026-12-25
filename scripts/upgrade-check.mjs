@@ -63,6 +63,9 @@ export default function (pi) {
 	const w = o => appendFileSync(${JSON.stringify(probeOut)}, JSON.stringify({ t: Date.now(), ...o }) + "\\n");
 	w({ ev: "load" }); // this extension's factory ran: extensions are loading (a reload's first sign after its teardown)
 	pi.on("session_shutdown", () => w({ ev: "shutdown" }));
+	// No job tool in this release (phi without pi-x): stand in for a running job, so /rc reload stays in place. Without a job it
+	// restarts the process, which drops this probe.
+	pi.events.on("phi:background-state:query", s => { if (!pi.getAllTools().some(t => t.name === "job")) s.running = 1; });
 	pi.on("session_start", e => { const all = pi.getAllTools(); w({ ev: "start", reason: e.reason, tools: all.map(t => t.name), src: Object.fromEntries(all.map(t => [t.name, t.sourceInfo?.path ?? ""])) }); });
 	pi.on("tool_execution_end", e => w({ ev: "tool", name: e.toolName, error: !!e.isError }));
 	pi.on("agent_end", () => w({ ev: "idle" }));
@@ -194,13 +197,18 @@ export async function upgradeCheck({ from, to, stepMs = STEP_MS, log = m => cons
 		if (tmux("new-session", "-d", "-s", "up", "-x", "160", "-y", "45", `sh ${q(launcher)}`).status !== 0) throw Error("tmux would not start");
 		tmux("set-option", "-t", "up", "remain-on-exit", "off");
 		const before = await step("pi starts on the live release", () => until(() => events().find(e => e.ev === "start" && e.tools), "session start", stepMs.start));
-		const job = before && await step("a background job runs", async () => {
+		const turnEnds = () => until(() => events().some(e => e.ev === "idle"), "the turn to end", stepMs.job);
+		const job = before && await (before.tools.includes("job") ? step("a background job runs", async () => {
 			await new Promise(r => setTimeout(r, 500)); // the editor takes keys once the first frame is up
 			await send("start a long background job");
 			const e = await until(() => { if (served.noJobTool) throw Error(`${NO_JOB_TOOL} (it had: ${served.noJobTool.join(", ")})`); return events().find(e => e.ev === "tool" && e.name === "job"); }, "the job tool call", stepMs.job);
 			if (e.error) throw Error("the job tool failed");
-			await until(() => events().some(e => e.ev === "idle"), "the turn to end", stepMs.job);
-		});
+			await turnEnds();
+		}) : step("a turn runs (no job tool in this release)", async () => {
+			await new Promise(r => setTimeout(r, 500));
+			await send("say ok");
+			await turnEnds();
+		}));
 		const after = job && await step("the session reloads in place onto the candidate", async () => {
 			const flipTmp = `${live}.tmp`; symlinkSync(join(rel, "to"), flipTmp); renameSync(flipTmp, live);
 			await new Promise(r => setTimeout(r, 300));
