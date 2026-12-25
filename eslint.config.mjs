@@ -30,6 +30,19 @@ const MIDDOT = [
 ];
 
 // brook 2026-12-11 (pi 1.9.1 bump kept 1.8.0): the nightly clones released packages into .packages/ in its worktree; they lint in their own repo.
+// 2026-12-25: a script that listed $TMPDIR hung for over 10 minutes (about 378,000 entries). Not caught: the folder put in
+// a variable first.
+const TEMP_MESSAGE = "Never list the shared temp folder: it holds hundreds of thousands of entries and a listing can hang. Make your own folder with mkdtemp and list that.";
+const TEMP_GLOB = String.raw`/\$\{?TMPDIR\}?[^\s"';|]*\*/`;
+const TEMP_LISTING = [
+	{
+		selector: ["callee.name", "callee.property.name"].flatMap(callee => ["callee.name='tmpdir'", "callee.property.name='tmpdir'", "property.name='TMPDIR'"]
+			.map(arg => `CallExpression[${callee}=/^(readdir|opendir|glob)(Sync)?$/][arguments.0.${arg}]`)).join(", "),
+		message: TEMP_MESSAGE,
+	},
+	{ selector: `Literal[value=${TEMP_GLOB}], TemplateElement[value.cooked=${TEMP_GLOB}]`, message: TEMP_MESSAGE },
+];
+
 export default [
 	{ ignores: ["**/node_modules/**", "plugins/remote/transports/cloudflare/worker/.wrangler/**", "**/*.d.ts", ".shots/**", ".packages/**",
 		// A vendored minified bundle (its header has the rebuild command); not our code to lint or size.
@@ -81,7 +94,7 @@ export default [
 		rules: { "no-restricted-syntax": ["error", {
 			selector: "Literal[value=/^-L$|tmux -L|kill-server/], TemplateElement[value.raw=/tmux -L|kill-server/]",
 			message: "Use testTmux() from tests/helpers/tmux-socket.mjs: a tmux server by name can be the live one.",
-		}] },
+		}, ...TEMP_LISTING] },
 	},
 	{
 		// Browser code (phone pages) runs no Pi: its timers cannot crash a session.
