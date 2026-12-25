@@ -134,17 +134,28 @@ async function stoppedOnNetwork(file: string): Promise<boolean> {
 	return m?.role === "assistant" && m.stopReason === "error" && (isRetryableAssistantError(m as Parameters<typeof isRetryableAssistantError>[0]) || /fetch failed/i.test(String(m.errorMessage ?? "")));
 }
 
-/** brook 12-19: once the proxy is back, every idle live session whose last turn died on the network gets one "continue". The
- *  caller runs this once per outage (on the "back" edge), so a session gets at most one per outage. */
-export async function continueStopped(ctx: Pick<HubContext, "liveSessions" | "queue">, sessionsDir?: string, log: (l: string) => void = () => {}): Promise<string[]> {
-	const sent: string[] = [];
-	for (const s of ctx.liveSessions()) {
-		if (s.busy) continue;
-		try {
-			const file = await sessionFileById(s.id, sessionsDir);
-			if (file && await stoppedOnNetwork(file) && ctx.queue(s.id, "continue")) sent.push(s.id);
-		} catch (e) { log(`net: continue ${s.id}: ${(e as Error)?.message ?? e}`); }
+/** Queue one "continue" for a settled session whose last turn died on the network. -> queued. */
+async function continueOne(ctx: Pick<HubContext, "queue">, id: string, sessionsDir: string | undefined, log: (l: string) => void): Promise<boolean> {
+	try {
+		const file = await sessionFileById(id, sessionsDir);
+		return !!file && await stoppedOnNetwork(file) && !!ctx.queue(id, "continue");
+	} catch (e) { log(`net: continue ${id}: ${(e as Error)?.message ?? e}`); return false; }
+}
+
+/** brook 12-19: once the proxy is back, every live session whose last turn died on the network gets one "continue". A session
+ *  still busy then (its last retry is ending) is looked at again until it settles, for `waitMs`. The caller runs this once per
+ *  outage (on the "back" edge) and each session is settled once, so it gets at most one per outage. */
+export async function continueStopped(ctx: Pick<HubContext, "liveSessions" | "queue">, sessionsDir?: string, log: (l: string) => void = () => {}, { waitMs = 120_000, everyMs = 500 } = {}): Promise<string[]> {
+	const sent: string[] = [], open = new Set(ctx.liveSessions().map(s => s.id)), end = Date.now() + waitMs;
+	for (;;) {
+		const now: string[] = [], live = ctx.liveSessions().filter(s => open.has(s.id));
+		for (const s of live.filter(s => !s.busy)) {
+			open.delete(s.id);
+			if (await continueOne(ctx, s.id, sessionsDir, log)) now.push(s.id);
+		}
+		if (now.length) log(`net: proxy back, continued ${now.length} session${now.length === 1 ? "" : "s"}: ${now.join(", ")}`);
+		sent.push(...now);
+		if (!live.some(s => s.busy) || Date.now() >= end) return sent;
+		await new Promise<void>(r => { setTimeout(quietly(() => r()), everyMs).unref(); });
 	}
-	if (sent.length) log(`net: proxy back, continued ${sent.length} session${sent.length === 1 ? "" : "s"}: ${sent.join(", ")}`);
-	return sent;
 }

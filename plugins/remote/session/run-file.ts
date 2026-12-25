@@ -15,7 +15,8 @@ const shared = globalThis as unknown as Record<symbol, Set<object> | undefined>;
 const open = () => shared[KEY] ??= new Set<object>();
 
 /** The process's main session owns the file. A subagent in the same process (mode "print", another session open) neither
- *  rewrites nor deletes it; in a process that runs only subagents, the first writes it and the last one out deletes it. */
+ *  rewrites nor deletes it; in a process that runs only subagents, the first writes it and the last one out deletes it, and
+ *  the file says `oneShot`: such a process ends with its task and never reloads. */
 export function runFile(loaded: Loaded, dir = phiRunDir(), pid = process.pid) {
 	const self = {}, file = join(dir, `${pid}.json`);
 	return {
@@ -24,7 +25,7 @@ export function runFile(loaded: Loaded, dir = phiRunDir(), pid = process.pid) {
 			const main = session.mode !== "print" || open().size === 0;
 			open().add(self);
 			if (!main) return;
-			try { mkdirSync(dir, { recursive: true }); writeFileSync(file, JSON.stringify({ pid, sessionId: session.sessionManager.getSessionId(), ...loaded })); } catch { /* the next start writes it */ }
+			try { mkdirSync(dir, { recursive: true }); writeFileSync(file, JSON.stringify({ pid, sessionId: session.sessionManager.getSessionId(), ...loaded, ...(session.mode === "print" ? { oneShot: true } : {}) })); } catch { /* the next start writes it */ }
 		},
 		/** Only a real quit deletes it: after /reload, /new, /resume, /fork or a restart the same pid writes it again. */
 		stop(session: { mode: string }, reason: string) {

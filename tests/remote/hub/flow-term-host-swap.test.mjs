@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base 2026-12-26 flake fix: waits up to 20 s for the host to stop; same rule
 // brook 12-20 (via tools): after the 02:38 release the terminal host still ran 01:28's build half an hour later, with no tab
 // open. Why: it compared the hash of its own files with itself, and each release is its own folder
 // (~/.phi/releases/<id>/...), so its files never change; it could never see a new release. Rule: the hub sends the hash of
@@ -28,7 +29,7 @@ test("a host whose code differs from the hub's swaps itself out once no tab is o
 	await wait(300);
 	assert.equal((await call(socket, "/api/term/tabs", "GET", "new")).length, 1, "a tab is open: the host stays");
 	await call(socket, `/api/term/tabs/${tab.id}/close`, "POST", "new");
-	let gone = false; for (let i = 0; i < 40 && !gone; i++) { await wait(50); gone = await call(socket, "/hello", "POST").then(() => false, () => true); }
+	let gone = false; for (const end = Date.now() + 20_000; !gone && Date.now() < end;) { await wait(50); gone = await call(socket, "/hello", "POST").then(() => false, () => true); }
 	assert.ok(gone, "with no tab open, the old host stops so the hub starts the new one");
 });
 

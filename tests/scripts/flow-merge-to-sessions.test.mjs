@@ -47,6 +47,19 @@ test("all alive sessions on the release: one line and one row timed from loadedA
 	assert.deepEqual(kvGet("release-merge-to-sessions", [], h), [{ sha: "b", merged: 10_000, live: 70_000, allOn: 160_000, n: 2 }]);
 });
 
+// 2026-12-26 (d697443e4804): all 17 sessions were on it 97 s after the merge, but one background worker still ran its task
+// on the old release, so the row said "not all".
+test("a one-shot worker on the old release does not count", async t => {
+	const { h, a, b, run, proc } = setup(t);
+	const { flip } = await import("../../scripts/release.mjs");
+	flip(join(h, "live"), b);
+	proc(11, "b", 100_000);
+	writeFileSync(join(run, "12.json"), JSON.stringify({ pid: 12, sessionId: "w", root: a, loadedAt: 5, oneShot: true }));
+	await logged(async () => watch({ phiHome: h, release: b, previous: a, before: [], hub: await hub(t), runDir: run, isAlive: () => true, merged: 10_000, live: 70_000, ...fast() }));
+	const { kvGet } = await import("../../plugins/core/phidb.ts");
+	assert.deepEqual(kvGet("release-merge-to-sessions", [], h), [{ sha: "b", merged: 10_000, live: 70_000, allOn: 100_000, n: 1 }]);
+});
+
 test("a session that never moves is named and the row has allOn null", async t => {
 	const { h, a, b, run, proc } = setup(t);
 	const { flip } = await import("../../scripts/release.mjs");

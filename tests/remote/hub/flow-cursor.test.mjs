@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 2026-12-26 flake fix: the slow list is held back until the paint instead of a 1.4 s limit; same rule
 // brook 11-25 (approved the one-cursor protocol): "The phone gets a session through ONE request: 'messages after N'.
 // Opening is after=0, and reconnect or catch-up is after=<last seen cursor>." Live updates are a small
 // "session X now at cursor M" nudge; no patch/base/keep and no open-again fallback. Phone cache: one per session,
@@ -127,21 +128,20 @@ test("relay, iPad 1180: the session read does not wait for the session list", as
 	const { startRemoteRelayAgent } = await import("../../../plugins/remote/transports/cloudflare/relay-agent.ts");
 	const { base, token, put } = await hubWith(t);
 	await put("s1", msgs("r", 4));
-	// The Mac answers the session list slowly (a busy hub); the session read itself is fast.
+	// The Mac does not answer the session list until the message is painted, so only a read that does not wait for it can pass.
+	let answerList; const painted = new Promise(r => { answerList = r; });
 	const slow = createServer((req, res) => {
 		const go = () => { const p = request(base + req.url, { method: req.method, headers: req.headers }, r => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }); p.on("error", () => { try { res.writeHead(503); res.end(); } catch {} }); req.pipe(p); };
-		if (req.url === "/api/sessions") setTimeout(go, 1500); else go();
+		if (req.url === "/api/sessions") painted.then(go); else go();
 	});
 	await new Promise(r => slow.listen(0, "127.0.0.1", r));
 	const relay = await fakeRelay(), secret = randomBytes(32).toString("base64url");
 	const agent = startRemoteRelayAgent({ origin: relay.origin + "/", secret, localBase: `http://127.0.0.1:${slow.address().port}`, localToken: token, router: { pick: () => "proxy", ok() {}, fail() {} } });
 	await agent.ready;
 	const browser = await chromium.launch();
-	t.after(async () => { await browser.close(); agent.stop(); await new Promise(r => setTimeout(r, 200)); slow.closeAllConnections?.(); slow.close(); relay.close(); });
+	t.after(async () => { answerList(); await browser.close(); agent.stop(); await new Promise(r => setTimeout(r, 200)); slow.closeAllConnections?.(); slow.close(); relay.close(); });
 	const page = await browser.newPage({ viewport: { width: 1180, height: 820 }, hasTouch: true });
 	await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
-	const t0 = Date.now();
 	await page.goto(`${relay.origin}/#key=${secret}`);
-	await page.locator("#messages").getByText("r message 3").waitFor({ timeout: 10000 });
-	assert.ok(Date.now() - t0 < 1400, `painted in ${Date.now() - t0} ms, before the slow list (1.5 s) came back`);
+	await page.locator("#messages").getByText("r message 3").waitFor({ timeout: 30000 });
 });

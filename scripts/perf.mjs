@@ -4,6 +4,7 @@
 //   mac   phi-mac `--run /usr/bin/true` start + max RSS (proxy: the Tauri window start is not measured, it would open a window)
 //   hub   startHubService start, p50/p95 of GET /api/sessions and /api/groups with 20 fake sessions, RSS after 200 requests
 //   page  /v1/ and /v2/ first paint, first contentful paint, composer key-to-painted (headless Chromium)
+//   phone a heavy fixed session on an iPhone-sized page, CPU slowed 4x: page load to first message, longest freeze
 //   pi    `pi --version` and `pi --list-models` (with phi's extensions) wall time, like `npm run bench`
 //   term  v2 terminal tab on a real pty running `cat`: key to echoed char in the buffer, painted (next frame)
 // Usage: node scripts/perf.mjs [--json] [--append] [--mac <phi-mac binary>]. --append adds tonight's row to ~/.phi/perf.jsonl
@@ -96,6 +97,13 @@ async function pagePart(browser, base, termOnly = false) {
 	return out;
 }
 
+async function phonePart(browser, base) {
+	const { heavySession, measurePayloads, measureRender } = await import("../tests/helpers/remote-perf.mjs");
+	await measurePayloads(base, token, heavySession());
+	const runs = []; for (let i = 0; i < RUNS; i++) runs.push(await measureRender(browser, base, token));
+	return { "phone.firstMessageMs": r1(median(runs.map(r => r.firstMessageMs))), "phone.longestTaskMs": r1(median(runs.map(r => r.longestTaskMs))) };
+}
+
 async function termPart(browser) {
 	const { startRemoteHub } = await import("../plugins/remote/hub/remote-hub.ts");
 	const hub = await startRemoteHub({ token, port: 0, transports: [], termSocket: join(home, "term.sock") }), base = `http://127.0.0.1:${hub.port}`;
@@ -184,6 +192,7 @@ export async function measure({ mac } = {}) {
 		const { startRemoteHub } = await import("../plugins/remote/hub/remote-hub.ts");
 		const hub = await startRemoteHub({ token, port: 0, transports: [] });
 		if (want("page")) await part("page", ["page.v1.firstPaintMs", "page.v1.fcpMs", "page.v1.keyToPaintMs", "page.v2.firstPaintMs", "page.v2.fcpMs"], () => pagePart(browser, `http://127.0.0.1:${hub.port}`));
+		if (want("phone")) await part("phone", ["phone.firstMessageMs", "phone.longestTaskMs"], () => phonePart(browser, `http://127.0.0.1:${hub.port}`));
 		await hub.close();
 		if (want("term")) await part("term", ["term.keyEchoMs"], () => termPart(browser));
 	} finally { await browser.close(); }
