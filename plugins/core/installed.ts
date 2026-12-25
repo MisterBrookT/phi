@@ -23,7 +23,9 @@ export function settingsPackages(dir = agentDir()): string[] {
 	});
 }
 
-const pkgName = (r: string) => { try { return JSON.parse(readFileSync(join(r, "package.json"), "utf8")).name as string; } catch { return undefined; } };
+/** phi's own package under its old and its new name, until no release or rollback target has the old one. */
+const PHI_NAMES = ["@brooktang/pi-x", "@brooktang/phi"];
+const pkgName = (r: string) => { try { const n = JSON.parse(readFileSync(join(r, "package.json"), "utf8")).name as string; return PHI_NAMES.includes(n) ? "phi" : n; } catch { return undefined; } };
 /** The base root first, then every other installed package root. Another copy of the base (the dev checkout loading
  *  while settings name ~/.phi/live) is the same package, so it is left out, like Pi identifies packages by name. */
 export function packageRoots(env = process.env.PHI_PACKAGES): string[] {
