@@ -21,6 +21,7 @@ import { takeTurnResume, TURN_RESUME_TEXT } from "../../core/turn-resume.ts";
 /** Extensions ask on their Pi session bus, so they need neither the host package nor a shared module cache. */
 export function registerServices(pi: ExtensionAPI, roots?: string[]): void {
 	for (const part of hostParts(roots)) {
+		if (part.name === "state") continue; // phi writes the session events itself and answers this name (session-events.ts)
 		let adapter: object | undefined;
 		pi.events.on(`phi:host:${part.name}`, bag => {
 			if (!bag || typeof bag !== "object") return;
