@@ -107,7 +107,9 @@ const TAB = {
 	v2: { open: async () => {}, go: async page => {
 		await page.evaluate(() => openOutside(sideItems.find(x => x.session?.id === "S-phi")));
 		if (innerWidthOf(page) <= 700) await page.click("#btn-details");
-		await page.click('#dtabs .dtab[data-key="board"]').catch(async () => { await page.click("#dpick"); await page.click('.menu button[data-item="Board"]'); });
+		const tab = page.locator('#dtabs .dtab[data-key="board"]'), pick = page.locator("#dpick");
+		await tab.or(pick).filter({ visible: true }).first().waitFor();
+		if (await tab.isVisible()) await tab.click(); else { await pick.click(); await page.click('.menu button[data-item="Board"]'); }
 	}, box: "#dbody .board-tree" },
 };
 for (const [pageName, P] of Object.entries(PAGES)) for (const [device, viewport] of LAYOUTS) {

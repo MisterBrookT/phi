@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- Two of the slowest test files no longer wait for nothing: `flow-side-config` 72 s to 11 s (it waited 30 s for a tab that is behind a menu there), `flow-enter-sends` 72 s to 1.4 s (the page's clock jumps over the idle minutes instead of playing them).
 - Text selected in the page's terminal is copied with tmux 3.8 too: 3.8 turns its mouse option on by default and took the drag, so Phi's tmux server now sets it off. Test: `tests/remote/hub/hub-service.test.mjs`.
 - `nightly.json` always names the files that failed: the ratchet saves them in its own result, and `junit.xml` is no longer read. The first night on main had 20 failures and named none. Test: `tests/scripts/nightly-github.test.mjs`.
 - Test runs on macOS put their temp root in `/tmp` instead of the long per-user folder. In a full run the tests' terminal socket paths had 104 to 113 characters, over the system's 103, so no terminal started: 18 tests in 4 files failed in the first full run on GitHub. A socket path that is too long now gives an error that says so. Test: `tests/scripts/flow-test-temp.test.mjs`.
