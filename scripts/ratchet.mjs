@@ -352,6 +352,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
 	const ok = !problems.length;
 	mkdirSync(join(resultFile, ".."), { recursive: true });
 	writeFileSync(resultFile, JSON.stringify({ at: new Date().toISOString(), ok, tests: m.tests, pass: m.pass, fail: m.fail, known_fail: knownFail, skip: m.skip, coverage: m.coverage, flaky,
+		files: new Set(tests.map(t => t.file).filter(Boolean)).size, failed: [...new Set(tests.filter(t => t.status === "fail" && !listed(cfg.known_failures, t)).map(t => t.file))],
 		areas: m.areas, problems, seconds: Math.round((Date.now() - t0) / 1000) }, null, "\t") + "\n");
 	if (raise) {
 		const next = raised(cfg, m, tests);
