@@ -172,11 +172,11 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   const logRelay = relayLog(options.tokenPath ?? remoteTokenPath), signOff = hubSignOff(request);
   // Reload this session when Phi code on disk changes, so the hub and phone never run stale code.
   const phiRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-  const loaded = (() => {
+  const processFile = runFile((() => {
     let commit: string | undefined;
     try { commit = execFileSync("git", ["-C", phiRoot, "rev-parse", "--short", "HEAD"], { encoding: "utf8", timeout: 2000, stdio: ["ignore", "pipe", "ignore"] }).trim(); } catch {}
     return { commit, code: createHash("sha1").update(phiCodeVersion(phiRoot)).digest("hex").slice(0, 12), loadedAt: Date.now(), root: phiRoot };
-  })();
+  })());
   // Why a session does not auto-reload, for a quick look from the inspector: globalThis.__phiReloadBlockers?.()
   (globalThis as any).__phiReloadBlockers = () => ({ connected, idle: !!ctx?.isIdle(), question: !!pendingNow(), draft: hasDraft(ctx), jobs: backgroundState(pi).running, helpers: runningHelpers(ctx?.sessionManager?.getSessionFile?.()).length });
   const autoReload = createAutoReload({

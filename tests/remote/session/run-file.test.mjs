@@ -4,10 +4,12 @@
 // on or off; only a real quit deletes it; a subagent in the same process never touches its parent's.
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import registerRemote from "../../../plugins/remote/index.ts";
 import { runFile } from "../../../plugins/remote/session/run-file.ts";
+import { piSession, say } from "../../helpers/pi-session.mjs";
 
 const session = (id, mode = "tui") => ({ mode, sessionManager: { getSessionId: () => id } });
 const loaded = root => ({ commit: "b916ad1", code: "abc123", loadedAt: 5, root });
@@ -48,4 +50,15 @@ test("a process with only one-shot or subagent sessions has a file until the las
 	assert.ok(there(), "b still runs from it");
 	b.stop(two, "quit");
 	assert.equal(there(), false);
+});
+
+test("a real session that never turns remote on has the file, naming the code it runs; quit deletes it", async t => {
+	const file = join(homedir(), ".phi", "run", `${process.pid}.json`);
+	assert.equal(existsSync(file), false);
+	const h = await piSession(t, () => say("ok"), { tools: [], extensions: [pi => registerRemote(pi, { port: 9, tokenPath: join(tmpdir(), "no-token"), transports: [] })] });
+	const run = JSON.parse(readFileSync(file, "utf8"));
+	assert.equal(run.sessionId, h.session.sessionManager.getSessionId());
+	assert.equal(run.root, join(import.meta.dirname, "../../.."));
+	await h.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" });
+	assert.equal(existsSync(file), false);
 });
