@@ -136,8 +136,8 @@ export interface RemoteHubOptions {
   timing?: { staleMs?: number; sweepMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s
   /** Features that add their own routes, phone events and session fields (4u, …). */
   plugins?: HubPlugin[];
-  /** Reconcile against Otty every 30 s (live panes are the truth for alive; sure orphan pi processes are killed). Off unless given. */
-  ottySync?: (port: number) => OttySyncDeps;
+  /** Reconcile against Otty every 30 s (live panes are the truth for alive); it never stops a Pi. Off unless given. */
+  ottySync?: () => OttySyncDeps;
   /** Told the registered session ids whenever the list changes (kept for the post-boot launch guard). */
   onRegistered?: (ids: string[]) => void; termSocket?: string; // termSocket: the terminal host's unix socket (term-host.ts)
 }
@@ -674,15 +674,13 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   }
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : options.port ?? remoteDefaultPort;
-  const ottyDeps = options.ottySync?.(port);
+  const ottyDeps = options.ottySync?.();
   let syncing = false;
-  // One line per hub start, so ~/.phi/logs/orphan-pi.log shows the sync is running even before any kill.
-  ottyDeps?.log(`${new Date().toISOString()} otty sync started hub pid=${process.pid}`);
   const ottyTimer = ottyDeps && setInterval(quietlyVoid(async () => {
     if (syncing) return; syncing = true;
     try {
       // A session with no Otty pane (4u daemon, a chat started from the phone) lives while it talks to the hub.
-      const r = await ottySyncTick(ottyDeps, [...sessions.keys()], missing, new Set([process.pid]), 60_000, id => Date.now() - (sessions.get(id)?.seenAt ?? 0) < 90_000, id => sessions.get(id)?.name);
+      const r = await ottySyncTick(ottyDeps, [...sessions.keys()], missing, 60_000, id => Date.now() - (sessions.get(id)?.seenAt ?? 0) < 90_000, id => sessions.get(id)?.name);
       missing = r.missingSince;
       const before = JSON.stringify([paneStates, unregistered]);
       paneStates = r.states; unregistered = r.unregistered;
