@@ -28,11 +28,11 @@ async function open(t, viewport, touch) {
 test("iPad 1180 with a hardware keyboard: Enter sends after 60 s idle and after a paste; Shift+Enter breaks a line", async t => {
   const { page, input } = await open(t, { width: 1180, height: 820 }, true);
   await input.pressSequentially("hi");
-  await page.clock.runFor(60_000);
+  await page.clock.fastForward(60_000);
   await input.press("Enter");
   assert.equal(await page.evaluate(() => submits), 1, "Enter sends after a minute idle");
   await input.fill("pasted text");
-  await page.clock.runFor(120_000);
+  await page.clock.fastForward(120_000);
   await input.press("Enter");
   assert.equal(await page.evaluate(() => submits), 2, "Enter sends after a paste");
   await input.fill("one"); await input.press("Shift+Enter");
