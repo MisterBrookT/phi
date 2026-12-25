@@ -53,6 +53,15 @@ test("a key of a plugin that is not installed (top level, knobs, models) loads, 
 	put({}); assert.deepEqual(C.configUnknown(), []);
 });
 
+// 2026-12-25: the release waits are gone, but brook's config.json still says everyMin: 0; it must not stop phi.
+test("a config that still holds a removed release wait loads, and the release knobs read it too", async () => {
+	put({ release: { everyMin: 0, quietS: 60, night: { from: "02:00", until: "08:00" }, loadPerCpu: 3 } });
+	assert.equal(C.configProblem(), undefined);
+	assert.equal(C.readConfig().release.loadPerCpu, 3);
+	assert.deepEqual(C.configUnknown(), ["release.everyMin", "release.night", "release.quietS"]);
+	put({});
+});
+
 test("strict: an unknown key inside a known one and wrong values are refused with the path named; a missing key takes the default", () => {
 	const bad = (raw, re) => assert.throws(() => C.parseConfig(raw), re);
 	bad({ knobs: { reload: { extra: 1 } } }, /config\.json knobs\.reload\.extra: unknown key/);
@@ -86,11 +95,6 @@ const FLIPS = {
 	"inspector.cron.finished": [true, async () => C.readConfig().inspector.cron.finished],
 	"inspector.tabs": [[{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }], async () => C.readConfig().inspector.tabs],
 	"release.packages": [[{ name: "personal", repo: "git@example.com:p.git" }], async () => (await import("../../scripts/release.mjs")).releasePackages()],
-	"release.everyMin": [30, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.everyMin)],
-	"release.activeMin": [5, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.activeMin)],
-	"release.night.from": ["23:00", async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.night.from)],
-	"release.night.until": ["06:00", async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.night.until)],
-	"release.quietS": [90, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.quietS)],
 	"release.loadPerCpu": [4, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.loadPerCpu)],
 };
 const nest = (path, v, into = {}) => { const ks = path.split("."); let o = into; for (const k of ks.slice(0, -1)) o = o[k] ??= {}; o[ks.at(-1)] = v; return into; };

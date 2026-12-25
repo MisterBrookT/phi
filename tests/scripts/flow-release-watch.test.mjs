@@ -60,6 +60,19 @@ test("a live flip that drops sessions is rolled back, held, and noted until a la
 	assert.equal(kvGet("release-rolled-back", null, h), "", "a later release that held up clears it");
 });
 
+// 2026-12-25 (phi alone): a release rolled back by hand in a test, then put live again by hand, held up for 10 min and stayed
+// marked bad and held until the next release went live. Rule: a release that holds up is cleared at once.
+test("a rolled-back release that is put live again and holds up is no longer bad or held", async t => {
+	const { h, a, b } = home(t);
+	const { flip } = await import("../../scripts/release.mjs");
+	const { kvGet, kvSet } = await import("../../plugins/core/phidb.ts");
+	kvSet("release-bad", ["b", "x"], h); kvSet("release-held", "b", h);
+	flip(join(h, "live"), b);
+	assert.equal(await watch({ phiHome: h, release: b, previous: a, before, hub: await hub(t, () => ["s1", "s2", "s3", "s4"]), isAlive: () => true, ...fast() }), "ok");
+	assert.deepEqual([kvGet("release-bad", [], h), kvGet("release-held", "", h)], [["x"], ""]);
+	assert.equal(shouldSkip({ sha: "b", live: "a", failed: "", follow: true, held: kvGet("release-held", "", h) }), "");
+});
+
 test("a healthy release stays live; sessions that exited on their own do not roll back", async t => {
 	const { h, a, b } = home(t);
 	const { flip } = await import("../../scripts/release.mjs");

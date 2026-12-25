@@ -36,9 +36,10 @@ test("C1 defaults and any subset of their leaves parse", () => {
 	}), 200);
 });
 
-test("only the top level, knobs and models take a key no installed plugin knows", () => {
+// release too (2026-12-25): its waits were removed, and a config written before that must not stop phi.
+test("only the top level, knobs, models and release take a key nobody knows", () => {
 	const node = path => path.reduce((n, p) => n.fields[p], S.SCHEMA);
-	assert.deepEqual(objectPaths().filter(p => node(p).open).map(p => p.join(".")), ["", "knobs", "models"]);
+	assert.deepEqual(objectPaths().filter(p => node(p).open).map(p => p.join(".")), ["", "knobs", "models", "release"]);
 });
 
 test("C2 an unknown key is refused with its path, or kept and reported where plugins add keys", () => {

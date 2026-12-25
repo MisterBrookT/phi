@@ -513,21 +513,10 @@ if (import.meta.main) {
     const { releaseKnobs } = await import("./release-gate.mjs"), late = lateCheckWait(lateRow, sha, { perCpu: (await releaseKnobs()).loadPerCpu });
     if (late) { report(late); end(0); }
   }
-  // brook 12-14: the Mac is a stable channel. While brook is active live moves at most once per release.everyMin, at night
-  // freely, an urgent change at once; never while the machine is overloaded (scripts/release-gate.mjs). The reason is
-  // logged once per change, not every 15 s tick.
+  // Never build or flip while the machine is overloaded (scripts/release-gate.mjs); logged once, not every 15 s tick.
   if (follow && cur && !process.env.PHI_RELEASE_NO_GATE) {
-    const { gateWhy, isReleaseUrgent, lastActivity, pendingCommits, releaseKnobs } = await import("./release-gate.mjs");
-    const knobs = await releaseKnobs();
-    // Asked once per sha (gh is a network call; the tick is every 15 s).
-    const known = kvGet("release-urgent", {}, phiHome);
-    const ghRepo = url => /github\.com[/:]([^/]+\/[^/.]+)/.exec(String(url ?? ""))?.[1];
-    const urgent = known?.sha === sha ? !!known.urgent : isReleaseUrgent({ repo, liveId: basename(cur), baseSha, pkgs: pkgs.map(p => ({ ...p, ghRepo: ghRepo(pkgRepos[p.name]) })) });
-    if (known?.sha !== sha) kvSet("release-urgent", { sha, urgent }, phiHome);
-    let lastFlipAt = Number(kvGet("release-flipped-at", 0, phiHome)) || 0;
-    if (!lastFlipAt) try { lastFlipAt = lstatSync(live).mtimeMs; } catch {}
-    const why = gateWhy({ lastFlipAt, activeAt: lastActivity(), urgent, commits: pendingCommits({ repo, liveId: basename(cur), baseSha, pkgs }), knobs });
-    if (why) { report(why); end(0); }
+    const { overloaded, releaseKnobs } = await import("./release-gate.mjs"), over = overloaded({ perCpu: (await releaseKnobs()).loadPerCpu });
+    if (over) { report(`${over}; retrying next tick`); end(0); }
   }
   // A candidate already built and checked, held for the supervisor window: wait here, no rebuild or recheck per tick.
   const ready = join(releases, sha);
@@ -617,7 +606,6 @@ if (import.meta.main) {
     log("hub supervisor changes with this release: hub-guard watches /api/ping and rolls back if the hub stays down 60 s");
     spawn(process.execPath, [join(dir, "scripts/hub-guard.mjs"), "--previous", previous], { detached: true, stdio: ["ignore", openSync(join(phiHome, "logs/release.log"), "a"), openSync(join(phiHome, "logs/release.log"), "a")] }).unref();
   }
-  kvSet("release-flipped-at", Date.now(), phiHome);
   if (!process.env.PHI_RELEASE_HOME) {
     for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
     if (setPiRetry()) log("Pi settings: network retry budget set");

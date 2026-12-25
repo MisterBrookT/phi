@@ -39,10 +39,5 @@ Loading is strict: a wrong value, an unknown key inside a known one or unreadabl
 | `inspector.tabs[].sections` | a list of section key | absent | the sections shown, in order |
 | `release.packages[].name` | folder name | absent | the folder in the release (~/.phi/live/<name>) |
 | `release.packages[].repo` | git url | absent | the package's git repo; its main is released with the base |
-| `release.everyMin` | a whole number 0-1440 | `180` | while brook is active, live moves at most once per this many minutes (0 = no limit; scripts/release-gate.mjs) |
-| `release.activeMin` | a whole number 0-1440 | `30` | brook counts as active when a Pi session file was written within this many minutes |
-| `release.night.from` | HH:MM | `"02:00"` | the night starts (live moves freely) |
-| `release.night.until` | HH:MM | `"08:00"` | the night ends (may be before from: crosses midnight) |
 | `release.loadPerCpu` | a number 0.5-20 | `2` | no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count |
-| `release.quietS` | a whole number 0-280 | `60` | a build waits until the newest merge is this many seconds old, so merges close together share one release (0 = no wait; scripts/release-gate.mjs) |
 <!-- /config-table -->

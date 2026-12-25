@@ -73,6 +73,10 @@ export interface AutoReloadOptions {
   hold?: () => boolean;
 }
 
+/** A release is complete when the link moves: look on every heartbeat (8 s) and reload 15 s later. A checkout's files are read
+ *  less often and must be quiet for 2 min. */
+export const reloadTiming = (root: string) => /\/releases\/[^/]+$/.test(root) ? { checkMs: 0, stableMs: 15_000 } : { checkMs: 30_000, stableMs: 120_000 };
+
 /** Call tick() on each heartbeat and after the agent settles; it reloads at most once, when the change is stable and Pi is idle. */
 export function createAutoReload(options: AutoReloadOptions) {
   const checkMs = options.checkMs ?? 30_000;

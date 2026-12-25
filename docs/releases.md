@@ -44,21 +44,11 @@ sequenceDiagram
   end
 ```
 
-## When live may move (a stable channel)
+## When live may move
 
-Each flip reloads every session and hands the hub over, so `--follow` asks `scripts/release-gate.mjs` first (config `release` in `~/.phi/config.json`):
-
-| Case | Flip |
-|---|---|
-| 1-min load average over `loadPerCpu` (2) x CPUs | no; retried on the next tick, urgent or not |
-| A commit, PR title or PR label with the word `urgent` | now |
-| The newest waiting commit in phi or a package is under `quietS` (60 s) old | no, so merges close together share one release; not when the oldest waiting commit is over 5 min old, or its time cannot be read |
-| Night (`night`, 02:00-08:00) or brook away (no Pi session file written for `activeMin`, 30 min) | now |
-| Brook active | at most once per `everyMin` (180 min) since the last flip or rollback |
+Every merge goes live at once: the next `--follow` tick (15 s) builds the newest main of phi and the packages. Merges during a build go together into the next release. One thing holds a release: a 1-min load average over `release.loadPerCpu` (2) x CPUs; it is retried on the next tick.
 
 A check that only runs out of time (the release check's 60 s, or a wait inside it or the upgrade check) is no verdict on the candidate: the same pair is checked again after 5, then 10 min, then every hour, once the load is under 0.4 x `loadPerCpu` x CPUs (0.8 x CPUs by default). The finished build is kept, so a retry costs a check, not a build; a newer commit replaces the pair. After the third timeout phi is told once, with the slowest step; `--status` says `waiting, next try at ...`. A step that fails for any other reason refuses at once. Both checks log each step's time.
-
-After a refused or timed-out candidate its commits are usually over 5 min old, so the next merge builds at once, without the quiet wait.
 
 Each check that ends normally (released, waiting, refused, timed out, nothing new) writes its time and the checkout the job starts from to kv `release-checked`; a crash or a failed fetch does not. A build also writes it at the first start of a candidate. pi-x's health plugin reads it to tell phi when checks have stopped.
 
@@ -96,8 +86,8 @@ Matched by id alone it never came back, which rolled back a healthy release on 1
 
 - A session keeps the code it loaded until it reloads. A flip does not touch it mid-turn.
 - `/reload` (or `/rc reload`) picks it up now.
-- Auto-reload (`plugins/remote/session/remote-autoreload.ts`) checks every 8 s. It reloads once the flip is 2 min
-  old **and** the session is idle: no turn running, no open question, no draft in the input box, no background
+- Auto-reload (`plugins/remote/session/remote-autoreload.ts`) checks every 8 s. It reloads once the flip is 15 s
+  old (a dev checkout: once its files are quiet for 2 min) **and** the session is idle: no turn running, no open question, no draft in the input box, no background
   job or helper running. `reload.afterDeploy` in `~/.phi/config.json`: `idle` (default), `now` (stop the turn and
   reload), `off` (by hand only).
 
