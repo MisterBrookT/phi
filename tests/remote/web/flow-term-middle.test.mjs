@@ -168,9 +168,10 @@ for (const device of ["ipad", "mac"]) {
 	});
 	test(`${device}: a session opened as chat has a way back to its terminal`, { skip }, async t => {
 		const { page } = await open(t, device, "terminal");
-		await page.route("**/api/term/open-session", r => r.abort());
+		// Refused in the page, not with page.route: that sometimes missed the request, so the terminal opened (#283).
+		await page.evaluate(() => { const own = window.fetch; window.fetch = (url, o) => String(url).includes("/api/term/open-session") ? Promise.reject(new TypeError("Failed to fetch")) : own(url, o); window.__allowOpen = () => { window.fetch = own; }; });
 		await click(page, "B"); await page.locator("#termView [data-term-chat]").click(); await shows(page, "chat", "beta");
-		await page.unroute("**/api/term/open-session");
+		await page.evaluate(() => window.__allowOpen());
 		await page.locator("#termBack").click(); await shows(page, "terminal", "beta");
 		assert.equal(await page.locator("#termBack").isVisible(), false);
 	});
