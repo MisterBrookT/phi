@@ -130,8 +130,8 @@ test("the waiting commits: both repos, by committer time; an unreadable one give
 			const commit = min => { git(["commit", "-q", "--allow-empty", "-m", "c"], { GIT_COMMITTER_DATE: `${t0 + min * 60} +0000`, GIT_AUTHOR_DATE: `${t0 - 86400} +0000` }); return git(["rev-parse", "HEAD"]); };
 			return { repo, commit };
 		};
-		const phi = make("phi"), pix = make("pix"), a = phi.commit(0), x = pix.commit(1), b = phi.commit(2), c = phi.commit(3), y = pix.commit(4);
-		const pkg = sha => [{ name: "personal", sha, mirror: pix.repo }], live = `${a.slice(0, 12)}+personal-${x.slice(0, 8)}`;
+		const phi = make("phi"), overlay = make("overlay"), a = phi.commit(0), x = overlay.commit(1), b = phi.commit(2), c = phi.commit(3), y = overlay.commit(4);
+		const pkg = sha => [{ name: "personal", sha, mirror: overlay.repo }], live = `${a.slice(0, 12)}+personal-${x.slice(0, 8)}`;
 		const times = (liveId, baseSha, sha) => gate.pendingCommits({ repo: phi.repo, liveId, baseSha, pkgs: pkg(sha) }).sort();
 		assert.deepEqual(times(live, c, y), [at(12, 2), at(12, 3), at(12, 4)]);
 		assert.deepEqual(times(live, a, y), [at(12, 4)], "only pi-x moved");
