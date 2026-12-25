@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-25
 
+- `node ~/.phi/live/scripts/phi.mjs hub renew`: the hub swaps its worker and serves the add-on parts installed now, without a phi release; sessions and open terminals stay. Before, a new add-on part waited for the next phi release. Test: `tests/remote/hub/flow-hub-renew.test.mjs`.
 - phi and pi-x do not both restart a Pi when they change close together: whoever asks first leaves the time in the process (`Symbol.for("pi.reload-asked")`), and phi does not ask while that is under 2 min old. A release that went live while a Pi was starting is no longer missed; a Pi pinned to one release folder tries each new release once. Test: `tests/remote/session/remote-autoreload.test.mjs`.
 - phi writes the session events itself (started, model, busy, idle, tool, reload, ended), in the same files and format, also with remote off. Before, only pi-x wrote them, so without pi-x the new page listed no Pi session. The writer of an older pi-x goes quiet while this phi is loaded, so nothing is written twice. Tests: `tests/remote/session/session-events.test.mjs`, `tests/remote/session/flow-session-listed.test.mjs`.
 - The test helper `until` (`tests/helpers/tui-recorder.mjs`) awaits an async condition; before, such a wait passed at once.

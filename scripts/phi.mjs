@@ -2,10 +2,13 @@
 // brook 12-18 (otty top 5, item 1): `phi skill show` prints the phi skill's live instructions, generated from what the
 // installed Pi loads (its slash commands and skills), so the skill file is a stub that can't drift from the install.
 //   node ~/.phi/live/scripts/phi.mjs skill show
-// It asks a headless Pi (`--mode rpc`, no session) for get_commands, with the user's own settings and agent dir.
-import { spawn } from "node:child_process";
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+//   node ~/.phi/live/scripts/phi.mjs hub renew
+// `hub renew`: the hub swaps its worker for a new one, which loads the add-on parts installed now. An add-on's update calls it.
+// skill show asks a headless Pi (`--mode rpc`, no session) for get_commands, with the user's own settings and agent dir.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 
 const root = join(import.meta.dirname, "..");
 const bundled = join(root, "node_modules/.bin/pi");
@@ -52,10 +55,34 @@ export function skillText(commands) {
 	].join("\n");
 }
 
-const usage = "usage: phi skill show";
+const read = f => { try { return readFileSync(f, "utf8"); } catch { return ""; } };
+/** SIGUSR1 to the hub's supervisor (apps/phi-hub), then its answer from relay.log. -> {ok, text}. The old worker serves until
+ *  the new one is ready, so sessions, terminals and the phone stay connected. */
+export async function renewHub({ pidFile = process.env.PHI_HUB_PIDFILE || join(homedir(), ".pi/agent/phi-remote/hub-supervisor.pid"), timeoutMs = 7 * 60_000 } = {}) {
+	const pid = Number(read(pidFile).trim()), logFile = join(dirname(pidFile), "relay.log");
+	const command = pid > 0 ? spawnSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" }).stdout.trim() : "";
+	// Only the Rust supervisor: the pid may since belong to anything else, and SIGUSR1 opens a Node process's inspector.
+	if (!/(^|\/)phi-hub-[0-9a-f]+$/.test(command.split(/\s+/)[0])) return { ok: true, text: "no hub is running; it loads the installed parts when it starts" };
+	const from = read(logFile).length, asked = Date.now(), mine = ` pid=${pid} hub-service hub handoff `;
+	process.kill(pid, "SIGUSR1");
+	for (const end = asked + timeoutMs; Date.now() < end; await new Promise(r => setTimeout(r, 200))) {
+		for (const line of read(logFile).slice(from).split("\n").filter(l => l.includes(mine))) {
+			const done = /handoff (\d+) -> (\d+) in (\d+) ms/.exec(line);
+			if (!done) return { ok: false, text: line.slice(line.indexOf("hub handoff")) };
+			// A swap that began before this call may have loaded the old parts; ours follows it.
+			if (Date.parse(line.split(" ")[0]) - Number(done[3]) >= asked) return { ok: true, text: `hub renewed in ${(Number(done[3]) / 1000).toFixed(1)} s (worker ${done[1]} -> ${done[2]})` };
+		}
+	}
+	return { ok: false, text: `no answer from the hub supervisor in ${Math.round(timeoutMs / 1000)} s; see ${logFile}` };
+}
+
+const usage = "usage: phi skill show | phi hub renew";
 if (import.meta.main) {
-	const [verb, sub] = process.argv.slice(2);
-	if (verb !== "skill" || sub !== "show") { console.error(usage); process.exit(2); }
-	try { process.stdout.write(skillText(await installedCommands()) + "\n"); process.exit(0); }
-	catch (e) { console.error(`phi skill show: ${e.message}`); process.exit(1); }
+	const command = process.argv.slice(2).join(" ");
+	try {
+		if (command === "skill show") process.stdout.write(skillText(await installedCommands()) + "\n");
+		else if (command === "hub renew") { const r = await renewHub(); if (!r.ok) throw Error(r.text); console.log(r.text); }
+		else { console.error(usage); process.exit(2); }
+		process.exit(0);
+	} catch (e) { console.error(`phi ${command}: ${e.message}`); process.exit(1); }
 }
