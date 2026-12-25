@@ -18,11 +18,11 @@ const tool = name => `export default function (pi) {
 }
 `;
 /** A fixture release: the base's real remote plugin (the PUTs), a `job` tool, and `extra` unless dropped. */
-function release(home, id, { extra = true, removed = false } = {}) {
+function release(home, id, { extra = true, removed = false, job = true } = {}) {
 	const dir = join(home, "releases", id); mkdirSync(dir, { recursive: true });
 	writeFileSync(join(dir, "job.ts"), tool("job"));
 	if (!removed) writeFileSync(join(dir, "extra.ts"), tool("extra_tool"));
-	const extensions = [join(repo, "plugins/remote/index.ts"), "./job.ts", ...(extra ? ["./extra.ts"] : [])];
+	const extensions = [join(repo, "plugins/remote/index.ts"), ...(job ? ["./job.ts"] : []), ...(extra ? ["./extra.ts"] : [])];
 	writeFileSync(join(dir, "package.json"), JSON.stringify({ name: `fixture-${id}`, type: "module", pi: { extensions } }));
 	return dir;
 }
@@ -60,7 +60,9 @@ test("the check passes under a proxy env from a release-runner copy; a check tha
 	const from = release(home, "v1"), to = release(home, "v2");
 	assert.deepEqual(await runnerCheck({ from, to, log: () => {} }), { ok: true, broke: [] });
 	const noTool = join(home, "releases/no-bg"); mkdirSync(noTool, { recursive: true });
-	writeFileSync(join(noTool, "package.json"), JSON.stringify({ name: "fixture-no-bg", type: "module", pi: { extensions: [join(repo, "plugins/remote/index.ts")] } }));
+	writeFileSync(join(noTool, "job.ts"), tool("job"));
+	writeFileSync(join(noTool, "hide.ts"), `export default pi => { pi.on("session_start", () => pi.setActiveTools(pi.getActiveTools().filter(t => t !== "job"))); };\n`);
+	writeFileSync(join(noTool, "package.json"), JSON.stringify({ name: "fixture-no-bg", type: "module", pi: { extensions: [join(repo, "plugins/remote/index.ts"), "./job.ts", "./hide.ts"] } }));
 	// brook 2026-12-21 (dev-loop): phi-personal's foryou hid the job tool in every session and the check waited out its whole
 	// budget on each release (~145 s, "timed out: the job tool call"). Rule: a prompt that reaches the model without a
 	// job tool ends the check at once, saying so.
@@ -68,6 +70,19 @@ test("the check passes under a proxy env from a release-runner copy; a check tha
 	assert.equal(r.ok, false);
 	assert.match(r.broken ?? "", /pi offered the model no job tool/);
 	assert.ok(Date.now() - t0 < 30_000, `took ${Date.now() - t0} ms, want the check to stop at the prompt`);
+});
+
+// 2026-12-25 (phi and pi-x separate): the job tool is pi-x's. phi released alone made this check report itself broken, so the
+// candidate went live unchecked. Rule: a release without a job tool is checked all the same, with one turn and the same reload
+// in place, and a lost extension still refuses the candidate.
+test("a release without any job tool is still checked: the reload keeps its tools, or the candidate is refused", { timeout: 200_000 }, async t => {
+	const home = mkdtempSync(join(tmpdir(), "phi-upgrade-alone-")), lines = [];
+	t.after(() => rmSync(home, { recursive: true, force: true }));
+	const from = release(home, "v1", { job: false }), good = release(home, "v2", { job: false }), broken = release(home, "v2-broken", { job: false, extra: false });
+	assert.deepEqual(await upgradeCheck({ from, to: good, log: m => lines.push(m) }), { ok: true, broke: [] }, lines.join("\n"));
+	assert.match(lines.join("\n"), /no job tool in this release/);
+	const bad = await upgradeCheck({ from, to: broken, log: () => {} });
+	assert.equal(bad.broken, undefined); assert.match(bad.broke.join("\n"), /tools gone after the upgrade: extra_tool/);
 });
 
 // brook 2026-12-14: 11 pi processes but 9 sessions registered. One was the scratch pi of an upgrade check killed at its
