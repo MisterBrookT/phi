@@ -35,7 +35,12 @@ async function makeTerm(size){await engine();
   const opts={fontSize:size||(typeof ui!=='undefined'&&ui.font)||termFontSize(),fontFamily:termFont,theme:termTheme(),cursorStyle:'bar',cursorBlink:true,scrollback:100000,allowProposedApi:true,allowTransparency:true,lineHeight:TERM_LINE};
   if(ENGINE==='xterm'){const t=new Terminal({...opts,linkHandler:{activate:(e,uri)=>termLink(uri,e)}}),fit=new FitAddon.FitAddon();t.loadAddon(fit);t.loadAddon(new WebLinksAddon.WebLinksAddon((e,uri)=>termLink(uri,e)));t.loadAddon(new ImageAddon.ImageAddon());return{t,fit}}
   /* ghostty-web's scrollback is in bytes (Ghostty's default is 10 MB). */
-  const t=new GhosttyWeb.Terminal({...opts,scrollback:20000000}),fit=new GhosttyWeb.FitAddon();t.loadAddon(fit);return{t,fit}}
+  const t=new GhosttyWeb.Terminal({...opts,scrollback:20000000}),fit=new GhosttyWeb.FitAddon();t.loadAddon(fit);
+  /* The engine's own focus() focuses again a moment later, whatever has the keyboard by then: it took it from a palette just
+     opened (2026-12-26). The second one is needed (a new tab is still hidden at the first), but only while nothing else took
+     the keyboard. While the palette is open it keeps it; this terminal gets it when the palette closes. */
+  const own=()=>{if(!t.element)return;if(paletteOpenNow())paletteBefore=t.element;else t.element.focus()};
+  t.focus=()=>{own();const was=document.activeElement;setTimeout(()=>{const a=document.activeElement;if(!a||a===was||a===document.body)own()},0)};return{t,fit}}
 /* Links in a terminal (brook 12-12): a URL (OSC 8 or plain text) and whatever a kind adds through hooks 'termLinkKinds'
    ([{re, open(text, e)}], e.g. file paths). ⌘-click (Ctrl elsewhere) is the system browser; a plain click asks the kinds
    (hooks 'termLink'), and nothing happens when none takes it. */
