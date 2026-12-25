@@ -208,6 +208,8 @@ async function otherClient(t) {
 	await until(() => seen.includes("screen of keys"), "the second client is attached");
 	return { send: d => ws.send(JSON.stringify({ t: "i", d })), size: (cols, rows) => ws.send(JSON.stringify({ t: "r", cols, rows })), seen: () => seen };
 }
+// Four events, not one per 400 px: each waits for a frame, and a browser without a GPU takes 100 to 300 ms for one (12-26).
+const wheel = async (page, dy) => { for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, dy / 4); await page.waitForTimeout(30); } };
 const typed = async (press, want, what) => { const from = got().length; await press(); await until(() => got().length >= from + want.length, `${what}: got ${JSON.stringify(got().slice(from))}`, 5000); assert.equal(got().slice(from), want, what); };
 test("mac: letters, Enter, Shift+Enter, Esc, Ctrl+C and Chinese reach Pi as they do from Otty", { skip }, async t => {
 	const { page, errors } = await openKeys(t), press = k => () => page.keyboard.press(k);
@@ -235,7 +237,7 @@ const onScreen = page => page.evaluate(() => window.__termView.screen());
 test("mac: the wheel scrolls back through the session's history and sends Pi nothing; typing returns to the end", { skip }, async t => {
 	const { page } = await openKeys(t), from = got().length;
 	await page.locator(".term-one:not([hidden]) canvas").hover();
-	for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(30); }
+	await wheel(page, -4000);
 	await until(async () => /line 1\d\d\./.test(await onScreen(page)) && !(await onScreen(page)).includes("screen of keys"), "older lines show", 5000);
 	assert.equal(got().slice(from), "", "no key was sent to Pi");
 	await typed(() => page.keyboard.type("x"), "x", "the first key typed reaches Pi");
@@ -248,7 +250,7 @@ for (const focused of [true, false]) test(`mac: after a wheel scroll in the page
 	if (!focused) await page.evaluate(() => document.activeElement.blur());
 	const drawn = other.seen().length;
 	await page.locator(".term-one:not([hidden]) canvas").hover();
-	for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(30); }
+	await wheel(page, -4000);
 	await until(async () => /line 1\d\d\./.test(await onScreen(page)), "older lines show", 5000);
 	assert.equal(tmux("display-message", "-p", "-t", "=keys:", "#{pane_in_mode}"), "0", "the session itself is not scrolled");
 	assert.doesNotMatch(other.seen().slice(drawn), /line 1\d\d\./, "the other client's screen does not move");
@@ -261,7 +263,7 @@ for (const focused of [true, false]) test(`mac: after a wheel scroll in the page
 	await page.evaluate(() => { window.__copied = []; Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async s => { window.__copied.push(s); }, write: async i => { window.__copied.push(await (await i[0].getType("text/plain")).text()); } } }); });
 	await page.mouse.move(box.x + 3, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + 200, box.y + 40, { steps: 8 }); await page.mouse.up();
 	await until(() => page.evaluate(() => /line 1\d\d/.test(window.__copied.at(-1) || "")), "text from the history is copied", 5000);
-	for (let i = 0; i < 25; i++) { await page.mouse.wheel(0, 400); await page.waitForTimeout(20); }
+	await wheel(page, 10000);
 	await until(async () => (await onScreen(page)).includes(`new output ${focused}`), "the end of the history is the live screen", 5000);
 	assert.equal(await page.locator(".term-hist").count(), 0);
 	await typed(() => page.keyboard.type("z"), "z", "typing in the page goes to Pi again");
@@ -271,7 +273,7 @@ test("mac: a paste and an arrow key in the history reach Pi as from the live ter
 	const { page } = await openKeys(t), tty = tmux("display-message", "-p", "-t", "=keys:", "#{pane_tty}");
 	const inHistory = async () => {
 		await page.locator(".term-one:not([hidden]) canvas").last().hover();
-		for (let i = 0; i < 10; i++) { await page.mouse.wheel(0, -400); await page.waitForTimeout(30); }
+		await wheel(page, -4000);
 		await page.locator(".term-hist canvas").waitFor();
 		const box = await page.locator(".term-hist canvas").boundingBox();
 		await page.mouse.move(box.x + 3, box.y + 40); await page.mouse.down(); await page.mouse.move(box.x + 200, box.y + 40, { steps: 8 }); await page.mouse.up();
@@ -308,7 +310,7 @@ test("mac: a terminal opened again answers no old question: a reload and a dropp
 test("mac: two windows on one session scroll apart; typing in one leaves the other where it is", { skip }, async t => {
 	const one = (await openKeys(t)).page, two = (await openKeys(t)).page;
 	await one.locator(".term-one:not([hidden]) canvas").hover();
-	for (let i = 0; i < 10; i++) { await one.mouse.wheel(0, -400); await one.waitForTimeout(30); }
+	await wheel(one, -4000);
 	await until(async () => /line 1\d\d\./.test(await onScreen(one)), "the first window scrolled back", 5000);
 	const place = await onScreen(one);
 	assert.doesNotMatch(await onScreen(two), /line 1\d\d\./, "the second window did not scroll");
