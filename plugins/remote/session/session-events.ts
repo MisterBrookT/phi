@@ -24,7 +24,7 @@ export function registerSessionEvents(pi: ExtensionAPI): void {
 	pi.events.on("phi:host:state", bag => { if (bag && typeof bag === "object") Object.assign(bag, { emit: () => undefined, commandLabel }); });
 	let id: string | undefined, busy = false, last = "";
 	const calls = new Map<string, { at: number; label: string }>();
-	const put = (event: string, fields: Record<string, unknown> = {}) => { if (!id) return; try { emit("session", id, event, { fields }); } catch { /* the log never breaks a session */ } };
+	const put = (event: string, fields: Record<string, unknown> | (() => Record<string, unknown>) = {}) => { if (!id) return; try { emit("session", id, event, { fields: typeof fields === "function" ? fields() : fields }); } catch { /* the log never breaks a session */ } };
 	// The selected model can be a router alias (auto); the reply says which model really answered. Only changes are events.
 	const model = (m: Model, extra: Record<string, unknown>) => { const k = `${m.provider}/${m.model}`; if (k === last) return; last = k; put("model", { ...m, ...extra }); };
 	// What an idle agent still has open: the gap until it works again is waiting, not rest.
@@ -32,7 +32,8 @@ export function registerSessionEvents(pi: ExtensionAPI): void {
 
 	pi.on("session_start", (e, ctx) => {
 		id = ctx.sessionManager.getSessionId(); last = ""; busy = false;
-		put("started", { name: pi.getSessionName() ?? null, cwd: ctx.cwd, pid: process.pid, ...modelOf(ctx.model), ...(e.reason ? { reason: e.reason } : {}), ...origin(id, ctx.sessionManager.getSessionFile()) });
+		const own = id, manager = ctx.sessionManager;
+		put("started", () => ({ name: manager.getSessionName() ?? null, cwd: ctx.cwd, pid: process.pid, ...modelOf(ctx.model), ...(e.reason ? { reason: e.reason } : {}), ...origin(own, manager.getSessionFile()) }));
 	});
 	pi.on("model_select", e => model(modelOf(e.model), { selected: true }));
 	pi.on("turn_end", e => { const m = e.message; if (m.role === "assistant" && m.model) model({ model: m.model, provider: m.provider || null }, { answered: true }); });

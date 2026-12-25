@@ -32,10 +32,10 @@ const older = pi => {
 /** One Pi process: load(...) is a start or a /reload with these extensions, on a fresh bus as Pi gives it. */
 function rig(id, file) {
 	let h = {};
-	const ctx = { cwd: "/w/phi", model: { id: "m1", provider: "p1" }, sessionManager: { getSessionId: () => id, getSessionFile: () => file } };
+	const ctx = { cwd: "/w/phi", model: { id: "m1", provider: "p1" }, sessionManager: { getSessionId: () => id, getSessionFile: () => file, getSessionName: () => "phi" } };
 	const fire = (name, e = {}) => { for (const f of h[name] ?? []) f({ type: name, ...e }, ctx); };
-	return { fire, events: () => read("session", id), names: () => read("session", id).map(e => e.event),
-		load(...list) { h = {}; const pi = { events: new EventEmitter(), on: (n, f) => { (h[n] ??= []).push(f); }, getSessionName: () => "phi" }; for (const f of list) f(pi); return pi; } };
+	return { ctx, fire, events: () => read("session", id), names: () => read("session", id).map(e => e.event),
+		load(...list) { h = {}; const pi = { events: new EventEmitter(), on: (n, f) => { (h[n] ??= []).push(f); } }; for (const f of list) f(pi); return pi; } };
 }
 const env = (t, name, value) => { const old = process.env[name]; if (value === undefined) delete process.env[name]; else process.env[name] = value; t.after(() => { if (old === undefined) delete process.env[name]; else process.env[name] = old; }); };
 
@@ -88,6 +88,12 @@ test("started names the parent: a helper's file path first, else PI_SESSION_ID, 
 	assert.equal(started("w2", "/s/x_w2.jsonl", "w2").parent, undefined);
 	const h = started("w3", "/s/--w--/2026-12-06T12-33-57-575Z_lead-2/be685260-8250-439d-8a8f-03fd5366ea55/run-1/session.jsonl", "other");
 	assert.deepEqual([h.parent, h.run, h.child], ["lead-2", "be685260-8250-439d-8a8f-03fd5366ea55", 1]);
+});
+
+test("a session whose name or file cannot be read still starts, and its later events are written", () => {
+	const s = rig("unnamed"); s.ctx.sessionManager.getSessionName = () => { throw new Error("no name"); }; s.load(phi);
+	assert.doesNotThrow(() => s.fire("session_start")); s.fire("agent_start");
+	assert.deepEqual(s.names(), ["busy"]);
 });
 
 test("a log that cannot be written never throws into the session", t => {
