@@ -2,7 +2,7 @@
 export default String.raw`function paintSwitcher(){if(!switcherItems.length){$('switcherList').innerHTML='<p class="switch-note">'+esc(switcherNote||'No results')+'</p>';$('switcherInput').removeAttribute('aria-activedescendant');return}
 $('switcherList').innerHTML=switcherItems.map((x,i)=>x.kind==='item'?'<div class="switch-row" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'">'+lucideSvg(x.icon,16)+'<span class="switch-main"><b>'+esc(x.title)+'</b><small>'+esc(x.sub||'')+'</small></span></div>':x.kind==='new'?'<div class="switch-row new" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'">'+svgIcon('<path d="M10 4.5v11M4.5 10h11"/>')+'<span class="switch-main"><b>New session…</b><small>Start Pi in a folder</small></span></div>':'<div class="switch-row'+(x.s.id===active?' current':'')+'" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'"><span class="switch-main"><b>'+esc(x.s.name)+'</b><small>'+esc(shortPath(x.s.cwd))+'</small></span>'+(x.s.id===active?'<span class="switch-tag">Current</span>':'')+sessionState(x.s)+'</div>').join('');
 $('switcherInput').setAttribute('aria-activedescendant','sw'+switcherIndex);$('sw'+switcherIndex)?.scrollIntoView({block:'nearest'})}
-function showSwitcher(open){if(open===!$('switcher').hidden)return;if(open){switcherReturn=document.activeElement;setDrawer(false);setFiles(false);showActions(false);showModel(false);$('switcher').hidden=false;$('switcherShade').hidden=false;$('switcherInput').value='';oqReset();switcherScopeSet('sessions');$('switcherInput').focus()}
+function showSwitcher(open){if(open===!$('switcher').hidden)return;if(open){switcherReturn=document.activeElement;setDrawer(false);setFiles(false);showActions(false);showModel(false);$('switcher').hidden=false;$('switcherShade').hidden=false;$('switcherInput').value='';oqReset(switcherTabsDraw);switcherScope='sessions';switcherTabsDraw();$('switcherInput').focus()}
 else{$('switcher').hidden=true;$('switcherShade').hidden=true;const back=switcherReturn;switcherReturn=null;if(back&&back!==document.body&&document.contains(back)&&!back.closest('#switcher'))back.focus({preventScroll:true});else if(kbd)readHere()}}
 function pickSwitcher(i){const x=switcherItems[i];if(!x)return;const wasTyping=switcherReturn===$('input');showSwitcher(false);if(x.kind==='item'){x.run();return}if(x.kind==='new'){folders('');soon(()=>{if(!$('sheet').hidden)focusIn($('sheet'))});return}
 if(x.s.id!==active)void open(x.s.id).then(()=>{/* a switch that finishes after the switcher reopened must not steal its focus (check 11-10) */if(!$('switcher').hidden)return;if(wasTyping)$('input').focus({preventScroll:true});else if(kbd)readHere()})}
@@ -10,16 +10,17 @@ if(x.s.id!==active)void open(x.s.id).then(()=>{/* a switch that finishes after t
    Files and Folders: the session's folder (hub/open-quickly.ts, the Files panel's path rules); Conversations: live sessions and
    saved ones (/api/past, a pick resumes like the New session menu); Text: conversation text from history.db. */
 /* The scopes, their data and ranking: core/js/16b-open-quickly.ts (one copy for both pages); this draws them in the switcher. */
-const SWITCH_SCOPES=[['sessions','Sessions','Go to session…'],...OQ_SCOPES];
+const switchScopes=()=>[['sessions','Sessions','Go to session…'],...oqScopes()];
 let switcherScope='sessions',switcherNote='';
 const switcherTabs=(()=>{const row=document.createElement('div');row.className='switch-tabs';row.setAttribute('role','tablist');row.setAttribute('aria-label','Search in');
-  row.innerHTML=SWITCH_SCOPES.map(([id,label])=>'<button type="button" role="tab" tabindex="-1" data-scope="'+id+'" aria-selected="false">'+label+'</button>').join('');
   row.onmousedown=e=>e.preventDefault();row.onclick=e=>{const b=e.target.closest('[data-scope]');if(!b)return;switcherScopeSet(b.dataset.scope);$('switcherInput').focus({preventScroll:true})};
   $('switcherInput').after(row);return row})();
-function switcherScopeSet(id){switcherScope=id;const sc=SWITCH_SCOPES.find(x=>x[0]===id);
+function switcherTabsDraw(){const list=switchScopes();switcherTabs.innerHTML=list.map(([id,label])=>'<button type="button" role="tab" tabindex="-1" data-scope="'+id+'" aria-selected="false">'+label+'</button>').join('');
+  switcherScopeSet(list.some(x=>x[0]===switcherScope)?switcherScope:'sessions')}
+function switcherScopeSet(id){switcherScope=id;const sc=switchScopes().find(x=>x[0]===id);
   for(const b of switcherTabs.children)b.setAttribute('aria-selected',String(b.dataset.scope===id));switcherTabs.querySelector('[aria-selected="true"]')?.scrollIntoView({block:'nearest',inline:'nearest'});
   $('switcherInput').placeholder=sc[2];$('switcher').setAttribute('aria-label',id==='sessions'?'Switch session':'Open quickly: '+sc[1]);renderSwitcher()}
-function switcherScopeStep(d){const i=SWITCH_SCOPES.findIndex(x=>x[0]===switcherScope);switcherScopeSet(SWITCH_SCOPES[(i+d+SWITCH_SCOPES.length)%SWITCH_SCOPES.length][0])}
+function switcherScopeStep(d){const list=switchScopes(),i=list.findIndex(x=>x[0]===switcherScope);switcherScopeSet(list[(i+d+list.length)%list.length][0])}
 function switcherResume(file){pendingNew={at:Date.now()+30000,known:new Set(sessions.map(s=>s.id))};oqResume(file).then(()=>composerStatus(''),err=>{pendingNew=null;composerStatus(err.message||'Could not resume')})}
 hooks.on('switcherRender',q=>{if(switcherScope==='sessions')return false;
   const ctx={files:current?pagePath('getOpenFilesId',current.id):'',live:orderedSessions(sessions).map(s=>({id:s.id,name:s.name,cwd:s.cwd,open:()=>void open(s.id)})),

@@ -20,17 +20,17 @@ const setThemeNow=()=>{try{const v=localStorage.phiTheme;return setThemes.some(t
 document.addEventListener('change',e=>{const s=e.target.closest?.('select[data-theme]');if(!s)return;try{if(s.value==='auto')delete localStorage.phiTheme;else localStorage.phiTheme=s.value}catch{}settingsHost.apply()});
 document.addEventListener('change',e=>{const s=e.target.closest?.('select[data-font-size]');if(s)setFontSize(+s.value)});
 settingsSection({id:'look',label:'Appearance',icon:'palette',html:()=>setRow('appearance-theme','Theme','Auto follows this device\'s light or dark mode.',setSelect('data-theme','appearance-theme',[['auto','Auto'],...setThemes],setThemeNow()))+(settingsHost.fontSize&&typeof fontSizes!=='undefined'?setRow('appearance-size','Font size','One size for the whole page; ⌘+ and ⌘− step it.',setSelect('data-font-size','appearance-size',fontSizes.map(v=>[v,v+' px']),fontSizeValue()||themeFontSize())):'')});
-settingsSection({id:'accounts',label:'Accounts',icon:'users',card:'accountsRows',when:()=>typeof accountRowsHtml==='function'&&typeof loadAccounts==='function',html:()=>accountRowsHtml()});
+settingsSection({id:'accounts',label:'Accounts',icon:'users',card:'accountsRows',when:()=>typeof accountRowsHtml==='function'&&typeof loadAccounts==='function'&&!accountsGone,html:()=>accountRowsHtml()});
 /* Behavior (Phi-wide, saved on the Mac in ~/.phi/config.json). */
-let behaviorData=null,behaviorFailed=false;
+let behaviorData=null,behaviorFailed=false,behaviorGone=false;
 function behaviorChip(k,v){return k.off!==undefined&&v===k.off?(k.key==='questionTimeoutMin'?'Off, wait':'Off'):v+(k.unit?' '+k.unit:'')}
 /* Behavior choices are a few short values: a segmented pill (radios keep data-behavior / data-value / aria-checked). */
 const setSeg=(attr,id,list,on)=>'<div class="set-seg" role="radiogroup" aria-labelledby="'+id+'">'+list.map(([v,l])=>'<button type="button" role="radio" '+attr+' data-value="'+esc(v)+'" aria-checked="'+(String(on)===String(v))+'">'+esc(l)+'</button>').join('')+'</div>';
 function behaviorHtml(){const K=behaviorData?.knobs;if(!K)return setRow('bh-none',behaviorFailed?'Not available':'Loading','');return K.map(k=>{const ch=[...new Set([...k.choices,k.value])].sort((a,b)=>a-b);return setRow('bh-'+k.key,esc(k.label),esc(k.help),setSeg('data-behavior="'+k.key+'"','bh-'+k.key,ch.map(v=>[v,behaviorChip(k,v)]),k.value))}).join('')}
 const paintBehavior=()=>{const el=document.getElementById('behaviorRows');if(el)el.innerHTML=behaviorHtml()};
-async function loadBehavior(){try{behaviorData=await api('/api/behavior');behaviorFailed=false}catch{behaviorFailed=!behaviorData}paintBehavior()}
+async function loadBehavior(){try{behaviorData=await api('/api/behavior');behaviorFailed=false;behaviorGone=false}catch(err){behaviorFailed=!behaviorData;/* 404: no add-on has this page */if(err?.status===404)behaviorGone=true}setSectionGone('behavior',behaviorGone);paintBehavior()}
 document.addEventListener('click',async e=>{const b=e.target.closest?.('button[data-behavior]');if(!b)return;const key=b.dataset.behavior,value=Number(b.dataset.value);for(const x of document.querySelectorAll('button[data-behavior="'+key+'"]'))x.setAttribute('aria-checked',String(x===b));try{behaviorData=await api('/api/behavior',{method:'POST',body:JSON.stringify({key,value})});paintBehavior();document.querySelector('#behaviorRows [data-behavior="'+key+'"][aria-checked="true"]')?.focus()}catch{loadBehavior()}});
-settingsSection({id:'behavior',label:'Behavior',icon:'sliders-horizontal',card:'behaviorRows',html:behaviorHtml});
+settingsSection({id:'behavior',label:'Behavior',icon:'sliders-horizontal',card:'behaviorRows',when:()=>!behaviorGone,html:behaviorHtml});
 settingsSection({id:'insp',label:'Inspector',icon:'panel-right',card:'inspSetRows',when:()=>typeof inspSetHtml==='function'&&!!document.getElementById('inspWork'),html:()=>{inspEdit=null;return inspSetHtml()}});
 /* Mac: the privacy cover and keep-awake, turned on by hand only (here or ⌃⌥C / ⌃⌥W), saved on the Mac in phi.db. */
 let macData=null,macFailed=false;
@@ -84,6 +84,8 @@ let setCur='look';
 const setRoot=()=>document.querySelector('.set-root');
 function setPage(id){const r=setRoot();if(!r)return;setCur=id;const wide=matchMedia('(min-width:761px)').matches;for(const x of r.querySelectorAll('[data-set-nav]'))x.setAttribute('aria-current',String(x.dataset.setNav===id));
   for(const sec of r.querySelectorAll('.set-sec'))sec.classList.toggle('set-off',wide&&sec.id!=='set-'+id);const s=settingsSections.find(x=>x.id===id);r.querySelector('.set-crumb b').textContent=s?s.label:''}
+/* A section whose add-on is not installed leaves the list, also while Settings is open. */
+function setSectionGone(id,gone){const r=setRoot();if(!r)return;const sec=r.querySelector('#set-'+id),nav=r.querySelector('[data-set-nav="'+id+'"]');if(!sec||!nav)return;sec.hidden=nav.hidden=gone;if(gone&&setCur===id)setPage('look')}
 /* The search pill: rows that do not match hide; every section with a match shows. */
 function setFind(q){const r=setRoot();if(!r)return;q=q.trim().toLowerCase();for(const sec of r.querySelectorAll('.set-sec')){let any=false;
   for(const row of sec.querySelectorAll('.set-card>*:not(#shortcutRows),#shortcutRows>*')){const hit=!q||row.textContent.toLowerCase().includes(q)||sec.querySelector('.set-h').textContent.toLowerCase().includes(q);row.classList.toggle('set-miss',!hit);any=any||hit}
