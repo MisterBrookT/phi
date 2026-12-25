@@ -5,12 +5,11 @@
 // a void one is expected, and a non-exhaustive switch over a union fail the PR gate. Pre-commit `npm run check` does not run it.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { eslintTypedCheck } from "../scripts/checks.mjs";
+import { eslintTypedCheck, runTool } from "../scripts/checks.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
-const eslint = (args, input) => spawnSync(process.execPath, ["node_modules/eslint/bin/eslint.js", "-c", "eslint.typed.config.mjs", ...args], { cwd: root, encoding: "utf8", input });
+const eslint = (args, input) => runTool(["node_modules/eslint/bin/eslint.js", "-c", "eslint.typed.config.mjs", ...args], { cwd: root, encoding: "utf8", input });
 
 test("type-aware eslint passes with the committed suppressions", () => {
 	const r = eslintTypedCheck(root);

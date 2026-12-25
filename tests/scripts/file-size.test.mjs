@@ -8,18 +8,18 @@
 // `--write` lowers its number (the nightly does that), and a file back under 500 drops out.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runTool } from "../../scripts/checks.mjs";
 import { check, write, BASELINE } from "../../scripts/file-size.mjs";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
 const code = n => Array.from({ length: n }, (_, i) => `export const v${i} = ${i};`).join("\n") + "\n";
 
 test("a new file with 501 code lines fails lint; 500 plus blanks and comments passes", () => {
-	const lint = (src, name) => JSON.parse(spawnSync(process.execPath, ["node_modules/eslint/bin/eslint.js", "--stdin", "--stdin-filename", name, "-f", "json"],
+	const lint = (src, name) => JSON.parse(runTool(["node_modules/eslint/bin/eslint.js", "--stdin", "--stdin-filename", name, "-f", "json"],
 		{ cwd: root, encoding: "utf8", input: src }).stdout)[0].messages.map(m => m.ruleId);
 	assert.deepEqual(lint(code(501), "plugins/some-plugin/seeded.ts"), ["max-lines"]);
 	assert.deepEqual(lint(code(501), "plugins/some-plugin/backend/src/seeded.js"), ["max-lines"]);

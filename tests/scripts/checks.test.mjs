@@ -5,10 +5,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { changedFiles } from "../../scripts/checks.mjs";
+import { changedFiles, runTool } from "../../scripts/checks.mjs";
 import { readFileSync } from "node:fs";
 
 test("changedFiles: the repo's JS/TS files changed since the merge base, uncommitted and untracked included", t => {
@@ -39,4 +39,13 @@ test("file-size measures only baselined changed files", async t => {
 	mkdirSync(join(d, "tests")); writeFileSync(join(d, "tests/file-size-baseline.json"), JSON.stringify({ "big.ts": 600 }));
 	assert.deepEqual(baselined(d, ["big.ts", "small.ts"]), ["big.ts"]);
 	assert.deepEqual(baselined(d, ["small.ts"]), []);
+});
+
+// 2026-12-26: in the nightly the type-aware lint took 78 s, not 10: every tool a check starts recorded coverage of itself.
+test("a check's tool records no coverage in the nightly, and keeps the caller's own settings", t => {
+	const v8 = mkdtempSync(join(tmpdir(), "v8-")), old = process.env.NODE_V8_COVERAGE;
+	t.after(() => { if (old === undefined) delete process.env.NODE_V8_COVERAGE; else process.env.NODE_V8_COVERAGE = old; rmSync(v8, { recursive: true, force: true }); });
+	process.env.NODE_V8_COVERAGE = v8;
+	const r = runTool(["-e", "console.log(process.env.MINE)"], { env: { MINE: "kept" } });
+	assert.deepEqual([r.status, r.stdout.trim(), readdirSync(v8)], [0, "kept", []]);
 });
