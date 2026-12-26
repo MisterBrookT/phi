@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { packageTests, piVerdict, usePi } from "../../scripts/package-tests.mjs";
+import { packageTests, piVerdict, runnable, usePi } from "../../scripts/package-tests.mjs";
 
 test("a phi change picks the package tests it reaches", t => {
 	const d = mkdtempSync(join(tmpdir(), "pkg-tests-")), phi = join(d, "phi"), pkg = join(d, "pkg");
@@ -56,8 +56,17 @@ test("--new-pi: the verdict says whether the new Pi broke a file or it is red on
 	assert.match(v({}), /not known whether Pi 1/);
 	assert.match(v({ failed: [] }), /did not finish/);
 });
+// tools 2026-12-26: two of pi-x's nightly files were red on Pi 1.12.0 and the update's PR could not see it.
+test("--new-pi: the package's nightly files run too, on no other PR; its macOS files never", t => {
+	const d = mkdtempSync(join(tmpdir(), "pkg-tier-")); t.after(() => rmSync(d, { recursive: true, force: true }));
+	mkdirSync(join(d, "tests"));
+	for (const [f, tag] of [["a", "@speed pr"], ["b", "@speed nightly @real"], ["c", "@speed pr @mac"]]) writeFileSync(join(d, `tests/${f}.test.mjs`), `// @area x ${tag}\n`);
+	execFileSync("git", ["-C", d, "init", "-q"]); execFileSync("git", ["-C", d, "add", "-A"]);
+	assert.deepEqual(runnable(d), ["tests/a.test.mjs"]);
+	assert.deepEqual(runnable(d, { newPi: true }), ["tests/a.test.mjs", "tests/b.test.mjs"]);
+});
 test("pr.yml: pi-x's tests run on the new Pi on a Pi update's PR only", () => {
 	const y = readFileSync(new URL("../../.github/workflows/pr.yml", import.meta.url), "utf8");
-	assert.equal(y.match(/--new-pi' /g)?.length, 1);
+	assert.equal(y.match(/--new-pi' /g)?.length, 2, "the count and the run pick the same files");
 	assert.match(y, /package-tests\.mjs .* --shard \S+ \S+ \}\} \$\{\{ startsWith\(github\.head_ref, 'nightly\/pi-'\) && '--new-pi' \|\| '' \}\}/);
 });

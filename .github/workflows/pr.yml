@@ -169,7 +169,7 @@ jobs:
 
   # brook 2026-12-24 (no-pin): phi and pi-x go live as their newest mains, so a phi change that breaks pi-x must show here.
   # pi-x's main runs its tests that this PR's phi files reach (scripts/package-tests.mjs), linked to this checkout. None
-  # reached: the shard stops after counting. A Pi update's PR reaches all of them and runs them on the new Pi (--new-pi).
+  # reached: the shard stops after counting. A Pi update's PR reaches all of them, the nightly files too, and runs them on the new Pi (--new-pi).
   package:
     name: pi-x ${{ matrix.shard }}
     if: github.event_name == 'pull_request'
@@ -196,7 +196,7 @@ jobs:
       - id: n
         shell: bash
         run: |
-          node scripts/package-tests.mjs .packages/pi-x --base ${{ github.event.pull_request.base.sha }} --count | tee -a "$GITHUB_OUTPUT"
+          node scripts/package-tests.mjs .packages/pi-x --base ${{ github.event.pull_request.base.sha }} --count ${{ startsWith(github.head_ref, 'nightly/pi-') && '--new-pi' || '' }} | tee -a "$GITHUB_OUTPUT"
       - if: steps.n.outputs.files != '0'
         run: npm ci --prefix .packages/pi-x --no-audit --no-fund
       - if: steps.n.outputs.browser != '0'

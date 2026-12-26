@@ -3,7 +3,7 @@
 // package must show on the phi PR. CI checks the package out beside phi, links it to this checkout and runs the package's
 // tests the PR's phi files reach: through the linked folders (plugins/core, scripts/*, tests/helpers/*) and the import graph.
 //   node scripts/package-tests.mjs <package dir> --base <sha> [--shard i/n] [--count] [--new-pi]
-// --new-pi (a Pi update's PR, tools 2026-12-26): the package's tests run on this checkout's Pi version, not the one the package pins;
+// --new-pi (a Pi update's PR, tools 2026-12-26): the package's tests, its nightly files too, run on this checkout's Pi version, not the one the package pins;
 // files that are red run once more on the Pi that main has, and an error annotation says which of the two it is (the Pi
 // update on the Mac puts it in its alert, scripts/nightly.mjs). Red either way.
 import { execFileSync, spawnSync } from "node:child_process";
@@ -55,6 +55,12 @@ export function packageTests(root, paths, tests) {
 	return tests.filter(t => hit.has(t));
 }
 
+/** The package's test files a PR may run: its nightly files only for a new Pi, its macOS files never (these jobs are Linux). */
+export function runnable(root, { newPi = false } = {}) {
+	const head = f => readFileSync(join(root, f), "utf8").split("\n").slice(0, 5).join("\n");
+	return git(["ls-files", "tests"], root).filter(f => f.endsWith(".test.mjs") && (newPi || !/@speed\s+nightly/.test(head(f))) && !/@mac\b/.test(head(f).split("\n")[0]));
+}
+
 const PI = "@earendil-works/pi-coding-agent", sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
 /** Put Pi `version` into the package with its own script `use-pi`, and prove it: a process started in the package, and one in
  *  the checkout `phi` (phi's files linked into the package load Pi from there), must load exactly that version. */
@@ -84,6 +90,7 @@ function runPackage(root, files, more = []) {
 const pinned = text => JSON.parse(text).devDependencies[PI];
 function onNewPi(root, phi, base, files, more) {
 	const to = pinned(readFileSync(join(phi, "package.json"), "utf8")), from = pinned(execFileSync("git", ["show", `${base}:package.json`], { cwd: phi, encoding: "utf8" }));
+	process.env.PATH = `${join(root, "node_modules/.bin")}:${process.env.PATH}`; // some nightly files start `pi`
 	usePi(root, phi, to);
 	const { code, failed = [] } = runPackage(root, files, more);
 	if (!code) return 0;
@@ -99,13 +106,13 @@ function onNewPi(root, phi, base, files, more) {
 
 if (import.meta.main) {
 	const args = process.argv.slice(2), val = k => args.includes(k) ? args[args.indexOf(k) + 1] : undefined;
-	const root = resolve(args[0]), read = f => readFileSync(join(root, f), "utf8"), head = f => read(f).split("\n").slice(0, 5).join("\n");
-	const tests = git(["ls-files", "tests"], root).filter(f => f.endsWith(".test.mjs") && !/@speed\s+nightly/.test(head(f)) && !/@mac\b/.test(head(f).split("\n")[0]));
+	const root = resolve(args[0]), read = f => readFileSync(join(root, f), "utf8"), newPi = args.includes("--new-pi");
+	const tests = runnable(root, { newPi });
 	const files = packageTests(root, git(["diff", "--name-only", val("--base")]), tests);
 	// CI: what to install before the run.
 	if (args.includes("--count")) { console.log(`files=${files.length}\nbrowser=${files.filter(f => /playwright|helpers\/(ui-net|browser)\.mjs|chromium\./.test(read(f))).length}`); process.exit(0); }
 	console.log(`package tests: ${files.length} of ${tests.length} files reached`);
 	if (!files.length) process.exit(0);
 	const more = val("--shard") ? ["--shard", val("--shard")] : [];
-	process.exit(args.includes("--new-pi") ? onNewPi(root, process.cwd(), val("--base"), files, more) : runPackage(root, files, more).code);
+	process.exit(newPi ? onNewPi(root, process.cwd(), val("--base"), files, more) : runPackage(root, files, more).code);
 }

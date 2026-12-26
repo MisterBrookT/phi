@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- A Pi update's PR runs pi-x's nightly test files on the new Pi too. Two of them were red on Pi 1.12.0 and no PR showed it.
 - A release deploys the phone page only when the built page differs from the live one; a list of file names decided before, so a changed README deployed it (about a minute, and the next release waits). The deploy no longer writes into the live release's folder.
 - Folder READMEs no longer copy lists of files and routes from the code. `plugins/core` no longer claims three data files it stopped writing.
 - `docs/releases.md` is half as long: what live and stable mean, what holds or refuses a release, how to roll back. Retry times and past incidents stay in the scripts. It no longer says the personal plugins run from `~/.phi/live/personal`.
