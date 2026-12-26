@@ -8,12 +8,6 @@
       "green": 2
     },
     {
-      "file": "tests/remote/web/flow-mac-otty-metrics.test.mjs",
-      "at": "2026-12-26",
-      "pr": 371,
-      "why": "flaky in the gate: ✖ iPhone and iPad widths: the Mac metrics change nothing (2428.734096ms)"
-    },
-    {
       "file": "tests/remote/hub/flow-only-you-browser.test.mjs",
       "at": "2026-12-26",
       "pr": 372,
