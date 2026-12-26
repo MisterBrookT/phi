@@ -530,6 +530,30 @@ test("regression (question + following message): answering a question by typing,
   await h.until(() => h.settledCount() >= 1);
 });
 
+// brook 2026-12-26 (Phi next): a dialog only the terminal can answer must not look like an idle session on the page.
+test("a dialog an extension opens in Pi is on the session list until it closes; our own question is not one", async (t) => {
+  const { QUESTION_OPEN, QUESTION_CLOSE } = await import("../../plugins/core/question-events.ts");
+  const dir = await mkdtemp(join(tmpdir(), "phi-remote-d-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+  const tokenPath = join(dir, "token"), { port } = await sessionHub(t, tokenPath);
+  let answer, bus;
+  const h = await piSession(t, () => say("ok"), { tools: [], extensions: [pi => { bus = pi.events; pi.registerCommand("allow", { description: "x", handler: async (_a, ctx) => { void ctx.ui.select("Allow  Accessibility?", ["Yes"]); } }); }, pi => registerRemote(pi, { port, tokenPath, transports: [] })] });
+  await h.session.bindExtensions({ mode: "rpc", uiContext: { ...h.session.extensionRunner.uiContext, select: () => new Promise(ok => { answer = ok; }) } });
+  await h.session.prompt("/rc");
+  const headers = { authorization: `Bearer ${(await readFile(tokenPath, "utf8")).trim()}` };
+  const row = async () => (await (await fetch(`http://127.0.0.1:${port}/api/sessions`, { headers })).json())[0];
+  const until = async (f, what) => { for (let i = 0; i < 100; i++) { const r = await row(); if (r && f(r)) return; await new Promise(r => setTimeout(r, 50)); } assert.fail(what); };
+  await until(r => r.dialog === undefined, "registered, nothing open");
+  await h.session.prompt("/allow");
+  await until(r => r.dialog === "Allow Accessibility?", "the open dialog");
+  bus.emit(QUESTION_OPEN, { id: "q", question: "Which?", options: [{ label: "A" }] });
+  await until(r => r.asks === "Which?" && r.dialog === undefined, "a question with a card counts as the question");
+  bus.emit(QUESTION_CLOSE, { id: "q" });
+  await until(r => r.dialog !== undefined, "the dialog is still open");
+  answer("Yes");
+  await until(r => r.dialog === undefined, "closed");
+});
+
 // Prompts carry their cid to Pi since 90b97bd (Pi checks it too), so a queued send is { text, images, cid }.
 test("regression (retry after timeout): the phone retries a send whose reply was lost, with the same id, so the Mac gets it exactly once", async (t) => {
   const { chromium, devices } = await import("playwright");

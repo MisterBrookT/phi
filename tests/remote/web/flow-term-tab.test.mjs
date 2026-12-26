@@ -5,7 +5,7 @@
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -25,7 +25,8 @@ const token = "i".repeat(32), headers = { authorization: `Bearer ${token}`, "con
 useBrowser(process.env.PHI_TEST_BROWSER);
 let hub, base, beat;
 const live = new Map();
-const send = (id, name, pid) => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name, pid, named: true, cwd: join(dir, name), busy: false, messages: [{ id: "1", role: "user", text: `chat of ${name}` }] }) });
+const extra = {};
+const send = (id, name, pid) => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name, pid, named: true, cwd: join(dir, name), busy: false, messages: [{ id: "1", role: "user", text: `chat of ${name}` }], ...extra[id] }) });
 const until = async (f, what, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) if (await f()) return; assert.fail(`timed out: ${what}`); };
 const tabs = extra => fetch(`${base}/api/inspector`, { method: "POST", headers, body: JSON.stringify({ tabs: [{ name: "Info", icon: "info", sections: ["info"] }, ...extra] }) });
 const TERM = [{ name: "Terminal", icon: "terminal", sections: ["terminal"] }];
@@ -114,4 +115,36 @@ test("a Pi already in the middle is not opened a second time", { skip }, async t
 	assert.match(await page.textContent(".term-tab .term-note"), /in the middle of the page/);
 	assert.deepEqual(await page.evaluate(() => [...termViews.keys()]), ["A"]);
 	await page.click('[data-term-pick="shell"]'); await until(() => page.evaluate(() => !!termViews.get("sh:A")?.up), "its shell opens beside it");
+});
+
+test("a command only Pi's terminal has, and a dialog open in Pi, lead to the terminal; without the tab nothing changes", { skip }, async t => {
+	const pi = readFileSync(new URL("../../../node_modules/@earendil-works/pi-coding-agent/dist/core/slash-commands.js", import.meta.url), "utf8");
+	const names = [...pi.matchAll(/name: "([a-z-]+)"/g)].map(m => m[1]);
+	const onPage = ["new", "compact", "reload", "name", "model"], refused = /requires the Mac terminal/;
+	const submit = async (page, text) => { await page.waitForFunction(() => current?.id === "A"); return type(page, text); }, type = (page, text) => page.evaluate(v => { document.getElementById("input").value = v; document.getElementById("form").requestSubmit(); }, text), status = page => page.textContent("#composerStatus");
+	const dialog = async (id, d) => { if (d === undefined) delete extra[id]; else extra[id] = { dialog: d }; await send(id, ...live.get(id)); };
+	t.after(() => dialog("A"));
+	await tabs([]); await dialog("A", "Allow Accessibility?");
+	const plain = await open(t, { width: 1440, height: 900 });
+	await submit(plain.page, "/settings"); await until(async () => refused.test(await status(plain.page)), "as before");
+	assert.equal(await plain.page.locator("#composerStatus .term-go").count(), 0);
+	for (const n of names.filter(n => !onPage.includes(n))) assert.ok(await plain.page.evaluate(async n => await phoneSlash(`/${n}`) && /requires the Mac terminal/.test(document.getElementById("composerStatus").textContent), n), `/${n} of this Pi is not known to the page`);
+	assert.ok(await plain.page.locator(".term-ask").isHidden());
+	assert.equal(await plain.page.locator('#sessions [data-id="A"] .needs').count(), 0);
+	await tabs(TERM);
+	for (const viewport of [{ width: 402, height: 874 }, { width: 1440, height: 900 }]) {
+		await dialog("A", "Allow Accessibility?");
+		const { page, errors } = await open(t, viewport);
+		await page.waitForFunction(() => INSP_TABS.includes("terminal")); await page.evaluate(() => ws.toggleInspector(false));
+		await page.locator(".term-ask").waitFor();
+		assert.match(await page.textContent(".term-ask"), /Pi waits in the terminal: Allow Accessibility\?/);
+		assert.equal(await page.locator('#sessions [data-id="A"] .needs').count(), 1);
+		await page.click(".term-ask .term-go"); await has(page, "screen of alpha");
+		await page.evaluate(() => ws.toggleInspector(false)); await dialog("A");
+		await page.locator(".term-ask").waitFor({ state: "hidden" });
+		await submit(page, "/nonsense"); await until(async () => await status(page) === "Unknown command /nonsense", "still unknown");
+		await submit(page, "/settings"); await until(async () => refused.test(await status(page)), "refused");
+		await page.click("#composerStatus .term-go"); await has(page, "screen of alpha");
+		assert.deepEqual(errors, []);
+	}
 });

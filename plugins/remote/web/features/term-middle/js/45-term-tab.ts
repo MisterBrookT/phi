@@ -21,6 +21,17 @@ hooks.on('inspector',(open,tab)=>{const t=inspCfgTab(tab);termTabOpen=open&&!!t&
 new ResizeObserver(()=>{if(termTab)termSize(termViews.get(termTab))}).observe(termTabStage);
 for(const n of ['keydown','keyup','keypress'])termTabStage.addEventListener(n,e=>{if(!e.metaKey)e.stopPropagation()});
 termTabKeys.addEventListener('pointerdown',e=>e.preventDefault());
+/* What only Pi's terminal can do, one click away: a command the page refuses, and a dialog open in Pi. Shown only with the tab. */
+const termHas=()=>!!inspTabOf('terminal');
+hooks.on('hasTerminal',()=>termHas()||undefined);
+function termGo(){localStorage.phiTermPick='pi';inspGo({type:'open',tab:inspTabOf('terminal')});const v=termViews.get(termTab);if(v?.t)termFocus(v)}
+const termGoButton=()=>{const b=document.createElement('button');b.type='button';b.className='term-go';b.textContent='Open terminal';b.onclick=()=>{composerStatus('');termGo()};return b};
+hooks.on('terminalCommand',()=>{if(termHas())$('composerStatus').append(' ',termGoButton())});
+const termAsk=document.createElement('p');termAsk.className='term-ask';termAsk.hidden=true;termAsk.setAttribute('role','status');termAsk.append('',' ',termGoButton());$('composerStatus').before(termAsk);
+function termAskPaint(){const d=!newChat&&termHas()?current?.dialog:undefined;termAsk.hidden=d===undefined;const t=d?'Pi waits in the terminal: '+d:'Pi waits in the terminal.';if(termAsk.firstChild.data!==t)termAsk.firstChild.data=t}
+hooks.on('beforeRender',termAskPaint);hooks.on('list',termAskPaint);
+/* The tabs load after the list is drawn: draw it again when they bring or lose the terminal (its rows' marks). */
+let termHad=termHas();wsWatch(()=>{termAskPaint();if(termHad!==termHas()){termHad=termHas();renderList()}});
 termTabBox.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset,v=termViews.get(termTab);
   if(d.termPick){localStorage.phiTermPick=d.termPick;termTabFollow();const now=termViews.get(termTab);if(now?.t)termFocus(now)}
   else if('termClose'in d)ws.toggleInspector(false);else if('termAgain'in d&&termTab)void termOpen(termTab);
