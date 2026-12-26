@@ -7,13 +7,13 @@ import { createRequire } from "node:module";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { agentHome } from "./phi-home.ts";
 
 export const baseRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
-const agentDir = () => process.env.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent");
 
 /** Local package sources in Pi's settings (npm/git sources hold no phi plugin parts), resolved from the settings dir. */
-export function settingsPackages(dir = agentDir()): string[] {
+export function settingsPackages(dir = agentHome()): string[] {
 	let list: unknown[] = [];
 	try { list = JSON.parse(readFileSync(join(dir, "settings.json"), "utf8")).packages ?? []; } catch {}
 	return list.flatMap(p => {

@@ -9,6 +9,7 @@ import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "no
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { userPhi } from "../../core/phi-home.ts";
 import type { HubPlugin } from "../../core/hub-plugin.ts";
 
 const CODE_PORT = 3390;
@@ -46,7 +47,7 @@ export const codeRelayAllowed = (path: string, method: string) => path === "/api
 
 type Spawn = (cmd: string, args: string[], opts: any) => { on?(e: string, f: (...a: any[]) => void): void; unref?(): void; kill?(): void };
 const listening = (port: number) => new Promise<boolean>(r => { const s = createConnection({ host: "127.0.0.1", port }); s.once("connect", quietly(() => { s.destroy(); r(true); })); s.once("error", quietly(() => r(false))); });
-const statePath = () => process.env.PHI_CODE_STATE || join(homedir(), ".phi", "code.json");
+const statePath = () => process.env.PHI_CODE_STATE || join(userPhi(), "code.json");
 
 export function codeServerHub(opts: { port?: number; spawn?: Spawn; bin?: string; state?: string; up?: (port: number) => Promise<boolean>; waitMs?: number; isDir?: (p: string) => boolean; tailnetHost?: () => string | undefined } = {}): HubPlugin {
 	return () => {

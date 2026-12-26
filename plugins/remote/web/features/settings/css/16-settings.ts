@@ -45,10 +45,6 @@ export default String.raw`:root{--set-fs:var(--otty-font);--set-fs-h1:calc(var(-
 .set-sel select{appearance:none;-webkit-appearance:none;height:28px;min-width:120px;padding:0 30px 0 13px;border:0;border-radius:999px;background:var(--set-ctl);color:var(--text);font:inherit;font-size:var(--set-fs);cursor:pointer}
 .set-sel select:hover{background:var(--set-ctl-hover)}.set-sel select:focus-visible{outline:2px solid color-mix(in srgb,var(--set-on) 60%,transparent);outline-offset:1px}
 .set-sel .set-chev{position:absolute;right:11px;color:var(--set-2nd);pointer-events:none}
-/* A few short values: a segmented pill. */
-.set-seg{display:inline-flex;flex:none;padding:2px;gap:0;border-radius:999px;background:var(--set-ctl)}
-.set-root .set-seg button{justify-content:center;min-height:24px;padding:0 11px;border-radius:999px;color:var(--set-2nd);font-size:var(--set-fs)}
-.set-root .set-seg button[aria-checked="true"]{background:var(--set-ctl-hover);color:var(--text)}
 /* The toggle: 38x22 track, 18 px knob 2 px in, macOS blue when on. A wider invisible hit area for touch. */
 .set-root .set-tog{position:relative;flex:none;width:38px;height:22px;min-height:22px;border-radius:20px;background:var(--set-off);transition:background .2s cubic-bezier(.4,0,.2,1);cursor:pointer}
 .set-root .set-tog::before{content:"";position:absolute;inset:-11px -6px}

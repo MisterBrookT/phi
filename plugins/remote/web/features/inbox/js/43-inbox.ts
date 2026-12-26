@@ -26,7 +26,9 @@ function inboxGo(id){showInbox(false);
   if(id.startsWith('plugin:')){inboxShown.find(r=>r.s.id===id)?.open?.();return}
   if(typeof sideItems!=='undefined'){const t=sideItems.find(x=>x.session?.id===id||x.id===id);if(t)void(t.outside?openOutside(t):activate(t.id));return}
   if(typeof open==='function'&&id!==active)void open(id)}
-function inboxPaint(){if(inboxEl&&!inboxEl.hidden)inboxEl.querySelector('.inbox-list').innerHTML=inboxHtml()}
+/* A redraw keeps the keyboard on its row (12-26: every 1.5 s it fell back to the page); its row gone = the first one. */
+function inboxPaint(){if(!inboxEl||inboxEl.hidden)return;const at=inboxEl.contains(document.activeElement)&&document.activeElement.dataset.inbox;inboxEl.querySelector('.inbox-list').innerHTML=inboxHtml();
+  if(at){const rows=[...inboxEl.querySelectorAll('[data-inbox]')];(rows.find(b=>b.dataset.inbox===at)||rows[0])?.focus({preventScroll:true})}}
 function inboxMake(){const shade=document.createElement('div');shade.className='inbox-shade';shade.id='inboxShade';shade.hidden=true;shade.onclick=()=>showInbox(false);
   const el=document.createElement('div');el.className='inbox';el.id='inbox';el.setAttribute('role','dialog');el.setAttribute('aria-label','Inbox');el.hidden=true;
   el.innerHTML='<p class="inbox-title">Inbox</p><div class="inbox-list"></div>';

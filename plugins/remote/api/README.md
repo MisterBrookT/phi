@@ -18,7 +18,7 @@ These are not in either table. Their owners keep their own URLs, and the page's 
 | --- | --- |
 | Pi publisher | `/agent/:id`, `/agent/:id/{next,stream,media/:hash}` |
 | Terminal host | `/api/term/*` (`apps/phi-term-host/src/main.rs`) (including WebSocket upgrades) and `/term/*`; `/api/term/upload` is a `pageRoutes` entry |
-| Relay and installed plugins | `/api/phone-link` (relay only); `/api/accounts/signin*`, `/api/behavior`, `/api/here` and other plugin routes |
+| Relay and installed plugins | `/api/phone-link` (relay only); `/api/accounts/signin*`, `/api/here` and other plugin routes |
 | Public/static | Pages, `/version`, `/phi-frame`, service worker, site icons and manifest |
 
 The tables are not an authorization or relay allowlist; the transport policy stays separate.

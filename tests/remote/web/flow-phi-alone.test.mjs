@@ -1,6 +1,6 @@
 // @area ui-phone @speed pr
 // 2026-12-25 (phi and pi-x separate): phi without an add-on shows no broken or empty screen. Rules: Settings has no Accounts and
-// no Behavior section; Open Quickly has no Text tab while the Mac has no conversation index, and gets it back once there is
+// no Behavior section (removed 2026-12-26, nothing asks for it either); Open Quickly has no Text tab while the Mac has no conversation index, and gets it back once there is
 // one. One case per layout: iPhone 402, iPad 1180, monitor 1920, on both pages.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
@@ -34,12 +34,13 @@ for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820]
 	writeFileSync(historyDb, "");
 	await open(); await tabsAre([first, "Files", "Folders", "Conversations", "Text"]); await close();
 
-	const asked = ["accounts", "behavior"].map(id => page.waitForResponse(r => r.url().endsWith(`/api/${id}`)));
+	const behavior = []; page.on("request", r => { if (r.url().includes("/api/behavior")) behavior.push(r.url()); });
+	const asked = page.waitForResponse(r => r.url().endsWith("/api/accounts"));
 	await page.evaluate(() => showSettings());
-	for (const r of await Promise.all(asked)) assert.equal(r.status(), 404);
-	for (const id of ["accounts", "behavior"]) {
-		await page.waitForFunction(i => document.querySelector(`[data-set-nav="${i}"]`)?.hidden && document.querySelector(`#set-${i}`)?.hidden, id, { timeout: 10000 });
-		assert.equal(await page.locator(`#set-${id}`).isVisible(), false);
-	}
+	assert.equal((await asked).status(), 404);
+	await page.waitForFunction(() => document.querySelector('[data-set-nav="accounts"]')?.hidden && document.querySelector("#set-accounts")?.hidden, undefined, { timeout: 10000 });
+	assert.equal(await page.locator("#set-accounts").isVisible(), false);
+	assert.equal(await page.locator('[data-set-nav="behavior"], #set-behavior').count(), 0);
+	assert.deepEqual(behavior, []);
 	assert.deepEqual(errors, []);
 });
