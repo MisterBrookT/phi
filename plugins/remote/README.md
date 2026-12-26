@@ -6,7 +6,7 @@ The phone link. index.ts is the per-session plugin (publishes to the hub, takes 
 - session/ – what a session publishes/receives (state, markdown, helpers, autoreload, loopback)
 - files/ – Mac files: path checks, lists, editing, uploads, thumbnails
 - preview/ – file and link preview (one router, one handler per kind)
-- mac/ – Mac actions, controls + privacy cover, Otty sync, reopen after boot
+- mac/ – Mac actions, controls + privacy cover, reopen after a Mac restart
 - push/ – Web Push
 - web/ – the phone page (also bundled by the cloudflare Worker; change => its deploy)
 
