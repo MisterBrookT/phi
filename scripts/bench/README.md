@@ -54,4 +54,11 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 | `long.peak` | highest resident memory | 307 | 306 to 309 | 1 % | 376 | MB |
 | `long.heap` | live JS heap after opening | 190 | 190 to 190 | 0 % | 200 | MB |
 
-Not judged: `hub.streamCpu` (the planted slowdown gave 0.44 against a limit of 0.41, too close to noise), `reload.kept` (moves in steps of 5 MB) and plain Pi (not ours, shown to compare).
+Not judged: `hub.streamCpu` (the planted slowdown gave 0.33 to 0.46 and normal runs 0.32 to 0.35, too close to noise), `reload.kept` (moves in steps of 5 MB) and plain Pi (not ours, shown to compare).
+
+### These are first limits
+
+- Time and CPU: 1.5 times the highest of the five runs. Five runs are too few for a tight limit on a required check. So a number that gets up to about 1.5 times slower can pass; read the table too. Counts, heap and memory have their own, tighter limits.
+- After 20 CI runs, set them from the real spread. Where to read the runs: each run of the `pr` workflow has the table on its summary page and at the end of its two `bench` jobs' logs (`gh run list --workflow pr.yml --limit 20`, then `gh run view <id> --log | grep "| hub.putCpu |"`). The nightly's five runs of each part are in its artifact `bench`.
+- What the planted slowdown shows with these limits (two runs, GitHub run 51924803664): `hub.putCpu`, `pi.phi.startCpu`, `reload.cpu`, `long.open` and `long.openCpu` go red.
+- Not shown to go red by it: `hub.startCpu`, `hub.idleCpu`, `pi.phi.idleCpu` and every `page` time. It slows only the reading of large JSON, which these hardly do or not at all; it did not turn them red under the tighter limits either.
