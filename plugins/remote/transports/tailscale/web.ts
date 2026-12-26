@@ -4,14 +4,15 @@
  * Only ports Tailscale Serve already proxies tailnet-only to a loopback http port count; never Funnel, never the hub's own 443.
  */
 import { readFileSync } from "node:fs";
-import { homedir, networkInterfaces } from "node:os";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
+import { userAgent } from "../../../core/phi-home.ts";
 import { tailscaleJson, tailscaleSocket } from "./cli.ts";
 
 export type TailnetWeb = { host?: string; ports: number[]; local: string[]; previews?: Record<string, string> };
 
 /** Public previews for Mac-local ports (~/.pi/agent/phi-remote/web-previews.json, {"3300": "https://x/?token=…"}). Kept on the Mac, sent to the paired page only. */
-export function readPreviews(file = join(homedir(), ".pi/agent/phi-remote/web-previews.json")): Record<string, string> {
+export function readPreviews(file = join(userAgent(), "phi-remote/web-previews.json")): Record<string, string> {
   try { const o = JSON.parse(readFileSync(file, "utf8")); return Object.fromEntries(Object.entries(o).filter(([k, v]) => /^\d+$/.test(k) && typeof v === "string" && /^https:\/\//.test(v as string))) as Record<string, string>; } catch { return {}; }
 }
 

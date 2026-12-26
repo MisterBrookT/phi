@@ -11,6 +11,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import registerRemote from "../../plugins/remote/index.ts";
+import { logRead } from "../../plugins/core/phidb.ts";
 import { setScreenPart } from "../../plugins/core/screen-state.ts";
 import { call, piSession, say } from "../helpers/pi-session.mjs";
 import { sessionHub } from "../helpers/session-hub.mjs";
@@ -20,7 +21,7 @@ const BEAT = 8_000;
 async function start(t, script = () => say("ok")) {
 	const dir = await mkdtemp(join(tmpdir(), "phi-builds-")), tokenPath = join(dir, "token");
 	t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
-	let hub = await sessionHub(t, tokenPath, { transports: [] });
+	let hub = await sessionHub(t, tokenPath, { transports: [], phiHome: dir });
 	const { port } = hub, base = `http://127.0.0.1:${port}`, headers = { authorization: `Bearer ${(await readFile(tokenPath, "utf8")).trim()}`, "content-type": "application/json" };
 	const s = { builds: 0, beat: undefined, later: 0, hidden: undefined, pi: undefined, dir, base, headers };
 	const every = globalThis.setInterval, now = Date.now;
@@ -46,7 +47,7 @@ async function start(t, script = () => say("ok")) {
 	/** `n` heartbeats, 8 s apart on the test's clock -> how many snapshots they built. */
 	s.beats = async n => { const before = s.builds; for (let i = 0; i < n; i++) { s.later += BEAT; s.beat(); await delay(40); } return s.builds - before; };
 	s.post = (path, body) => fetch(`${base}/api/sessions/${id}/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
-	s.restartHub = async () => { await hub.close(); hub = await sessionHub(t, tokenPath, { transports: [], port }); };
+	s.restartHub = async () => { await hub.close(); hub = await sessionHub(t, tokenPath, { transports: [], port, phiHome: dir }); };
 	await s.sees("the session", x => x.cwd); await s.quiet();
 	return Object.assign(s, { h, id });
 }
@@ -116,6 +117,34 @@ test("model, thinking, name, plan, status row and a taken phone message reach th
 	setScreenPart("status", { text: "Waiting on a build", kind: "wait", spin: true }); await s.sees("the status row", x => x.screen?.some(r => r.status?.text === "Waiting on a build"));
 	await s.post("prompt", { text: "from the phone", cid: "cid-phone-1" });
 	await s.sees("the taken and delivered ids", x => x.got?.includes("cid-phone-1") && "cid-phone-1" in (x.delivered ?? {}));
+});
+
+// tools 2026-12-26: "an idle session with a message handed out but not confirmed must still confirm it, without waiting for
+// the once-a-minute build." The first answer is lost, then the poll that confirms is held while the heartbeats build nothing.
+test("an idle session confirms a handed-out phone message without a build", async t => {
+	const s = await start(t), real = globalThis.fetch, cid = "cid-held-0001"; let lose = true, held = 0, release;
+	const gate = new Promise(r => { release = r; });
+	const steps = () => logRead("phone-message", 0, s.dir).map(r => r.data).filter(r => r.id === cid).map(r => r.step);
+	globalThis.fetch = async (url, init) => {
+		const next = /\/agent\/.*\/next\?/.test(String(url));
+		if (next && String(url).includes(cid)) { held++; await gate; }
+		const res = await real(url, init);
+		if (next && lose && (await res.clone().text()).includes(cid)) { lose = false; throw new Error("the answer was lost"); }
+		return res;
+	};
+	t.after(() => { release(); globalThis.fetch = real; });
+	// The poll already open does not go through the wrapper: a first message ends it.
+	await s.post("prompt", { text: "first", cid: "cid-first-0000" }); await s.sees("the first message", has("first")); await s.quiet();
+	await s.post("prompt", { text: "from the phone", cid });
+	await s.sees("the message", has("from the phone"));
+	for (let i = 0; i < 100 && !held; i++) await delay(20);
+	await s.quiet(); await s.beats(1); await s.quiet();
+	assert.equal(await s.beats(4), 0, "idle");
+	assert.deepEqual(steps(), ["accepted", "handed out", "handed out again"], "not confirmed yet");
+	const before = s.builds; release();
+	for (let i = 0; i < 100 && steps().at(-1) !== "confirmed"; i++) await delay(20);
+	assert.equal(steps().at(-1), "confirmed"); assert.equal(s.builds, before, "no build was needed");
+	assert.equal((await s.read()).messages.filter(m => m.text === "from the phone").length, 1, "taken once");
 });
 
 test("what nobody announces reaches the hub within a minute: a file behind a link, a new slash command, the parent", async t => {

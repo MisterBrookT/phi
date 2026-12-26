@@ -3,10 +3,11 @@
 // whether an automatic (not user-tapped) launch may happen.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { homedir, uptime } from "node:os";
+import { uptime } from "node:os";
 import { join } from "node:path";
+import { userPhi } from "./phi-home.ts";
 
-export const runDir = () => join(homedir(), ".phi", "run");
+export const runDir = () => join(userPhi(), "run");
 const liveFile = (dir: string) => join(dir, "registered.json");
 const shutdownFile = (dir: string) => join(dir, "registered-at-shutdown.json");
 const launchesFile = (dir: string) => join(dir, "auto-launches.json");
