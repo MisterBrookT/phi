@@ -7,7 +7,7 @@ let stoppedAll=false,stoppedWant=null;
 const stoppedBox=document.createElement('section');stoppedBox.id='stopped';stoppedBox.setAttribute('aria-label','Stopped sessions');$('sessions').after(stoppedBox);
 const stoppedRows=()=>{const tmp=r=>/^(\/private)?\/(tmp|var\/folders)\//.test(r.cwd+'/')?1:0;return[...(sideBoard?.stopped||[])].sort((a,b)=>tmp(a)-tmp(b)||b.stopped-a.stopped)};
 function stoppedAgo(at){const m=Math.max(0,Math.round((Date.now()-at)/60000));return m<1?'just now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' h ago':Math.floor(m/1440)+' d ago'}
-function stoppedHtml(r){const sub=r.starting?'Starting…':r.error?'Not started: '+r.error:'Stopped '+stoppedAgo(r.stopped)+' in '+shortName(r.cwd),name=esc(r.name||r.id);
+function stoppedHtml(r){const sub=r.starting?'Starting…':r.error?'Not started: '+r.error:stoppedAgo(r.stopped)+' in '+shortName(r.cwd),name=esc(r.name||r.id);
   return '<div class="stopped-row" data-key="'+esc(r.id)+'"><button type="button" class="stopped-main" data-stopped-menu="'+esc(r.id)+'"><b>'+name+'</b><small'+(r.error&&!r.starting?' class="bad"':'')+'>'+esc(sub)+'</small></button>'+(r.starting?'':'<button type="button" class="stopped-go" data-stopped-go="'+esc(r.id)+'" aria-label="Resume '+name+'">Resume</button>')+'</div>'}
 function renderStopped(){const all=stoppedRows(),rows=stoppedAll?all:all.slice(0,5),tmp=document.createElement('div');stoppedBox.hidden=!all.length;
   tmp.innerHTML=all.length?'<h3>Stopped</h3>'+rows.map(stoppedHtml).join('')+(all.length>5?'<button type="button" class="stopped-all" data-stopped-all>'+(stoppedAll?'Show fewer':'Show '+(all.length-5)+' more')+'</button>':''):'';

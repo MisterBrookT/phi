@@ -32,7 +32,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const ids = () => page.$$eval("#stopped .stopped-main", b => b.map(x => x.dataset.stoppedMenu));
 		await page.locator("#stopped [data-stopped-go=one]").waitFor();
 		assert.deepEqual(await ids(), ["one", "two", "three", "four", "five"]);
-		assert.equal(await page.textContent("#stopped [data-stopped-menu=two] small"), "Stopped 2 h ago in phi");
+		assert.equal(await page.textContent("#stopped [data-stopped-menu=two] small"), "2 h ago in phi");
 		if (process.env.PHI_SHOTS) await page.screenshot({ path: `${process.env.PHI_SHOTS}/stopped-${viewport.width}.png` });
 		await page.click("[data-stopped-all]");
 		assert.deepEqual((await ids()).slice(5), ["old", "tmp"]);
