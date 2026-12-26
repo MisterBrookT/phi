@@ -6,13 +6,13 @@ import { quietly, quietlyVoid } from "../../../core/stale.ts";
 import { singleInterval, singleTimeout } from "../../../core/single-timer.ts";
 import { randomBytes } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { userAgent } from "../../../core/phi-home.ts";
 import { openRelayFrame, relayRoom, sealRelayFrame } from "./relay-agent.ts";
 import { pinProxy } from "../../hub/pin-proxy.ts";
 
 export type Share = { id: string; secret: string; port: number; paths: string[]; label: string; created: string; expires: string; revoked?: string };
-const sharesPath = () => process.env.PHI_SHARES_PATH ?? join(homedir(), ".pi", "agent", "phi-remote", "shares.json");
+const sharesPath = () => process.env.PHI_SHARES_PATH ?? join(userAgent(), "phi-remote", "shares.json");
 const SHARE_DAYS = 14;
 
 export function loadShares(path = sharesPath()): Share[] { try { const v = JSON.parse(readFileSync(path, "utf8")); return Array.isArray(v) ? v : []; } catch { return []; } }
