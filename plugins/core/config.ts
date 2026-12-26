@@ -145,14 +145,19 @@ function writeConfigFile(path: string, next: unknown) {
 	cache = undefined;
 }
 export const writeAccounts = (list: AccountEntry[], h = home()) => writeKey("accounts", list, h);
-/** brook 12-13: Settings > Inspector saves the tabs. */
-export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => {
+/** brook 12-27: one change to the saved inspector tabs. It reads the file, changes that list and writes it in one go (no await
+ * between), so two changes at the same moment are both kept and nobody can save an old list. `change` gives back the list it got when
+ * nothing changes. True when the file was written. */
+export const writeInspectorTabs = (change: (tabs: InspectorTab[]) => InspectorTab[], h = home()): boolean => {
 	const problem = configProblem(h);
 	if (problem) throw new Error(problem);
+	const had = readConfig(h).inspector.tabs, tabs = change(had);
+	if (tabs === had) return false;
 	const p = inspectorPath(h);
 	let current = {};
 	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
 	const next = { ...current, tabs };
 	check(uiSchemas.inspector, next, "");
 	writeConfigFile(p, next);
+	return true;
 };

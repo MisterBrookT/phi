@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 2026-12-27 only the setup: the tabs come from the config file, a whole list can no longer be posted
 // @passes-on-base 12-26 phone sheet: only the tap that closes the inspector moved up, above the sheet
 // brook 2026-12-26 (Phi next): Pi's steps can live in the inspector: one line per run in the chat, a click opens its timeline.
 // Rule: off until a tab lists `steps`, and then the chat is as before; on, no step is lost, and a question, a picture and a
@@ -11,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { setInspTabs } from "../../helpers/insp-tabs.mjs";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "s-")));
 process.env.STATE_EVENTS = join(dir, "events");
@@ -35,7 +37,7 @@ const chats = { A: [...first, ...second], B: [{ id: "x1", role: "user", text: "c
 // The hub keeps one session per pid, so each fake session is a process of its own.
 const pis = Object.fromEntries(["A", "B"].map(id => [id, spawn("sleep", ["600"], { stdio: "ignore" })]));
 const send = id => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name: id === "A" ? "alpha" : "beta", pid: pis[id].pid, named: true, cwd: dir, busy: false, messages: chats[id] }) });
-const tabs = extra => fetch(`${base}/api/inspector`, { method: "POST", headers, body: JSON.stringify({ tabs: [{ name: "Info", icon: "info", sections: ["info"] }, ...extra] }) });
+const tabs = extra => setInspTabs(extra);
 const STEPS = [{ name: "Steps", icon: "list", sections: ["steps"] }];
 
 test.before(async () => {
@@ -56,7 +58,7 @@ const labels = page => page.locator("#inspSteps [data-step]").evaluateAll(bs => 
 const MONITOR = { width: 1920, height: 1080 };
 
 test("off by default: every step is in the chat, no line, no pane", async t => {
-	await tabs([]);
+	tabs([]);
 	const { page, errors } = await open(t, MONITOR);
 	assert.equal(await page.locator("#messages details.tool").count(), 6);
 	assert.equal(await page.locator("[data-step-run]").count(), 0);
@@ -66,7 +68,7 @@ test("off by default: every step is in the chat, no line, no pane", async t => {
 
 for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", MONITOR]]) {
 	test(`${device}: one line per run, a click opens that run`, async t => {
-		await tabs(STEPS);
+		tabs(STEPS);
 		const { page, errors } = await open(t, viewport);
 		const lines = page.locator("[data-step-run]");
 		await lines.nth(1).waitFor();
@@ -103,7 +105,7 @@ for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 }
 
 test("the other half of a split and a helper's tab keep their steps", async t => {
-	await tabs(STEPS);
+	tabs(STEPS);
 	const { page } = await open(t, MONITOR);
 	await page.locator("#messages [data-step-run]").nth(1).waitFor();
 	await page.evaluate(() => wsSplit());
@@ -117,7 +119,7 @@ test("the other half of a split and a helper's tab keep their steps", async t =>
 });
 
 test("only the same call repairs a failure: a long command with another end does not", async t => {
-	await tabs(STEPS);
+	tabs(STEPS);
 	const { page } = await open(t, MONITOR), long = "x".repeat(120);
 	const kept = await page.evaluate(long => { const s = (id, call, isError) => ({ id, name: "bash", label: long, call, isError, output: "o", preview: "o" }), had = current.messages;
 		current.messages = [{ id: "z", role: "assistant", text: "", tools: [s("p", long + "one", true), s("q", long + "two", false), s("r", long + "three", true), s("v", long + "three", false)] }];
@@ -126,9 +128,9 @@ test("only the same call repairs a failure: a long command with another end does
 });
 
 test("a running step shows in the line and joins the open pane; another session shows only its own", async t => {
-	await tabs(STEPS);
+	tabs(STEPS);
 	// Steps is the first tab and none was ever picked: its pane is drawn all the same.
-	await tabs([]); await fetch(`${base}/api/inspector`, { method: "POST", headers, body: JSON.stringify({ tabs: STEPS }) });
+	setInspTabs(STEPS, []);
 	const { page, errors } = await open(t, MONITOR);
 	await page.locator('#inspSteps [data-step="t5"]').waitFor();
 	const was = chats.A;
@@ -149,7 +151,7 @@ test("a running step shows in the line and joins the open pane; another session 
 });
 
 test("taking the tab away brings the steps back into the chat", async t => {
-	await tabs(STEPS);
+	tabs(STEPS);
 	const { page } = await open(t, MONITOR);
 	await page.locator("[data-step-run]").first().waitFor();
 	await page.evaluate(() => { $("messages").style.paddingTop = "2000px"; toBottom(); inspApply([{ name: "Info", icon: "info", sections: ["info"] }]); });

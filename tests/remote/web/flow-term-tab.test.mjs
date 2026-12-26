@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 2026-12-27 only the setup: the tabs come from the config file, a whole list can no longer be posted
 // brook 2026-12-26 (Phi next): the terminal is one click away in the inspector: this session's Pi, or a shell in its folder.
 // Rule: off until a tab lists `terminal`; then typing goes to that session's own Pi (never a second one) or to its shell; it
 // follows a session switch; its width drags wider than the other tabs' and is kept; a Pi already in the middle is not opened twice.
@@ -11,6 +12,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { setInspTabs } from "../../helpers/insp-tabs.mjs";
 import { ensureServerArgs } from "../../../plugins/core/launch.ts";
 import { crateBinary } from "../../../plugins/remote/hub/rust-bin.ts";
 import { testTmux } from "../../helpers/tmux-socket.mjs";
@@ -30,7 +32,7 @@ const live = new Map();
 const extra = {};
 const send = (id, name, pid) => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name, pid, named: true, cwd: join(dir, name), busy: false, messages: [{ id: "1", role: "user", text: `chat of ${name}` }], ...extra[id] }) });
 const until = async (f, what, ms = 15000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 100))) if (await f()) return; assert.fail(`timed out: ${what}`); };
-const tabs = extra => fetch(`${base}/api/inspector`, { method: "POST", headers, body: JSON.stringify({ tabs: [{ name: "Info", icon: "info", sections: ["info"] }, ...extra] }) });
+const tabs = extra => setInspTabs(extra);
 const TERM = [{ name: "Terminal", icon: "terminal", sections: ["terminal"] }];
 
 test.before(async () => {
@@ -72,7 +74,7 @@ const type = async (page, s) => { await page.evaluate(() => termViews.get(termTa
 const pane = name => tmux("capture-pane", "-p", "-t", `=${name}:`);
 
 test("off by default: no tab lists it, no terminal is opened", { skip }, async t => {
-	await tabs([]);
+	tabs([]);
 	const { page, errors } = await open(t, { width: 1440, height: 900 });
 	await page.evaluate(() => ws.toggleInspector(true));
 	assert.ok(await page.locator("#inspTerm").isHidden());
@@ -82,7 +84,7 @@ test("off by default: no tab lists it, no terminal is opened", { skip }, async t
 
 for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
 	test(`${device}: this session's Pi, a shell in its folder, a session switch`, { skip }, async t => {
-		await tabs(TERM);
+		tabs(TERM);
 		const { page, errors } = await open(t, viewport), mark = `m${viewport.width}`;
 		await showTab(page); await has(page, "screen of alpha");
 		await type(page, `${mark}\n`); await until(() => pane("alpha").includes(mark), "typed text in alpha's Pi");
@@ -101,7 +103,7 @@ for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 }
 
 test("monitor: it drags wider than the other tabs, which keep their width; a reload keeps it", { skip }, async t => {
-	await tabs(TERM);
+	tabs(TERM);
 	const { page } = await open(t, { width: 1920, height: 1080 });
 	const width = () => page.evaluate(() => document.getElementById("inspector").offsetWidth);
 	await page.evaluate(() => inspGo({ type: "open", tab: "info" })); const info = await width();
@@ -118,7 +120,7 @@ test("monitor: it drags wider than the other tabs, which keep their width; a rel
 // 2026-12-26, seen on the screenshots and in the measurement: at the page's 20 px a 600 px tab had 46 columns; inverse text on the
 // clear background was black on dark; an idle terminal drew its cursor row 60 times a second, also while the tab was closed.
 test("monitor: at least 60 columns, inverse text is readable, and an idle or closed terminal does not draw", { skip }, async t => {
-	await tabs(TERM);
+	tabs(TERM);
 	const { page } = await open(t, { width: 1920, height: 1080 }, { phiTermPick: "shell" });
 	await showTab(page); await until(() => page.evaluate(() => !!termViews.get("sh:A")?.up), "connected");
 	assert.ok(await page.evaluate(() => termViews.get(termTab).t.cols) >= 60);
@@ -137,7 +139,7 @@ test("monitor: at least 60 columns, inverse text is readable, and an idle or clo
 });
 
 test("a Pi already in the middle is not opened a second time", { skip }, async t => {
-	await tabs(TERM);
+	tabs(TERM);
 	const { page } = await open(t, { width: 1920, height: 1080 }, { phiMiddle: "terminal" });
 	await until(() => page.evaluate(() => !!termViews.get("A")?.up), "the middle is connected");
 	await showTab(page);
@@ -153,14 +155,14 @@ test("a command only Pi's terminal has, and a dialog open in Pi, lead to the ter
 	const submit = async (page, text) => { await page.waitForFunction(() => current?.id === "A"); return type(page, text); }, type = (page, text) => page.evaluate(v => { document.getElementById("input").value = v; document.getElementById("form").requestSubmit(); }, text), status = page => page.textContent("#composerStatus");
 	const dialog = async (id, d) => { if (d === undefined) delete extra[id]; else extra[id] = { dialog: d }; await send(id, ...live.get(id)); };
 	t.after(() => dialog("A"));
-	await tabs([]); await dialog("A", "Allow Accessibility?");
+	tabs([]); await dialog("A", "Allow Accessibility?");
 	const plain = await open(t, { width: 1440, height: 900 });
 	await submit(plain.page, "/settings"); await until(async () => refused.test(await status(plain.page)), "as before");
 	assert.equal(await plain.page.locator("#composerStatus .term-go").count(), 0);
 	for (const n of names.filter(n => !onPage.includes(n))) assert.ok(await plain.page.evaluate(async n => await phoneSlash(`/${n}`) && /requires the Mac terminal/.test(document.getElementById("composerStatus").textContent), n), `/${n} of this Pi is not known to the page`);
 	assert.ok(await plain.page.locator(".term-ask").isHidden());
 	assert.equal(await plain.page.locator('#sessions [data-id="A"] .needs').count(), 0);
-	await tabs(TERM);
+	tabs(TERM);
 	for (const viewport of [{ width: 402, height: 874 }, { width: 1440, height: 900 }]) {
 		await dialog("A", "Allow Accessibility?");
 		const { page, errors } = await open(t, viewport);
@@ -201,7 +203,7 @@ const barCases = [["on", {}, 1], ["off", { status: "off" }, 0], ["2 rows", { sta
 for (const [name, set, rows] of barCases) test(`tmux's bar, ${name}: only the bar is clipped, and the history lies over the live screen`, { skip }, async t => {
 	const id = `bar-${name.replace(/\W/g, "")}`, top = "status-position" in set, hidden = name === "not known" ? 0 : rows;
 	await long(id); for (const [k, v] of Object.entries(set)) tmux("set-option", "-t", `=${id}:`, k, v);
-	await tabs(TERM); const { page, errors } = await open(t, { width: 1180, height: 820 }, { phiRemoteSession: id, ...(name === "not known" ? { forgetBar: "1" } : {}) });
+	tabs(TERM); const { page, errors } = await open(t, { width: 1180, height: 820 }, { phiRemoteSession: id, ...(name === "not known" ? { forgetBar: "1" } : {}) });
 	await showTab(page); await has(page, `last line of ${id}`);
 	await until(async () => { const g = await grid(page), [clients, pane] = heights(id); return clients.includes(g.rows) && pane === g.rows - rows && g.live[g.cursor].includes("last line"); }, "tmux has the page's size");
 	const g = await grid(page), from = top ? rows : 0, to = g.rows - (top ? 0 : rows);
@@ -216,7 +218,7 @@ for (const [name, set, rows] of barCases) test(`tmux's bar, ${name}: only the ba
 });
 
 test("a terminal moves between the middle, with tmux's bar, and the tab, without it: each time it gets that place's size", { skip }, async t => {
-	await tabs(TERM); const { page } = await open(t, { width: 1920, height: 1080 }, { phiMiddle: "terminal" });
+	tabs(TERM); const { page } = await open(t, { width: 1920, height: 1080 }, { phiMiddle: "terminal" });
 	const flip = () => page.evaluate(() => termRow().querySelector("[role=switch]").click());
 	const fits = async (where, bar) => { await until(async () => { const g = await grid(page, where).catch(() => null); return g && g.cols === await page.evaluate(k => termViews.get(k === "termTab" ? termTab : termShown).fit.proposeDimensions()?.cols, where) && heights("alpha")[0].includes(g.rows) && g.last === g.rows - 1 - bar && !(bar && g.cut); }, `${where} has its size`); return grid(page, where); };
 	await until(() => page.evaluate(() => !!termViews.get("A")?.up), "connected"); await showTab(page); await page.waitForFunction(() => insp.offsetWidth === 600);
@@ -227,7 +229,7 @@ test("a terminal moves between the middle, with tmux's bar, and the tab, without
 });
 
 for (const pick of ["pi", "shell"]) test(`iPhone, keyboard open, ${pick}: the keys sit on the keyboard, the cursor's line is in view, and it grows back`, { skip }, async t => {
-	await long("phone"); await tabs(TERM);
+	await long("phone"); tabs(TERM);
 	const { page, errors } = await open(t, { width: 402, height: 874 }, { phiRemoteSession: "phone", phiTermPick: pick }), K = 336;
 	await showTab(page); await until(() => page.evaluate(() => !!termViews.get(termTab)?.up), "connected");
 	if (pick === "shell") { await type(page, "i=0; while [ $i -lt 90 ]; do i=$((i+1)); echo row $i; done\n"); await has(page, "row 90"); } else await has(page, "last line of phone");
@@ -253,7 +255,7 @@ for (const pick of ["pi", "shell"]) test(`iPhone, keyboard open, ${pick}: the ke
 const note = page => page.locator(".term-tab .term-note");
 /** Open the tab while `block` holds something back; the reason must show, then `free` and Try again must open one terminal. */
 async function stuck(t, reason, { block, free, store = {} }) {
-	await tabs(TERM); const { page, errors } = await open(t, { width: 402, height: 874 }, { quickLimit: "1500", ...store }), warned = [];
+	tabs(TERM); const { page, errors } = await open(t, { width: 402, height: 874 }, { quickLimit: "1500", ...store }), warned = [];
 	page.on("console", m => m.type() === "warning" && warned.push(m.text()));
 	await page.evaluate(() => { window.phiLink = (e, x) => (window.logged ||= []).push([e, x.m]); });
 	await block(page); await showTab(page);
@@ -271,7 +273,7 @@ test("iPhone: Otty's window gets its size back when the tab closes, and when the
 	const otty = new WebSocket(`ws://127.0.0.1:${hub.port}/api/term/ws/${id}?token=${token}`); t.after(() => otty.close());
 	await new Promise((ok, bad) => { otty.onopen = ok; otty.onerror = bad; }); otty.send(JSON.stringify({ t: "r", cols: 160, rows: 50 }));
 	const width = () => Number(tmux("display-message", "-p", "-t", "=alpha:", "#{window_width}"));
-	await tabs(TERM); await until(() => width() === 160, "Otty's size");
+	tabs(TERM); await until(() => width() === 160, "Otty's size");
 	const { page, errors } = await open(t, { width: 402, height: 874 });
 	await showTab(page); await has(page, "screen of alpha"); await type(page, "k"); await until(() => width() < 60, "the phone's size while it is used");
 	await page.click("[data-term-close]"); await until(() => width() === 160, "Otty's size after the tab closed", 20000);
@@ -309,7 +311,7 @@ for (const how of ["never connects", "is refused each time", "connects and Pi's 
 	}); await one(page);
 });
 test("no session yet: the tab says so, and the terminal opens once there is one", { skip }, async t => {
-	await tabs(TERM); const { page } = await open(t, { width: 402, height: 874 });
+	tabs(TERM); const { page } = await open(t, { width: 402, height: 874 });
 	await page.evaluate(() => { active = ""; }); await showTab(page);
 	assert.match(await note(page).innerText(), /Open a session first/);
 	await page.evaluate(() => { active = "A"; hooks.run("list"); }); await has(page, "screen of alpha");
@@ -317,7 +319,7 @@ test("no session yet: the tab says so, and the terminal opens once there is one"
 // tools 2026-12-26 (v1 becomes the page at /): a plain click on a link opens the browser; http and https only. Selecting text
 // over it does not, nor does a click the program in the terminal asked for. ⌘-click stays.
 for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }]]) test(`${device}: a click on a link opens the browser, a drag or a click of the program does not`, { skip }, async t => {
-	await tabs(TERM); const { page, errors } = await open(t, viewport); await showTab(page); await has(page, "screen of alpha");
+	tabs(TERM); const { page, errors } = await open(t, viewport); await showTab(page); await has(page, "screen of alpha");
 	await page.evaluate(() => { window.opened = []; window.open = (u, ...a) => { window.opened.push([u, ...a]); return null; }; });
 	const opened = () => page.evaluate(() => window.opened.splice(0)), put = s => page.evaluate(s => termViews.get(termTab).t.write(s), s);
 	/** The middle of `s` on the screen, once the engine finds the link there. */

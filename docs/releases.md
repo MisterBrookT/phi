@@ -46,6 +46,8 @@ sequenceDiagram
 
 ## When live may move
 
+Merge on green: a merge never waits for another release's 10 min watch, which runs in the background and rolls back alone. Order matters only when one change needs the other.
+
 Every merge goes live at once: the next tick builds the newest main; merges during a build go together into the next release. A merge that changes only what the live release never reads makes no release: `.mjs` files in `tests/` (not `helpers/` or `fixtures/`), `.md` files in `docs/`, and the lists CI reads (`tests/quarantine.json`, `tests/file-size-baseline.json`, `tests/tiers.json`). The next other merge takes it along. Two things hold it until a later tick: load over `release.loadPerCpu` x CPUs, and a changed hub supervisor, which waits for a quiet window (`scripts/release-gate.mjs`).
 
 | A check | What happens |
