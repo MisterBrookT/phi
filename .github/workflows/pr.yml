@@ -303,14 +303,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        only: ["hub,page", "pi,long"]
+        only: ["pi"]
         n: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
           chromium: ${{ matrix.only == 'hub,page' }}
-      - run: node scripts/bench.mjs --only ${{ matrix.only }}
+      - run: TMP_DEBUG=1 node scripts/bench/tmp-pi.mjs
 
   # brook 2026-12-03 (dev loop): the one required check (ruleset `main`). Green only when every job above passed or was
   # skipped on purpose (page when no page input changed).

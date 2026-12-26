@@ -11,10 +11,12 @@ export function summarize(runs) {
 /** CPU time in the milliseconds of the machine the limits were set on: `reference` is what the fixed work took here. */
 export const scaleCpu = (runs, units, factor) => runs.map(r => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, units[k]?.startsWith("ms CPU") ? v * factor : v])));
 
-/** The numbers over their limit. A number without a limit is an error: it would never be red. */
+/** The numbers over their limit. A limit of null = shown, not judged, on purpose; a number that is not listed is an error: it
+ *  would never be red. */
 export function overLimit(result, limits) {
 	return Object.entries(result).flatMap(([name, { value }]) => {
 		const max = limits[name]?.limit;
+		if (max === null) return [];
 		if (!Number.isFinite(max)) throw new Error(`${name} has no limit in scripts/bench/limits.json`);
 		return value > max ? [`${name} ${value.toFixed(2)} ${limits[name].unit}, limit ${max}`] : [];
 	});

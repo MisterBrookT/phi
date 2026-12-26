@@ -68,6 +68,7 @@ export async function piPart({ nodeArgs } = {}) {
 		await sleep(3000);
 		const [plainIdle, phiIdle] = await cpuOver([plain.sock, phi.sock], 16_000); // two of phi's 8 s heartbeats
 		const p = await ask(plain.sock), f = await ask(phi.sock);
+		if (process.env.TMP_DEBUG) { const o = []; for (let i = 0; i < 4; i++) { const x = await ask(phi.sock); o.push([+x.ownMb.toFixed(1), +x.heapMb.toFixed(1)]); await sleep(1500); } console.log("MEM first " + f.ownMb.toFixed(1) + "/" + f.heapMb.toFixed(1) + " again " + JSON.stringify(o)); }
 		await phi.reload(2); await phi.reload(3);
 		const growth = [], cpu = [];
 		for (let n = 4, last = (await ask(phi.sock)).heapMb; n <= 13; n++) {
@@ -76,6 +77,7 @@ export async function piPart({ nodeArgs } = {}) {
 			const now = await ask(phi.sock);
 			growth.push(now.heapMb - last); cpu.push(now.cpuMs - before.cpuMs); last = now.heapMb;
 		}
+		if (process.env.TMP_DEBUG) console.log("GROWTH " + growth.map(x => x.toFixed(1)).join(" "));
 		return {
 			"pi.plain.startCpu": start[0].cpuMs, "pi.phi.startCpu": start[1].cpuMs, "pi.plain.idleCpu": plainIdle, "pi.phi.idleCpu": phiIdle,
 			"pi.plain.heap": p.heapMb, "pi.phi.heap": f.heapMb, "pi.plain.memory": p.ownMb, "pi.phi.memory": f.ownMb,

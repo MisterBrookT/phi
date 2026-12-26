@@ -16,6 +16,7 @@ test("red only over the limit; a number without a limit is an error", () => {
 	assert.deepEqual(overLimit(summarize([{ a: 10 }]), limits), []);
 	assert.deepEqual(overLimit(summarize([{ a: 10.5 }]), limits), ["a 10.50 MB, limit 10"]);
 	assert.throws(() => overLimit(summarize([{ b: 1 }]), limits), /b has no limit/);
+	assert.deepEqual(overLimit(summarize([{ c: 1e9 }]), { c: { limit: null, unit: "ms" } }), [], "null: shown, not judged");
 });
 
 test("only CPU time is scaled to the reference machine", () => {

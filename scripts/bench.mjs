@@ -39,7 +39,7 @@ for (const [name, { runs, load }] of Object.entries(parts)) {
 	console.error(`${name}: ${n} runs, ${((performance.now() - start) / 1000).toFixed(0)} s`);
 }
 const check = flag("--check") || (process.platform === "linux" && !!process.env.GITHUB_ACTIONS), red = check ? overLimit(result, limits) : [];
-const rows = Object.entries(result).map(([k, v]) => [k, v.value.toFixed(2), `${v.min.toFixed(2)} to ${v.max.toFixed(2)}`, limits[k]?.limit ?? "none", limits[k]?.unit ?? "?", red.some(r => r.startsWith(`${k} `)) ? "RED" : ""]);
+const rows = Object.entries(result).map(([k, v]) => [k, v.value.toFixed(2), `${v.min.toFixed(2)} to ${v.max.toFixed(2)}`, limits[k]?.limit ?? "not judged", limits[k]?.unit ?? "?", red.some(r => r.startsWith(`${k} `)) ? "RED" : ""]);
 const table = [["number", "median", "runs", "limit", "unit", ""], ["---", "---", "---", "---", "---", "---"], ...rows].map(r => `| ${r.join(" | ")} |`).join("\n");
 const machine = `${cpus()[0]?.model ?? "?"}, reference work ${median(refs).toFixed(0)} ms (limits: ${referenceMs}), ${((performance.now() - t0) / 1000).toFixed(0)} s${plant ? `, planted: ${plant}` : ""}`;
 console.log(`${table}\n\n${machine}`);
