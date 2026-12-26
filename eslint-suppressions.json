@@ -1,9 +1,4 @@
 {
-  "plugins/core/launch-guard.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "plugins/core/launch.ts": {
     "complexity": {
       "count": 1

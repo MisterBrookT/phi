@@ -9,7 +9,7 @@ import { quietly } from "../../core/stale.ts"; import { singleInterval } from ".
 import { spawn, type ChildProcess } from "node:child_process";
 import { kvGet, kvSet } from "../../core/phidb.ts";
 import { join } from "node:path";
-import { phiHome } from "../../core/phi-home.ts";
+import { phiHome } from "../../core/phi-home.ts"; import { readConfig, writeRestartSessions } from "../../core/config.ts";
 import type { HubPlugin } from "../../core/hub-plugin.ts";
 
 export interface NotifyEvents { working: boolean; done: boolean; ask: boolean }
@@ -39,19 +39,21 @@ const realCaffeinate: Caffeinate = () => {
 
 export const macControlsRelayAllowed = (path: string, method: string) => path === "/api/mac" && (method === "GET" || method === "POST");
 
-/** Phone: GET /api/mac reads, POST /api/mac {cover?, awake?, autoAwake?, notify?: {working?, done?, ask?}} sets. */
+/** Phone: GET /api/mac reads, POST /api/mac {cover?, awake?, autoAwake?, notify?: {working?, done?, ask?}, afterRestart?} sets.
+ *  afterRestart ("reopen" | "empty") is config.json's knobs.restart.sessions, not a control in phi.db. */
 export const macControlsHub = (opts: { file?: string; caffeinate?: Caffeinate; followMs?: number } = {}): HubPlugin => ctx => {
 	const file = opts.file ?? controlsPath(), start = opts.caffeinate ?? realCaffeinate;
 	let held: { kill(): void } | undefined;
 	const working = () => { try { return ctx?.liveSessions?.().some(s => s.busy) === true; } catch { return false; } };
 	const apply = (c: MacControls) => { const want = c.awake || (c.autoAwake && working()); if (want && !held) held = start(); else if (!want && held) { held.kill(); held = undefined; } return c; };
 	apply(readControls(file));
+	const answer = (c: MacControls) => ({ ...apply(c), afterRestart: readConfig(file).knobs.restart.sessions });
 	// /awake and /cover in any Pi write the db directly, and sessions start and stop working: follow both within 2 s.
 	const follow = singleInterval(`mac-controls:${file}`, () => apply(readControls(file)), opts.followMs ?? 2000);
 	return {
 		route(method, path, body) {
 			if (!matchPageRoute("getMac", method, path) && !matchPageRoute("postMac", method, path)) return undefined;
-			if (method === "GET") return { status: 200, body: apply(readControls(file)) };
+			if (method === "GET") return { status: 200, body: answer(readControls(file)) };
 			if (method !== "POST") return undefined;
 			return (async () => {
 				const b = await body(), patch: ControlsPatch = {};
@@ -60,7 +62,8 @@ export const macControlsHub = (opts: { file?: string; caffeinate?: Caffeinate; f
 				if (typeof b?.autoAwake === "boolean") patch.autoAwake = b.autoAwake;
 				const n: Partial<NotifyEvents> = Object.fromEntries(Object.keys(notifyDefaults).filter(k => typeof b?.notify?.[k] === "boolean").map(k => [k, b.notify[k]]));
 				if (Object.keys(n).length) patch.notify = n;
-				return { status: 200, body: apply(writeControls(patch, file)) };
+				if (b?.afterRestart === "reopen" || b?.afterRestart === "empty") writeRestartSessions(b.afterRestart, file);
+				return { status: 200, body: answer(writeControls(patch, file)) };
 			})();
 		},
 		close() { clearInterval(follow); held?.kill(); held = undefined; },

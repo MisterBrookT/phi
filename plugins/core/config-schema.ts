@@ -30,6 +30,7 @@ export const SCHEMA = open({
 		}),
 		page: obj({ v2: bool("the new page (terminal tabs, docs/page-plugins.md) at / for a device that has not chosen; each device can switch in Settings > This device") }),
 		reload: obj({ afterDeploy: oneOf(["idle", "now", "off"], "after new Phi code: idle = each session reloads when its turn ends, now = right away even mid-turn, off = only by hand") }),
+		restart: obj({ sessions: oneOf(["reopen", "empty"], "after a Mac restart: reopen = open the sessions that were open before it, empty = open none") }),
 		...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.knobs ?? {}))),
 	}),
 	models: open(Object.fromEntries(ROLES.map(r => [r, unit(model(r))]))),

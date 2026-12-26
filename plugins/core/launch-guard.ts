@@ -11,16 +11,39 @@ const liveFile = (dir: string) => join(dir, "registered.json");
 const shutdownFile = (dir: string) => join(dir, "registered-at-shutdown.json");
 const launchesFile = (dir: string) => join(dir, "auto-launches.json");
 
-/** The hub records which sessions are registered (on every list change and on stop). */
-/** The first write after a boot first keeps the old list as registered-at-shutdown.json. */
-export function recordRegistered(ids: string[], dir = runDir(), boot = bootTimeMs()) {
+/** A session as it was open: enough to start it again under the same name and lead, and to say which jobs were cut. */
+export interface OpenSession { id: string; name?: string; parent?: string; role?: string; cwd?: string; jobs?: string[] }
+interface ListFile { at: number; ids: string[]; sessions?: OpenSession[]; left?: { at: number; session: OpenSession }[] }
+/** On an orderly shutdown every Pi signs off first. Who left this shortly before the hub's last sign of life was still open. */
+const LEFT_MS = 2 * 60_000;
+const rowsOf = (f?: ListFile): OpenSession[] => f?.sessions ?? (f?.ids ?? []).map(id => ({ id }));
+const olderThan = (file: string, t: number) => { try { return statSync(file).mtimeMs < t; } catch { return false; } };
+
+/** The hub records its open sessions: on every change, and once a minute as a sign of life. The first write after a boot
+ *  first keeps the old list as registered-at-shutdown.json. */
+export function recordRegistered(list: (string | OpenSession)[], dir = runDir(), boot = bootTimeMs(), now = Date.now()) {
   try {
     mkdirSync(dir, { recursive: true });
-    try { if (statSync(liveFile(dir)).mtimeMs < boot) writeFileSync(shutdownFile(dir), readFileSync(liveFile(dir))); } catch {}
-    writeFileSync(liveFile(dir), JSON.stringify({ at: Date.now(), ids }));
+    const old = olderThan(liveFile(dir), boot);
+    if (old) writeFileSync(shutdownFile(dir), readFileSync(liveFile(dir)));
+    const prev: ListFile | undefined = old ? undefined : readJson(liveFile(dir));
+    const sessions = list.map(s => typeof s === "string" ? { id: s } : s), open = new Set(sessions.map(s => s.id));
+    const left = [...prev?.left ?? [], ...rowsOf(prev).map(session => ({ at: now, session }))]
+      .filter((l, i, all) => !open.has(l.session.id) && now - l.at < LEFT_MS && all.findIndex(x => x.session.id === l.session.id) === i);
+    writeFileSync(liveFile(dir), JSON.stringify({ at: now, ids: sessions.map(s => s.id), sessions, left } satisfies ListFile));
   } catch {}
 }
+/** The sessions open when the Mac went down before `boot`. Before the hub's first write since then, registered.json is still that list. */
+export function sessionsBeforeBoot(dir = runDir(), boot = bootTimeMs()): OpenSession[] {
+  const kept = shutdownFile(dir), file = olderThan(liveFile(dir), boot) ? liveFile(dir) : olderThan(kept, boot) ? undefined : kept;
+  const f: ListFile | undefined = file && readJson(file);
+  return [...rowsOf(f), ...(f?.left ?? []).filter(l => f!.at - l.at < LEFT_MS).map(l => l.session)];
+}
 
+/** macOS's id of this boot; undefined elsewhere. */
+export function bootId(): string | undefined {
+  try { return execFileSync("sysctl", ["-n", "kern.bootsessionuuid"], { encoding: "utf8", timeout: 1000 }).trim() || undefined; } catch { return undefined; }
+}
 export function bootTimeMs(): number {
   try { const m = execFileSync("sysctl", ["-n", "kern.boottime"], { encoding: "utf8", timeout: 1000 }).match(/sec = (\d+)/); return m ? Number(m[1]) * 1000 : 0; } catch { return 0; }
 }
@@ -40,10 +63,7 @@ export function autoLaunchAllowed(id: string, opts: { dir?: string; now?: number
   const launches: Record<string, number> = readJson(launchesFile(dir)) ?? {};
   if (now - (launches[id] ?? 0) < (opts.cooldownMs ?? 15 * 60_000)) return false;
   if (boot && now - boot < (opts.bootWindowMs ?? 30 * 60_000)) {
-    // Before the hub has run since boot, registered.json is still the pre-boot list.
-    let live: any; try { if (statSync(liveFile(dir)).mtimeMs < boot) live = readJson(liveFile(dir)); } catch {}
-    const reg = live ?? readJson(shutdownFile(dir));
-    if (!Array.isArray(reg?.ids) || !reg.ids.includes(id)) return false;
+    if (!sessionsBeforeBoot(dir, boot).some(s => s.id === id)) return false;
   }
   recordLaunch(id, dir, now);
   return true;
@@ -55,5 +75,9 @@ export const autoLaunches = (dir = runDir()): Record<string, number> => readJson
 export function recordLaunch(id: string, dir = runDir(), now = Date.now()) {
   try { mkdirSync(dir, { recursive: true }); writeFileSync(launchesFile(dir), JSON.stringify({ ...autoLaunches(dir), [id]: now })); } catch {}
 }
-/** Session ids registered on the hub before the last reboot (registered-at-shutdown.json). */
-export const registeredAtShutdown = (dir = runDir()): string[] => readJson(shutdownFile(dir))?.ids ?? [];
+
+/** A Pi process still runs. EPERM is a live process of another user. */
+export const pidAlive = (pid: unknown): boolean => {
+	if (!Number.isInteger(pid) || (pid as number) <= 0) return false;
+	try { process.kill(pid as number, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException)?.code === "EPERM"; }
+};

@@ -138,6 +138,13 @@ export async function ottyBackgroundTab(args: string[], cli = ottyCli(), run: Ru
   if (moved && app && (await front()) !== app) { try { await run("open", ["-b", app]); } catch { /* the app quit */ } }
 }
 
+/** A background Otty tab that shows the tmux session `name`; fails when Otty has no window. */
+export async function openTab(dir: string, name: string, socket?: string): Promise<void> {
+  const cli = ottyCli(), window = await ottyWindow(cli);
+  if (!window) throw new Error("Otty has no window");
+  await ottyBackgroundTab(["--window", window, "--cwd", dir, "--command", ["tmux", ...tmuxServer(socket), "attach", "-t", `=${name}`].map(shellWord).join(" ")], cli);
+}
+
 export async function launchPi(dir: string, mode: RemoteMode, options: { spawn?: Spawner; hasOtty?: boolean; session?: string; prompt?: string; sessionId?: string; name?: string; model?: string; focus?: boolean; skill?: string; run?: Run; window?: (cli: string) => Promise<string | undefined> } & TmuxPlace = {}): Promise<Launch> {
   // Tests force the choice with hasOtty. Otherwise: Otty only if a window is already open (adds a tab), else tmux only.
   const cli = options.hasOtty === false ? false : options.hasOtty === true ? "otty" : onPath("otty") ? "otty" : existsSync(ottyAppCli) ? ottyAppCli : false;

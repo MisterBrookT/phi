@@ -7,7 +7,7 @@
 import "../../helpers/hermetic.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { readControls, writeControls, macControlsHub } from "../../../plugins/remote/mac/mac-controls.ts";
@@ -32,6 +32,19 @@ test("auto keep-awake holds one caffeinate while any session works, releases whe
     writeControls({ awake: true }, file);
     assert.ok(await wait(() => live === 1), "manual awake holds with nobody working");
     assert.equal(started, 2);
+  } finally { inst.close(); }
+});
+
+// tools 2026-12-26: a setting "After a Mac restart": reopen the last sessions (default) or start empty, kept in config.json.
+test("POST /api/mac afterRestart writes config.json's knobs.restart.sessions and keeps the other keys", async () => {
+  const file = mkdtempSync(join(tmpdir(), "restart-")), config = () => JSON.parse(readFileSync(join(file, "config.json"), "utf8"));
+  writeFileSync(join(file, "config.json"), JSON.stringify({ knobs: { reload: { afterDeploy: "off" } }, mine: 1 }));
+  const inst = macControlsHub({ file, caffeinate: () => ({ kill() {} }) })({ liveSessions: () => [] }), post = b => inst.route("POST", "/api/mac", async () => b);
+  try {
+    assert.equal((await inst.route("GET", "/api/mac")).body.afterRestart, "reopen", "default");
+    assert.equal((await post({ afterRestart: "empty" })).body.afterRestart, "empty");
+    assert.deepEqual(config(), { knobs: { reload: { afterDeploy: "off" }, restart: { sessions: "empty" } }, mine: 1 });
+    assert.equal((await post({ afterRestart: "maybe" })).body.afterRestart, "empty", "an unknown value changes nothing");
   } finally { inst.close(); }
 });
 
@@ -89,6 +102,12 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
     await auto.click();
     await page.locator('#macRows [data-mac="autoAwake"][aria-checked="true"]').waitFor();
     assert.ok(await wait(() => readControls(d).autoAwake), "auto keep-awake saved");
+    const restart = page.locator("#macRows select[data-after-restart]");
+    assert.equal(await restart.inputValue(), "reopen");
+    await restart.selectOption({ label: "Start empty" });
+    assert.ok(await wait(() => { try { return JSON.parse(readFileSync(join(d, "config.json"), "utf8")).knobs.restart.sessions === "empty"; } catch { return false; } }), "saved in config.json");
+    const mb = await page.locator("#macRows").boundingBox(); assert.ok(mb.x >= 0 && mb.x + mb.width <= viewport.width + 1, "the Mac rows fit");
+    if (process.env.PHI_SHOTS === "1") await page.screenshot({ path: `/tmp/phi-scratch/restart-${layout}.png` });
     assert.deepEqual(errors, []);
   });
 }

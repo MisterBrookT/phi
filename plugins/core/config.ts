@@ -23,6 +23,7 @@ export interface PhiConfig {
 		ui: { aboveInput: typeof PLACES[number][]; footer: typeof PLACES[number][] };
 		page: { v2: boolean };
 		reload: { afterDeploy: "idle" | "now" | "off" };
+		restart: { sessions: "reopen" | "empty" };
 	};
 	models: Record<string, ModelRef>;
 	accounts: AccountEntry[];
@@ -125,7 +126,7 @@ export const configProblem = (h = home()): string | undefined => load(h).error;
 export const configUnknown = (h = home()): string[] => unknownKeys(SCHEMA, load(h).file);
 
 /** brook 12-06: a clean edit of one top-level key (checked first), keeping every other key as brook wrote it. */
-function writeKey(key: "accounts", value: unknown, h: string): void {
+function writeKey(key: "accounts" | "knobs", value: unknown, h: string): void {
 	const c = load(h);
 	if (c.error) throw new Error(`${c.error}; fix it, nothing was changed`);
 	const next = { ...c.file, [key]: value };
@@ -144,6 +145,11 @@ function writeConfigFile(path: string, next: unknown) {
 	cache = undefined;
 }
 export const writeAccounts = (list: AccountEntry[], h = home()) => writeKey("accounts", list, h);
+/** Settings > Mac > After a Mac restart. */
+export const writeRestartSessions = (sessions: PhiConfig["knobs"]["restart"]["sessions"], h = home()) => {
+	const knobs = (load(h).file.knobs ?? {}) as Record<string, object | undefined>;
+	writeKey("knobs", { ...knobs, restart: { ...knobs.restart, sessions } }, h);
+};
 /** brook 12-13: Settings > Inspector saves the tabs. */
 export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => {
 	const problem = configProblem(h);

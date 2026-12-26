@@ -8,12 +8,7 @@
 // Tests: tests/remote/hub/flow-hub-churn.test.mjs.
 import { kvGet, kvSet } from "../../core/phidb.ts";
 import { quiet } from "../../core/stale.ts";
-
-/** A Pi process still runs. EPERM is a live process of another user. */
-export const pidAlive = (pid: unknown): boolean => {
-	if (!Number.isInteger(pid) || (pid as number) <= 0) return false;
-	try { process.kill(pid as number, 0); return true; } catch (error) { return (error as NodeJS.ErrnoException)?.code === "EPERM"; }
-};
+import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
 
 /** What the tree needs of a hub row. */
 export interface TreeRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; createdAt: number; seenAt: number; stale?: boolean; restored?: boolean; waiter?: unknown }
@@ -57,5 +52,23 @@ export function sessionTree<R extends TreeRow>(sessions: Map<string, R>, phiHome
 			sessions.clear();
 			for (const [k, v] of rows) sessions.set(k, v);
 		},
+	};
+}
+
+type OpenRow = Pick<TreeRow, "id" | "name" | "parent" | "role" | "run" | "cwd"> & { helpers?: { running: boolean; agent: string; task: string }[]; jobList?: { state: string; label: string; command: string }[] };
+const ALIVE_MS = 60_000;
+/** Tells `on` the open sessions when they changed, and once a minute as a sign of life: what a Mac restart reopens
+ *  (mac/reopen.ts). A helper is not one of them: its lead is told that it was cut, like a job. */
+export function openSessionsRecorder(sessions: Map<string, OpenRow>, phiHome: string | undefined, on?: (open: OpenSession[]) => void) {
+	let last = "", at = 0;
+	const cut = (s: OpenRow) => [...(s.jobList ?? []).filter(j => j.state === "running").map(j => !j.label || j.label === "job" ? j.command.slice(0, 80) : j.label),
+		...(s.helpers ?? []).filter(h => h.running).map(h => `subagent ${h.agent}: ${h.task.slice(0, 80)}`)];
+	return () => {
+		if (!on) return;
+		const moved = (phiHome ? quiet(() => kvGet<Record<string, string>>("session-parents", {}, phiHome)) : undefined) ?? {}; // a lead changed on the board
+		const open = [...sessions.values()].filter(s => !s.run).map((s): OpenSession => ({ id: s.id, name: s.name, parent: (moved[s.id] ?? s.parent) || undefined, role: s.role, cwd: s.cwd, jobs: cut(s) }));
+		const key = JSON.stringify(open);
+		if (key === last && Date.now() - at < ALIVE_MS) return;
+		last = key; at = Date.now(); on(open);
 	};
 }

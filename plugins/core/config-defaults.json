@@ -28,6 +28,9 @@
     },
     "reload": {
       "afterDeploy": "idle"
+    },
+    "restart": {
+      "sessions": "reopen"
     }
   },
   "models": {},
