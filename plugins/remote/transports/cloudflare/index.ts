@@ -7,8 +7,8 @@ import type { Transport } from "../types.ts";
 import { readRelayKey, relayKeyPath, relayOrigin, startRelayAgents } from "./relay-agent.ts";
 import { startShareAgents } from "./share-links.ts";
 
-/** What the Worker bundles: a change here redeploys it (release --follow). */
-export const RELAY_INPUTS = /^(?!.*\.md$)(plugins\/remote\/transports\/cloudflare\/worker\/|plugins\/remote\/(web|api)\/|plugins\/[a-z-]+\/web\.ts$|plugins\/[a-z-]+\/web\/|plugins\/core\/installed\.ts$|plugins\/core\/(subagent-line|live-line|strip-line|hub-plugin)\.ts$|plugins\/core\/config-defaults\.json$)/;
+/** Files the phone page is built from: a PR that touches one runs the phone-page browser tests (scripts/test-run.mjs). */
+export const RELAY_INPUTS = /^(plugins\/remote\/transports\/cloudflare\/worker\/|plugins\/remote\/(web|api)\/|plugins\/[a-z-]+\/web\.ts$|plugins\/[a-z-]+\/web\/|plugins\/core\/installed\.ts$|plugins\/core\/(subagent-line|live-line|strip-line|hub-plugin)\.ts$|plugins\/core\/config-defaults\.json$)/;
 
 
 export function cloudflare(settings: Record<string, unknown>, keyPath = (settings.keyPath as string | undefined) ?? relayKeyPath): Transport {
@@ -44,6 +44,6 @@ export function cloudflare(settings: Record<string, unknown>, keyPath = (setting
     cors: page => !!origin() && page === origin(),
     // The page probes the relay over its own paired socket (relayApi); no origin to fetch.
     probe: async () => origin() ? { path: "relay" } : undefined,
-    deploy: { inputs: RELAY_INPUTS, script: "scripts/deploy-relay.mjs", kv: "relay" },
+    deploy: { script: "scripts/deploy-relay.mjs", kv: "relay" },
   };
 }

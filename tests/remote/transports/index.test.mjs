@@ -94,10 +94,7 @@ test("a release deploys only enabled transports: tailscale alone skips the relay
   const root = new URL("../../../", import.meta.url).pathname;
   assert.deepEqual((await transportDeploys(root, { remote: { transports: ["tailscale"] } })).map(d => d.name), []);
   assert.deepEqual((await transportDeploys(root, {})).map(d => [d.name, d.script]), [["cloudflare", "scripts/deploy-relay.mjs"]], "default: the relay deploys");
-  const [relay] = enabledDeploys({});
-  assert.match("plugins/remote/web/core/js/02-stream.ts", relay.inputs);
   assert.deepEqual(enabledDeploys({ remote: { transports: ["tailscale"] } }), []);
-  assert.doesNotMatch("plugins/some-plugin/logic.ts", relay.inputs, "a Mac-only change deploys nothing");
 });
 
 test("pairing uses the primary: its link, and the others are listed", async () => {

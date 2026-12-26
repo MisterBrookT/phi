@@ -4,8 +4,9 @@
 // The domain is served by the router (worker/router/, Worker pix-remote-relay); this script only uploads the slot Workers
 // pix-relay-blue/green and flips KV `live`. Rollback = flip KV back. There is no single-Worker path (brook 11-17 root fix).
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { logTiming } from "./test-run.mjs";
 
@@ -22,6 +23,37 @@ export const installedWebModule = files => [
   ...files.map((f, i) => `import { web as w${i} } from ${JSON.stringify(f)};`),
   `export const installedWeb = [${files.map((_, i) => `w${i}`).join(", ")}];`, "",
 ].join("\n");
+const workerDir = join(import.meta.dirname, "../plugins/remote/transports/cloudflare/worker");
+/** The installed web pieces as one file in `dir`: a temp folder, because a release folder never changes after it is built. */
+async function writeInstalledWeb(dir) {
+  const { pluginFiles } = await import("../plugins/core/installed.ts"), file = join(dir, "installed-web.ts");
+  writeFileSync(file, installedWebModule(pluginFiles("web.ts")));
+  return file;
+}
+/** Minified: without it the bundle holds the path of each source file, so every release folder gives other bytes. */
+const dryRun = (config, outdir, web) => {
+  const r = spawnSync("npx", ["--no-install", "wrangler", "deploy", "-c", config, "--minify", "--dry-run", "--outdir", outdir, ...(config.startsWith("slot/") ? ["--alias", `#installed-web:${web}`] : [])], { cwd: workerDir, encoding: "utf8", timeout: 60_000 });
+  if (r.status !== 0) throw Error(`wrangler --dry-run ${config}: ${r.error?.message ?? r.stderr.trim().slice(-300)}`);
+};
+/** What a deploy of this tree would upload, as one hash: the built slot and router Workers and their configs. "" = could not
+ *  be built, which counts as changed. tools 2026-12-26: a list of file names deployed the page for a README (#346, 54 s). */
+export async function bundleId({ build = dryRun, log = console.log } = {}) {
+  const tmp = mkdtempSync(join(tmpdir(), "phi-relay-id-")), hash = createHash("sha256");
+  try {
+    const web = await writeInstalledWeb(tmp);
+    for (const config of ["slot/wrangler.blue.jsonc", "slot/wrangler.green.jsonc", "router/wrangler.jsonc"]) hash.update(`${config}\0`).update(readFileSync(join(workerDir, config)));
+    for (const [name, config] of [["slot", "slot/wrangler.blue.jsonc"], ["router", "router/wrangler.jsonc"]]) {
+      const out = join(tmp, name); build(config, out, web);
+      const files = readdirSync(out, { recursive: true, withFileTypes: true }).filter(e => e.isFile() && !e.name.endsWith(".map") && e.name !== "README.md").map(e => join(e.parentPath, e.name)).sort();
+      if (!files.length) throw Error(`${config}: empty bundle`);
+      for (const f of files) hash.update(`${f.slice(tmp.length)}\0`).update(readFileSync(f));
+    }
+    return hash.digest("hex").slice(0, 16);
+  } catch (e) { log(`[relay deploy] bundle not compared: ${e.message}`); return ""; }
+  finally { rmSync(tmp, { recursive: true, force: true }); }
+}
+/** kv: the bundleId the last release deploy put live; "" while a deploy runs, after a failed one and after one by hand. */
+export const BUNDLE_KEY = "relay-bundle";
 const otherSlot = live => live === "blue" ? "green" : "blue";
 export const flipCmd = (relay, slot) => `cd ${q(relay)} && npx wrangler kv key put --namespace-id ${KV_NAMESPACE} live ${slot} --remote`;
 /** The ordered shell steps of a blue/green deploy, and the rollback. `changed` = files of the commit. */
@@ -69,7 +101,7 @@ export function deployRefusal(root) {
 if (import.meta.url === `file://${process.argv[1]}`) {
   const refusal = deployRefusal(join(import.meta.dirname, ".."));
   if (refusal) { console.error(`[relay deploy] refused, nothing changed: ${refusal}`); process.exit(1); }
-  const relay = new URL("../plugins/remote/transports/cloudflare/worker/", import.meta.url).pathname, scripts = new URL("./", import.meta.url).pathname;
+  const relay = workerDir, scripts = new URL("./", import.meta.url).pathname;
   const log = m => console.log(`[relay deploy] ${m}`);
   const { cloudflareOrigin } = await import("../plugins/remote/transports/cloudflare/origin.ts");
   const origin = cloudflareOrigin();
@@ -79,9 +111,8 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (live) {
     // release --follow runs this from a release folder (no .git) and passes the files changed since the last release.
     const changed = process.env.PHI_RELAY_CHANGED != null ? process.env.PHI_RELAY_CHANGED.split("\n").filter(Boolean) : spawnSync("git", ["diff-tree", "--no-commit-id", "--name-only", "-r", "HEAD"], { encoding: "utf8" }).stdout.split("\n").filter(Boolean);
-    const { pluginFiles } = await import("../plugins/core/installed.ts");
-    const web = join(relay, ".wrangler/installed-web.ts");
-    mkdirSync(join(relay, ".wrangler"), { recursive: true }); writeFileSync(web, installedWebModule(pluginFiles("web.ts")));
+    const tmp = mkdtempSync(join(tmpdir(), "phi-relay-deploy-")), web = await writeInstalledWeb(tmp);
+    process.on("exit", () => rmSync(tmp, { recursive: true, force: true }));
     const plan = relayPlan({ relay, scripts, live, changed, web });
     log(`live slot ${live}; deploying ${plan.target}: ${plan.steps.map(s => s.name).join(" -> ")}; rollback = flip back to ${live}`);
     mkdirSync(join(homedir(), ".phi"), { recursive: true });
@@ -89,9 +120,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const mls = gateBin();
     const help = spawnSync(mls, ["gate", "--help"], { encoding: "utf8", timeout: 30_000 });
     if (!help.error && !gateFits(`${help.stdout}${help.stderr}`)) { log(`${mls} gate takes other arguments than gateArgs sends (see \`mls gate --help\`); not deployed, nothing changed`); process.exit(1); }
+    const { kvSet } = await import("../plugins/core/phidb.ts"), id = await bundleId();
+    kvSet(BUNDLE_KEY, "");
     const t0 = Date.now();
     const r = spawnSync(mls, gateArgs(`bash -c ${q(deploy)}`, plan.rollback), { stdio: "inherit", env: gateEnv(scripts) });
     if (r.error) log(`could not run ${mls}: ${r.error.message}. Not deployed; the commit is kept.`);
+    // By hand, only HEAD's own files say whether the router goes up, so an older router change may be missing: stays unknown.
+    if (r.status === 0 && process.env.PHI_RELAY_CHANGED != null) kvSet(BUNDLE_KEY, id);
     logTiming([{ name: "deploy relay", ms: Date.now() - t0, ok: r.status === 0 }]);
     log(`${r.status === 0 ? `deployed, ${plan.target} is live` : "NOT deployed (live slot unchanged or flipped back)"} in ${((Date.now() - t0) / 1000).toFixed(0)} s`);
     process.exit(r.status ?? 1);

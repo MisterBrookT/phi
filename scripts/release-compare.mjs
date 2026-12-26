@@ -52,16 +52,13 @@ const MAC_ONLY = {
 	RELEASE: "written by the Mac's build: the commit's name",
 	".release-ok": "written by the Mac after its checks passed",
 	".release-built": "written by the Mac while a check waits for its retry",
-	// The relay deploy runs in the live release's folder, beside this comparison (first real one, 101ac17967ce).
-	"plugins/remote/transports/cloudflare/worker/.wrangler/installed-web.ts": "written by the relay deploy (scripts/deploy-relay.mjs)",
 };
-const macOnly = f => MAC_ONLY[f] ?? (/^\.shots\/[^/]+\.png$/.test(f) ? "screenshot of a deploy-set test, which the relay deploy runs in this folder" : undefined);
 /** -> {explained: [{file, cause}], differences: [file: what]} of the code (node_modules is not in the package; bin/ is compared apart). */
 export function compareCode(pkg, own) {
 	const a = files(pkg, ["node_modules", "bin"]), b = files(own, ["node_modules"]), explained = [], differences = [];
 	for (const f of [...new Set([...a.keys(), ...b.keys()])].sort()) {
 		if (a.get(f) === b.get(f)) continue;
-		if (!a.has(f) && macOnly(f)) explained.push({ file: f, cause: macOnly(f) });
+		if (!a.has(f) && MAC_ONLY[f]) explained.push({ file: f, cause: MAC_ONLY[f] });
 		else differences.push(`${f}: ${!a.has(f) ? "only on the Mac" : !b.has(f) ? "only in the package" : "different content or mode"}`);
 	}
 	return { explained, differences };

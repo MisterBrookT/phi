@@ -33,6 +33,6 @@ for (const [layout, viewport] of [["iPhone", { width: 390, height: 844 }], ["iPa
 			assert.equal(await page.locator('#wsStrip [data-insp-go="waits"]').textContent(), "waiting on phi", "the strip holds the wait");
 			assert.equal(g.spins, busy ? 1 : 0, `${busy ? "busy" : "idle"}: one spinner while busy (Pi's), none idle ${JSON.stringify(g)}`);
 		}
-		await page.screenshot({ path: `.shots/one-spinner-${viewport.width}.png` });
+		if (process.env.PHI_SHOTS_DIR) await page.screenshot({ path: `${process.env.PHI_SHOTS_DIR}/one-spinner-${viewport.width}.png` });
 	});
 }

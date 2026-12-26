@@ -52,17 +52,40 @@ test("follow releases a new commit, skips the live one, and checks a red commit 
 test("relay follow: deploys when the page changed since the deployed sha, once per failed sha", async () => {
 	const { deploySkip } = await import("../../scripts/release.mjs");
 	const { RELAY_INPUTS } = await import("../../plugins/remote/transports/cloudflare/index.ts");
-	assert.equal(deploySkip({ sha: "s2", deployed: "s1", failed: "", changed: true }), "", "page changed: deploy");
-	assert.match(deploySkip({ sha: "s1", deployed: "s1", failed: "", changed: true }), /already/);
-	assert.match(deploySkip({ sha: "s2", deployed: "s1", failed: "", changed: false }), /no change/);
-	assert.match(deploySkip({ sha: "s2", deployed: "s1", failed: "s2", changed: true }), /failed/, "an old plain-string row counts as given up");
-	assert.equal(deploySkip({ sha: "s3", deployed: "s1", failed: "s2", changed: true }), "", "a new sha retries");
+	assert.equal(deploySkip({ sha: "s2", deployed: "s1", failed: "" }), "", "page changed: deploy");
+	assert.match(deploySkip({ sha: "s1", deployed: "s1", failed: "" }), /already/);
+	assert.match(deploySkip({ sha: "s2", deployed: "s1", failed: "s2" }), /failed/, "an old plain-string row counts as given up");
+	assert.equal(deploySkip({ sha: "s3", deployed: "s1", failed: "s2" }), "", "a new sha retries");
 	assert.ok(RELAY_INPUTS.test("plugins/remote/web/core/js/02-stream.ts") && RELAY_INPUTS.test("plugins/remote/transports/cloudflare/worker/src/index.ts"));
 	// brook 2026-12-09: a plugin's phone pieces (plugins/<name>/web/) and the install list feed the page too.
 	assert.ok(RELAY_INPUTS.test("plugins/foryou/web/js/16-foryou-click.ts") && RELAY_INPUTS.test("plugins/remote/web/installed-web.ts"));
-	// 2026-12-26: #346 changed only plugins/remote/api/README.md and deployed the page (54 s, in which no release starts).
-	for (const f of ["plugins/remote/api/README.md", "plugins/remote/web/README.md", "plugins/remote/transports/cloudflare/worker/README.md"]) assert.ok(!RELAY_INPUTS.test(f), f);
 	assert.ok(!RELAY_INPUTS.test("scripts/release.mjs") && !RELAY_INPUTS.test("plugins/some-plugin/logic.ts"));
+});
+
+// tools 2026-12-26: #346 changed one README under plugins/remote/api and deployed the page (54 s, in which no release
+// starts). Rule: the built bundle decides, never a list of files; when either side is unknown, it deploys.
+test("relay follow: the same bundle is not deployed, a new or unknown one is", async () => {
+	const { followDeploy } = await import("../../scripts/release.mjs");
+	const go = async (was, now) => {
+		const kv = { "relay-deployed": "s1", "relay-bundle": was }; let runs = 0;
+		await followDeploy({ name: "relay", script: "x.mjs", kv: "relay" }, "s2", "/nowhere", "", { kvGet: (k, d) => kv[k] ?? d, kvSet: (k, v) => { kv[k] = v; }, bundle: async () => now, run: () => { runs++; return { status: 0 }; } });
+		assert.equal(kv["relay-deployed"], "s2"); return runs;
+	};
+	assert.equal(await go("a", "a"), 0); assert.equal(await go("a", "b"), 1);
+	assert.equal(await go("", "a"), 1, "no known live bundle"); assert.equal(await go("", ""), 1, "both unknown"); assert.equal(await go("a", ""), 1, "could not build");
+});
+
+test("bundleId: follows every built file of the slot and the router, not maps, READMEs or the folder; a failed build is unknown", async () => {
+	const { bundleId } = await import("../../scripts/deploy-relay.mjs");
+	const { mkdirSync, writeFileSync } = await import("node:fs"), { join } = await import("node:path");
+	const id = (files = {}, router = "r") => bundleId({ log: () => {}, build: (config, out) => {
+		mkdirSync(out); for (const [f, v] of Object.entries(config.startsWith("router/") ? { "index.js": router } : { "index.js": "page", ...files })) writeFileSync(join(out, f), v);
+	} });
+	const base = await id();
+	assert.match(base, /^[0-9a-f]{16}$/);
+	assert.equal(await id({ "index.js.map": "x", "README.md": "x" }), base);
+	assert.notEqual(await id({ "index.js": "page2" }), base); assert.notEqual(await id({ "a.css": "x" }), base); assert.notEqual(await id({}, "r2"), base);
+	assert.equal(await bundleId({ log: () => {}, build: () => { throw Error("no wrangler"); } }), "");
 });
 
 test("relay page build id is one shared function, same as the Worker's", async () => {
@@ -87,7 +110,7 @@ test("a failed relay deploy retries with backoff, 3 tries per sha, then one 4u i
 	const { deploySkip, deployFailStep, DEPLOY_TRIES } = await import("../../scripts/release.mjs");
 	assert.equal(DEPLOY_TRIES, 3);
 	let row = null, alerts = 0, t = 0;
-	const at = { sha: "s2", deployed: "s1", changed: true };
+	const at = { sha: "s2", deployed: "s1" };
 	for (let i = 1; i <= 3; i++) {
 		assert.equal(deploySkip({ ...at, failed: row, now: t }), "", `try ${i} runs`);
 		const s = deployFailStep(row, "s2", t); row = s.row; if (s.alert) alerts++;
@@ -310,25 +333,4 @@ test("the watch after a flip runs the new release's script", async t => {
 	assert.equal(watcherFor(b, a), join(a, "scripts/release-watch.mjs"), "new release has none: the one before");
 	writeFileSync(join(b, "scripts/release-watch.mjs"), "");
 	assert.equal(watcherFor(b, a), join(b, "scripts/release-watch.mjs"));
-});
-
-// brook 2026-12-21 (dev-loop): every phi-personal change redeployed the relay (~100 s each; a phi-anthropic stream fix
-// too). Rule: a package change redeploys only when a changed file is a page input or one the page loads (a plugin's web.ts,
-// web/ and what they import); an unreadable diff or a new package counts as a change.
-test("packagePageChanges: only a package's page files count", async t => {
-	const { packagePageChanges } = await import("../../scripts/release.mjs");
-	const { mkdtempSync, mkdirSync, writeFileSync, rmSync } = await import("node:fs");
-	const { tmpdir } = await import("node:os");
-	const { join } = await import("node:path");
-	const dir = mkdtempSync(join(tmpdir(), "rel-pkg-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
-	mkdirSync(join(dir, "personal/plugins/foryou"), { recursive: true });
-	writeFileSync(join(dir, "personal/plugins/foryou/web.ts"), 'import { strip } from "./strip.ts";\n'); writeFileSync(join(dir, "personal/plugins/foryou/strip.ts"), "");
-	writeFileSync(join(dir, "personal/plugins/foryou/index.ts"), "");
-	const inputs = /^plugins\/remote\/web\//;
-	const diff = files => () => files;
-	assert.deepEqual(packagePageChanges("personal-aaaa", "personal-bbbb", dir, inputs, { diff: diff(["plugins/phi-anthropic/stream.ts", "tests/x.test.mjs"]) }), []);
-	assert.deepEqual(packagePageChanges("personal-aaaa", "personal-bbbb", dir, inputs, { diff: diff(["plugins/foryou/strip.ts", "plugins/foryou/index.ts"]) }), ["personal/plugins/foryou/strip.ts"], "web.ts imports strip.ts; index.ts is the Pi side");
-	assert.deepEqual(packagePageChanges("personal-aaaa", "personal-aaaa", dir, inputs, { diff: () => { throw Error("not asked"); } }), []);
-	assert.deepEqual(packagePageChanges("personal-aaaa", "personal-bbbb", dir, inputs, { diff: () => { throw Error("no mirror"); } }), ["personal/(diff unknown)"]);
-	assert.deepEqual(packagePageChanges("", "personal-bbbb", dir, inputs, { diff: diff([]) }), ["personal/(diff unknown)"], "a new package");
 });

@@ -2,7 +2,7 @@ import type { IncomingMessage } from "node:http";
 export interface TransportHub { port: number; token: string; log(line: string): void }
 export interface TransportStatus { state: "up" | "down" | "off"; detail?: string; url?: string }
 export interface TransportProbe { path: string; origin?: string }
-export interface TransportDeploy { inputs: RegExp; script: string; kv: string }
+export interface TransportDeploy { script: string; kv: string }
 export interface Transport {
   name: string; label: string;
   start?(hub: TransportHub): Promise<void> | void; stop?(): void; retire?(): void; linked?(maxMs?: number): Promise<void>;

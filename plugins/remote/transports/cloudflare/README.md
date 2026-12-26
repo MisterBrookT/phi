@@ -4,7 +4,7 @@ The Cloudflare transport: the relay Worker serves the phone page and forwards se
 
 ## How it is built
 
-- `index.ts`: the transport (start/stop the relay and share agents, status, pair link `<origin>/#key=<relay key>`, CORS for the relay page, probe path `relay`, deploy step) and `RELAY_INPUTS` (what the Worker bundles).
+- `index.ts`: the transport (start/stop the relay and share agents, status, pair link `<origin>/#key=<relay key>`, CORS for the relay page, probe path `relay`, deploy step) and `RELAY_INPUTS` (files whose PRs run the phone-page browser tests).
 - `relay-agent.ts`: AES-256-GCM frames, one agent socket per blue/green slot, `relayOrigin` (config `remote.cloudflare.origin`).
 - `share-links.ts`: read-only share links, one room each.
 - `worker/`: the Worker itself (own README).
