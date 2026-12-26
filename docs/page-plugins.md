@@ -113,6 +113,17 @@ tabs of its own: it follows the page's open session. The engine and socket (`cor
   its other clients (Otty) do not scroll. A key, or the end of the history, goes back to the live screen.
 - Actions that write into the message box (snip, voice, drafts) show it under the terminal until it is sent.
 
+## Steps in the inspector
+
+`features/steps/` moves Pi's steps (tool calls) of today's page out of the chat: one line per run, and a click opens that run in the
+inspector. Off by default. It is on exactly when an inspector tab lists the section `steps` (Settings > Inspector); there is no other switch.
+A run is the steps between two texts.
+
+- Always in the chat: a question, a tool's pictures, and a failed or stopped step that the same call did not repair later in that run.
+- The pane follows the newest run until a line is clicked. It shows only the open session's runs; failed steps are open.
+- A step's full text loads when it is opened.
+- A helper's tab and the other half of a split keep their steps in the chat.
+
 ## The switch
 
 - Settings > This device > New page: a cookie `phiPage=v1|v2` on that device (`features/page-switch/`).

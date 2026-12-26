@@ -21,5 +21,6 @@
   "web-tab": true,
   "inbox": true,
   "term-middle": true,
+  "steps": true,
   "stopped-list": true
 }
