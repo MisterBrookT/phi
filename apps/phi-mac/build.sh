@@ -13,7 +13,6 @@ cargo tauri build --bundles app
 codesign --force --sign "$IDENTITY" --identifier "$IDENT" "$app"
 sh ./check-sign.sh "$app" "$IDENT" "$LEAF"
 if [ "${1:-}" = --install ]; then
-  rm -rf /Applications/Phi.app && cp -R "$app" /Applications/Phi.app
-  sh ./check-sign.sh /Applications/Phi.app "$IDENT" "$LEAF"
+  python3 ./install.py "$app" /Applications/Phi.app target/Phi-old.app
 fi
 echo "ok: $app signed by $IDENTITY ($IDENT)"
