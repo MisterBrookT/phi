@@ -6,6 +6,7 @@
 // brook 2026-12-15 (audit-docs): "Replace agent-facing prose with executable checks." Also the root README.md and every
 // folder README.md (scripts/, spec/, state/, tests/, apps/, ios-ui-tests/); a backticked glob must match a file; a
 // relative markdown link must resolve (README.md and docs/ linked a removed docs/method/foryou.md).
+// Bug behind it: 4 plugin READMEs named test globs that matched nothing (audit 2026-12-15).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, globSync, readFileSync, readdirSync, statSync } from "node:fs";
