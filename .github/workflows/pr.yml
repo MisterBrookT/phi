@@ -307,8 +307,23 @@ jobs:
       - uses: ./.github/actions/setup
         with:
           chromium: "true"
-      - run: node scripts/bench.mjs
-      - run: node scripts/bench.mjs
+      - run: node scripts/bench/tmp-ref.mjs; node scripts/bench.mjs; node scripts/bench/tmp-ref.mjs
+  hubmac:
+    name: hub on a quiet mac
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: |
+          TOP=1 LABEL=base node scripts/bench/tmp-hub.mjs
+          TOP=1 BIG=1 LABEL=base-big node scripts/bench/tmp-hub.mjs
+          for i in 1 2 3; do
+            LABEL=base node scripts/bench/tmp-hub.mjs
+            sed -i.bak 's/^function readMacIdleMs(): number {/&  return 0;/' plugins/remote/hub/remote-hub.ts
+            LABEL=no-ioreg node scripts/bench/tmp-hub.mjs
+            mv plugins/remote/hub/remote-hub.ts.bak plugins/remote/hub/remote-hub.ts
+          done
 
   # brook 2026-12-03 (dev loop): the one required check (ruleset `main`). Green only when every job above passed or was
   # skipped on purpose (page when no page input changed).

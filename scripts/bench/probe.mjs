@@ -33,8 +33,9 @@ function counters(collect) {
 	const m = process.memoryUsage();
 	return { ...r, heapMb: (m.heapUsed + m.external) / 1048576, ownMb: ownMb() };
 }
+let tmpS; async function tmpProfile(w){const {Session}=await import('node:inspector/promises');if(w==='profile-start'){tmpS=new Session();tmpS.connect();await tmpS.post('Profiler.enable');await tmpS.post('Profiler.start');return {}}const {profile}=await tmpS.post('Profiler.stop');tmpS.disconnect();return profile}
 if (path) {
 	rmSync(path, { force: true });
-	const server = createServer(s => s.on("error", () => {}).once("data", d => s.end(JSON.stringify(counters(String(d) === "gc")))));
+	const server = createServer(s => s.on("error", () => {}).once("data", async d => s.end(JSON.stringify(/^profile/.test(String(d)) ? await tmpProfile(String(d)) : counters(String(d) === "gc")))));
 	server.listen(path); server.unref();
 }

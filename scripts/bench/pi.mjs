@@ -12,7 +12,7 @@ const PTY = "import pty,sys,fcntl,termios,struct,os\npid,fd=pty.fork()\nif pid==
 /** Pi's own files in a scratch home: a fake model nobody calls, phi as the one package (or none). */
 function piHome(s, phi) {
 	const agent = join(s.home, phi ? "phi-agent" : "plain-agent");
-	mkdirSync(agent);
+	mkdirSync(agent, { recursive: true });
 	writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { faux: { baseUrl: "http://127.0.0.1:9/v1", api: "openai-completions", apiKey: "bench", models: [{ id: "m", contextWindow: 2_000_000 }] } } }));
 	writeFileSync(join(agent, "settings.json"), JSON.stringify({ defaultProvider: "faux", defaultModel: "m", quietStartup: true, compaction: { enabled: false }, packages: phi ? [root] : [] }));
 	return agent;
@@ -26,14 +26,15 @@ async function openPi(s, hub, file, phi, { nodeArgs = [] } = {}) {
 	let pid = child.pid;
 	const gone = new Promise(r => child.once("exit", r));
 	child.stdin.on("error", () => {});
-	s.after(async () => { child.stdin.end(); const t = setTimeout(() => { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }, 5000); await gone; clearTimeout(t); });
+	const quit = async () => { child.stdin.end(); const t = setTimeout(() => { try { process.kill(pid, "SIGKILL"); } catch { /* gone */ } }, 5000); await gone; clearTimeout(t); };
+	s.after(quit);
 	const starts = n => until(`${phi ? "phi" : "plain"} Pi start ${n}`, async () => { if (child.exitCode !== null) throw new Error(`Pi ended (${child.exitCode})`); return (await ask(sock, "cpu").catch(() => undefined))?.starts >= n; }, 120_000);
 	await starts(1);
 	if (phi) await until("phi's session on the hub", async () => (await hub.call("GET", "/api/sessions")).some(x => x.preview));
 	// Pi says it started before it has drawn the chat, and takes no key until then: ready = it answers and has stopped working.
 	const openMs = await settled(sock) - t0;
 	pid = (await ask(sock, "cpu")).pid;
-	return { sock, openMs, reload: async n => { child.stdin.write("/reload\r"); await starts(n); await settled(sock); } };
+	return { sock, openMs, quit, reload: async n => { child.stdin.write("/reload\r"); await starts(n); await settled(sock); } };
 }
 
 /** Waits until the process used under 50 ms of CPU in half a second; returns when that quiet half second began. */
@@ -58,6 +59,8 @@ export async function piPart({ nodeArgs } = {}) {
 	try {
 		const hub = await startHub(s), file = join(s.home, "s.jsonl"), file2 = join(s.home, "p.jsonl");
 		for (const f of [file, file2]) writeSessionFile(f, s.home, 2);
+		// Once before, not counted: a first start on a machine compiles phi's TypeScript into jiti's cache.
+		const warmUp = await openPi(s, hub, file, true); await warmUp.quit();
 		const plain = await openPi(s, hub, file2, false), phi = await openPi(s, hub, file, true, { nodeArgs });
 		const start = await Promise.all([plain, phi].map(p => ask(p.sock, "cpu")));
 		await sleep(3000);
