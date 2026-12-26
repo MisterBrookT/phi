@@ -15,8 +15,7 @@ keyRun.jumpTo=keyRun.searchAll=()=>{if(typeof showSwitcher!=='function')return f
 keyRun.pageUp=keyRun.pageDown=e=>scrollKey(e);
 keyRun.paneLeft=keyRun.paneUp=()=>keyRun.prevPane?.();keyRun.paneRight=keyRun.paneDown=()=>keyRun.nextPane?.();
 /* ⇧⌘← / ⇧⌘→: the inspector edge is the divider here (its width, like dragging it). */
-const keyDivider=d=>{if(!document.body.classList.contains('insp-open'))return false;const w=Math.round(Math.max(220,Math.min(560,(parseInt(getComputedStyle(document.documentElement).getPropertyValue('--insp-w'))||280)-d*40)));
-  document.documentElement.style.setProperty('--insp-w',w+'px');try{localStorage.phiFilesW=w}catch{}};
+const keyDivider=d=>{if(!document.body.classList.contains('insp-open'))return false;panelWidth('insp',(document.querySelector('.inspector')?.offsetWidth||280)-d*40)};
 keyRun.dividerLeft=()=>keyDivider(-1);keyRun.dividerRight=()=>keyDivider(1);
 keyRun.textReset=()=>setFontSize(0);
 /* ⌘F: a small find box over the chat (Phi.app's web view has no find bar of its own); ↩ / ⌘G next, ⇧↩ / ⇧⌘G previous. */

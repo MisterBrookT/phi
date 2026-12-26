@@ -286,3 +286,6 @@ export function branchMessages(entries: readonly { type?: unknown; message?: PiM
     return [];
   });
 }
+
+/** The text of a tool's (partial) result. */
+export const toolText = (r: unknown): string | undefined => { const c = (r as { content?: unknown } | undefined)?.content; return typeof r === "string" ? r : Array.isArray(c) ? (c as PiPart[]).filter(p => p?.type === "text").map(p => p.text).join("") : undefined; };

@@ -1,7 +1,6 @@
 import { remoteIconPng, remoteIconSvg, remoteManifest } from "../../../../web/remote-web.ts";
 import { remoteServiceWorker, pinSigninHtml } from "../../../../web/remote-sw.ts";
 import { relayPage, relayV2Page, pageBuildId } from "./build-id.ts";
-import { pageFor } from "../../../../web/build.ts";
 import { webFrameHtml, webFrameHeaders } from "../../../../web/web-frame.ts";
 import { pageUpdateScript } from "../../../../web/remote-relay-web.ts";
 import { termAsset } from "../../../../web/term/assets.ts";
@@ -13,8 +12,7 @@ const build = pageBuildId(page + relayV2Page());
 // Blue/green (brook 11-17): this same Worker runs twice, as pix-relay-blue and pix-relay-green (worker/slot/), behind the
 // router (worker/router/). The page knows its slot (PHI_SLOT) so its sockets stay on it until /version says another is live.
 const withBuild = (p: string) => p.replace("<script>", `<script>\nconst PHI_BUILD=${JSON.stringify(build)};const PHI_SLOT="__PHI_SLOT__";\n${pageUpdateScript}\n`);
-// brook 12-12: the device's "New page" switch (cookie phiPage) picks the page at /; /v1/ and /v2/ always serve one. The relay has
-// no Mac config, so a device that never chose gets today's page.
+// As on the Mac (hub/page-pick.ts): / and /v1/ are today's page, /v2/ is the terminal page.
 const html = withBuild(page), htmlV2 = withBuild(relayV2Page());
 const slotOf = (env: any) => /^(blue|green)$/.test(env?.PHI_SLOT ?? "") ? env.PHI_SLOT as string : "";
 const text = (body: string, type: string, headers: Record<string, string> = {}) => new Response(body, { headers: {
@@ -26,10 +24,9 @@ export default {
   fetch(request: Request, env: any) {
     const url = new URL(request.url);
     if (/^\/(v[12]\/?)?$/.test(url.pathname)) {
-      const v = url.pathname.startsWith("/v") ? url.pathname.slice(1, 3) : pageFor(request.headers.get("cookie") ?? undefined, false);
       const nonce = crypto.randomUUID().replace(/-/g, "");
-      return text((v === "v2" ? htmlV2 : html).replace("__PHI_SLOT__", slotOf(env)).replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`), "text/html; charset=utf-8", {
-        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' data: wss://${url.host} https://*.ts.net:*; img-src 'self' data: blob:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; frame-src https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.replace(/'none'$/, v === "v1" && url.pathname !== "/" ? "'self'" : "'none'"),
+      return text((url.pathname.startsWith("/v2") ? htmlV2 : html).replace("__PHI_SLOT__", slotOf(env)).replace(/<script(?=[\s>])/g, `<script nonce="${nonce}"`), "text/html; charset=utf-8", {
+        "content-security-policy": `default-src 'none'; script-src 'nonce-${nonce}' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self' data: wss://${url.host} https://*.ts.net:*; img-src 'self' data: blob:; media-src 'self' blob:; manifest-src 'self'; worker-src 'self'; frame-src https:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`.replace(/'none'$/, url.pathname.startsWith("/v1") ? "'self'" : "'none'"),
       });
     }
     if (url.pathname === "/version") { const b = url.searchParams.get("b"), d = url.searchParams.get("d"); if (b && d) console.log(`page build=${b.slice(0, 20)} diag=${(url.searchParams.get("d") ?? "").slice(0, 300)}`); const slot = slotOf(env), live = request.headers.get("x-phi-live"); return text(JSON.stringify(slot ? { build, slot, live: live === "blue" || live === "green" ? live : slot } : { build }), "application/json"); }

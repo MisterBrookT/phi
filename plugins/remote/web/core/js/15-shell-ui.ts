@@ -2,7 +2,8 @@
 export default String.raw`/* Back on screen: keep the last page drawn and reconnect underneath; a dropped stream is reopened, then the hub's state replaces the stale one. */document.addEventListener("visibilitychange",()=>{if(document.hidden)return;phiTrace('Wake');/* GuardFresh (brook 11-27, spec/PhoneSync.tla Wake): reopen a stream not proven live (dead, or quiet past the watchdog), and always read the shown session fresh, aborting any read in flight, paired or not. */if(token&&(!liveOk||events?.readyState===2||Date.now()-streamHeard>quietMs()))connect();else if(active)void sync(active,false,false,true)});
 navigator.serviceWorker?.addEventListener("message",e=>{if(e.data?.phiOpenView)return hooks.run('openView',e.data.phiOpenView);const id=e.data?.phiOpenSession;if(id)void open(id)});
 {const v=new URLSearchParams(location.search).get("view");if(v){history.replaceState(null,"",location.pathname+location.hash);setTimeout(()=>hooks.run('openView',v),800)}}{const q=new URLSearchParams(location.search).get("session");if(q){active=q;localStorage.phiRemoteSession=q;history.replaceState(null,"",location.pathname+location.hash)}}
-function setDrawer(open){if(open){setFiles(false);soon(()=>{const l=document.querySelector('aside.list');if(document.body.classList.contains('open')&&!l.contains(document.activeElement)&&(kbd||hardwareKeyboard()))focusIn(l,'.row-wrap.on [data-id]')})}document.body.classList.toggle('open',open);$('menu')?.setAttribute('aria-expanded',String(open))}
+function setDrawer(open){if(open){setFiles(false);soon(()=>{const l=document.querySelector('aside.list');if(document.body.classList.contains('open')&&!l.contains(document.activeElement)&&(kbd||hardwareKeyboard()))focusIn(l,'.row-wrap.on [data-id]')})}document.body.classList.toggle('open',open);$('openSessions').setAttribute('aria-expanded',String(open))}
+$('openSessions').onclick=()=>setDrawer(true);
 $('shade').onclick=()=>{setDrawer(false);setFiles(false)};
 // Esc steps back one layer at a time: stop typing, then close the top menu, sheet, file or panel.
 document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.isComposing)return;markKeyboard(true);const typing=document.activeElement?.closest?.('textarea,input');
@@ -15,10 +16,13 @@ if(document.body.classList.contains('open')){setDrawer(false);readHere();return}
 /* Nothing open: Esc stops Pi, like the terminal. */if(current?.busy){e.preventDefault();$('stop').onclick()}});
 /* Wide screens (iPad, Mac): drag a panel's edge to resize it (remembered); ⌘B hides/shows sessions, ⌘E files. */
 const wide=()=>matchMedia('(min-width:761px)').matches;
-for(const [k,v] of [['side',localStorage.phiSideW],['files',localStorage.phiFilesW],['insp',localStorage.phiInspW]])if(v)document.documentElement.style.setProperty('--'+k+'-w',v+'px');
+for(const [k,v] of [['side',localStorage.phiSideW],['files',localStorage.phiFilesW],['insp',localStorage.phiInspW],['term',localStorage.phiTermW]])if(v)document.documentElement.style.setProperty('--'+k+'-w',v+'px');
+/* One rule for the pointer and the keys. The inspector's Terminal tab has a width of its own, up to what leaves the chat 360 px. */
+function panelWidth(k,x){const term=k==='insp'&&document.body.classList.contains('insp-term'),max=term?Math.max(560,innerWidth/(+document.documentElement.style.zoom||1)-580):560,w=Math.round(Math.max(220,Math.min(max,x)));if(term)k='term';
+  document.documentElement.style.setProperty('--'+k+'-w',w+'px');try{localStorage[{side:'phiSideW',files:'phiFilesW',insp:'phiInspW',term:'phiTermW'}[k]]=w}catch{}}
 if(localStorage.phiSideHidden==='1')document.body.classList.add('side-hidden');
 document.addEventListener('pointerdown',e=>{const g=e.target.closest?.('[data-grip]');if(!g||!wide())return;e.preventDefault();const k=g.dataset.grip;g.classList.add('drag');g.setPointerCapture?.(e.pointerId);
-const move=ev=>{const z=+document.documentElement.style.zoom||1,x=(k==='side'?ev.clientX:innerWidth-ev.clientX)/z,w=Math.round(Math.max(220,Math.min(560,x)));document.documentElement.style.setProperty('--'+k+'-w',w+'px');localStorage[{side:'phiSideW',files:'phiFilesW',insp:'phiInspW'}[k]]=w};
+const move=ev=>panelWidth(k,(k==='side'?ev.clientX:innerWidth-ev.clientX)/(+document.documentElement.style.zoom||1));
 const up=()=>{g.classList.remove('drag');removeEventListener('pointermove',move);removeEventListener('pointerup',up)};addEventListener('pointermove',move);addEventListener('pointerup',up)});
 function toggleSide(){if(!wide()){setDrawer(!document.body.classList.contains('open'));return}const h=document.body.classList.toggle('side-hidden');localStorage.phiSideHidden=h?'1':'0'}
 /* Keys in KEYMAP (14-keymap): the tabs panel ⌘⇧L / ⌘B is the sessions list. */keyRun.tabsPanel=()=>toggleSide();
