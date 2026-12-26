@@ -652,10 +652,11 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
             if (finished) return;
             finished = true;
             clearTimeout(timer);
-            if (session.waiter === finish) session.waiter = undefined;
+            const now = sessions.get(id) ?? session; // each PUT makes a new row, which took this poll along
+            if (now.waiter === finish) now.waiter = undefined;
             // The Mac's poll went away (sleep, network change): keep its prompts for the next poll instead of dropping them.
             if (!res.destroyed && !res.writableEnded) send(res, 200, { prompts });
-            else if (prompts.length) { session.prompts.unshift(...prompts); queue.save(id, session.prompts); }
+            else if (prompts.length) { now.prompts.unshift(...prompts); queue.save(id, now.prompts); }
           };
           timer = setTimeout(quietly(() => finish([])), pollMs);
           session.waiter = finish;
