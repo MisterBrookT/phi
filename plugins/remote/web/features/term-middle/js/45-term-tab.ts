@@ -16,7 +16,9 @@ function termTabFollow(){const sid=termTabOpen&&!newChat&&active||'',shell=termP
   if(termTabOpen){for(const b of termTabBox.querySelectorAll('[data-term-pick]'))b.setAttribute('aria-pressed',String((b.dataset.termPick==='shell')===shell));
     const cwd=sessions.find(s=>s.id===sid)?.cwd,b=termTabBox.querySelector('[data-term-pick=shell]'),t='Shell in '+(cwd?shortName(cwd):'its folder');if(b.textContent!==t)b.textContent=t}
   if(mid)termSay(termTabNote,'This session\'s Pi is shown in the middle of the page.');else if(!sid)termSay(termTabNote,'Open a session first.');
-  if(key===termTab)return;termTab=key;termCtrlSet(false);termLayout();if(key)void termOpen(key)}
+  if(key===termTab)return;const was=termTab;termTab=key;termCtrlSet(false);termLayout();
+  /* Pi's terminal out of sight disconnects, so the host lets go of the session within 10 s: else it holds Otty's window at this size (12-26). A shell is only ours. */
+  if(was&&!was.startsWith('sh:')&&!termSeen(was))termDrop(was);if(key)void termOpen(key)}
 hooks.on('inspector',(open,tab)=>{const t=inspCfgTab(tab);termTabOpen=open&&!!t&&inspKeys(t).includes('terminal');termTabFollow()});hooks.on('list',termTabFollow);wsWatch(termTabFollow);
 new ResizeObserver(()=>{if(termTab)termSize(termViews.get(termTab))}).observe(termTabStage);
 for(const n of ['keydown','keyup','keypress'])termTabStage.addEventListener(n,e=>{if(!e.metaKey)e.stopPropagation()});

@@ -107,7 +107,7 @@ Settings > This device > Terminal view (`localStorage.phiMiddle`). Off, it loads
 tabs of its own: it follows the page's open session. The engine and socket (`core/js/33-term-engine.ts`) are shared with the new page.
 
 - One terminal per window and session, reused; the last 4 stay connected. The hub, not the page, names the Pi's pid and folder.
-- The terminal host closes a view's terminal after 10 minutes with no page connected (`PHI_TERM_VIEW_MS`); the Pi keeps running.
+- The terminal host closes a view's terminal with no page connected: a shell after 10 minutes (`PHI_TERM_VIEW_MS`), one attached to a Pi after 10 s, so Otty's window gets its size back. The Pi keeps running.
 - A session outside tmux cannot be shown: the view says so and offers chat. It never starts a second Pi.
 - Scrolling up shows a copy of the session's history in the page (`/api/term/history`, read only) over the live terminal. tmux and
   its other clients (Otty) do not scroll. A key, or the end of the history, goes back to the live screen.

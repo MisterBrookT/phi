@@ -19,7 +19,7 @@ const hasTmux = (() => { try { execFileSync("tmux", ["-V"], { stdio: "ignore" })
 const skip = !hasTmux && "no tmux";
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "i-")));
 delete process.env.TMUX;
-Object.assign(process.env, { STATE_EVENTS: join(dir, "events"), PHI_TERM_VIEW_MS: "5000", SHELL: "/bin/sh" });
+Object.assign(process.env, { STATE_EVENTS: join(dir, "events"), PHI_TERM_VIEW_MS: "60000", SHELL: "/bin/sh" });
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
 const { inspectorHub } = await import("../../../plugins/remote/hub/inspector-routes.ts");
 const { tmux, stop: stopTmux } = testTmux(null, "phi-hub");
@@ -265,12 +265,27 @@ async function stuck(t, reason, { block, free, store = {} }) {
 	return { page, errors };
 }
 const one = async page => { assert.deepEqual(await page.evaluate(() => [...termViews.keys()]), ["A"]); assert.equal(await page.locator(".term-tab .term-one").count(), 1); };
+// tools 2026-12-26: Otty shows the same tmux session. The one used last sets the size, and Otty gets its own back when the phone leaves.
+test("iPhone: Otty's window gets its size back when the tab closes, and when the page goes", { skip }, async t => {
+	const { id } = await (await fetch(`${base}/api/term/open-session`, { method: "POST", headers, body: JSON.stringify({ id: "A", device: "otty" }) })).json();
+	const otty = new WebSocket(`ws://127.0.0.1:${hub.port}/api/term/ws/${id}?token=${token}`); t.after(() => otty.close());
+	await new Promise((ok, bad) => { otty.onopen = ok; otty.onerror = bad; }); otty.send(JSON.stringify({ t: "r", cols: 160, rows: 50 }));
+	const width = () => Number(tmux("display-message", "-p", "-t", "=alpha:", "#{window_width}"));
+	await tabs(TERM); await until(() => width() === 160, "Otty's size");
+	const { page, errors } = await open(t, { width: 402, height: 874 });
+	await showTab(page); await has(page, "screen of alpha"); await type(page, "k"); await until(() => width() < 60, "the phone's size while it is used");
+	await page.click("[data-term-close]"); await until(() => width() === 160, "Otty's size after the tab closed", 20000);
+	await showTab(page); await has(page, "screen of alpha"); await type(page, "k"); await until(() => width() < 60, "the phone's size again");
+	await page.close(); await until(() => width() === 160, "Otty's size after the page went", 20000);
+	assert.deepEqual(errors, []);
+});
+
 test("does not open: the Mac never answers; its late answer leaves one terminal", { skip }, async t => {
 	const { page, errors } = await stuck(t, /the Mac did not answer/, {
 		block: p => p.evaluate(() => { const own = window.fetch; window.fetch = (u, o) => String(u).includes("/api/term/open-session") ? new Promise(ok => { window.late = () => own(u, o).then(ok); }) : own(u, o); window.fetchAgain = () => { window.fetch = own; }; }),
 		free: p => p.evaluate(() => window.fetchAgain()),
 	});
-	const clients = () => heights("alpha")[0].length; await until(() => clients() === 1, "the closed pages of earlier tests are gone (PHI_TERM_VIEW_MS)");
+	const clients = () => heights("alpha")[0].length; await until(() => clients() === 1, "the closed pages of earlier tests are gone (after 10 s)", 20000);
 	await page.evaluate(() => window.late()); await new Promise(r => setTimeout(r, 1000));
 	await one(page); assert.equal(clients(), 1, "no second client"); assert.deepEqual(errors, []);
 });

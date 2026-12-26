@@ -8,7 +8,8 @@
 //! `{"t":"r",cols,rows}` resize.
 //! Exits: no hub alive for PHI_TERM_ORPHAN_GRACE_MS; no tab and idle PHI_TERM_IDLE_MS; no tab and a hub from another
 //! release (its x-phi-host-code differs from this host's --code), checked every PHI_TERM_WATCH_MS. A tab opened by the
-//! terminal view (`/open-session` with `device`) closes after PHI_TERM_VIEW_MS with no page connected; the Pi lives on.
+//! terminal view (`/open-session` with `device`) closes with no page connected: a shell after PHI_TERM_VIEW_MS, a view attached
+//! to a Pi after 10 s at most; the Pi lives on.
 //! A session's shell (`shell`) does too, but only when nothing runs in it.
 mod kv;
 mod procs;
@@ -1214,11 +1215,17 @@ async fn main() {
             (idle.as_millis() as u64 / 4).clamp(200, 30_000),
         ));
         let view = Duration::from_millis(env_num("PHI_TERM_VIEW_MS", 600_000));
-        let every = every.min(view / 4);
+        // An attached view holds the session's window at its size, so Otty stays as small as a phone that has left. It has
+        // nothing of its own, and the next open attaches again: it only outlives a reload or a short loss of the link.
+        let attached = view.min(Duration::from_secs(10));
+        let every = every.min(attached / 4);
         loop {
             tokio::time::sleep(every).await;
-            let unwatched =
-                |t: &Tab| t.device.is_some() && t.clients.is_empty() && t.left.elapsed() > view;
+            let unwatched = |t: &Tab| {
+                t.device.is_some()
+                    && t.clients.is_empty()
+                    && t.left.elapsed() > if t.cmd.is_some() { attached } else { view }
+            };
             // A shell nobody watches stays while something runs in it (a build); an attached view has nothing of its own.
             let shells = h2
                 .lock()
