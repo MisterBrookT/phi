@@ -4,7 +4,6 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
-- `flow-inspector-outputs` waits for the session's answer before it opens the inspector, and `remote-relay-web` runs on its own clock and waits for the page's encryption instead of sleeping 30 ms. Both were flaky on a busy runner, the page was right; both are out of quarantine.
 - When a Pi's connection to the hub broke off after an update, the hub still took it as connected. A killed Pi stayed on the board as running, and a message sent before the Pi's next poll was lost. Now such a session is listed as stopped and the message waits. Test: `tests/remote/hub/flow-ended-poll.test.mjs`.
 - The hub keeps its own list of sessions and no longer follows Otty's tabs. A session whose Pi ended without being closed stays on the board as stopped, also after a hub restart (12-24: the tmux server died and 14 sessions left the sidebar). Resume starts it once, under its old name and lead; two taps, or a tap during the reopen after a Mac restart, never start two Pis. Starting a session no longer waits for Otty. A session you quit stays closed after a Mac restart, also one quit in its last 2 minutes. Tests: `tests/remote/hub/stopped.test.mjs`, `flow-stopped-sessions.test.mjs`, and `flow-sessions-random.test.mjs` (start, quit, crash, resume, hub and Mac restarts in random order).
 - The page can list the stopped sessions with Resume, Archive and Delete. Per device, off by default: Settings > This device > Stopped sessions. Test: `tests/remote/web/flow-stopped-list.test.mjs`.
