@@ -188,7 +188,7 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: actions/checkout@v4
         with:
-          repository: MisterBrookT/pi-x
+          repository: MisterBrookT/pix
           ref: main
           path: .packages/pi-x
           persist-credentials: false
@@ -221,7 +221,7 @@ jobs:
       - uses: ./.github/actions/setup
       - uses: actions/checkout@v4
         with:
-          repository: MisterBrookT/pi-x
+          repository: MisterBrookT/pix
           ref: main
           path: .packages/pi-x
           persist-credentials: false

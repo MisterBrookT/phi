@@ -1,8 +1,8 @@
 // @area tools @speed commit
-// @passes-on-base skip list gains the one-time id migration files; the rule is unchanged; lock files hold third-party crate names (pixman)
+// @passes-on-base 2026-12-27: allows the address of the repo now called pix (was pi-x); the rule for phi's own old name is unchanged
 // brook 2026-12-06: "use the new name, delete the old one" (pix -> phi, hard cut: no aliases, no shims).
 // No tracked file may say the old name again, case-insensitive at a word start. Allowed: CHANGELOG.md (history), "pixel(s)",
-// ffmpeg's -pix_fmt, base64 image data, and the Cloudflare Worker names (renaming them = new Workers + moving the domain).
+// ffmpeg's -pix_fmt, base64 image data, the address MisterBrookT/pix (another repo: the extensions, called pi-x until 2026-12-27), and the Cloudflare Worker names (renaming them = new Workers + moving the domain).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -12,7 +12,7 @@ import { join } from "node:path";
 const root = new URL("../..", import.meta.url).pathname;
 // The one-time id migration and its test name the old ids by design.
 const skip = new Set(["CHANGELOG.md", "package-lock.json", "apps/phi-mac/Cargo.lock", "tests/core/flow-no-old-name.test.mjs", "scripts/migrate-model-ids.mjs", "tests/scripts/flow-migrate-model-ids.test.mjs"]);
-const allowed = /\bpixels?\b|\bpixel[A-Z]\w*|-pix_fmt|pix-relay-|pix-remote-relay|data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+/gi;
+const allowed = /\bpixels?\b|\bpixel[A-Z]\w*|-pix_fmt|pix-relay-|pix-remote-relay|MisterBrookT\\?\/pix\b|data:image\/[a-z]+;base64,[A-Za-z0-9+/=]+/gi;
 
 test("the old name pix is gone from the repo", () => {
 	const files = execFileSync("git", ["-C", root, "ls-files"], { encoding: "utf8" }).split("\n").filter(f => f && !skip.has(f));
