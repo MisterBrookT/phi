@@ -5,8 +5,9 @@ import { createReadStream, existsSync } from "node:fs";
 import { lstat, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, relative, sep } from "node:path";
+import { userAgent } from "../../core/phi-home.ts";
 
-export const remoteSessionsDir = join(homedir(), ".pi/agent/sessions");
+export const remoteSessionsDir = join(userAgent(), "sessions");
 import { remoteMemoryRoot } from "../../core/hub-paths.ts";
 const memoryFileLimit = 256_000;
 
