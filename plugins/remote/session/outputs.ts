@@ -25,26 +25,43 @@ const writtenPaths = (m: Msg) => !Array.isArray(m.content) ? [] : m.content.flat
   const raw = (p.arguments as { path?: unknown } | undefined)?.path;
   return typeof raw === "string" && raw.trim() ? [raw] : [];
 });
-const fileOutput = (raw: string, cwd: string, at: number): SessionOutput => {
+const fileOutput = (raw: string, cwd: string): Omit<SessionOutput, "at"> => {
   const path = isAbsolute(raw) ? raw : resolve(cwd || "/", raw);
-  return { kind: IMAGE.test(path) ? "image" : DOC.test(path) ? "doc" : "file", path, title: basename(path), at };
+  return { kind: IMAGE.test(path) ? "image" : DOC.test(path) ? "doc" : "file", path, title: basename(path) };
 };
-const linkOutput = (hit: string, at: number): SessionOutput | undefined => {
+const linkOutput = (hit: string): Omit<SessionOutput, "at">[] => {
   const url = hit.replace(/[.,;:!?]+$/, "");
-  for (const [re, of] of LINKS) { const x = re.exec(url); if (x) return { ...of(x), url, at }; }
-  return undefined;
+  for (const [re, of] of LINKS) { const x = re.exec(url); if (x) return [{ ...of(x), url }]; }
+  return [];
 };
 
+// Every page update asks for the outputs of the whole branch, so each message is read once (tools 12-26: an 80 MB session
+// was read in full each time, and that blocks its Pi). Pi keeps the same message objects; one whose content was replaced, or
+// asked for another folder, is read again. A tree move, compaction or fork only changes which messages are asked for.
+interface Found { content: unknown; cwd: string; made: Omit<SessionOutput, "at">[] }
+const foundIn = new WeakMap<object, Found>();
+function madeBy(m: Msg, cwd: string): Found["made"] {
+  if (m.role !== "assistant" && m.role !== "toolResult") return [];
+  const had = foundIn.get(m);
+  if (had && had.content === m.content && had.cwd === cwd) return had.made;
+  const files = m.role === "assistant" ? writtenPaths(m).map(raw => fileOutput(raw, cwd)) : [];
+  const made = [...files, ...(textOf(m.content).match(URL_RE) ?? []).flatMap(linkOutput)];
+  foundIn.set(m, { content: m.content, cwd, made });
+  return made;
+}
+
+/** Newest first, each file or link once (at its latest mention), at most `cap`: read from the end, and only as far as needed. */
 export function sessionOutputs(entries: readonly unknown[], cwd: string, cap = 40): SessionOutput[] {
   const seen = new Map<string, SessionOutput>();
-  const add = (o: SessionOutput) => { const key = o.url ?? o.path!; seen.delete(key); seen.set(key, o); };
-  entries.forEach((e, i) => {
-    const m = messageOf(e);
-    if (!m || typeof m !== "object") return;
+  for (let i = entries.length - 1; i >= 0; i--) {
+    const m = messageOf(entries[i]);
+    if (!m || typeof m !== "object") continue;
     const at = typeof m.timestamp === "number" ? m.timestamp : i;
-    if (m.role === "assistant") for (const raw of writtenPaths(m)) add(fileOutput(raw, cwd, at));
-    if (m.role !== "assistant" && m.role !== "toolResult") return;
-    for (const hit of textOf(m.content).match(URL_RE) ?? []) { const o = linkOutput(hit, at); if (o) add(o); }
-  });
-  return [...seen.values()].reverse().slice(0, cap);
+    for (const o of madeBy(m, cwd).toReversed()) {
+      if (seen.size >= cap) return [...seen.values()];
+      const key = o.url ?? o.path!;
+      if (!seen.has(key)) seen.set(key, { ...o, at });
+    }
+  }
+  return [...seen.values()];
 }
