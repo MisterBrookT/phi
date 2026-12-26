@@ -51,6 +51,9 @@ const until = async (f, ms = 5000) => { const end = Date.now() + ms; while (!f()
 // Hangs the next read of s1 (a request lost mid-flight: never answered), then lets later reads through.
 async function hangNext(ctx) {
 	const st = { hang: 1, hung: 0 };
+	// A read the page still has under way (the stream just opened) can bring the next message itself: then nothing hangs and the
+	// test has nothing to see (CI, 2026-12-26: hung 0). So the page is quiet first.
+	await ctx.pages()[0].waitForFunction(() => syncing.size === 0 && syncAgain.size === 0);
 	await ctx.route("**/api/sessions/s1?after=*", r => { if (st.hang > 0) { st.hang--; st.hung++; return; } return r.continue(); });
 	return st;
 }
