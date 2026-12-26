@@ -16,16 +16,13 @@ function acctSub(a){const time=t=>new Date(t).toLocaleTimeString([],{hour:'2-dig
 function accountRowsHtml(){const list=accountsData?.accounts||[];if(!list.length)return '';
 return list.map(a=>{const s=signins.get(a.id),open=!!s&&!s.ok;return '<div class="acct-row'+(s?' acct-open':'')+(s?.ok?' acct-ok':'')+'">'+acctRing(a.left)+acctLogo(a.provider)+'<span class="acct-tx"><b>'+esc(a.label)+(a.provider==='codex'?' (Codex)':'')+'</b><small>'+esc(acctLine(a))+(acctSub(a)?' <i class="acct-reset">'+esc(acctSub(a))+'</i>':'')+'</small>'+(a.problem&&!s?.ok?'<i class="acct-problem">'+esc(a.problem)+'</i>':'')+'</span>'
   +(open?'<button type="button" class="acct-signin" data-signin-close="'+esc(a.id)+'">Close</button>':a.signIn&&!s?.ok?'<button type="button" class="acct-signin" data-signin-account="'+esc(a.id)+'">Sign in</button>':'')
-  +(a.signIn&&!open&&acctMac()?'<button type="button" data-signin-terminal="'+esc(a.id)+'">Terminal</button>':'')
   +'<button type="button" data-remove-account="'+esc(a.id)+'">Remove</button>'+(s?acctFlowHtml(a.id):'')+'</div>'}).join('')}
 /* brook 12-19 (sign in from the iPhone): Sign in runs the account's login on the Mac (POST /api/accounts/signin) and the row
    follows it, polling GET /api/accounts/signin/<id> every 2 s while the row is open: the login url as a link (a new tab), the
    code with Copy, and a one-line paste box that sends the code the browser shows back to the login (agy, claude). The last
    few output lines show, small and dim, only until a url appears. When the check after the login passes the row turns green
-   and the polling stops. Every page and the Mac app use this; the Mac app also keeps Terminal (the row's signIn command in a
-   terminal tab). */
+   and the polling stops. The Mac app uses this too. */
 const signins=new Map();
-const acctMac=()=>document.documentElement.classList.contains('is-mac-app');
 const acctSel=(attr,id)=>'['+attr+'="'+CSS.escape(id)+'"]';
 function acctFlowInfo(id){const s=signins.get(id);if(!s)return '';const st=s.st||{},tail=(st.tail||[]).slice(-4);
   if(s.ok)return '<p class="acct-flow-ok">Signed in</p>';
@@ -60,20 +57,10 @@ async function signinSend(f){const id=f.dataset.signinForm,s=signins.get(id),i=f
   finally{b.disabled=false}paintFlow(id)}
 function acctOpenUrl(u){(typeof tabKinds==='undefined'&&typeof window.newTab==='function'?window.newTab:window.open).call(window,u,'_blank','noopener')}
 function acctCopy(b){const code=signins.get(b.dataset.signinCopy)?.st?.code||'';navigator.clipboard.writeText(code).then(()=>{b.textContent='Copied';setTimeout(()=>{b.textContent='Copy'},1500)},()=>{b.textContent='Copy failed'})}
-/* brook 12-18: the Mac app's terminal path. Terminal opens a visible terminal tab running the row's signIn command (POST
-   /api/term/tabs; on the new page through newTab, so the tab comes to the front), and the accounts reload every 3 s while that
-   tab is open, so the row turns green by itself. */
-let signinTermPoll=null;
-async function accountSignIn(a){let tab=null;
-  if(typeof newTab==='function'&&typeof tabKinds!=='undefined'&&tabKinds.has('terminal')){if(typeof settingsHost!=='undefined')settingsHost.close();tab=await newTab({cmd:a.signIn},'terminal')}
-  else tab=await api('/api/term/tabs',{method:'POST',body:JSON.stringify({cmd:a.signIn})});
-  clearInterval(signinTermPoll);const id=tab?.id;signinTermPoll=setInterval(()=>{if(typeof tabs!=='undefined'&&id&&!tabs.has(id)){clearInterval(signinTermPoll);signinTermPoll=null;return}void loadAccounts(true)},3000);
-  if(typeof tabs==='undefined')setTimeout(()=>{clearInterval(signinTermPoll);signinTermPoll=null},600000)}
 document.addEventListener('click',e=>{const t=e.target;let b;
   if((b=t.closest('[data-signin-account]')))return void signinStart(b.dataset.signinAccount);
   if((b=t.closest('[data-signin-close]'))){signinStop(b.dataset.signinClose);signins.delete(b.dataset.signinClose);return paintAccounts()}
-  if((b=t.closest('[data-signin-copy]')))return acctCopy(b);
-  if((b=t.closest('[data-signin-terminal]'))){const a=(accountsData?.accounts||[]).find(x=>x.id===b.dataset.signinTerminal);if(a?.signIn)void accountSignIn(a).catch(err=>alert(err.message||'Could not open the sign-in terminal'))}});
+  if((b=t.closest('[data-signin-copy]')))return acctCopy(b)});
 /* The login url leaves the app for the browser: caught at window capture, before the old page's web pane takes links. */
 window.addEventListener('click',e=>{const a=e.target.closest?.('[data-signin-url]');if(!a)return;e.preventDefault();e.stopPropagation();acctOpenUrl(a.href)},true);
 document.addEventListener('submit',e=>{const f=e.target.closest?.('[data-signin-form]');if(!f)return;e.preventDefault();void signinSend(f)});
