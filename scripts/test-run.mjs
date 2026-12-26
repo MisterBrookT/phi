@@ -347,9 +347,12 @@ export const BASE_FILE_MS = 30_000, BASE_TOTAL_MS = 90_000;
 // answer: four files that #400 broke first had to compile main's terminal host, were killed at 30 s, counted as main's break
 // and let #400 through. So a killed file stays this PR's, and the gate gives the base time to compile.
 export const GATE_BASE = { fileMs: 150_000, totalMs: 240_000 };
-/** The files that fail on the base as well: main's break. A file that passes there or was killed there is not. */
-export async function redOnBase(files, base, cwd = root, limits = GATE_BASE) {
-  const r = await runOnBase(files, base, cwd, { ...limits, killed: "no verdict: it stays this PR's failure" });
+/** The files that fail on the base as well: main's break. A file that passes there, was killed there or that this change
+ *  touches is not. The last rule is here, not at the caller: the page shards ran without the list of changed files, so a
+ *  PR's own new browser test, red on the base by design, was excused (#402). */
+export async function redOnBase(failed, base, cwd = root, limits = GATE_BASE) {
+  const same = f => { try { execFileSync("git", ["diff", "--quiet", base, "--", f], { cwd, env: gitEnv(), stdio: "ignore" }); execFileSync("git", ["cat-file", "-e", `${base}:${f}`], { cwd, env: gitEnv(), stdio: "ignore" }); return true; } catch { return false; } };
+  const files = failed.filter(same), r = await runOnBase(files, base, cwd, { ...limits, killed: "no verdict: it stays this PR's failure" });
   return files.filter(f => r.failed.includes(f) && !r.timedOut.includes(f));
 }
 /** The files that pass on the base (a killed one counts as failing there): what a new or changed test must not do. */
@@ -465,8 +468,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // file red twice here is run on the base too: red there as well = main's break, not this PR's (named, not blocking;
   // the nightly reports it). Green there = this PR broke it: red.
   if (ci && o.base && r.failed?.length) {
-    const own = new Set(changed.filter(p => TEST.test(p))), other = r.failed.filter(f => !own.has(f));
-    const mains = await redOnBase(other, mergeBase());
+    const mains = await redOnBase(r.failed, mergeBase());
     if (mains.length) { console.log(`red on the base too (main's break, not this PR's; not blocking): ${mains.join(", ")}`); r.failed = r.failed.filter(f => !mains.includes(f)); r.ok = !r.failed.length; }
   }
   // The gate's flaky files, for the quarantine job ({file, why} per line).
