@@ -5,8 +5,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { phiHome } from "../../../core/phi-home.ts";
-import { homedir } from "node:os";
+import { phiHome, userAgent } from "../../../core/phi-home.ts";
 import { createRequire } from "node:module";
 import { readRemoteToken } from "../../../core/hub-paths.ts";
 import { pluginRelayAllowed } from "../../../core/hub-plugin.ts";
@@ -18,7 +17,7 @@ import { termRelayAllowed } from "../../hub/term-proxy.ts";
 export const relayRequestLimit = 1_300_000;
 /** Cloudflare Worker frame cap in worker/src/index.ts. */
 export const relayFrameLimit = 2_000_000;
-export const relayKeyPath = join(homedir(), ".pi", "agent", "phi-remote", "relay-key");
+export const relayKeyPath = join(userAgent(), "phi-remote", "relay-key");
 /** The relay origin: config `remote.cloudflare.origin` (the env PHI_REMOTE_RELAY_URL wins, for tests), or "" when not set up.
  * No shared relay is bundled with Phi: a self-hosted origin is an explicit local choice. */
 export function relayOrigin(settings: { origin?: unknown } = {}): string {

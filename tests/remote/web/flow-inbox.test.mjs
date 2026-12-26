@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 12-26: opens the page with the shared settle(), which waits for its data; same behaviour checked
 // brook 2026-12-18 (otty top 5, item 3 inbox): "one page/panel listing what every session is doing: working / needs you /
 // waiting on X / background jobs, from the existing board ('groups' event) and needs data only. Opens from the sidebar or a
 // key; a row opens that session." Like Otty's Inbox ("what every tab is doing").
@@ -38,7 +39,7 @@ for (const [layout, viewport, touch] of [["iPhone", { width: 402, height: 874 },
 		await page.clock.setFixedTime(new Date(STATE.now));
 		await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
 		await page.goto(`${hub.base}/#token=${"t".repeat(32)}`);
-		await page.waitForFunction(() => document.querySelector(".msg"), null, { timeout: 20000 });
+		await settle(page);
 		hub.send("groups", BOARD);
 		await page.waitForFunction(() => sideBoard?.needs?.length === 1);
 		// The key the page shows for it, pressed for real.

@@ -150,7 +150,7 @@ export function pageSelection(changed, isPageInput, { ci = true, all = false } =
 
 // brook 2026-12-10: "Any PR that adds or changes a test file must run the repo-wide meta tests (test-tags, file-size,
 // tiers) in CI." #210's unknown `@area core` passed CI: flow-test-tags looks like a browser file to --no-browser.
-export const META = ["tests/scripts/flow-test-tags.test.mjs", "tests/scripts/ratchet.test.mjs", "tests/scripts/file-size.test.mjs", "tests/scripts/tiers.test.mjs", "tests/scripts/flow-tier-names.test.mjs"];
+export const META = ["tests/scripts/flow-test-tags.test.mjs", "tests/scripts/ratchet.test.mjs", "tests/scripts/file-size.test.mjs", "tests/scripts/tiers.test.mjs", "tests/scripts/flow-tier-names.test.mjs", "tests/scripts/test-select.test.mjs"];
 export const metaSelection = changed => changed.some(p => TEST.test(p) && p.startsWith("tests/")) ? META : [];
 
 const git = args => execFileSync("git", args, { cwd: root, encoding: "utf8", env: gitEnv() });

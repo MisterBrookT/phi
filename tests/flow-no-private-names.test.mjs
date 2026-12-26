@@ -8,12 +8,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execSync } from "node:child_process";
+import { PRIVATE } from "../scripts/pr-text.mjs";
 
 const root = new URL("../", import.meta.url).pathname;
-const PRIVATE = /brooktang\.fun|tangyinghao|Chen Kai|10\.197\.57\.46|yinghaotang\d*@|tangdemacbook|tailafcdb0|唐英豪|英豪|Yinghao Tang|Tang Yinghao/;
 
 test("no tracked file holds brook's host, home path, mail address or tailnet name", () => {
-	const hits = execSync(`git grep -nIE "${PRIVATE.source.replace(/\\/g, "\\\\")}" -- . ":!CHANGELOG.md" ":!tests/flow-no-private-names.test.mjs" || true`, { cwd: root, encoding: "utf8" }).trim();
+	const hits = execSync(`git grep -nIE "${PRIVATE.source.replace(/\\/g, "\\\\")}" -- . ":!CHANGELOG.md" ":!scripts/pr-text.mjs" || true`, { cwd: root, encoding: "utf8" }).trim();
 	assert.equal(hits, "", "move these to ~/.phi/config.json or $HOME");
 });
 
