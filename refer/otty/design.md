@@ -1,23 +1,7 @@
-# Otty sidebar and details panel: design spec
+# Otty's window, measured
 
-Source of truth for copying Otty's tabs panel (left sidebar) and details panel (right) into Phi's web page.
+What Otty's sidebar, details panel and Glass Dark theme look like, from its docs, files and window (December 2026). A reference, not a rule for phi: phi's styles are in `docs/themes.md`.
 Every value is tagged: **[doc]** from docs.otty.sh, **[theme]** from `~/.config/otty/themes/glass-dark.ottytheme`, **[config]** from `~/.config/otty/config.toml`, **[bundle]** from `/Applications/Otty.app/Contents/Resources`, **[unknown]** not published and not measurable.
-
-## Phi selectable styles
-
-Phi ships three styles, each with the visual contract below; a user's own `.ottytheme` files add more ([themes](themes.md)).
-
-| Style | Contract |
-|---|---|
-| **Glass Light** | The light counterpart to Glass Dark: Otty-like translucent window and side panels, quiet light surfaces, centered smaller tab name, and controls aligned with the traffic lights. |
-| **Glass Dark** | The Otty reference style: dark translucent window and side panels, centered smaller tab name, and controls aligned with the traffic lights. It has **no chat card**; chat remains flush with the window surface. |
-| **Floating Card** | The card treatment: light paper-like window with chat in a distinct rounded floating card, subtle border and shadow, centered smaller tab name, and controls aligned with the traffic lights. |
-
-Style invariants:
-
-- The title/tab name is smaller than the surrounding Otty chrome and centered in the title bar.
-- Sidebar and title controls share the traffic-light alignment on the Mac layout.
-- Glass Dark never adds a chat card; only Floating Card uses the distinct card treatment.
 
 ## Measured (12-13)
 
@@ -226,13 +210,3 @@ Tab config [doc, config reference]:
 | Agent icons | `/Applications/Otty.app/Contents/Resources/agent-icons/` |
 | Strings | `/Applications/Otty.app/Contents/Resources/en.json` |
 | Fonts | `/Applications/Otty.app/Contents/Resources/fonts/` |
-| Screenshot (unusable thumbnail) | `~/workspace/tools/phi/.private/otty/w73.png` |
-
-## Copy checklist for Phi
-
-1. Sidebar 187 px, background `rgba(37,40,50,0.365)` over a blurred page; no right border.
-2. Row radius 8, UI font, text `#C9CEDB`/weight 400; hover `rgba(255,255,255,.10)`; active `rgba(255,255,255,.16)` + `1px solid rgba(255,255,255,.18)` + `#fff` + 500.
-3. Icon left (orb backing), badge right; spinner / hand / triangle / dot per table.
-4. Group menu: No Grouping, By Project, By Date; Order: Created, Updated, Manual; collapsible headers.
-5. Details panel 188 px, transparent, tabs Info, Outline, Git, Files, collapsing to a dropdown when narrow.
-6. Measure the unknown pixel sizes from a live screenshot before final polish.

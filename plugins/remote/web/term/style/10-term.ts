@@ -1,6 +1,6 @@
 // Terminal page CSS, Otty's look (brook 12-12, step 3: "Otty's Glass Dark look exactly, and the light theme (Floating Card)
 // too"). One set of variables per theme below, sourced from glass-dark.ottytheme / floating-card.ottytheme
-// (docs/otty-design.md) and measured on ~/.phi/shots/otty-1747.png: one glass tint across the window (Otty's blur has no
+// (refer/otty/design.md) and measured on ~/.phi/shots/otty-1747.png: one glass tint across the window (Otty's blur has no
 // desktop behind it on the web, so the tint is the measured colour), the side panels a veil over it, sidebar 187 px,
 // details 188 px, 13 px UI text, rows 36 px high and 38 px apart, title bar 32 px. The theme follows the device's light or
 // dark mode (data-theme, set by 01-core from prefers-color-scheme). The rules after the blocks read only these variables.
