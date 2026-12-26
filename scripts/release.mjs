@@ -16,7 +16,6 @@ import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { availableParallelism, homedir, loadavg } from "node:os";
 import { basename, dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { startCompare } from "./release-compare.mjs";
 
 // PHI_RELEASE_REPO and PHI_RELEASE_HEAD identify the runner's object store and exact advertised commit.
 const repo = process.env.PHI_RELEASE_REPO ?? dirname(dirname(fileURLToPath(import.meta.url)));
@@ -148,6 +147,12 @@ export function packagePageChanges(oldPart, newPart, dir, inputs, { diff = (name
     out.push(...files.filter(f => inputs.test(f) || page.has(f)).map(f => `${name}/${f}`));
   }
   return out;
+}
+
+/** Loaded only here, after the release is live, and never throws: the comparison cannot stop a release (tools 2026-12-26). */
+async function comparePackage(sha, dir) {
+  try { await (await import("./release-compare.mjs")).startCompare({ sha, dir, repoDir: repo, home: phiHome, log }); }
+  catch (e) { log(`package comparison did not start: ${e.message}`); }
 }
 
 async function followDeploys(sha, dir, prevSha, kv) {
@@ -509,7 +514,7 @@ if (import.meta.main) {
   if (skip) {
     if (!follow) log(`${sha} ${skip}`);
     if (follow) report(skip);
-    if (follow && sha === basename(cur ?? "")) { await startCompare({ sha, dir: cur, repoDir: repo, home: phiHome, log }); await followDeploys(sha, cur, "", { kvGet, kvSet }); }
+    if (follow && sha === basename(cur ?? "")) { await comparePackage(sha, cur); await followDeploys(sha, cur, "", { kvGet, kvSet }); }
     end(0);
   }
   const lateRow = follow && !process.env.PHI_RELEASE_NO_GATE && kvGet("release-check-late", null, phiHome);
@@ -635,7 +640,7 @@ if (import.meta.main) {
       log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
     }
   }
-  if (follow) await startCompare({ sha, dir, repoDir: repo, home: phiHome, log });
+  if (follow) await comparePackage(sha, dir);
   if (follow) await followDeploys(sha, dir, cur ? basename(cur).split("+")[0] : "", { kvGet, kvSet });
   if (follow) recordChecked(phiHome, repo);
 }

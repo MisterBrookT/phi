@@ -103,6 +103,15 @@ test("one real pass through gh: a good package is the same; a changed zip or a b
 	list(""); assert.deepEqual(go(), { missing: true });
 });
 
+test("release.mjs loads the comparison only after the flip, guarded: a broken comparison file cannot stop a release", () => {
+	const src = readFileSync(new URL("../../scripts/release.mjs", import.meta.url), "utf8");
+	assert.doesNotMatch(src, /^import .*release-compare/m);
+	assert.match(src, /try \{ await \(await import\("\.\/release-compare\.mjs"\)\)\.startCompare/);
+	const calls = [...src.matchAll(/await comparePackage\(/g)].map(m => m.index);
+	assert.equal(calls.length, 2, "the tick that finds it live, and right after the flip");
+	assert.ok(calls[1] > src.lastIndexOf("flip(live, dir)"));
+});
+
 test("starting it never throws into the release, and a pair or a scratch home starts nothing", async t => {
 	const d = tmp(t), said = []; mkdirSync(join(d, "scripts")); writeFileSync(join(d, "scripts/release-compare.mjs"), "");
 	await startCompare({ sha: "0123456789ab", dir: d, repoDir: join(d, "no-repo"), home: d, log: m => said.push(m) });
