@@ -18,12 +18,6 @@
       "at": "2026-12-26",
       "pr": 372,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: no notification while Brook is reading Phi"
-    },
-    {
-      "file": "tests/remote/hub/flow-only-you-browser.test.mjs",
-      "at": "2026-12-26",
-      "pr": 372,
-      "why": "flaky in the gate: ✖ only-you is one plain block: label line, then text as written (1180px) (30002.150399ms)"
     }
   ]
 }
