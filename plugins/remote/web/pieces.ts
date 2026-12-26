@@ -93,6 +93,8 @@ import jInbox from "./features/inbox/js/43-inbox.ts";
 import cInbox from "./features/inbox/css/43-inbox.ts";
 import jTermMid from "./features/term-middle/js/44-term-middle.ts";
 import cTermMid from "./features/term-middle/css/44-term-middle.ts";
+import jSteps from "./features/steps/js/46-steps.ts";
+import cSteps from "./features/steps/css/46-steps.ts";
 import j38 from "./core/js/34-boot.ts";
 
 // Every page piece, in page order (CSS cascade and script globals depend on it): [feature, file, text].
@@ -124,6 +126,7 @@ export const cssPieces: [string, string, string][] = [
 	["inbox", "features/inbox/css/43-inbox.ts", cInbox],
 	["stopped-list", "features/stopped-list/css/45-stopped-list.ts", cStopped],
 	["term-middle", "features/term-middle/css/44-term-middle.ts", cTermMid],
+	["steps", "features/steps/css/46-steps.ts", cSteps],
 ];
 
 export const jsPieces: [string, string, string][] = [
@@ -181,6 +184,7 @@ export const jsPieces: [string, string, string][] = [
 	["stopped-list", "features/stopped-list/js/45-stopped-list.ts", jStopped],
 	["core", "core/js/33-term-engine.ts", tEngine],
 	["term-middle", "features/term-middle/js/44-term-middle.ts", jTermMid],
+	["steps", "features/steps/js/46-steps.ts", jSteps],
 	["core", "core/js/34-boot.ts", j38],
 ];
 
