@@ -1,6 +1,6 @@
 # Changelog
 
-Newest first. `docs/` describes the current state only; history lives here.
+History up to 2026-12-26, newest first; closed. Newer changes are in the commit messages on `main` (`git log`): each is its PR's text.
 
 ## 2026-12-26
 

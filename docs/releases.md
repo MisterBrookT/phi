@@ -78,7 +78,7 @@ Every PR from this repo's own branches builds and checks `phi-<git tree>.tar.gz`
 
 ## PRs and nights
 
-- **PRs:** open every PR with `pr` (hub/bin/pr: it merges by itself when green; `pr --draft` does not until `gh pr ready` and `pr` again). Ruleset `main`: PR required, squash only, required check `test (locked)`, no bypass, no direct push.
+- **PRs:** open every PR with `pr` (hub/bin/pr: it merges by itself when green; `pr --draft` does not until `gh pr ready` and `pr` again). Ruleset `main`: PR required, squash only (the PR's title and text become the commit message; `scripts/pr-text.mjs` checks them in `test (locked)`, and a merge by hand is `node scripts/pr-text.mjs <pr> --merge <sha>`), required check `test (locked)`, no bypass, no direct push.
 - **Full suite:** only on GitHub, every night on main (`.github/workflows/nightly.yml`) and on a Pi update's PR. Only a new break turns the night red; a file in `tests/quarantine.json` that passes alone does not.
 - **04:00 on the Mac** (launchd `dev.brook.phi-nightly`, `scripts/nightly.mjs`, log `~/.phi/logs/nightly.log`): the Pi update, perf, and removing finished worktrees. It runs from the live release; install it with `npm run nightly:install`.
 - **A newer Pi:** that job opens the PR `nightly/pi-<version>`. phi's full suite and pi-x's tests, both with their nightly and macOS files, run on it; it merges only when green, and only then the Mac installs it. Red, or no result in 90 min: the PR is closed and the health check alerts with the reason.

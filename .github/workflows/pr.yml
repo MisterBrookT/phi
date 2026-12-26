@@ -323,10 +323,15 @@ jobs:
       - id: flaky
         if: always() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         run: echo "n=$(cat $RUNNER_TEMP/runs/*/flaky.jsonl 2>/dev/null | grep -c . || true)" >> "$GITHUB_OUTPUT"
-      - if: always() && steps.flaky.outputs.n > 0
+      - if: always() && (steps.flaky.outputs.n > 0 || github.event_name == 'pull_request')
         uses: actions/checkout@v4
       - if: always() && steps.flaky.outputs.n > 0
         run: node scripts/quarantine.mjs --pr ${{ github.event.pull_request.number }} $RUNNER_TEMP/runs/*/flaky.jsonl
+        env:
+          GH_TOKEN: ${{ github.token }}
+      # tools 2026-12-26: the PR's title and text become the commit message on main. Read as they are now, at the end of the run.
+      - if: github.event_name == 'pull_request'
+        run: node scripts/pr-text.mjs ${{ github.event.pull_request.number }}
         env:
           GH_TOKEN: ${{ github.token }}
       - if: always() && github.event_name == 'workflow_dispatch'
