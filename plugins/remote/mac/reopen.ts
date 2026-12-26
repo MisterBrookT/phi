@@ -100,7 +100,7 @@ async function showTabs(d: ReopenDeps, tabs: Map<string, Reopened>, save: () => 
 }
 
 /** What a session with cut jobs is told when it opens; one without gets no prompt, so no turn. */
-export const cutJobsNote = (jobs?: string[]) => jobs?.length ? `The Mac restarted. This background work of yours was running then and was cut:\n${jobs.map(j => `- ${j}`).join("\n")}\nCheck what each had done, then start again only what is still needed.` : undefined;
+const cutJobsNote = (jobs?: string[]) => jobs?.length ? `The Mac restarted. This background work of yours was running then and was cut:\n${jobs.map(j => `- ${j}`).join("\n")}\nCheck what each had done, then start again only what is still needed.` : undefined;
 const tmuxNameOf = (s: OpenSession) => (s.name || s.id).replace(/[.:]/g, "_");
 
 const out = (cmd: string, args: string[]) => new Promise<string>(ok => execFile(cmd, args, { timeout: 5_000 }, quietly((_e, o) => ok(String(o ?? "")))));
