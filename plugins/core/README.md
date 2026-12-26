@@ -1,20 +1,9 @@
 # core
 
-Shared pieces 2+ plugins use: knobs, launch guard, 4u queue, tool settings, cache watch.
+Shared pieces 2+ plugins use, and nothing else (`tests/flow-depcruise.test.mjs`): settings and data (`config*.ts`, `phidb.ts`), the tools panel (`/tool`), session launch and liveness, the Mac's screen strip, questions and plans, model routing hooks.
 
 ## How it is built
 
-The files listed in `pi.extensions` (package.json) are Pi extensions; the rest are modules other plugins import. Rule: only code 2+ plugins use lives here (`tests/flow-depcruise.test.mjs`).
+The files listed in `pi.extensions` (package.json) are Pi extensions; the rest are modules other plugins import. Most files say their job in their first lines. Which data file each one writes: `tests/one-owner.json`.
 
-- Settings and data: `config.ts` (strict load of `~/.phi/config.json`), `config-schema.ts` (every key), `config-defaults.json` (every default), `phidb.ts` (`~/.phi/phi.db`), `hub-paths.ts`
-- Tools panel (`/tool`): `tool*.ts`, `capabilit*.ts`
-- Session launch and liveness: `launch*.ts`, `live-*.ts`, `session-cache.ts`, `stale.ts`, `turn-resume.ts`
-- Mac screen strip and widgets: `strip-line.ts`, `screen-state.ts`, `widget-order.ts`, `subagent-line.ts`
-- Questions, plans, talk: `ask-*.ts`, `question-events.ts`, `plan-state.ts`, `talk.ts`
-- Model routing hooks: `model-auto.ts`, `fast-mode.ts`
-- Math span detector: `math-spans.ts` (`$…$` / `$$…$$`, currency stays text), used by the Mac TUI (the math plugin, in phi-personal) and the phone (`plugins/remote`)
-
-## Ownership
-
-- **Writes:** ~/.phi/config.json `accounts` only (`writeAccounts`), ~/.phi/run/{registered,registered-at-shutdown,auto-launches}.json, ~/.phi/proactive/queue.jsonl, activity.json, memory-seen.json, phi-tools.json, cache-watch events.
 - **Check:** `npm run doctor`; `node --test tests/flow-depcruise.test.mjs tests/core/launch-guard.test.mjs tests/remote/flow-no-idle-close.test.mjs`.

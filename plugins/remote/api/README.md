@@ -2,10 +2,8 @@
 
 `session-routes.ts` owns the method and path shape of every route the hub handles for its own pages. Hub dispatch and both page bundles (`web/build.ts`) read the same tables, so a path is written once.
 
-| Table | Routes | Hub matcher | Page helpers |
-| --- | --- | --- | --- |
-| `sessionRoutes` | the authenticated `/api/sessions` family (`list`, `read`, `media`, files, `prompt`, `abort`, `action`, `command`, ...) | `matchSessionRoute` | `sessionPath` for a URL, `sessionApi` to send a method and body |
-| `pageRoutes` | the other hub routes: `/api/events`, `/api/extras`, `/api/theme`, `/api/accounts`, `/api/model-roles`, `/api/push`, `/api/ping{,/config,/log}` (plus its `OPTIONS`), `/api/usage`, `/api/folders`, `/api/launch`, `/api/learn`, `/api/past`, `/api/resume`, `/api/tmux`, `/api/clipboard`, `/api/links`, `/api/memory{,/file}`, `/api/web-map`, `/api/transports`, `/api/pin-proxy`, `/api/term/upload`, `/api/frame-check`, `/api/web-open`, `/api/preview`, `/api/groups{,/parent,/space}`, `/api/open/{files/:id,folder/:item,text}`, `/api/inspector`, `/api/reveal`, `/api/mac`, `/api/code` | `matchPageRoute` | `pagePath`, `pageApi` |
+- `sessionRoutes`: the authenticated `/api/sessions` family. The hub matches with `matchSessionRoute`; pages use `sessionPath` for a URL, `sessionApi` to send.
+- `pageRoutes`: the hub's other routes. `matchPageRoute`; `pagePath`, `pageApi`.
 
 - Keys are `get…`, `post…` or `options…` plus the route name (`getPingConfig`, `postPingLog`). The method is part of the entry, so a matcher returns null for the wrong method.
 - Matchers return the raw regex captures (`:id` and `:item` match one segment, `:hash` 64 hex characters). The page helpers `encodeURIComponent` each part; the hub decodes where its handler already did.
