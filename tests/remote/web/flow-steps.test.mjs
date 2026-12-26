@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 12-26 phone sheet: only the tap that closes the inspector moved up, above the sheet
 // brook 2026-12-26 (Phi next): Pi's steps can live in the inspector: one line per run in the chat, a click opens its timeline.
 // Rule: off until a tab lists `steps`, and then the chat is as before; on, no step is lost, and a question, a picture and a
 // failure nothing repaired stay in the chat; a tap opens that run; live steps follow; other sessions' runs never show.
@@ -90,7 +91,7 @@ for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.evaluate(() => { $("inspector").scrollTop = 0; });
 		if (viewport.width < 1000) {
 			assert.equal(await at(), was, "the chat did not move under the pane");
-			await page.touchscreen.tap(20, 500);
+			await page.touchscreen.tap(20, 120);
 			await page.locator("#inspector").waitFor({ state: "hidden" });
 			assert.equal(await at(), was, "nor when it closed");
 			await lines.last().tap();
