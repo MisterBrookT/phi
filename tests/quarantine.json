@@ -12,6 +12,12 @@
       "at": "2026-12-25",
       "pr": 327,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: the inspector shows"
+    },
+    {
+      "file": "tests/remote/web/flow-push-switch.test.mjs",
+      "at": "2026-12-26",
+      "pr": 330,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: the device switch leads the per-event toggles"
     }
   ]
 }
