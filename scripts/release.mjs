@@ -16,6 +16,7 @@ import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { availableParallelism, homedir, loadavg } from "node:os";
 import { basename, dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { startCompare } from "./release-compare.mjs";
 
 // PHI_RELEASE_REPO and PHI_RELEASE_HEAD identify the runner's object store and exact advertised commit.
 const repo = process.env.PHI_RELEASE_REPO ?? dirname(dirname(fileURLToPath(import.meta.url)));
@@ -508,7 +509,7 @@ if (import.meta.main) {
   if (skip) {
     if (!follow) log(`${sha} ${skip}`);
     if (follow) report(skip);
-    if (follow && sha === basename(cur ?? "")) await followDeploys(sha, cur, "", { kvGet, kvSet });
+    if (follow && sha === basename(cur ?? "")) { await startCompare({ sha, dir: cur, repoDir: repo, home: phiHome, log }); await followDeploys(sha, cur, "", { kvGet, kvSet }); }
     end(0);
   }
   const lateRow = follow && !process.env.PHI_RELEASE_NO_GATE && kvGet("release-check-late", null, phiHome);
@@ -634,6 +635,7 @@ if (import.meta.main) {
       log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
     }
   }
+  if (follow) await startCompare({ sha, dir, repoDir: repo, home: phiHome, log });
   if (follow) await followDeploys(sha, dir, cur ? basename(cur).split("+")[0] : "", { kvGet, kvSet });
   if (follow) recordChecked(phiHome, repo);
 }

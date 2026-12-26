@@ -95,6 +95,7 @@ const FLIPS = {
 	"inspector.cron.finished": [true, async () => C.readConfig().inspector.cron.finished],
 	"inspector.tabs": [[{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }], async () => C.readConfig().inspector.tabs],
 	"release.packages": [[{ name: "personal", repo: "git@example.com:p.git" }], async () => (await import("../../scripts/release.mjs")).releasePackages()],
+	"release.comparePackage": [false, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.comparePackage)],
 	"release.loadPerCpu": [4, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.loadPerCpu)],
 };
 const nest = (path, v, into = {}) => { const ks = path.split("."); let o = into; for (const k of ks.slice(0, -1)) o = o[k] ??= {}; o[ks.at(-1)] = v; return into; };

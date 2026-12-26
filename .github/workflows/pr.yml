@@ -222,9 +222,11 @@ jobs:
       - uses: ./.github/actions/setup
       - run: npx playwright install --only-shell chromium
       - run: node scripts/release-package.mjs "$RUNNER_TEMP/package"
+      - id: tree
+        run: echo "id=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@v4
         with:
-          name: release-package
+          name: phi-${{ steps.tree.outputs.id }}
           path: ${{ runner.temp }}/package
           retention-days: 3
           compression-level: 0
