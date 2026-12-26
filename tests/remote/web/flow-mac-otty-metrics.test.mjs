@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 12-26 gate flake: waits for the session list and the session before measuring; same behaviour checked
 // @passes-on-base over-tests 2026-12-25: drops the measured Otty values; traffic-light and phone cases unchanged
 // @passes-on-base fails on base only in a bare `node --test` (no PHI_PACKAGES), which test-run.mjs never does
 // brook 12-11/12-13: Phi.app (<html class="is-mac-app">, wide) has no system title bar: the traffic lights sit over the
@@ -17,6 +18,9 @@ async function open(browser, hub, { width, height, mac }) {
 	await page.clock.setFixedTime(new Date(STATE.now));
 	await page.addInitScript(mac => { localStorage.phiRemoteSession = "work"; if (mac) document.addEventListener("DOMContentLoaded", () => document.documentElement.classList.add("is-mac-app")); }, mac);
 	await page.goto(`${hub.base}/#token=${"t".repeat(32)}`);
+	// tools 2026-12-26: settle() is fonts and frames, not data. The rows and the name come with the event stream and the
+	// session's answer, which on a busy runner came after it: there was no row to measure yet.
+	await page.waitForFunction(() => current?.id === "work" && document.querySelector("#sessions .row"));
 	await settle(page);
 	if (width > 760) { await page.evaluate(() => ws.toggleInspector(true)); await settle(page); }
 	return { page, ctx };
@@ -29,13 +33,14 @@ test("mac app 1747x891: the sidebar buttons clear the traffic lights; the name i
 	const { page, ctx } = await open(browser, hub, { width: 1747, height: 891, mac: true });
 	const m = await page.evaluate(() => {
 		const r = s => document.querySelector(s).getBoundingClientRect();
-		return { title: document.title, bar: r("#titleTabs").height, titleMid: r("#title").left + r("#title").width / 2, barMid: r("#titleTabs").left + r("#titleTabs").width / 2,
+		return { title: document.title, name: document.querySelector("#title").textContent, bar: r("#titleTabs").height, titleMid: r("#title").left + r("#title").width / 2, barMid: r("#titleTabs").left + r("#titleTabs").width / 2,
 			headPad: parseFloat(getComputedStyle(document.querySelector(".list-head")).paddingLeft) };
 	});
 	assert.ok(m.headPad >= 72, "sidebar buttons clear the traffic lights");
 	assert.ok(m.bar > 0, "the page's top strip carries the name");
 	assert.ok(Math.abs(m.titleMid - m.barMid) <= 1, "the name is centred in the strip");
-	assert.ok(m.title.length > 0, "session name goes to the window title");
+	assert.ok(m.name, "the strip has the session name");
+	assert.equal(m.title, m.name, "session name goes to the window title");
 	await ctx.close();
 });
 

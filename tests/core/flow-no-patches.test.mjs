@@ -5,6 +5,7 @@
 // brook 11-21 (via 4u): "no patches on node_modules; either use upstream as-is or own the code in packages/."
 // pi-subagents and pi-computer-use are Phi's own copies (plugins/subagents/backend, plugins/computer); pi-vcc stays a plain
 // upstream dependency. Upgrades are a merge we choose, never automatic.
+// Bug behind it: patched upstream packages broke on upgrade (209abd02).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
