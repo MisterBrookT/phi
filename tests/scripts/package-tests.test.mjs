@@ -33,7 +33,7 @@ test("a phi change picks the package tests it reaches", t => {
 
 test("pr.yml runs pi-x's main on the PR's phi, inside the required check", () => {
 	const y = readFileSync(new URL("../../.github/workflows/pr.yml", import.meta.url), "utf8");
-	assert.match(y, /repository: MisterBrookT\/pi-x\n\s+ref: main/);
+	assert.match(y, /repository: MisterBrookT\/pix\n\s+ref: main/);
 	assert.match(y, /package-tests\.mjs \.packages\/pi-x --base \S.* --shard/);
 	assert.match(y, /needs: \[[^\]]*\bpackage\b[^\]]*\]/);
 });
