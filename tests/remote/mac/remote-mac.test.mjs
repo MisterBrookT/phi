@@ -173,17 +173,30 @@ test("phone Delete quits Pi and removes only that session's file; Close keeps it
 test("launchPi adds a tab to an open Otty window, never starts a second Otty, and passes session id and name", async () => {
   const calls = [];
   const spawn = async (command, args) => { calls.push([command, ...args]); };
-  await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, sessionId: "foryou-x", name: "4u", prompt: "go" });
+  await (await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, sessionId: "foryou-x", name: "4u", prompt: "go" })).tab;
   assert.deepEqual(calls[0].slice(0, 6), ["tmux", ...server, "-f", "/dev/null", "new-session"], "the session is created detached first");
   assert.match(calls[0].at(-1), /^env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 "\$\(command -v pi\)" --session-id 'foryou-x' --name '4u' 'go'$/);
   assert.deepEqual(calls[1].slice(0, 6), ["otty", "tab", "new", "--window", "w_1", "--cwd"]);
   assert.equal(calls[1].at(-2), `tmux ${server.join(" ")} attach -t =4u`);
-  await launchPi("/p", "1", { hasOtty: true, window: async () => undefined, spawn });
+  await (await launchPi("/p", "1", { hasOtty: true, window: async () => undefined, spawn })).tab;
   assert.equal(calls.length, 3, "Otty not running: only the tmux session, not a new Otty app");
   assert.equal(calls[2][0], "tmux");
   assert.ok(calls[1].includes("--no-focus"), "phone taps open quietly");
-  await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, focus: true });
+  await (await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, focus: true })).tab;
   assert.ok(!calls[4].includes("--no-focus"), "Mac taps bring the tab to the front");
+});
+
+// A failed tab was reported as a failed start while the Pi already ran, so sending again started a second one.
+test("an Otty tab that fails or never answers does not fail or hold up the start: the Pi runs in tmux", async () => {
+  for (const tab of [async () => { throw Error("Otty quit"); }, () => new Promise(() => {})]) {
+    const made = [];
+    const spawn = async (command, args) => { if (command === "tmux") made.push(args); else await tab(); };
+    const r = await Promise.race([launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, name: "n" }).then(() => "started", e => `failed: ${e.message}`), new Promise(ok => setTimeout(ok, 500, "held up"))]);
+    assert.equal(r, "started"); assert.equal(made.length, 1);
+  }
+  const made = [];
+  const r = await Promise.race([launchPi("/p", "1", { hasOtty: true, window: () => new Promise(() => {}), spawn: async c => { made.push(c); }, name: "n" }).then(() => "started"), new Promise(ok => setTimeout(ok, 500, "held up"))]);
+  assert.deepEqual([r, made], ["started", ["tmux"]], "Otty hangs when asked for its window");
 });
 
 test("ottyWindow prefers the focused window and tolerates errors", async () => {
@@ -191,15 +204,6 @@ test("ottyWindow prefers the focused window and tolerates errors", async () => {
   assert.equal(await ottyWindow("otty", async () => JSON.stringify({ data: [{ id: "a" }, { id: "b", focused: true }] })), "b");
   assert.equal(await ottyWindow("otty", async () => JSON.stringify({ data: [] })), undefined);
   assert.equal(await ottyWindow("otty", async () => { throw Error("no socket"); }), undefined);
-});
-
-test("focusOttyTab finds the tab by title and focuses it", async () => {
-  const { focusOttyTab } = await import("../../../plugins/core/launch.ts");
-  const calls = [];
-  const run = async (cmd, args) => { calls.push(args.join(" ")); return JSON.stringify({ data: [{ id: "t1", title: "π - minara" }, { id: "t2", title: "π - 4u - brook" }] }); };
-  assert.equal(await focusOttyTab("4u", "otty", run), true);
-  assert.equal(calls[1], "tab focus t2");
-  assert.equal(await focusOttyTab("nope", "otty", run), false);
 });
 
 test("Resume lists saved sessions newest first like pi -r, skipping live and empty ones", async t => {
@@ -256,7 +260,7 @@ test("Resume reopens the file with pi --session in its folder through the New se
   const file = join(f.sessions, "--code--", "2026-01-01_abc.jsonl");
   await writeFile(file, JSON.stringify({ type: "session", id: "abc", cwd: join(f.home, "code") }) + "\n" + JSON.stringify({ type: "message", message: { role: "user", content: "x" } }) + "\n");
   const launched = [];
-  const hub = await startRemoteHub({ token, port: 0, sessionsDir: f.sessions, home: f.home, launch: async (dir, session, first) => { launched.push(first ? [dir, session, first] : [dir, session]); } });
+  const hub = await startRemoteHub({ token, port: 0, sessionsDir: f.sessions, home: f.home, stopped: { panes: async () => [], running: () => new Set(), launchedAt: () => 0, launching() {} }, launch: async (dir, session, first) => { launched.push(first ? [dir, session, first] : [dir, session]); } });
   t.after(() => hub.close());
   const base = `http://127.0.0.1:${hub.port}`;
   const past = await (await fetch(base + "/api/past", { headers: auth })).json();
@@ -267,8 +271,13 @@ test("Resume reopens the file with pi --session in its folder through the New se
   assert.ok(relayAllowed("/api/past", "GET") && relayAllowed("/api/resume", "POST"));
   // brook 12-18 (tmux-owner): by id too, so the lead can move a live session into the hub's tmux server, name and parent kept.
   assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "nope" }) })).status, 400);
-  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "abc", name: "news.infra", parent: "p-1" }) })).status, 202);
-  assert.deepEqual(launched.at(-1), [join(f.home, "code"), file, { tmuxName: "news_infra", env: { PI_SESSION_ID: "p-1" } }]);
+  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "abc" }) })).status, 409, "its first start is still under way");
+  // Its file is named after another session, as after a /new: the id inside counts, by id and by path.
+  const other = join(f.sessions, "--code--", "2026-01-02_abc.jsonl");
+  await writeFile(other, JSON.stringify({ type: "session", id: "def", cwd: join(f.home, "code") }) + "\n" + JSON.stringify({ type: "message", message: { role: "user", content: "y" } }) + "\n");
+  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "def", name: "news.infra", parent: "p-1" }) })).status, 202);
+  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ path: other }) })).status, 409);
+  assert.deepEqual(launched.at(-1), [join(f.home, "code"), other, { tmuxName: "news_infra", env: { PI_SESSION_ID: "p-1" } }]);
   assert.doesNotMatch(remoteAppHtml, /id="resumeSession"/, "brook 11-17: the Resume row is gone from the sidebar; the API stays");
 });
 

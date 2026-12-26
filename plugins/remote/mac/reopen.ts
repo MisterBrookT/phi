@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
-import { autoLaunches, bootId, bootTimeMs, pidAlive, recordLaunch, runDir, sessionsBeforeBoot, type OpenSession } from "../../core/launch-guard.ts";
+import { autoLaunches, bootId, bootTimeMs, pidAlive, recordLaunch, runDir, sessionsBeforeBoot, STARTING_MS, type OpenSession } from "../../core/launch-guard.ts";
 import { launchPi, openTab } from "../../core/launch.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
 import { readControls } from "./mac-controls.ts";
@@ -29,7 +29,7 @@ export interface ReopenDeps {
 	/** `phi.mjs reopen`: whatever the setting and the notes of this boot say. */
 	byHand?: boolean;
 }
-const SAME_BOOT_MS = 60_000, GAP_MS = 5_000, MAX_LOAD = 20, LOAD_WAIT_MS = 5 * 60_000, STARTING_MS = 60_000, TRIES = 3, TAB_TRIES = 20, TAB_WAIT_MS = 15_000;
+const SAME_BOOT_MS = 60_000, GAP_MS = 5_000, MAX_LOAD = 20, LOAD_WAIT_MS = 5 * 60_000, TRIES = 3, TAB_TRIES = 20, TAB_WAIT_MS = 15_000;
 
 /** Leads before the sessions they lead, else the order they had. */
 function leadsFirst(rows: OpenSession[]): OpenSession[] {
@@ -104,18 +104,23 @@ const cutJobsNote = (jobs?: string[]) => jobs?.length ? `The Mac restarted. This
 const tmuxNameOf = (s: OpenSession) => (s.name || s.id).replace(/[.:]/g, "_");
 
 const out = (cmd: string, args: string[]) => new Promise<string>(ok => execFile(cmd, args, { timeout: 5_000 }, quietly((_e, o) => ok(String(o ?? "")))));
-/** Ids with a running Pi: from the files each Pi keeps in ~/.phi/run (pid, session) and the commands in the hub's tmux server. */
-async function liveIds(dir: string, socket?: string): Promise<Set<string>> {
+/** Ids with a running Pi, from the file each Pi keeps in ~/.phi/run: also one in a plain terminal, or with remote off. */
+export function runFileIds(dir: string): Set<string> {
 	const ids = new Set<string>(), boot = bootTimeMs();
 	for (const n of existsSync(dir) ? readdirSync(dir) : []) {
 		if (!/^\d+\.json$/.test(n)) continue;
 		try { const j = JSON.parse(readFileSync(join(dir, n), "utf8")) as { sessionId?: string; loadedAt?: number }; if (j.sessionId && (j.loadedAt ?? 0) >= boot && pidAlive(Number(n.slice(0, -5)))) ids.add(j.sessionId); } catch { /* half written */ }
 	}
+	return ids;
+}
+/** The same, with the commands in the hub's tmux server: a Pi that is still starting has no file yet. */
+async function liveIds(dir: string, socket?: string): Promise<Set<string>> {
+	const ids = runFileIds(dir);
 	for (const m of (await out("tmux", ["-N", ...tmuxServer(socket), "list-panes", "-a", "-F", "#{pane_start_command}"])).matchAll(/--session(?:-id)? ['"\\]*([^'"\\\s]+)/g)) ids.add((m[1].endsWith(".jsonl") && header(m[1]).id) || m[1].replace(/^.*_/, "").replace(/\.jsonl$/, ""));
 	return ids;
 }
 /** The first line of a session file: its id and folder. */
-function header(file: string): { id?: string; cwd?: string } {
+export function header(file: string): { id?: string; cwd?: string } {
 	try {
 		const fd = openSync(file, "r"), head = Buffer.alloc(8192);
 		try { return JSON.parse(head.subarray(0, readSync(fd, head, 0, head.length, 0)).toString("utf8").split("\n")[0]) ?? {}; } finally { closeSync(fd); }
@@ -123,11 +128,14 @@ function header(file: string): { id?: string; cwd?: string } {
 }
 const list = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
 const changed = (file: string) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
-/** The session's file and folder. A file keeps its name when its session gets a new id, so the id inside counts. */
-function sessionFile(id: string, sessionsDir: string) {
+/** The session's file. A file keeps its name when its session gets a new id, so the id inside counts. */
+export function savedFile(id: string, sessionsDir: string): string | undefined {
 	const files = list(sessionsDir).flatMap(sub => list(join(sessionsDir, sub)).filter(f => f.endsWith(".jsonl")).map(f => join(sessionsDir, sub, f)));
-	const file = files.find(f => f.endsWith(`_${id}.jsonl`) && header(f).id === id) ?? files.filter(f => header(f).id === id).sort((a, b) => changed(b) - changed(a))[0];
-	const cwd = file && header(file).cwd;
+	return files.find(f => f.endsWith(`_${id}.jsonl`) && header(f).id === id) ?? files.filter(f => header(f).id === id).sort((a, b) => changed(b) - changed(a))[0];
+}
+/** The same with its folder; none when that folder is gone. */
+export function sessionFile(id: string, sessionsDir: string) {
+	const file = savedFile(id, sessionsDir), cwd = file && header(file).cwd;
 	return file && typeof cwd === "string" && existsSync(cwd) ? { file, cwd } : undefined;
 }
 

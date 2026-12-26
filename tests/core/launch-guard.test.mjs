@@ -72,3 +72,15 @@ test("a job that ended as the Mac went down is still told as cut; one that ended
   utimesSync(join(dir, "registered.json"), T / 1000, T / 1000);
   assert.deepEqual(sessionsBeforeBoot(dir, boot), [{ id: "a", jobs: ["train"] }]);
 });
+
+// tools 2026-12-26: a session brook ended stays ended. One closed just before a restart came back, taken for one the shutdown ended.
+test("a session that was quit just before the Mac went down is not reopened; one the shutdown ended is", async () => {
+  const { recordRegistered, sessionsBeforeBoot } = await import("../../plugins/core/launch-guard.ts");
+  const { utimesSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "phi-quit-")), T = Date.now(), row = id => ({ id, name: id });
+  recordRegistered([row("quit"), row("cut"), row("on")], dir, 1, T - 60_000);
+  recordRegistered([row("cut"), row("on")], dir, 1, T - 30_000, ["quit"]);
+  recordRegistered([row("on")], dir, 1, T - 5_000);
+  utimesSync(join(dir, "registered.json"), (T - 5_000) / 1000, (T - 5_000) / 1000);
+  assert.deepEqual(sessionsBeforeBoot(dir, T).map(s => s.id).sort(), ["cut", "on"]);
+});

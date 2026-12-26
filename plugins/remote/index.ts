@@ -22,7 +22,7 @@ import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
 import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
-import { relayLog } from "./session/relay-log.ts"; import { hubSignOff } from "./session/sign-off.ts";
+import { relayLog } from "./session/relay-log.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
@@ -171,7 +171,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     ...init, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers ?? {}) },
   });
 
-  const logRelay = relayLog(options.tokenPath ?? remoteTokenPath), signOff = hubSignOff(request);
+  const logRelay = relayLog(options.tokenPath ?? remoteTokenPath), signOff = hubSignOff(request);; endedBySignal(); // from here on a signal is noted
   // Reload this session when Phi code on disk changes, so the hub and phone never run stale code.
   const phiRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
   const processFile = runFile((() => {
@@ -433,14 +433,14 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
 
   // keep: a /reload, the same Pi process comes right back; the hub keeps its row (and its children's group) instead of
   // dropping it for a moment (brook 12-19, hub-stability). Quitting still unregisters.
-  const disconnect = async (keep = false, pending = false) => {
+  const disconnect = async (keep = false, pending = false, quit = false) => {
     if (!connected && !pending) return;
     connected = false;
     polling?.abort();
     clearInterval(heartbeat); clearInterval(liveWatch); onScreenChange("remote-push", undefined);
     clearTimeout(pushTimer);
     pushTimer = undefined;
-    if (!keep && sessionId && token) await signOff.send(sessionId);
+    if (!keep && sessionId && token) await signOff.send(sessionId, quit);
     const cleanup = cleanupPairing; cleanupPairing = undefined;
     try { ctx?.ui.setStatus("phi-remote", undefined); } finally { await cleanup?.(); }
   };
@@ -551,7 +551,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const pending = await resume.cancel();
     if (event.reason === "reload" && (connected || pending) && sessionId) reloadResume.set(sessionId, true);
     // A restart onto a new release (restartProcess: same pid) comes right back too, so its row stays; if it never does, the hub's pid sweep drops it.
-    await disconnect(event.reason === "reload" || process.env.PHI_RESTARTING === "1", pending);
+    await disconnect(event.reason === "reload" || process.env.PHI_RESTARTING === "1", pending, event.reason === "quit" && !endedBySignal());
     if (deleteOnShutdown !== undefined) {
       const file = await deletableSessionFile(deleteOnShutdown, sessionId, options.sessionsDir ?? remoteSessionsDir);
       deleteOnShutdown = undefined;

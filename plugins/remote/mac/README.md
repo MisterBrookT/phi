@@ -1,6 +1,6 @@
 # remote/mac
 
-Mac-side actions the phone triggers: folder picker / session launch / delete / memory view (remote-mac), Mac controls + privacy cover, keeping the session list in step with Otty panes (otty-reconcile pure, otty-sync side effects), reopen after boot.
+Mac-side actions the phone triggers: folder picker / session launch / delete / memory view (remote-mac), Mac controls + privacy cover, reopen after a Mac restart.
 
 ## Ownership
 
