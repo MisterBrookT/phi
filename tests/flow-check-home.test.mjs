@@ -1,5 +1,6 @@
 // @area tools @speed commit
 // 2026-12-20: "Checks never touch the real home."
+// Bug behind it: a scratch desk demoted the live desk.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";

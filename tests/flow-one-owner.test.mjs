@@ -4,6 +4,7 @@
 // appendFile/rename). Other code calls the owner's function. tests/one-owner.json names the owner of each data file
 // (same-named files are told apart by a directory hint); a second writer fails here unless it is allowlisted with a reason.
 // @passes-on-base Track calls to the new atomic config writer; the previous direct writes already passed ownership checks.
+// Bug behind it: the 4u inbox had two writers, and migrateFlat rewrote the file (384da714).
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFileSync, readdirSync, statSync } from "node:fs";

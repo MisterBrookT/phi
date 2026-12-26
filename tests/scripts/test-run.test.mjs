@@ -110,7 +110,8 @@ test("@mac files are found by tag (skipped in CI)", () => {
 
 // brook 11-20: "7 tests fail in --area models after commit 970fe046" — run from inside a subagent, the runner leaked
 // PI_SUBAGENT_CHILD / PI_SUBAGENT_PARENT_SESSION into test files, so the tests saw a helper child (parent's account,
-// no model sync). Test files never inherit the caller's subagent identity.
+// no model sync). Test files never inherit the caller's subagent identity
+// (3b9c7156; a830a14f: routing counted every test request as that helper's seat).
 test("test files do not inherit the caller's subagent identity", async () => {
 	const { childEnv } = await import("../../scripts/test-run.mjs");
 	const saved = { ...process.env };

@@ -4,6 +4,7 @@
 // @passes-on-base a timing limit loosened to stop a CI flake, no new behaviour
 // brook 2026-12-03 (dev loop redesign): "One required check: keep `test (locked)`; move `test (latest)` to the nightly. npm ci
 // on CI retries once on exit 137 (OOM) or a network error." The commit moment since 2026-12-26: no tests (below).
+// Bug behind it: PRs bounced on CI over 12 times on the fails-on-base check, so workers kept base copies to try it first.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";

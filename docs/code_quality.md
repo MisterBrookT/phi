@@ -4,17 +4,17 @@ How Phi stays simple and how we know it works.
 
 ## Rules
 
-Adapted from hub [skills/code/testing.md](https://github.com/MisterBrookT/my-agent-config/blob/main/skills/code/testing.md). The bug behind a rule is told in its check; here only when no check tells it.
+Adapted from hub [skills/code/testing.md](https://github.com/MisterBrookT/my-agent-config/blob/main/skills/code/testing.md). The bug behind a rule is told in its check.
 
 | Rule | Check |
 |---|---|
 | A plugin imports only itself and `core/` (a lazy `import()` is allowed; rule `plugin-imports-plugin`); core holds only what 2+ plugins use | dependency-cruiser (`.dependency-cruiser.cjs`), `tests/flow-depcruise.test.mjs` |
 | A folder of `plugins/remote` imports only the folders its row allows (rule `remote-direction`), and no files import each other in a cycle (`no-circular`); today's findings only shrink | `.dependency-cruiser.cjs`, `tests/flow-depcruise.test.mjs` + `tests/boundary-baseline.json` (`scripts/checks.mjs boundaries`) |
-| One writer per data file (two writers once overwrote each other's 4u inbox) | `tests/flow-one-owner.test.mjs` + `tests/one-owner.json` |
-| Every plugin loads alone (one switched off in `pi config` once broke another) | `tests/flow-plugins-standalone.test.mjs` |
-| No patches on node_modules (they broke on each upgrade) | `tests/core/flow-no-patches.test.mjs` |
-| Launch live checks with `node ~/.phi/live/tests/helpers/check-home.mjs pi` (fresh HOME, PHI_HOME and Pi agent dir); checks cannot claim roles, reparent or write real kv (a scratch desk once demoted the live desk) | `tests/flow-check-home.test.mjs` |
-| Tests are hermetic: no network but loopback, no real Keychain (a test once read the real Claude keychain) | `tests/scripts/flow-hermetic.test.mjs` (`tests/helpers/hermetic.mjs`) |
+| One writer per data file | `tests/flow-one-owner.test.mjs` + `tests/one-owner.json` |
+| Every plugin loads alone | `tests/flow-plugins-standalone.test.mjs` |
+| No patches on node_modules | `tests/core/flow-no-patches.test.mjs` |
+| Launch live checks with `node ~/.phi/live/tests/helpers/check-home.mjs pi` (fresh HOME, PHI_HOME and Pi agent dir); checks cannot claim roles, reparent or write real kv | `tests/flow-check-home.test.mjs` |
+| Tests are hermetic: no network but loopback, no real Keychain | `tests/scripts/flow-hermetic.test.mjs` (`tests/helpers/hermetic.mjs`) |
 | No test or scratch script can reach a live tmux server. Each uses `testTmux()` (`tests/helpers/tmux-socket.mjs`): its own server, by full path. A scratch script outside the repo that needs tmux imports that helper and runs as `node --import <repo>/tests/helpers/hermetic.mjs <script>`; lint does not see it, the preload does. In a test process product code without `PHI_TMUX_SOCKET` refuses. Limit: a shell that resets PATH skips the `tmux` wrapper, so there only `PHI_TMUX_SOCKET` protects | `tests/helpers/flow-tmux-guard.test.mjs`, eslint `no-restricted-syntax` |
 | No test or script lists the shared temp folder (`$TMPDIR`) | ESLint `no-restricted-syntax` in `eslint.config.mjs` (also used by phi-personal), `tests/flow-eslint.test.mjs` |
 | A test process never outlives its caller: it dies when its runner or the runner's caller is gone, or past `PHI_TEST_MAX_MS` (30 min), even with a starved event loop; test-run kills its test process groups when it ends | `tests/scripts/flow-test-orphans.test.mjs` (`tests/helpers/hermetic.mjs`, `scripts/test-run.mjs`) |
@@ -24,11 +24,11 @@ Adapted from hub [skills/code/testing.md](https://github.com/MisterBrookT/my-age
 | Pi intervals, file watchers and process listeners belong to core/single-timer.ts | ESLint `no-restricted-syntax` in `eslint.config.mjs` (also used by phi-personal), `tests/core/flow-reload-resources.test.mjs` |
 | Complexity only goes down: no new function over complexity 15; old ones stay in the baseline until fixed | ESLint `complexity` in `eslint.config.mjs`, baseline `eslint-suppressions.json`, `tests/flow-eslint.test.mjs` |
 | No middle dot '·' in user-visible strings | ESLint `no-restricted-syntax` in `eslint.config.mjs`, `tests/flow-eslint.test.mjs` |
-| No floating promise, no async callback where a void one is expected, no non-exhaustive switch over a union (a `default:` counts) (12 async handlers failed and nobody saw it) | type-aware ESLint `eslint.typed.config.mjs` (`no-floating-promises`, `no-misused-promises`, `switch-exhaustiveness-check`), `tests/flow-eslint-typed.test.mjs` (`@speed pr`: the PR gate only, about 2x plain lint, so not in pre-commit `npm run check`); a package runs `scripts/checks.mjs eslint-typed` |
+| No floating promise, no async callback where a void one is expected, no non-exhaustive switch over a union (a `default:` counts) | type-aware ESLint `eslint.typed.config.mjs` (`no-floating-promises`, `no-misused-promises`, `switch-exhaustiveness-check`), `tests/flow-eslint-typed.test.mjs` (`@speed pr`: the PR gate only, about 2x plain lint, so not in pre-commit `npm run check`); a package runs `scripts/checks.mjs eslint-typed` |
 | Coverage and test count only go up; skips and known failures listed with reasons | `npm run ratchet`, `tests/ratchet.json` |
-| A new or changed test fails on the merge base (a test that also passes without the change proves nothing) | `tests/scripts/flow-dev-loop.test.mjs` (the PR job, `--base-check`), `tests/scripts/test-run.test.mjs` (`failsOnBase`) |
+| A new or changed test fails on the merge base | `tests/scripts/flow-dev-loop.test.mjs` (the PR job, `--base-check`), `tests/scripts/test-run.test.mjs` (`failsOnBase`) |
 | The full suite runs only in the nightly job; the commit hook (= `npm run check`) runs no tests | `tests/scripts/nightly.test.mjs` (guard), `tests/scripts/flow-dev-loop.test.mjs` |
-| A test file the PR changed must pass, with no rerun. Any other failing file gets one rerun alone: a pass makes it flaky, it goes to `tests/quarantine.json` by its own small PR and no longer blocks; two fails are red. It leaves after 3 green nights in a row or with its fix (a rerun alone once hid real breaks) | `tests/scripts/test-run.test.mjs` (gatePolicy), `tests/scripts/quarantine.test.mjs`, `tests/scripts/flow-ratchet-props.test.mjs` (Q1), `scripts/quarantine.mjs` |
+| A test file the PR changed must pass, with no rerun. Any other failing file gets one rerun alone: a pass makes it flaky, it goes to `tests/quarantine.json` by its own small PR and no longer blocks; two fails are red. It leaves after 3 green nights in a row or with its fix | `tests/scripts/test-run.test.mjs` (gatePolicy), `tests/scripts/quarantine.test.mjs`, `tests/scripts/flow-ratchet-props.test.mjs` (Q1), `scripts/quarantine.mjs` |
 | The pr gate runs only the test files the diff can affect, plus a smoke set; the whole tier when a shared foundation changed. A file that is red on the base too is main's break: named, not blocking | `tests/scripts/test-select.test.mjs` (`scripts/test-select.mjs`: SMOKE, FOUNDATIONS; a repo-wide test outside SMOKE fails it) |
 | Tests mirror the code: `plugins/<p>/<module>.ts` is tested in `tests/<p>/<module>.test.mjs`; cross-module tests are `tests/<p>/flow-<name>.test.mjs`; shared data in `tests/fixtures/`. No dates or feature names in test file names | `tests/flow-tests-layout.test.mjs` (unmapped files in `tests/tests-layout.json`; the list only shrinks) |
 | A package (phi-personal) runs the same four checks from its pinned base: `node node_modules/@brooktang/pi-x/scripts/checks.mjs` (eslint, file-size, knip, types on its own files and baselines) | `scripts/checks.mjs` |
