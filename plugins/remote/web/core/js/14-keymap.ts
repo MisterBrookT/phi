@@ -4,7 +4,7 @@
 // in KEYMAP below; handlers ask keyIs(e, id) / keyMatch(e, scope) and never compare keys themselves. One global dispatcher
 // runs the 'global' actions (keyRun[id], registered by the feature that owns the action).
 // brook 12-13: the keys follow Otty's defaults (docs.otty.sh/reference/keybindings) plus brook's Otty config (⌘⇧I details,
-// ⌘⇧L tabs, ⌘↑↓ page scroll, ⌘⇧←→ divider). tests/remote/web/flow-keys.test.mjs fires every global entry.
+// ⌘⇧L tabs, ⌘↑↓ page scroll, ⌘⇧←→ divider). tests/remote/web/flow-keys-global.test.mjs fires every global entry.
 // Where: Phi.app gets every key (apps/phi-mac's menu leaves them to the page). A desktop browser keeps some ⌘ keys for itself
 // (BROWSER_KEEPS) and iPadOS others (IPAD_KEEPS): those entries carry a fallback for that place (fb.browser ⌃⇧, fb.ipad ⌃).
 // brook 12-17: ⌘⇧[ ⌘⇧] never reach the page in iPad Safari (it switches its own tabs), so the iPad shows ⌃⇧[ ⌃⇧].
