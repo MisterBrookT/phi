@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- Folder READMEs no longer copy lists of files and routes from the code. `plugins/core` no longer claims three data files it stopped writing.
 - `docs/releases.md` is half as long: what live and stable mean, what holds or refuses a release, how to roll back. Retry times and past incidents stay in the scripts. It no longer says the personal plugins run from `~/.phi/live/personal`.
 - What was measured on Otty moved from `docs/otty-design.md` to `refer/otty/design.md`; phi's three styles are in `docs/themes.md`. `docs/page-plugins.md` lost its dates and copied sizes.
 - A closed terminal tab goes away even when its program ignores the hangup signal: it gets 3 s to finish (`PHI_TERM_KILL_MS`), then it is killed. Before, such a tab stayed open for good, which also kept the terminal host from swapping to a new release.
