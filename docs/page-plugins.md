@@ -89,16 +89,19 @@ tabs of its own: it follows the page's open session. The engine and socket (`cor
 - "Open terminal" is offered where the page refuses a command that needs Pi's terminal, and while an extension's dialog is open in Pi
   (`dialog` in the session's snapshot). Without the tab neither is shown.
 
-## Steps in the inspector
+## Density and the Steps tab
 
-`features/steps/` moves Pi's steps (tool calls) out of the chat: one line per run, and a click opens that run in the
-inspector. Off by default. It is on exactly when an inspector tab lists the section `steps` (Settings > Inspector); there is no other switch.
-A run is the steps between two texts.
+Settings > Appearance > Density (also in the command palette) alone decides what the chat draws. It is one value for all devices,
+`density` in `config/settings.json`; open pages follow it at once.
 
-- Always in the chat: a question, a tool's pictures, and a failed or stopped step that the same call did not repair later in that run.
-- The pane follows the newest run until a line is clicked. It shows only the open session's runs; failed steps are open.
-- A step's full text loads when it is opened.
-- A helper's tab and the other half of a split keep their steps in the chat.
+- `verbose`, the default: every step (tool call) in place with its output.
+- `precise`: the steps between two texts are one line without output. It says the newest step while Pi works, then what was done and
+  the time. A click opens the run in the inspector's Steps tab, where each step is closed until it is clicked.
+- Always in the chat: questions and a tool's pictures. In `precise` a failure that the same call did not repair later in the same turn
+  is one red line; a repaired one is a grey count on the run's line.
+- It holds in every pane: the open chat, the other half of a split and a helper's tab.
+
+The Steps tab follows the newest run until a line is clicked. Code: `features/steps/`, `hub/settings-routes.ts`.
 
 ## The title bar on a phone
 

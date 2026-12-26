@@ -146,18 +146,25 @@ function writeConfigFile(path: string, next: unknown) {
 	cache = undefined;
 }
 export const writeAccounts = (list: AccountEntry[], h = home()) => writeKey("accounts", list, h);
-/** A page saves one key of a config/ file; the rest of the file stays as it was. */
-function writeUiKey(name: "settings" | "inspector", key: string, value: unknown, h: string) {
+/** brook 12-13: Settings > Inspector saves the tabs. */
+export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => {
 	const problem = configProblem(h);
 	if (problem) throw new Error(problem);
-	const p = uiPath(h, name);
+	const p = inspectorPath(h);
 	let current = {};
 	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-	const next = { ...current, [key]: value };
-	check(uiSchemas[name], next, "");
+	const next = { ...current, tabs };
+	check(uiSchemas.inspector, next, "");
 	writeConfigFile(p, next);
-}
-/** brook 12-13: Settings > Inspector saves the tabs. */
-export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => writeUiKey("inspector", "tabs", tabs, h);
-/** Settings > Appearance > Density. */
-export const writeDensity = (density: unknown, h = home()) => writeUiKey("settings", "density", density, h);
+};
+/** Settings > Appearance > Density: this one value in config/settings.json, the rest of the file as it was. */
+export const writeDensity = (density: unknown, h = home()) => {
+	const problem = configProblem(h);
+	if (problem) throw new Error(problem);
+	const p = uiPath(h, "settings");
+	let current = {};
+	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
+	const next = { ...current, density };
+	check(uiSchemas.settings, next, "");
+	writeConfigFile(p, next);
+};
