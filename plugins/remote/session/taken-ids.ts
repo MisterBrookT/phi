@@ -44,6 +44,8 @@ export function takenIds(ctx: Session, save: Save) {
       if (i < 0) return false;
       done(taken.waiting.splice(i, 1)[0].cid, at); return true;
     },
+    /** Every id still remembered: what a poll reports. The page needs only the newest (snapshot). */
+    all: (): readonly string[] => taken.ids,
     snapshot: () => ({ delivered: Object.fromEntries(taken.settled), got: taken.ids.slice(-60) }),
   };
 }

@@ -419,7 +419,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const controller = polling = new AbortController();
     while (connected && polling === controller) {
       try {
-        const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?got=${(taken?.snapshot().got ?? []).join(",")}`, { signal: controller.signal });
+        const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?got=${(taken?.all() ?? []).join(",")}`, { signal: controller.signal });
         if (res.status === 404) { lastPut = ""; await push(); continue; }
         const { prompts = [] } = (await res.json()) as { prompts?: (string | RemotePrompt | RemoteAbort | RemoteAction)[] };
         for (const prompt of prompts) deliver(prompt);
