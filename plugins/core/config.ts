@@ -21,7 +21,6 @@ export interface PhiConfig {
 	knobs: {
 		health: { evening: { from: string; until: string }; days: Day[] };
 		ui: { aboveInput: typeof PLACES[number][]; footer: typeof PLACES[number][] };
-		page: { v2: boolean };
 		reload: { afterDeploy: "idle" | "now" | "off" };
 	};
 	models: Record<string, ModelRef>;
@@ -121,8 +120,10 @@ export function readConfig(h = home()): PhiConfig {
 /** The problem with config.json, or undefined when it loads. */
 export const configProblem = (h = home()): string | undefined => load(h).error;
 
+/** Keys phi had once. A file that still has one is fine: nothing reads it and nothing names it. */
+const REMOVED = ["knobs.page"];
 /** Keys in config.json that no installed plugin knows: kept, without effect. */
-export const configUnknown = (h = home()): string[] => unknownKeys(SCHEMA, load(h).file);
+export const configUnknown = (h = home()): string[] => unknownKeys(SCHEMA, load(h).file).filter(k => !REMOVED.includes(k));
 
 /** brook 12-06: a clean edit of one top-level key (checked first), keeping every other key as brook wrote it. */
 function writeKey(key: "accounts", value: unknown, h: string): void {
