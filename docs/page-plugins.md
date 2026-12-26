@@ -112,6 +112,7 @@ tabs of its own: it follows the page's open session. The engine and socket (`cor
 - Scrolling up shows a copy of the session's history in the page (`/api/term/history`, read only) over the live terminal. tmux and
   its other clients (Otty) do not scroll. A key, or the end of the history, goes back to the live screen.
 - Actions that write into the message box (snip, voice, drafts) show it under the terminal until it is sent.
+- A plain click on an http or https link opens the browser (Phi.app: the default browser). Not after a drag, and not while the program in the terminal takes the mouse. ⌘-click opens it too. File paths are not links here yet.
 
 ## Terminal in the inspector
 

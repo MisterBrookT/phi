@@ -314,11 +314,36 @@ test("no session yet: the tab says so, and the terminal opens once there is one"
 	assert.match(await note(page).innerText(), /Open a session first/);
 	await page.evaluate(() => { active = "A"; hooks.run("list"); }); await has(page, "screen of alpha");
 });
+// tools 2026-12-26 (v1 becomes the page at /): a plain click on a link opens the browser; http and https only. Selecting text
+// over it does not, nor does a click the program in the terminal asked for. ⌘-click stays.
+for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }]]) test(`${device}: a click on a link opens the browser, a drag or a click of the program does not`, { skip }, async t => {
+	await tabs(TERM); const { page, errors } = await open(t, viewport); await showTab(page); await has(page, "screen of alpha");
+	await page.evaluate(() => { window.opened = []; window.open = (u, ...a) => { window.opened.push([u, ...a]); return null; }; });
+	const opened = () => page.evaluate(() => window.opened.splice(0)), put = s => page.evaluate(s => termViews.get(termTab).t.write(s), s);
+	/** The middle of `s` on the screen, once the engine finds the link there. */
+	const at = async s => { let p; await until(async () => p = await page.evaluate(async s => {
+		const { t, el } = termViews.get(termTab), b = t.buffer.active; let y = b.length - 1; while (y >= 0 && !(b.getLine(y)?.translateToString(true) ?? "").includes(s)) y--; if (y < 0) return;
+		const x = b.getLine(y).translateToString(true).indexOf(s) + 2; if (!await t.linkDetector.getLinkAt(x, y)) return;
+		const c = el.querySelector("canvas").getBoundingClientRect(), r = t.renderer; return { x: c.left + (x + .5) * r.charWidth, y: c.top + (y - t.wasmTerm.getScrollbackLength() + .5) * r.charHeight, w: r.charWidth };
+	}, s), `${s} is a link`); return p; };
+	await put("\x1b[2J\x1b[Hsee https://ok.test/page now\r\n\x1b]8;;file:///etc/hosts\x1b\\local file\x1b]8;;\x1b\\\r\n");
+	const url = await at("https://ok.test"), file = await at("local file");
+	await page.mouse.click(url.x, url.y); await until(async () => page.evaluate(() => window.opened.length > 0), "the link opened");
+	assert.deepEqual(await opened(), [["https://ok.test/page", "_blank", "noopener"]]);
+	await page.mouse.click(file.x, file.y);
+	await page.mouse.move(url.x, url.y); await page.mouse.down(); await page.mouse.move(url.x + 6 * url.w, url.y, { steps: 4 }); await page.mouse.up();
+	await put("\x1b[?1000h\x1b[?1006h"); await page.mouse.click(url.x, url.y); await put("\x1b[?1000l\x1b[?1006l");
+	await page.waitForTimeout(400); assert.deepEqual(await opened(), [], "a file link, a drag and a click in mouse mode open nothing");
+	await page.evaluate(({ x, y }) => termViews.get(termTab).el.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, metaKey: true, bubbles: true })), url);
+	await until(async () => page.evaluate(() => window.opened.length > 0), "⌘-click opened it"); assert.equal((await opened())[0][0], "https://ok.test/page");
+	await page.mouse.click(url.x, url.y); await until(async () => page.evaluate(() => window.opened.length > 0), "a plain click works again");
+	assert.deepEqual(errors, []);
+});
 // Found while looking for the failed open: over the relay a stream closed while the page still waited for the link was opened later
 // all the same, and nobody closed it.
 test("over the relay, a terminal closed before the link is up is not opened later", async () => {
 	const { default: engine } = await import("../../../plugins/remote/web/core/js/33-term-engine.ts"), sent = [];
-	let online; const ctx = { location: { search: "" }, URLSearchParams, document: {}, window: {}, crypto, paired: true, relaySocket: { send: v => sent.push(v.kind) }, relaySeal: async v => v, relayWaitOnline: () => new Promise(ok => { online = ok; }) };
+	let online; const ctx = { addEventListener() {}, location: { search: "" }, URLSearchParams, document: {}, window: {}, crypto, paired: true, relaySocket: { send: v => sent.push(v.kind) }, relaySeal: async v => v, relayWaitOnline: () => new Promise(ok => { online = ok; }) };
 	runInNewContext(`${engine};window.termSocket=termSocket`, ctx);
 	const go = async close => { sent.length = 0; let up = 0; const s = ctx.window.termSocket("1", -1, { open: () => up++, close() {} }); if (close) s.close(); online(true); await new Promise(r => setTimeout(r, 20)); return [up, sent.includes("term-open")]; };
 	assert.deepEqual(await go(false), [1, true]); assert.deepEqual(await go(true), [0, false]);
