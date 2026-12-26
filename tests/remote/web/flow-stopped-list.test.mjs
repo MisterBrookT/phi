@@ -1,7 +1,7 @@
 // @area ui-phone @speed pr
 // tools 2026-12-24: sessions that are not running stay reachable from the sidebar. Rule: newest first, five rows, the rest
 // behind one button; Resume asks the hub once and opens the session when it is live; Archive keeps the chat; Delete asks
-// first and a No sends nothing. Per device, off by default; the switch in Settings shows it. One case per width (402, 1180, 1920).
+// first and a No sends nothing. On by default (tools 2026-12-26); the switch in Settings hides it on that device. One case per width (402, 1180, 1920).
 import "../../helpers/hermetic.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -27,10 +27,11 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await drawer(); hub.send("groups", board());
 		const ids = () => page.$$eval("#stopped .stopped-main", b => b.map(x => x.dataset.stoppedMenu));
 		await page.waitForFunction(() => sideBoard?.stopped?.length === 7);
-		assert.ok(await page.locator("#stopped").isHidden(), "off by default");
 		await page.evaluate(() => document.getElementById("app").append(stoppedRow()));
-		await page.evaluate(() => { const b = document.querySelector("#stoppedRowBox button"); b.click(); b.closest(".set-row").remove(); });
 		await page.locator("#stopped [data-stopped-go=one]").waitFor();
+		const toggle = () => page.evaluate(() => { document.querySelector("#stoppedRowBox button").click(); return document.getElementById("stopped").hidden; });
+		assert.deepEqual([await toggle(), await toggle()], [true, false], "the switch hides it and brings it back");
+		await page.evaluate(() => document.getElementById("stoppedRowBox").remove());
 		assert.deepEqual(await ids(), ["one", "two", "three", "four", "five"]);
 		assert.equal(await page.textContent("#stopped [data-stopped-menu=two] small"), "2 h ago in phi");
 		if (process.env.PHI_SHOTS) await page.screenshot({ path: `${process.env.PHI_SHOTS}/stopped-${viewport.width}.png` });
