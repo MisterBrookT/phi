@@ -32,7 +32,8 @@
     "codex",
     "caffeinate",
     "swiftc",
-    "gitleaks"
+    "gitleaks",
+    "wrangler"
   ],
   "ignoreDependencies": [
     "acorn",
