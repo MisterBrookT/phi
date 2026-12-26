@@ -2314,8 +2314,6 @@ name = "phi-mac"
 version = "0.1.0"
 dependencies = [
  "libc",
- "objc2-app-kit",
- "objc2-foundation",
  "serde_json",
  "tauri",
  "tauri-build",
