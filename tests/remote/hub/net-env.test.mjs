@@ -61,7 +61,7 @@ test("every session the hub starts gets mls net's proxy env (tmux -e), not the h
 	t.after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
 	process.env.HTTPS_PROXY = "http://127.0.0.1:1";
 	const seen = [], port = await freePort();
-	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], hasOtty: false, net: { script: await netScript(dir, "http://127.0.0.1:4343"), watchMs: false }, spawn: async (command, args) => { seen.push(args); } });
+	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], net: { script: await netScript(dir, "http://127.0.0.1:4343"), watchMs: false }, spawn: async (command, args) => { seen.push(args); } });
 	t.after(() => svc.close());
 	assert.equal(process.env.HTTPS_PROXY, "http://127.0.0.1:4343");
 	const r = await fetch(`http://127.0.0.1:${port}/api/launch`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ path: homedir() }) });

@@ -40,7 +40,7 @@ export const ask = (sock, what = "gc") => new Promise((ok, bad) => {
 
 const freePort = () => new Promise((ok, bad) => { const s = createServer().once("error", bad).listen(0, "127.0.0.1", () => { const { port } = s.address(); s.close(() => ok(port)); }); });
 
-/** The hub worker as the supervisor starts it (same file, flags and messages), without what reaches outside: Otty, the relay, the cover. */
+/** The hub worker as the supervisor starts it (same file, flags and messages), without what reaches outside: the relay, the cover. */
 export async function startHub(s, { nodeArgs = [] } = {}) {
 	const port = await freePort(), sock = join(s.home, "hub.sock");
 	const child = fork(join(root, "plugins/remote/hub/hub-service.ts"), ["--worker"], { cwd: s.home, execArgv: [...HUB_NODE_FLAGS, "--import", probe, ...nodeArgs], env: { ...s.env, PHI_BENCH_SOCK: sock }, stdio: ["ignore", "ignore", "inherit", "ipc"] });
@@ -49,7 +49,7 @@ export async function startHub(s, { nodeArgs = [] } = {}) {
 	await new Promise((ok, bad) => {
 		child.on("message", m => { if (m?.type === "up") ok(); });
 		void gone.then(code => bad(new Error(`the hub worker ended (${code})`)));
-		child.send({ type: "start", options: { port, tmuxSocket: "", transports: [], ottySync: false, reopen: false, cover: false, mcpPort: false, net: { script: false, watchMs: false } } });
+		child.send({ type: "start", options: { port, tmuxSocket: "", transports: [], reopen: false, cover: false, mcpPort: false, net: { script: false, watchMs: false } } });
 	});
 	const base = `http://127.0.0.1:${port}`, headers = { authorization: `Bearer ${TOKEN}`, "content-type": "application/json" };
 	const call = async (method, path, body, signal) => { const r = await fetch(base + path, { method, headers, signal, ...(body === undefined ? {} : { body: typeof body === "string" ? body : JSON.stringify(body) }) }); const text = await r.text(); if (!r.ok) throw new Error(`${method} ${path}: ${r.status} ${text.slice(0, 200)}`); return text ? JSON.parse(text) : undefined; };

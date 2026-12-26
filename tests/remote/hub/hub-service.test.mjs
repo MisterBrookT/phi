@@ -38,7 +38,7 @@ test("the service gives phone-launched sessions a full PATH with otty and pi, wh
 	const port = await freePort();
 	const saved = process.env.PATH; process.env.PATH = "/usr/bin:/bin";
 	t.after(() => { process.env.PATH = saved; });
-	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], hasOtty: false, spawn: async (command, args) => { seen.push({ command, args, PATH: process.env.PATH }); } });
+	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], spawn: async (command, args) => { seen.push({ command, args, PATH: process.env.PATH }); } });
 	t.after(() => svc.close());
 	const r = await fetch(`http://127.0.0.1:${port}/api/launch`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ path: homedir() }) });
 	assert.equal(r.status, 202, await r.text());

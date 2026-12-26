@@ -1,9 +1,4 @@
 {
-  "plugins/core/launch.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "plugins/core/mermaid.ts": {
     "complexity": {
       "count": 2
