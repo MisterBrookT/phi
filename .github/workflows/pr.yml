@@ -294,6 +294,23 @@ jobs:
       - run: cargo clippy --locked -- -D warnings
       - run: cargo test --locked
 
+  # tools 2026-12-26: "a PR that makes Phi clearly heavier cannot merge": what phi costs against its limits (scripts/bench/README.md),
+  # the short set in two jobs side by side. The table is on the run's summary page.
+  bench:
+    name: bench ${{ matrix.only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        only: ["hub,page", "pi,reload,long"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          chromium: ${{ matrix.only == 'hub,page' }}
+      - run: node scripts/bench.mjs --only ${{ matrix.only }}
+
   # brook 2026-12-03 (dev loop): the one required check (ruleset `main`). Green only when every job above passed or was
   # skipped on purpose (page when no page input changed).
   # brook 12-14 (testing.md rule 8): files that were flaky in this gate (failed, passed when rerun alone) go to
@@ -304,7 +321,7 @@ jobs:
   test:
     name: test (locked)
     if: always()
-    needs: [pr, checks, page, package, package-mac, mac-count, mac, release-package, pi-update, mac-app]
+    needs: [pr, checks, page, package, package-mac, mac-count, mac, release-package, pi-update, mac-app, bench]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:

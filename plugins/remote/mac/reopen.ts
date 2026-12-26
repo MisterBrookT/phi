@@ -7,6 +7,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
+import { userAgent, userPhi } from "../../core/phi-home.ts";
 import { autoLaunches, bootId, bootTimeMs, pidAlive, recordLaunch, runDir, sessionsBeforeBoot, STARTING_MS, type OpenSession } from "../../core/launch-guard.ts";
 import { launchPi, openTab } from "../../core/launch.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
@@ -141,10 +142,10 @@ export function sessionFile(id: string, sessionsDir: string) {
 
 /** `env`: what the hub gives every session it starts (the proxy). By hand it is the shell's own. */
 export function defaultReopenDeps(o: { socket?: string; dir?: string; boot?: number; sessionsDir?: string; logFile?: string; env?: () => Record<string, string> } = {}): ReopenDeps {
-	const dir = o.dir ?? runDir(), logFile = o.logFile ?? join(homedir(), ".phi", "logs", "reopen.log"), place = o.socket ? { socket: o.socket } : {};
+	const dir = o.dir ?? runDir(), logFile = o.logFile ?? join(userPhi(), "logs", "reopen.log"), place = o.socket ? { socket: o.socket } : {};
 	return {
 		dir, boot: o.boot ?? bootTimeMs(), bootId: o.boot ? undefined : bootId(), mode: () => readControls().afterRestart, now: Date.now, sleep: ms => new Promise(r => setTimeout(r, ms)), load: () => loadavg()[0],
-		live: () => liveIds(dir, o.socket), file: id => sessionFile(id, o.sessionsDir ?? join(homedir(), ".pi", "agent", "sessions")),
+		live: () => liveIds(dir, o.socket), file: id => sessionFile(id, o.sessionsDir ?? join(userAgent(), "sessions")),
 		start: async s => { await launchPi(s.cwd, "1", { hasOtty: false, session: s.file, prompt: cutJobsNote(s.jobs), tmuxName: tmuxNameOf(s), env: { ...o.env?.(), PHI_AGENT: "", PI_SESSION_ID: s.parent ?? "" }, ...place }); },
 		tab: s => openTab(s.cwd, tmuxNameOf(s), o.socket),
 		log: line => { try { mkdirSync(join(logFile, ".."), { recursive: true }); appendFileSync(logFile, line + "\n"); } catch { /* the log is not worth a stop */ } },
