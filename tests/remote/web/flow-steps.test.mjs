@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 2026-12-27 only the setup: the tabs come from the config file, a whole list can no longer be posted
 // @passes-on-base 12-26 phone sheet: only the tap that closes the inspector moved up, above the sheet
 // brook 2026-12-26 (Phi next): Pi's steps can live in the inspector: one line per run in the chat, a click opens its timeline.
 // Rule: off until a tab lists `steps`, and then the chat is as before; on, no step is lost, and a question, a picture and a

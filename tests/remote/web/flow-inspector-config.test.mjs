@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 2026-12-27 the Settings test moved to flow-inspector-tabs with a real hub; the other cases are unchanged
 // @passes-on-base flake fix: the old test failed only when the save request arrived late; the rule is unchanged
 // brook 2026-12-13 (inspector PR 3, Otty-like): "Config inspector.tabs: a list of {name, icon, sections}. Default Info
 // (info, helpers, cron, todo; 4u adds foryou, 12-18) and Files (files). Unknown section keys are ignored on the page. A new base section

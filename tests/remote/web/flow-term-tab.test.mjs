@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 2026-12-27 only the setup: the tabs come from the config file, a whole list can no longer be posted
 // brook 2026-12-26 (Phi next): the terminal is one click away in the inspector: this session's Pi, or a shell in its folder.
 // Rule: off until a tab lists `terminal`; then typing goes to that session's own Pi (never a second one) or to its shell; it
 // follows a session switch; its width drags wider than the other tabs' and is kept; a Pi already in the middle is not opened twice.

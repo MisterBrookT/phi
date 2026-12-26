@@ -1,6 +1,7 @@
 // brook 12-27: the inspector's tabs change by one action at a time. A page used to send its whole list back, and a page with an
 // old list wiped the Terminal tab. The hub (hub/inspector-routes.ts) applies an action to the saved list. A tab is meant by its name.
-import type { InspectorTab } from "../../core/config.ts";
+// The page and so the relay hold two of these functions: no import from the Mac-only config, not even its InspectorTab.
+interface InspectorTab { name: string; icon: string; sections: string[] }
 
 export type InspectorAction =
 	/** A new tab at the end. With `section` it holds only that one; when such a tab is there already, nothing changes. */

@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 2026-12-27 only the setup: the tabs come from the config file, a whole list can no longer be posted
 // @passes-on-base a flake fix: on an idle Mac the stale line rarely wins the race, so the base passes here too
 // brook 2026-12-19 (v2 audit, before switching to the New page): "images and pasting: paste an image and text into the
 // composer/terminal". A terminal ignored a pasted image (ghostty-web reads only text/plain).

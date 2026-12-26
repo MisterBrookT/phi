@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 2026-12-27 only the setup: the tabs come from the config file, a whole list can no longer be posted
 // brook 2026-12-19 (v2 audit, before switching to the New page): "surviving a hub restart: the page reconnects by itself,
 // no lost tabs." A hub worker that dies without a handoff (crash, kill, the supervisor's restart) took every terminal tab
 // with it: the host saw no live hub within 1 s and exited.
