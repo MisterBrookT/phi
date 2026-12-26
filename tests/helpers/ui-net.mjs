@@ -35,7 +35,7 @@ export async function startFakeHub(html) {
 		if (s && req.method === "POST") return json(res, 202, { queued: true });
 		if (p === "/api/foryou") return json(res, 200, state.foryou);
 		if (req.method === "POST") return json(res, 200, { ok: true });
-		const empty = { "/api/links": [], "/api/past": [], "/api/folders": { path: "/tmp", dirs: [] }, "/api/accounts": { accounts: [] }, "/api/web-map": { routes: [] }, "/api/mac": {}, "/api/behavior": {}, "/api/push": {}, "/api/here": { ok: true } };
+		const empty = { "/api/links": [], "/api/past": [], "/api/folders": { path: "/tmp", dirs: [] }, "/api/accounts": { accounts: [] }, "/api/web-map": { routes: [] }, "/api/mac": {}, "/api/push": {}, "/api/here": { ok: true } };
 		return json(res, 200, empty[p] ?? {});
 	});
 	await new Promise(r => srv.listen(0, "127.0.0.1", r));
@@ -63,8 +63,14 @@ export async function openPage(browser, hub, vp, { session = "work", storage = {
 	return { page, errors, ctx };
 }
 
-/** Fonts loaded + two animation frames + running CSS transitions ended: layout is done. A time `ms` adds a fixed sleep (counted by flow-no-fixed-waits). */
+/** The chat page has what it asked for: the session list came with the event stream, and the open session with its own answer.
+ *  tools 2026-12-26: settle() waited for fonts and frames only. On a busy runner the data came later, and two files in one day
+ *  measured a page without rows or an inspector that was still closed. Other pages (/v2/, a bare fixture) have no such state. */
+const loaded = page => page.waitForFunction(() => typeof sessionsLoaded === "undefined" || sessionsLoaded && (!active || !sessions.some(s => s.id === active) || current?.id === active));
+
+/** The page's data is in (`loaded`) + fonts loaded + two animation frames + running CSS transitions ended: layout is done. A time `ms` adds a fixed sleep (counted by flow-no-fixed-waits). */
 export async function settle(page, ms = 0) {
+	await loaded(page);
 	if (ms) await page.waitForTimeout(ms);
 	await page.evaluate(() => document.fonts.ready);
 	await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));

@@ -4,13 +4,14 @@ import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { agentHome, userAgent } from "./phi-home.ts";
 
 export const remoteHost = "127.0.0.1";
 export const remoteDefaultPort = 8787;
-export const remoteTokenPath = join(homedir(), ".pi/agent/phi-remote/token");
+export const remoteTokenPath = join(userAgent(), "phi-remote/token");
 /** Bookmarks shown in the phone sidebar: [{ "label": "Book", "url": "https://..." }]. Local only, never in Git. */
-export const remoteUploadsDir = join(homedir(), ".pi/agent/phi-remote/uploads");
-const remoteLinksPath = join(homedir(), ".pi/agent/phi-remote/links.json");
+export const remoteUploadsDir = join(userAgent(), "phi-remote/uploads");
+const remoteLinksPath = join(userAgent(), "phi-remote/links.json");
 export async function readRemoteLinks(path = remoteLinksPath): Promise<{ label: string; url: string }[]> {
   try {
     const raw = JSON.parse(await readFile(path, "utf8"));
@@ -36,7 +37,7 @@ export async function readRemoteToken(path = remoteTokenPath): Promise<string> {
 
 export function remoteMemoryRoot({ home = homedir(), env = process.env } = {}): string | undefined {
   if (env.PHI_REMOTE_MEMORY_ROOT) return isAbsolute(env.PHI_REMOTE_MEMORY_ROOT) ? env.PHI_REMOTE_MEMORY_ROOT : undefined;
-  const agent = env.PI_CODING_AGENT_DIR || join(home, ".pi/agent");
+  const agent = agentHome(env, home);
   if (!isAbsolute(agent)) return undefined;
   const link = join(agent, "AGENTS.md");
   try {
