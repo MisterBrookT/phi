@@ -60,6 +60,8 @@ test("relay follow: deploys when the page changed since the deployed sha, once p
 	assert.ok(RELAY_INPUTS.test("plugins/remote/web/core/js/02-stream.ts") && RELAY_INPUTS.test("plugins/remote/transports/cloudflare/worker/src/index.ts"));
 	// brook 2026-12-09: a plugin's phone pieces (plugins/<name>/web/) and the install list feed the page too.
 	assert.ok(RELAY_INPUTS.test("plugins/foryou/web/js/16-foryou-click.ts") && RELAY_INPUTS.test("plugins/remote/web/installed-web.ts"));
+	// 2026-12-26: #346 changed only plugins/remote/api/README.md and deployed the page (54 s, in which no release starts).
+	for (const f of ["plugins/remote/api/README.md", "plugins/remote/web/README.md", "plugins/remote/transports/cloudflare/worker/README.md"]) assert.ok(!RELAY_INPUTS.test(f), f);
 	assert.ok(!RELAY_INPUTS.test("scripts/release.mjs") && !RELAY_INPUTS.test("plugins/some-plugin/logic.ts"));
 });
 

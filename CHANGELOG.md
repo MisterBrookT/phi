@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- A changed README no longer deploys the phone page. Such a deploy takes about a minute, and the next release waits for it.
 - Folder READMEs no longer copy lists of files and routes from the code. `plugins/core` no longer claims three data files it stopped writing.
 - `docs/releases.md` is half as long: what live and stable mean, what holds or refuses a release, how to roll back. Retry times and past incidents stay in the scripts. It no longer says the personal plugins run from `~/.phi/live/personal`.
 - What was measured on Otty moved from `docs/otty-design.md` to `refer/otty/design.md`; phi's three styles are in `docs/themes.md`. `docs/page-plugins.md` lost its dates and copied sizes.

@@ -8,7 +8,7 @@ import { readRelayKey, relayKeyPath, relayOrigin, startRelayAgents } from "./rel
 import { startShareAgents } from "./share-links.ts";
 
 /** What the Worker bundles: a change here redeploys it (release --follow). */
-export const RELAY_INPUTS = /^(plugins\/remote\/transports\/cloudflare\/worker\/|plugins\/remote\/(web|api)\/|plugins\/[a-z-]+\/web\.ts$|plugins\/[a-z-]+\/web\/|plugins\/core\/installed\.ts$|plugins\/core\/(subagent-line|live-line|strip-line|hub-plugin)\.ts$|plugins\/core\/config-defaults\.json$)/;
+export const RELAY_INPUTS = /^(?!.*\.md$)(plugins\/remote\/transports\/cloudflare\/worker\/|plugins\/remote\/(web|api)\/|plugins\/[a-z-]+\/web\.ts$|plugins\/[a-z-]+\/web\/|plugins\/core\/installed\.ts$|plugins\/core\/(subagent-line|live-line|strip-line|hub-plugin)\.ts$|plugins\/core\/config-defaults\.json$)/;
 
 
 export function cloudflare(settings: Record<string, unknown>, keyPath = (settings.keyPath as string | undefined) ?? relayKeyPath): Transport {
