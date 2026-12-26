@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- `docs/releases.md` is half as long: what live and stable mean, what holds or refuses a release, how to roll back. Retry times and past incidents stay in the scripts. It no longer says the personal plugins run from `~/.phi/live/personal`.
 - A closed terminal tab goes away even when its program ignores the hangup signal: it gets 3 s to finish (`PHI_TERM_KILL_MS`), then it is killed. Before, such a tab stayed open for good, which also kept the terminal host from swapping to a new release.
 - `flow-push-switch` waits for the per-event toggles, which come with their own request; `flow-term-host-swap` is out of quarantine.
 - After each release the Mac downloads GitHub's package of the same git tree and compares it file by file with its own build (`scripts/release-compare.mjs`, off with `release.comparePackage`). Nothing is released from it. A merge that no PR packaged gets its package on main (`package.yml`).
