@@ -33,7 +33,7 @@ test("a session with an open /next poll and no new PUT is not dropped as stale",
 
 test("the agent skips a heartbeat PUT whose snapshot did not change, but re-sends after a hub 404 and each minute", () => {
 	const src = readFileSync(new URL("../../../plugins/remote/index.ts", import.meta.url), "utf8");
-	assert.match(src, /json === lastPut && Date\.now\(\) - lastPutAt < 60_000/);
+	assert.match(src, /json === lastPut && Date\.now\(\) - lastPutAt < REMOTE_FULL_MS/);
 	assert.match(src, /res\.status === 404\) \{ lastPut = ""; await push\(\)/);
 });
 
