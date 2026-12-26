@@ -14,7 +14,7 @@ test("release smoke uses a private token and discards its home even on hub failu
 	mkdirSync(dirname(token), { recursive: true });
 	writeFileSync(token, "operator".repeat(8));
 	mkdirSync(tmp);
-	for (const path of ["scripts/release-check.mjs", "plugins/core/hub-paths.ts"]) {
+	for (const path of ["scripts/release-check.mjs", "plugins/core/hub-paths.ts", "plugins/core/phi-home.ts"]) {
 		mkdirSync(dirname(join(dir, path)), { recursive: true });
 		copyFileSync(new URL("../../" + path, import.meta.url), join(dir, path));
 	}
