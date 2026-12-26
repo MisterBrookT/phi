@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base phi 2026-12-27: asks the host's tab list, the info command went with /v2/ (#400); the rule is unchanged
 // brook 2026-12-26 (Phi next, the terminal in the inspector: "this session's Pi, or a shell in its folder"). Rule: a session has
 // one shell, in the hub's folder for it, the same for every page; a folder or session made up by the page gets none. With no
 // page connected it closes after PHI_TERM_VIEW_MS, but never while something runs in it.
@@ -37,7 +38,7 @@ test("one shell per session, in its folder; it closes unwatched, but not while s
 		return out;
 	};
 	const until = async (f, what) => { for (const end = Date.now() + 10000; Date.now() < end; await new Promise(r => setTimeout(r, 50))) if (await f()) return; assert.fail(`timed out: ${what}`); };
-	const there = async id => (await fetch(`${base}/api/term/tabs/${id}/info`, { headers })).status === 200;
+	const there = async id => (await (await fetch(`${base}/api/term/tabs`, { headers })).json()).some(x => x.id === id);
 	const a = await connect(opens[0].id), b = await connect(idle);
 	a.ws.send(JSON.stringify({ t: "i", d: "pwd; sleep 6 & echo started-$((40+2))\r" }));
 	await until(() => a.text.includes("started-42") && a.text.includes(join(dir, "busy")), "the shell runs in the folder");
