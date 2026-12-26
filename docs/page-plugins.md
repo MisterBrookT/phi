@@ -141,6 +141,11 @@ A run is the steps between two texts.
 - A step's full text loads when it is opened.
 - A helper's tab and the other half of a split keep their steps in the chat.
 
+## The title bar on a phone
+
+Up to 760 px wide the bar is 44 px high (34 px above that) and has a `‹ Sessions` button at the left, which opens the session list like a
+swipe right. The session name stays centred and is cut before the button.
+
 ## The inspector on a phone
 
 Up to 760 px wide the inspector is a sheet from below, over 68% of what the keyboard leaves free. A tap above it, a drag down on its tabs
