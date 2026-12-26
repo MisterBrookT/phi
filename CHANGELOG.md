@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- Every PR shows what phi costs in memory, CPU and time (`npm run bench`, `scripts/bench/README.md`): the hub with 20 sessions, today's page, one Pi with and without phi, ten reloads, a 150 MB session file. A number over its limit is red. The old `npm run bench` (startup and prompt report as HTML) is gone; the nightly perf on the Mac no longer measures the hub and today's page.
 - The phone's list of past sessions reads each session line by line. Before, the hub read the 50 newest as whole strings: 740 MB and blocked for 0.4 s; now about 100 MB, not blocked, and 4 times as fast.
 - After a Mac restart phi opens the sessions that were open before it, or none: Settings > Mac > After a Mac restart (default: reopen). They come back in tmux with the same name, folder and lead, leads first; Otty tabs are added when Otty has a window. A session whose jobs were cut is told which. It goes on after a hub restart or a second Mac restart. Before, it noted "done" before it began and gave up when Otty did not answer (10-31: 0 of 9; 12-08: stopped at high load). By hand: `node ~/.phi/live/scripts/phi.mjs reopen`.
 - A Pi update's PR runs pi-x's nightly test files on the new Pi too, and its macOS-only files on a macOS runner. Two nightly files were red on Pi 1.12.0 and no PR showed it. Tests that skip themselves there are named in the log.
