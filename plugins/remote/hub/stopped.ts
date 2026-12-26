@@ -107,6 +107,8 @@ export function stoppedSessions(d: StoppedDeps) {
 		saved: (): StoppedRow[] => [...rows.values(), ...[...leaving.values()].map(r => ({ ...r, stopped: Date.now() }))],
 		list: () => [...rows.values()].sort((a, b) => b.createdAt - a.createdAt).map(r => ({ ...r, ...(starting.has(r.id) ? { starting: true } : {}) })),
 		has: (id: string) => rows.has(id),
+		/** What is known of an ended session, also before the next sweep lists it (#398: resumed then, it lost its name and lead). */
+		last: (id: string): Ended | undefined => rows.get(id) ?? leaving.get(id),
 		quitIds: () => [...rows.values(), ...leaving.values()].filter(r => r.quit).map(r => r.id),
 		remove(id: string): Answer {
 			if (starting.has(id)) return { status: 409, error: "this session is starting" };
@@ -192,7 +194,7 @@ export async function resumeRequest(b: Record<string, unknown> | undefined, stop
 	const target = resumeTarget(b);
 	if (!target) return { status: 400, body: { error: "choose a saved session" } };
 	const { id, path } = target;
-	const was = stopped.list().find(r => r.id === id);
+	const was = stopped.last(id);
 	const row = { id, name: text(b?.name, /^[^\0\n]{1,80}$/) ?? was?.name, parent: text(b?.parent, /^[\w-]{1,100}$/) ?? (was && (was.parent ?? "")) };
 	const a = await stopped.begin(row, r => resume(r, path));
 	return a.error ? { status: a.status, body: { error: a.error } } : { status: 202, body: { started: true, id } };
