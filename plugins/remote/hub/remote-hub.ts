@@ -11,7 +11,7 @@ import { pinProxy, sessionPorts } from "./pin-proxy.ts"; import { termProxy } fr
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { execFileSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { logAccess } from "./access-log.ts";
 import { imageRef, remoteMessagesIn, type RemoteMedia, type RemoteMessage, type RemoteTool } from "../session/remote-state.ts";
@@ -26,7 +26,7 @@ import { webFrameHtml, webFrameHeaders } from "../web/web-frame.ts";
 import { mediaThumbnail, remoteThumbnail } from "../files/remote-thumb.ts";
 import { remoteIconPng, remoteIconSvg, remoteManifest } from "../web/remote-web.ts";
 import { pageHtml, localBuild } from "./page-pick.ts"; import { autoThemes, uiAppearance } from "../web/themes/theme-hub.ts";
-import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly, quietlyVoid } from "../../core/stale.ts";
+import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietAsync, quietly, quietlyVoid } from "../../core/stale.ts";
 import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
@@ -146,13 +146,10 @@ export interface RemoteHubOptions {
 const macAwayMs = 5 * 60_000;
 
 /** macOS HID idle time. Unknown counts as away, so a failure never swallows a notification. */
-function readMacIdleMs(): number {
-  try {
-    const out = execFileSync("ioreg", ["-c", "IOHIDSystem", "-d", "4"], { encoding: "utf8", timeout: 1000 });
-    const ns = /"HIDIdleTime" = (\d+)/.exec(out)?.[1];
-    return ns ? Number(ns) / 1e6 : Infinity;
-  } catch { return Infinity; }
-}
+const readMacIdleMs = () => new Promise<number>(resolve => {
+  execFile("ioreg", ["-c", "IOHIDSystem", "-d", "4"], { encoding: "utf8", timeout: 1000 }, quietly((error, out) =>
+    resolve(error ? Infinity : Number(/"HIDIdleTime" = (\d+)/.exec(out)?.[1] ?? Infinity) / 1e6)));
+}).catch(() => Infinity); // could not even be started
 
 
 
@@ -173,13 +170,20 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   // Notify the phone when a session finishes a turn, i.e. Pi is waiting for Brook. Background jobs
   // alone do not notify; when one ends Pi resumes, and that turn's end notifies. Only the session
   // name and outcome are sent, never message text: the push service can read the title.
+  let told: Promise<unknown> = Promise.resolve();
   const notifyChanges = (old: Registered | undefined, next: Registered) => {
     if (!push || !old) return;
-    // brook 11-17 ("one behaviour on Mac or away; only notifications differ"): no push while Brook is using the Mac.
-    if ((options.macIdleMs ?? readMacIdleMs)() < macAwayMs) return;
-    // Like chat apps: no notification on a phone that has Phi open on screen right now.
     // Idle but background work still running: Pi resumes by itself, so Brook is not needed yet.
-    for (const n of agentEvents(old, next, readControls(options.phiHome ?? phiHome()).notify)) notifyPhones(n);
+    const events = agentEvents(old, next, readControls(options.phiHome ?? phiHome()).notify);
+    if (!events.length) return; // most updates: macOS is not asked
+    // brook 11-17 ("one behaviour on Mac or away; only notifications differ"): no push while Brook is using the Mac.
+    // Asked now, told after the events before it, so a slow answer never changes the order.
+    const idle = (options.macIdleMs ?? readMacIdleMs)(), before = told;
+    told = quietAsync(async () => {
+      await before;
+      // Like chat apps: no notification on a phone that has Phi open on screen right now.
+      if (await idle >= macAwayMs) for (const n of events) notifyPhones(n);
+    });
   };
   // A phone that switches apps may be suspended before its "hidden" report arrives, so a "visible"
   // report is only trusted until it expires. A push held back for an on-screen phone is sent then if
