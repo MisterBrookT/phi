@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 
 import { kvGet, kvSet } from "../plugins/core/phidb.ts";
 import { releaseStatus } from "./release-status.ts";
-import { releaseId } from './release.mjs';
+import { NO_RELEASE, releaseId } from './release.mjs';
 const phiHome = process.env.PHI_HOME ?? join(homedir(), ".phi");
 const sh = (cmd, args, opt = {}) => execFileSync(cmd, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"], ...opt }).trim();
 
@@ -58,6 +58,7 @@ export function liveWant({ manifest, list, head }) {
 
 export function liveVerdict(want, status) {
 	if (status.live === want) return stable(status);
+	if (want === status.candidate && status.reason === NO_RELEASE) return stable(status);
 	if (want === status.held) return `fail: ${want} rolled back`;
 	if (want === status.failed) return `fail: NOT released: ${want}`;
 	return "wait";
