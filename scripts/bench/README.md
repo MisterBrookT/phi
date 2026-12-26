@@ -56,6 +56,8 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 
 Not judged: `hub.streamCpu` (the planted slowdown gave 0.33 to 0.46 and normal runs 0.32 to 0.35, too close to noise), `reload.kept` (moves in steps of 5 MB) and plain Pi (not ours, shown to compare).
 
+`hub.idleCpu` and `pi.phi.idleCpu` are too high as a picture of real idle, use them only to compare runs. The probe's memory question collects garbage, and that work falls into the hub's 10 s window: 1559 and 1650 ms per minute with it, 61 and 67 without (two runs, not divided by the reference work). Pi is measured right after its start, while it still settles: from 26 s on it used about 410 ms per minute with phi and 26 plain. To do: measure both without this, and set their limits again.
+
 ### These are first limits
 
 - Time and CPU: 1.5 times the highest of the five runs. Five runs are too few for a tight limit on a required check. So a number that gets up to about 1.5 times slower can pass; read the table too. Counts, heap and memory have their own, tighter limits.
