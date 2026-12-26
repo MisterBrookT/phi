@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import registerRemote from "../../../plugins/remote/index.ts";
+import { confirmed } from "../../../plugins/remote/session/confirm-controls.ts";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 import { call, piSession, say } from "../../helpers/pi-session.mjs";
 
@@ -85,4 +86,18 @@ test("a busy Pi confirms a command while it works", async t => {
 	let end; const held = new Promise(res => { end = res; }), r = await real(t, async () => { await held; return say("ok"); });
 	const turn = r.pi.session.prompt("go"); for (let i = 0; i < 200 && !r.pi.session.isStreaming; i++) await wait(10);
 	quick(await r.control("command", { text: "/slow" }), r.LIMIT); end(); await turn;
+});
+
+// The Pi's half: what it runs, given the hub's answer. Text has no ctl and always runs; the order stays.
+test("the Pi leaves out what the page was told did not arrive, and runs nothing once its instance ended", async () => {
+	const prompts = ["text", { type: "abort", ctl: "late" }, { type: "command", ctl: "ok" }], live = new AbortController().signal, asked = [];
+	const answer = body => async (path, init) => { asked.push([path, JSON.parse(init.body).ids]); return new Response(JSON.stringify(body)); };
+	assert.deepEqual(await confirmed(prompts, "A", answer({ run: ["ok"] }), live), [prompts[0], prompts[2]]);
+	assert.deepEqual(asked, [["/agent/A/taken", ["late", "ok"]]]);
+	assert.deepEqual(await confirmed(prompts, "A", answer({}), live), prompts); // a hub on older code
+	assert.deepEqual(await confirmed(prompts, "A", async () => { throw new Error("no hub"); }, live), prompts);
+	assert.deepEqual(await confirmed(["text"], "A", () => assert.fail("nothing to ask"), live), ["text"]);
+	const ending = new AbortController(), during = fail => async () => { ending.abort(); if (fail) throw new Error("cut"); return new Response(JSON.stringify({ run: ["ok"] })); };
+	assert.deepEqual(await confirmed(prompts, "A", during(false), ending.signal), []);
+	assert.deepEqual(await confirmed(prompts, "A", during(true), ending.signal), []);
 });

@@ -24,6 +24,7 @@ import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from 
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { relayLog } from "./session/relay-log.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
+import { confirmed } from "./session/confirm-controls.ts";
 import { takenIds } from "./session/taken-ids.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
@@ -414,17 +415,6 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     else pi.sendUserMessage(content, { deliverAs: typeof prompt === "object" && prompt.mode === "followUp" ? "followUp" : "steer" });
   };
 
-  // Stop, commands and actions (hub/controls.ts): say "I have it" before running it, and leave out one the page was already told
-  // did not arrive. No answer from the hub: run it, the page then says it was not confirmed.
-  const voidControls = async (prompts: readonly unknown[]): Promise<Set<unknown>> => {
-    const ctlOf = (p: unknown) => (p as { ctl?: string } | null)?.ctl, mine = prompts.filter(p => ctlOf(p));
-    if (!mine.length) return new Set();
-    try {
-      const res = await request(`/agent/${encodeURIComponent(sessionId)}/taken`, { method: "POST", body: JSON.stringify({ ids: mine.map(ctlOf) }), signal: AbortSignal.timeout(2_000) });
-      const { run } = (await res.json()) as { run?: string[] };
-      return new Set(run ? mine.filter(p => !run.includes(ctlOf(p)!)) : []);
-    } catch { return new Set(); }
-  };
   // Each poll names the messages this Pi has taken, so the hub can tell a lost answer from a delivered one.
   const poll = async () => {
     const controller = polling = new AbortController();
@@ -433,9 +423,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
         const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?controls=1&got=${(taken?.all() ?? []).join(",")}`, { signal: controller.signal });
         if (res.status === 404) { lastPut = ""; await push(); continue; }
         const { prompts = [] } = (await res.json()) as { prompts?: (string | RemotePrompt | RemoteAbort | RemoteAction)[] };
-        const late = await voidControls(prompts);
-        if (controller.signal.aborted) return; // this instance ended meanwhile: messages are handed out again
-        for (const prompt of prompts) if (!late.has(prompt)) deliver(prompt);
+        for (const prompt of await confirmed(prompts, sessionId, request, controller.signal)) deliver(prompt);
       } catch {
         if (controller.signal.aborted) return;
         await new Promise((resolve) => setTimeout(resolve, 1_000));
