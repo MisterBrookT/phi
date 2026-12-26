@@ -1,6 +1,6 @@
 // @area tools @speed commit
-// brook 2026-11-30: "align phi tests with hub skills/code/testing.md": every rule in docs/code_quality.md names the
-// incident that made it (or says `manual (review)`), and every check file the doc names exists (the meta-test).
+// brook 2026-11-30: "align phi tests with hub skills/code/testing.md": every rule in docs/code_quality.md names
+// its check, and every check file the doc names exists (the meta-test). 2026-12-26: the incident is told in the check, not in the doc.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
@@ -9,13 +9,13 @@ import { join } from "node:path";
 const root = join(import.meta.dirname, "..");
 const doc = readFileSync(join(root, "docs/code_quality.md"), "utf8");
 
-test("the rules table has a Why (incident) column, filled on every row", () => {
+test("the rules table names a check for every rule", () => {
 	const rules = doc.split("## Rules")[1].split("\n## ")[0].split("\n").filter(l => l.startsWith("|"));
-	assert.match(rules[0], /\|\s*Rule\s*\|\s*Why \(incident\)\s*\|\s*Check\s*\|/);
+	assert.match(rules[0], /^\|\s*Rule\s*\|\s*Check\s*\|$/);
 	for (const row of rules.slice(2)) {
 		const cells = row.split("|").slice(1, -1).map(c => c.trim());
-		assert.equal(cells.length, 3, row);
-		assert.ok(cells[1] && cells[2], `empty cell: ${row}`);
+		assert.equal(cells.length, 2, row);
+		assert.ok(cells[0] && cells[1], `empty cell: ${row}`);
 	}
 });
 
