@@ -39,5 +39,6 @@ Loading is strict: a wrong value, an unknown key inside a known one or unreadabl
 | `inspector.tabs[].sections` | a list of section key | absent | the sections shown, in order |
 | `release.packages[].name` | folder name | absent | the folder in the release (~/.phi/live/<name>) |
 | `release.packages[].repo` | git url | absent | the package's git repo; its main is released with the base |
+| `release.comparePackage` | true or false | `true` | after each release, download GitHub's package of the same tree and compare it with the Mac's own build (scripts/release-compare.mjs) |
 | `release.loadPerCpu` | a number 0.5-20 | `2` | no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count |
 <!-- /config-table -->

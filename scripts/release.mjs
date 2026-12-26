@@ -149,6 +149,12 @@ export function packagePageChanges(oldPart, newPart, dir, inputs, { diff = (name
   return out;
 }
 
+/** Loaded only here, after the release is live, and never throws: the comparison cannot stop a release (tools 2026-12-26). */
+async function comparePackage(sha, dir) {
+  try { await (await import("./release-compare.mjs")).startCompare({ sha, dir, repoDir: repo, home: phiHome, log }); }
+  catch (e) { log(`package comparison did not start: ${e.message}`); }
+}
+
 async function followDeploys(sha, dir, prevSha, kv) {
   if (process.env.PHI_RELEASE_HOME) return; // a scratch release home (tests, a rehearsal) never deploys the real relay
   for (const d of await transportDeploys(dir)) await followDeploy(d, sha, dir, prevSha, kv);
@@ -508,7 +514,7 @@ if (import.meta.main) {
   if (skip) {
     if (!follow) log(`${sha} ${skip}`);
     if (follow) report(skip);
-    if (follow && sha === basename(cur ?? "")) await followDeploys(sha, cur, "", { kvGet, kvSet });
+    if (follow && sha === basename(cur ?? "")) { await comparePackage(sha, cur); await followDeploys(sha, cur, "", { kvGet, kvSet }); }
     end(0);
   }
   const lateRow = follow && !process.env.PHI_RELEASE_NO_GATE && kvGet("release-check-late", null, phiHome);
@@ -634,6 +640,7 @@ if (import.meta.main) {
       log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
     }
   }
+  if (follow) await comparePackage(sha, dir);
   if (follow) await followDeploys(sha, dir, cur ? basename(cur).split("+")[0] : "", { kvGet, kvSet });
   if (follow) recordChecked(phiHome, repo);
 }

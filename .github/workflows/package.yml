@@ -1,0 +1,42 @@
+# Release design step 2 (tools 2026-12-26): a merge whose tree no PR has packaged (main moved in between) gets its package here.
+name: package
+on:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  find:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      tree: ${{ steps.find.outputs.tree }}
+      n: ${{ steps.find.outputs.n }}
+    steps:
+      - id: find
+        run: |
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" -q .tree.sha)
+          echo "tree=$tree" >> "$GITHUB_OUTPUT"
+          echo "n=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=phi-$tree" -q '[.artifacts[]|select(.expired|not)]|length')" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+  build:
+    needs: find
+    if: needs.find.outputs.n == '0'
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: npx playwright install --only-shell chromium
+      - run: node scripts/release-package.mjs "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phi-${{ needs.find.outputs.tree }}
+          path: ${{ runner.temp }}/package
+          retention-days: 3
+          compression-level: 0
+          if-no-files-found: error
