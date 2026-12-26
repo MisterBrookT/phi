@@ -1,6 +1,6 @@
 # docs
 
-Current state only (history goes in `CHANGELOG.md`).
+Current state only (history is in the commit messages on `main`; `CHANGELOG.md` has it up to 2026-12-26).
 
 | File | What |
 |---|---|
