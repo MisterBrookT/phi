@@ -36,6 +36,7 @@ import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../cor
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
 import { queuedCids, sendQueue } from "./send-queue.ts";
+import { controls } from "./controls.ts";
 import { nextPoll } from "./next-poll.ts";
 import { remoteHost, remoteDefaultPort, remoteUploadsDir, readRemoteLinks } from "../../core/hub-paths.ts";
 
@@ -137,7 +138,7 @@ export interface RemoteHubOptions {
   /** Event-stream ping period (default 5 s); injectable for tests. */
   eventPingMs?: number;
   stopped?: Partial<StoppedDeps>; // tests: stand-ins for tmux and the wait
-  timing?: { staleMs?: number; sweepMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s
+  timing?: { staleMs?: number; sweepMs?: number; confirmMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s; a control confirmed within 5 s
   /** Features that add their own routes, phone events and session fields (4u, …). */
   plugins?: HubPlugin[];
   /** Told the open sessions whenever they change and once a minute (kept for the reopen after a Mac restart). */
@@ -306,6 +307,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     if (session.waiter && session.prompts.length) { const w = session.waiter; session.waiter = undefined; w(queue.next(session)); }
     queue.save(session);
   };
+  const control = controls(wake, options.timing?.confirmMs);
   const forget = (id: string, session = sessions.get(id)) => {
     if (!session) return;
     session.waiter?.([]);
@@ -549,18 +551,14 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         }
         if (sessionKey === "abort") {
           await body(req);
-          session.prompts.push({ abort: true });
-          wake(session)
-          return send(res, 202, { queued: true });
+          return send(res, ...await control.send(session, { abort: true }));
         }
         if (sessionKey === "command") {
           // brook 11-09: a phone "/command" runs the session's registered command, like the Mac's editor; never a chat message.
           const input = await body(req), text = typeof input.text === "string" ? input.text.trim().slice(0, 10_000) : "";
           const name = /^\/(\S+)/.exec(text)?.[1];
           if (!name || !session.commands?.some(c => c.name === name)) return send(res, 400, { error: `Unknown command /${name ?? ""}` });
-          session.prompts.push({ command: text });
-          wake(session)
-          return send(res, 202, { queued: true });
+          return send(res, ...await control.send(session, { command: text }));
         }
         if (sessionKey === "action") {
           const input = await body(req), action = input.action as RemoteAction["action"], value = typeof input.value === "string" ? input.value : undefined;
@@ -572,9 +570,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           if (action === "thinking" && !session.thinkingLevels?.includes(value ?? "")) return send(res, 400, { error: "unknown thinking level" });
           // A question arrives mid-turn, so answering is the one action allowed while Pi works.
           if (session.busy && action !== "answer") return send(res, 409, { error: "Pi is working. Stop it or wait, then try again." });
-          session.prompts.push(value ? { action, value } : { action });
-          wake(session)
-          return send(res, 202, { queued: true });
+          return send(res, ...await control.send(session, value ? { action, value } : { action }));
         }
         if (sessionKey === "prompt") {
           const r = queue.add(session, await body(req), true);
@@ -607,6 +603,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         publish("stream", { id: session.id, streaming: session.streaming ?? "", streamingHtml: session.streamingHtml ?? "" });
         return send(res, 200, { ok: true });
       }
+      if (req.method === "POST" && /^\/agent\/[^/]+\/taken$/.test(path)) return send(res, 200, { run: control.taken((await body(req)).ids) });
       const agentMatch = path.match(/^\/agent\/([^/]+)(\/next)?$/);
       if (agentMatch) {
         const id = decodeURIComponent(agentMatch[1]);
@@ -649,6 +646,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           if (!session) return send(res, 404, { error: "not registered" });
           if (session.restored) return send(res, 404, { error: "not registered" }); // restored (hub restart): its Pi must PUT first
           seen(session);
+          control.polled(id, url.searchParams.has("controls"));
           return nextPoll({ session, url, res, queue, row: key => sessions.get(key), answer: prompts => send(res, 200, { prompts }) });
         }
       }
