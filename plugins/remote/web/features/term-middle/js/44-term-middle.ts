@@ -2,7 +2,7 @@
 // device (localStorage phiMiddle=terminal; off by default). It has no list, tabs or clicks of its own: it follows the page's
 // `active` session (hooks 'list', run on every open). One terminal per session, reused; the last TERM_KEEP stay connected.
 export default String.raw`
-const TERM_KEEP=4,termViews=new Map(),termChat=new Set();let termShown='',termSide=null;
+const TERM_KEEP=4,termViews=new Map(),termChat=new Set();let termShown='',termSide=null,termTab='',termCtrl=false;/* termTab: the inspector's (45-term-tab.ts); 'sh:'+id is that session's shell */
 const termOn=()=>localStorage.phiMiddle==='terminal'&&innerWidth>760;
 /* Per window (kept over a reload): two windows never share a terminal, so each has its own size. */
 const termDevice=()=>sessionStorage.phiTermDevice||=Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -32,7 +32,9 @@ function termSideWant(){const sp=wsState.split;if(!sp||!termOn()||wsOther.hidden
   return wsFocused(sid,b?'b:'+sid:sid)?.kind==='chat'&&!termChat.has(sid)?sid:null}
 function termSay(box,text,buttons=''){box.hidden=!text;box.innerHTML=text?'<p>'+esc(text)+'</p>'+buttons:''}
 /* The other pane's note has no buttons: a click there focuses the pane, which tries again. */
-function termNote(id,text,buttons=''){if(id===termShown)termSay(termNoteBox,text,buttons);else if(id===termSide)termSay(termSideNote,text)}
+function termNote(id,text,buttons=''){if(id===termShown)termSay(termNoteBox,text,buttons);else if(id===termSide)termSay(termSideNote,text);else if(id===termTab)termSay(termTabNote,text,buttons.replace(termChatButton,''))}
+const termSeen=k=>k===termShown||k===termSide||k===termTab,termStageOf=k=>k===termShown?termStage:k===termSide?termSideStage:termTabStage;
+function termLayout(){for(const [k,v] of termViews){const on=termSeen(k);v.el.hidden=!on;if(on)termPlace(v,termStageOf(k));else histClose(v)}}
 function termPlace(v,stage){for(const el of [v.el,v.hist?.el])if(el&&el.parentNode!==stage)stage.append(el)}
 function termSize(v){if(!v?.t||!v.el.offsetHeight)return;sendSize(v);v.hist?.t?.resize(v.t.cols,v.t.rows)}
 const termChatButton='<button type="button" data-term-chat>Open as chat</button>',termAgainButton='<button type="button" data-term-again>Try again</button>';
@@ -42,31 +44,31 @@ function termFollow(){termBack.hidden=!(termOn()&&!newChat&&termChat.has(active)
   document.body.classList.toggle('term-middle',!!id);termBox.hidden=!id;
   const side=termSideWant(),moved=id!==termShown;if(!moved&&side===termSide)return;termShown=id;termSide=side;
   wsOther.classList.toggle('term-on',!!side);if(side)wsOther.append(termSideBox);else termSideBox.remove();
-  for(const [k,v] of termViews){const on=k===id||k===side;v.el.hidden=!on;if(on)termPlace(v,k===id?termStage:termSideStage);else histClose(v)}
+  termLayout();
   /* One session has one size, so it is never shown twice. The two shown are opened last: TERM_KEEP never drops them. */
   if(side&&side===id)termSay(termSideNote,'Pick a session for this pane');else if(side)void termOpen(side);
   if(id)void termOpen(id)}
-async function termOpen(id){let v=termViews.get(id);
+async function termOpen(id){let v=termViews.get(id);const shell=id.startsWith('sh:');
   if(v){termViews.delete(id);termViews.set(id,v);termNote(id,v.t?'':'Opening the terminal…');if(v.t){termSize(v);if(termShown===id)termFocus(v)}return}
-  v={el:document.createElement('div')};v.el.className='term-one';termPlace(v,id===termShown?termStage:termSideStage);termViews.set(id,v);termNote(id,'Opening the terminal…');
+  v={el:document.createElement('div')};v.el.className='term-one';termPlace(v,termStageOf(id));termViews.set(id,v);termNote(id,'Opening the terminal…');
   v.live=()=>termViews.get(id)===v;v.exit=()=>{termDrop(id);termNote(id,'This terminal closed.',termAgainButton+termChatButton)};
-  const ask=()=>api('/api/term/open-session',{method:'POST',body:JSON.stringify({id,device:termDevice()})});
+  const ask=()=>api('/api/term/open-session',{method:'POST',body:JSON.stringify(shell?{id:id.slice(3),shell:true}:{id,device:termDevice()})});
   /* The host may have restarted: ask again, which gives the same tab or a new one. */
   v.again=async()=>{const r=await ask();if(r.id!==v.id){v.id=r.id;v.pos=-1}};
-  try{const r=await ask(),m=await makeTerm();if(!v.live())return;Object.assign(v,{id:r.id},m);termOpenIn(v);if(ENGINE==='ghostty')ottyCells(v.t);termLinks(v.t);termKeys(v,v.t);termWheel(v);
+  try{const r=await ask(),m=await makeTerm();if(!v.live())return;Object.assign(v,{id:r.id},m);termOpenIn(v);if(ENGINE==='ghostty')ottyCells(v.t);termLinks(v.t);if(!shell){termKeys(v,v.t);termWheel(v)}/* a shell scrolls in its own terminal */
     v.t.onData(d=>termSend(v,d));v.el.addEventListener('paste',e=>termPasteImage(e,v),true);
     if(ENGINE==='ghostty')v.t.onSelectionChange?.(()=>{const s=v.t.getSelection();if(s)navigator.clipboard?.writeText(s).catch(()=>{})});
     connectTab(v);termNote(id,'');if(termShown===id)termFocus(v);
-    for(const k of [...termViews.keys()].slice(0,-TERM_KEEP))termDrop(k);/* the host closes a terminal no page watches */
+    for(const k of [...termViews.keys()].slice(0,-TERM_KEEP))if(!termSeen(k))termDrop(k);/* the host closes a terminal no page watches */
   }catch(e){if(!v.live())return;termDrop(id);termNote(id,e?.status===409?'This session runs outside tmux, so its screen cannot be shown here.':'Could not open the terminal: '+(e?.message||e),(e?.status===409?'':termAgainButton)+termChatButton)}}
 function termDrop(id){const v=termViews.get(id);if(!v)return;termViews.delete(id);clearTimeout(v.retry);v.sock?.close();histClose(v);termEnd(v.t);v.el.remove()}
 /* A touch screen keeps its keyboard down until the terminal itself is tapped; a field being typed in keeps the focus. */
-const termTyping=()=>{const a=document.activeElement;return !!a?.closest?.('input,textarea,select,[contenteditable],ninja-keys')&&!termBox.contains(a)&&!termSideBox.contains(a)};
+const termTyping=()=>{const a=document.activeElement;return !!a?.closest?.('input,textarea,select,[contenteditable],ninja-keys')&&!termBox.contains(a)&&!termSideBox.contains(a)&&!termTabBox.contains(a)};
 const termFocus=v=>{if(matchMedia('(pointer:fine)').matches&&!termTyping())v.t.focus()};
 /* The engine's open() focuses itself, now and again a moment later: it opens without its focus(), termFocus decides. */
 function termOpenIn(v){const own=v.t.focus;v.t.focus=()=>{};try{v.t.open(v.el)}finally{v.t.focus=own}}
 /* What is typed goes to Pi, and the view back to the live screen. */
-const termSend=(v,d)=>{histClose(v);sendInput(v,d)};
+const termSend=(v,d)=>{if(termCtrl&&/^[a-z@[\\\]^_ ]$/i.test(d)){d=String.fromCharCode(d.toUpperCase().charCodeAt(0)&31);termCtrlSet(false)}histClose(v);sendInput(v,d)};
 /* The engine sends Shift+Enter as Enter; Pi needs it as itself (a new line). */
 function termKeys(v,t){const taken=ENGINE==='ghostty';
   t.attachCustomKeyEventHandler(e=>{if(e.type!=='keydown'||e.key!=='Enter'||!e.shiftKey||e.ctrlKey||e.altKey||e.metaKey)return !taken;e.preventDefault();termSend(v,'\x1b[13;2u');return taken})}
