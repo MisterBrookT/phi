@@ -203,10 +203,9 @@ test("the hub moves the links when a session re-registers under a new id in the 
 // brook 12-20 (/v2/ readiness item 5): "under phi-personal-2 two rows both read "phi-personal": those are its subagent
 // workers (sessions whose name defaults to their cwd basename). Show the worker's task name instead."
 // Rule: a parent's snapshot links each helper run to the pi session it runs as; the board carries labels {session id: task};
-// a row brook did not name shows its label, a named session keeps its name (both pages: core/js/07-side-model.ts sideName).
+// a row brook did not name shows its label, a named session keeps its name (core/js/07-side-model.ts sideName).
 const side = (await import("../../../plugins/remote/web/core/js/07-side-model.ts")).default;
-const model = (await import("../../../plugins/remote/web/term/script/02-model.ts")).default;
-const page = new Function("esc", "api", "lucideSvg", `${side}\n${model}\nreturn { sideName, tabTitle, set: b => { sideBoard = b; } };`)(s => String(s), async () => ({}), () => "");
+const page = new Function("esc", "api", `${side}\nreturn { sideName, set: b => { sideBoard = b; } };`)(s => String(s), async () => ({}));
 
 test("two workers in the same folder with different tasks show two different names", () => {
 	const d = mkdtempSync(join(tmpdir(), "phi-wn-")), parentFile = join(d, "2026-12-20_P.jsonl");
@@ -223,11 +222,7 @@ test("two workers in the same folder with different tasks show two different nam
 	const board = buildBoard(live, [], {});
 	assert.deepEqual(board.labels, { W1: "fix agy idle timer", W2: "account chain" });
 	page.set(board);
-	// v1 (hub /api/sessions rows: name + named)
 	assert.deepEqual(live.map(s => page.sideName(s.id, s.name, s.named)), ["phi-personal-2", "fix agy idle timer", "account chain", "mine"]);
-	// v2 (state-log rows: an unnamed worker's name is null, the folder is the fallback)
-	const row = (id, name) => ({ id, outside: true, folder: "phi-personal", program: "pi", session: { id, name } });
-	assert.deepEqual([row("W1", null), row("W2", null), row("X", null), row("N", "mine")].map(t => page.tabTitle(t, {})), ["fix agy idle timer", "account chain", "phi-personal", "mine"]);
 });
 
 // brook 12-21 (phi-personal-2: "phi-perf leads" drawn as its own group; a dead session drawn as a phantom lead):

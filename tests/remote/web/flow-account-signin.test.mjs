@@ -37,15 +37,14 @@ test.before(async () => {
 });
 test.after(async () => { await fetch(`${base}/api/term/quit`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {}); await hub.close(); });
 
-for (const [layout, width, height, pg] of [["iPhone", 402, 874, "v1"], ["iPad", 1180, 820, "v2"], ["monitor", 1920, 1080, "v2"]]) test(`${layout} ${width}: Sign in runs in the row: url, code with Copy, paste sends input, check.ok turns it green`, async t => {
+for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820], ["monitor", 1920, 1080]]) test(`${layout} ${width}: Sign in runs in the row: url, code with Copy, paste sends input, check.ok turns it green`, async t => {
 	signedIn = false; Object.assign(flow, { started: [], inputs: [], polls: 0, state: { running: true, done: false, tail: ["Starting login", "Waiting for the browser"] } });
 	const page = await newPage(t, { viewport: { width, height }, colorScheme: "dark", hasTouch: width < 1900 }), errors = [];
 	await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: base });
 	page.on("pageerror", e => errors.push(e.message));
 	await page.addInitScript(() => { window.__opened = []; window.open = (...a) => { window.__opened.push(a[0]); return null; }; });
-	await page.goto(`${base}/${pg}/#token=${token}`);
-	if (pg === "v2") { await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 20000 }); await page.click("#btn-settings"); }
-	else { await page.waitForFunction(() => typeof showSettings === "function" && typeof token === "string" && token.length > 0, null, { timeout: 20000 }); await page.evaluate(() => showSettings()); }
+	await page.goto(`${base}/#token=${token}`);
+	await page.waitForFunction(() => typeof showSettings === "function" && typeof token === "string" && token.length > 0, null, { timeout: 20000 }); await page.evaluate(() => showSettings());
 	if (width > 760) await page.click('[data-set-nav="accounts"]');
 	const row = page.locator(".acct-row", { hasText: "agy" });
 	await row.waitFor();

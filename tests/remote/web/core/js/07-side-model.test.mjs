@@ -15,7 +15,7 @@ const m = new Function("esc", "api", `${src}\nreturn { sideModel, sideConfigAdd,
 const item = (id, extra = {}) => ({ id, session: { id, parent: extra.parent }, cwd: extra.cwd ?? "/w/phi", ...extra });
 const flat = rows => rows.map(r => r.kind === "header" ? `# ${"  ".repeat(r.level)}${r.label}` : `${"  ".repeat(r.depth)}${r.item.id}${r.parts.filter(p => p.text).map(p => ` [${p.text}]`).join("")}`);
 
-test("phi's own configs: flat list (old page), project headers with nested workers (new page)", () => {
+test("a flat list, and project headers with nested workers", () => {
 	const items = [item("a", { cwd: "/w/phi" }), item("b", { cwd: "/w/hub" }), item("c", { parent: "a" })];
 	assert.deepEqual(flat(m.sideModel(items, { levels: [{ key: () => null }], parts: ["name"] })), ["a", "b", "c"], "no headers, no nesting");
 	const project = { levels: [{ key: t => t.cwd.split("/").pop() }], nest: true, parts: ["name", "busy"] };
@@ -44,14 +44,13 @@ test("a group level from the board, board parents, run state parts (todo is no p
 	assert.equal(m.sideModel(items, cfg, { board })[1].parts[0].text, "1", "the header sees its top rows");
 });
 
-test("a plugin config is picked by id, else the one marked default, for its pages only", () => {
-	assert.equal(m.sidePick("v2", undefined), null, "none registered: the page's own");
-	m.sideConfigAdd({ id: "agents", label: "Agents", default: true, pages: ["v2"], levels: [] });
+test("a plugin config is picked by id, else the one marked default", () => {
+	assert.equal(m.sidePick(undefined), null, "none registered: the page's own");
+	m.sideConfigAdd({ id: "agents", label: "Agents", default: true, levels: [] });
 	m.sideConfigAdd({ id: "other", levels: [] });
-	assert.equal(m.sidePick("v2", undefined).id, "agents");
-	assert.equal(m.sidePick("v1", undefined), null, "not for the old page");
-	assert.equal(m.sidePick("v2", "other").id, "other");
-	assert.equal(m.sidePick("v2", "phi"), null, "picking phi's own wins over the default");
+	assert.equal(m.sidePick(undefined).id, "agents");
+	assert.equal(m.sidePick("other").id, "other");
+	assert.equal(m.sidePick("phi"), null, "picking phi's own wins over the default");
 	assert.equal(m.sidePartHtml({ k: "run", text: "<b>" }), '<span class="part part-run"><b></span>', "the page's esc escapes");
 });
 
@@ -79,14 +78,14 @@ test("head level: the meta session's row is its group's header, drawn once; no-g
 test("Groups: the default with a meta session on the board, phi's own list without one", async () => {
 	const groups = (await import("../../../../../plugins/remote/web/core/js/07c-side-groups.ts")).default;
 	const g = new Function("esc", "api", `${src}\n${groups}\nreturn { sideModel, sidePick, set: b => { sideBoard = b; } };`)(s => String(s), async () => ({}));
-	assert.equal(g.sidePick("v2", undefined), null, "no board yet: the page's own list");
+	assert.equal(g.sidePick(undefined), null, "no board yet: the page's own list");
 	g.set({ sessions: [{ id: "a", role: "pi" }, { id: "b", parent: "a" }], groups: [{ id: "a" }] });
-	assert.equal(g.sidePick("v2", undefined), null, "no meta session: the page's own list");
-	assert.equal(g.sidePick("v2", "agents").label, "Groups", "still there to pick");
+	assert.equal(g.sidePick(undefined), null, "no meta session: the page's own list");
+	assert.equal(g.sidePick("agents").label, "Groups", "still there to pick");
 	const board = { sessions: [{ id: "m", role: "meta" }, { id: "s", parent: "m" }, { id: "w1", parent: "s", kind: "subagent", run: "r1" }, { id: "w0", parent: "s", kind: "subagent", run: "r0" }, { id: "lone" }],
 		groups: [{ id: "m" }], runs: [{ id: "r1", session: "s", status: "running", label: "build: review 2/3" }, { id: "r0", session: "s", status: "done", label: "" }] };
 	g.set(board);
-	for (const page of ["v1", "v2"]) assert.equal(g.sidePick(page, undefined).id, "agents");
-	assert.equal(g.sidePick("v2", "phi"), null, "picking phi's own list wins");
-	assert.deepEqual(flat(g.sideModel(["lone", "w0", "w1", "s", "m"].map(id => item(id)), g.sidePick("v2", undefined), { board })), ["m", "  s [build: review 2/3]", "    w1", "lone"]);
+	assert.equal(g.sidePick(undefined).id, "agents");
+	assert.equal(g.sidePick("phi"), null, "picking phi's own list wins");
+	assert.deepEqual(flat(g.sideModel(["lone", "w0", "w1", "s", "m"].map(id => item(id)), g.sidePick(undefined), { board })), ["m", "  s [build: review 2/3]", "    w1", "lone"]);
 });
