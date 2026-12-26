@@ -66,6 +66,19 @@ test("base check: a hanging test on the base is killed by the per-file timeout a
 	assert.match(lines.join("\n"), /tests\/hang\.test\.mjs still ran after 1\.5 s on the base, killed/);
 });
 
+// phi 2026-12-27: #400 broke four test files and its gate was green: on the base they were killed at the limit (they had to compile
+// main's terminal host first), and killed counted as "red on the base too, not this PR's". Rule: only a file that really
+// failed on the base is main's break; one that was killed there, or passes there, stays the PR's failure.
+test("the gate: a file killed on the base is no excuse for the PR", async () => {
+	const { redOnBase } = await import("../../scripts/test-run.mjs");
+	const d = commitRepo("exit 0"); mkdirSync(join(d, "tests"));
+	const files = Object.entries({ hang: "() => new Promise(() => setInterval(() => {}, 1000))", red: "() => { throw Error('red') }", green: "() => {}" })
+		.map(([name, body]) => { writeFileSync(join(d, `tests/${name}.test.mjs`), `import test from 'node:test'; test('t', ${body});\n`); return `tests/${name}.test.mjs`; });
+	const err = console.error, lines = []; console.error = s => lines.push(s);
+	try { assert.deepEqual(await redOnBase(files, "HEAD", d, { fileMs: 3000, totalMs: 60_000 }), ["tests/red.test.mjs"]); } finally { console.error = err; }
+	assert.match(lines.join("\n"), /tests\/hang\.test\.mjs still ran after 3 s on the base, killed \(no verdict/);
+});
+
 // brook 2026-12-09 (Goal 2): parallel jobs (shards, page, base check, smoke); the one required check is the aggregate
 // job `test (locked)` that needs them all.
 test("CI has one required check, test (locked), over every job; latest pi is the nightly's", () => {
