@@ -40,7 +40,7 @@ const pluginRoots = cssPieces.filter(p => !p[1].startsWith("core/")).map(p => p[
 const pageVars = [...new Set([...cssPieces, ...jsPieces].flatMap(p => [...p[2].matchAll(/var\((--[a-z0-9-]+)/g)].map(m => m[1])))].filter(v => !v.endsWith("-"))
 	.concat(jsPieces.some(p => p[2].includes("--palette-hue-")) ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => `--palette-hue-${i}`).concat([0, 1, 2, 3, 4, 5, 6].flatMap(i => [`--palette-grad-${i}-a`, `--palette-grad-${i}-b`])) : []);
 // Variables the page sets itself at run time (layout widths, keyboard, per-item hue), not theme values.
-const runtime = new Set(["--size", "--h", "--text-x", "--keyboard-offset", "--side-w", "--files-w", "--insp-w", "--web-w", "--set-card", "--set-ctl", "--set-sep", "--you", "--doing", "--depth"]); // --depth: a nested sidebar row (core/js/07-side-model.ts)
+const runtime = new Set(["--size", "--h", "--text-x", "--keyboard-offset", "--side-w", "--files-w", "--insp-w", "--term-w", "--web-w", "--set-card", "--set-ctl", "--set-sep", "--you", "--doing", "--depth"]); // --depth: a nested sidebar row (core/js/07-side-model.ts)
 
 test("each theme (and an empty one, and the fixture) defines every theme variable the page reads; defaults come from one table", () => {
 	const need = pageVars.filter(v => !runtime.has(v));
