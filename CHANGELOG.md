@@ -4,7 +4,6 @@ History up to 2026-12-26, newest first; closed. Newer changes are in the commit 
 
 ## 2026-12-26
 
-- `docs/code_quality.md` maps each rule to its check; the incident column moved into the checks, one line each where it was missing.
 - A merge that changes only lists CI reads (quarantine, file sizes, test times) no longer makes a release. #355 and #357 each reloaded every session for one quarantine row. Test: `tests/scripts/flow-release-ci-lists.test.mjs`.
 - When a Pi's connection to the hub broke off after an update, the hub still took it as connected. A killed Pi stayed on the board as running, and a message sent before the Pi's next poll was lost. Now such a session is listed as stopped and the message waits. Test: `tests/remote/hub/flow-ended-poll.test.mjs`.
 - The hub keeps its own list of sessions and no longer follows Otty's tabs. A session whose Pi ended without being closed stays on the board as stopped, also after a hub restart (12-24: the tmux server died and 14 sessions left the sidebar). Resume starts it once, under its old name and lead; two taps, or a tap during the reopen after a Mac restart, never start two Pis. Starting a session no longer waits for Otty. A session you quit stays closed after a Mac restart, also one quit in its last 2 minutes. Tests: `tests/remote/hub/stopped.test.mjs`, `flow-stopped-sessions.test.mjs`, and `flow-sessions-random.test.mjs` (start, quit, crash, resume, hub and Mac restarts in random order).

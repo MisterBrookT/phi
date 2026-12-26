@@ -64,7 +64,7 @@ export default [
 		ignores: ["**/*.test.*", "plugins/subagents/backend/**"],
 		languageOptions: { parser: tseslint.parser },
 		rules: {
-			// brook 10-28 / 11-09 (4u 6c61e940): no middle dot '·' in user-visible strings (regex literals may strip it from input).
+			// brook 10-28 / 11-09: no middle dot '·' in user-visible strings (regex literals may strip it from input).
 			"no-restricted-syntax": ["error",
 				...MIDDOT, RAW_TIMER, ...ARMED,
 			],
