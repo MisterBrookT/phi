@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readConfig, configProblem, writeInspectorTabs } from '../../plugins/core/config.ts';
+import { readConfig, configProblem, changeInspectorTabs } from '../../plugins/core/config.ts';
 
 test('UI overrides inherit legacy keys, reload safely, and save through the inspector link', t => {
 	const h = mkdtempSync(join(tmpdir(), 'phi-ui-')), dir = join(h, 'config');
@@ -18,7 +18,7 @@ test('UI overrides inherit legacy keys, reload safely, and save through the insp
 	const target = join(h, 'linked.json'), inspector = join(dir, 'inspector.json');
 	writeFileSync(target, '{"cron":{"finished":true}}');
 	symlinkSync('../linked.json', inspector);
-	writeInspectorTabs([{ name: 'Info', icon: 'info', sections: ['cwd'] }], h);
+	changeInspectorTabs(tabs => tabs.slice(0, 1), h);
 	assert.ok(lstatSync(inspector).isSymbolicLink());
 	assert.equal(JSON.parse(readFileSync(target, 'utf8')).cron.finished, true);
 	assert.equal(readFileSync(join(h, 'config.json'), 'utf8'), legacy);

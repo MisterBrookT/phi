@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { setInspTabs } from "../../helpers/insp-tabs.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-hubrestart-")), sock = join(dir, "term.sock"), token = "r".repeat(32);
 const auth = { authorization: `Bearer ${token}` }, browser = useBrowser();
@@ -38,7 +39,7 @@ const put = () => fetch(`${base()}/agent/A`, { method: "PUT", headers: json, bod
 let beat;
 test.before(async () => {
 	await startHub(); await put(); beat = setInterval(put, 1000);
-	await fetch(`${base()}/api/inspector`, { method: "POST", headers: json, body: JSON.stringify({ tabs: [{ name: "Info", icon: "info", sections: ["info"] }, { name: "Terminal", icon: "terminal", sections: ["terminal"] }] }) });
+	setInspTabs([["Terminal", "terminal"]]);
 }, { timeout: 70_000 });
 test.after(async () => { clearInterval(beat); await fetch(`${base()}/api/term/quit`, { method: "POST", headers: auth }).catch(() => {}); child?.kill("SIGKILL"); });
 

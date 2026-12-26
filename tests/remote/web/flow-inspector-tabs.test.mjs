@@ -3,6 +3,8 @@
 // steps is a tab, instead of one in info. files is also a tab. finish these."
 // And the bug of 01:02:40 the same night: a page with an old tab list saved its whole list, and the Terminal tab was lost.
 // Rules: a change is one action on the hub's list, so an old page never undoes another's; every open page follows without a reload.
+// tools 2026-12-27: on the Mac the + is only beside the picker; the list's order is Steps, Terminal, Canvas, Files, Feed, Todo, Jobs,
+// Helpers, Outputs, Board, then others; a tab row too long for the screen scrolls and the + stays at its right.
 // The + lists what has no tab of its own; a tap adds it as its own tab and shows it, never inside Info. x (mouse) or a hold (touch)
 // closes a tab; Info stays.
 import "../../helpers/hermetic.mjs";
@@ -108,19 +110,19 @@ for (const device of Object.keys(DEVICES)) test(`${device} ${DEVICES[device].wid
 	setInspTabs([["Files", "files"]], info);
 	const { page, errors } = await open(t, device);
 	// A plugin's section comes by itself, with the icon it gives.
-	await page.evaluate(() => { const d = document.createElement("div"); d.textContent = "drawn"; inspSection("canvas", "Canvas", "inspCanvas", d, "palette"); $("inspCanvas").hidden = false; ws.toggleInspector(true); });
-	const press = l => mac ? l.click() : l.tap(), plus = page.locator(mac ? ".insp-head [data-insp-add]" : ".insp-tabs [data-insp-add]"), items = page.locator(".insp-add [data-insp-new]");
+	await page.evaluate(() => { const d = document.createElement("div"); d.textContent = "drawn"; inspSection("notes", "Notes", "inspNotes", document.createElement("div"), "globe"); inspSection("canvas", "Canvas", "inspCanvas", d); $("inspCanvas").hidden = false; ws.toggleInspector(true); });
+	const press = l => mac ? l.click() : l.tap(), plus = page.locator("[data-insp-add]"), items = page.locator(".insp-add [data-insp-new]");
 	if (mac) {
-		await page.click(".insp-pick");
-		assert.ok(await page.evaluate(() => { const l = [...document.querySelectorAll(".insp-tabs [data-insp-tab],.insp-tabs [data-insp-add]")].map(b => b.getBoundingClientRect().top); return l.at(-1) > l.at(-2); }), "+ is the menu's last row");
-		await page.click(".insp-tabs [data-insp-add]"); await items.first().waitFor(); assert.ok(await page.locator(".insp-tabs").isHidden());
+		await page.click(".insp-pick"); assert.ok(await page.locator('[data-insp-close="files"]').isVisible(), "x in the row");
+		await page.hover('[data-insp-close="files"]'); await shot(page, "close-1920");
+		await press(plus); assert.ok(await page.locator(".insp-tabs").isHidden(), "one menu at a time");
 		await page.keyboard.press("Escape"); assert.ok(await items.first().isHidden());
 	} else {
-		const [last, add] = await page.evaluate(() => ['[data-insp-tab="files"]', "[data-insp-add]"].map(q => { const r = document.querySelector(".insp-tabs " + q).getBoundingClientRect(); return { x: r.right, y: r.top, w: r.width, h: r.height, l: r.left }; }));
-		assert.ok(add.l >= last.x && add.y === last.y && add.w >= 36 && add.h >= 36, "+ ends the tab row");
+		const [last, add] = await page.evaluate(() => ['[data-insp-tab="files"]', "[data-insp-add]"].map(q => { const r = document.querySelector("#inspector " + q).getBoundingClientRect(); return { x: r.right, y: r.top, w: r.width, h: r.height, l: r.left }; }));
+		assert.ok(add.l >= last.x && Math.abs(add.y - last.y) < 1 && add.w >= 36 && add.h >= 36, "+ ends the tab row");
 	}
 	await press(plus);
-	assert.deepEqual(await items.allTextContents(), ["Helpers", "Jobs", "Outputs", "Todo", "Board", "Terminal", "Steps", "Canvas"].filter(n => n), "all but Info and Files");
+	assert.deepEqual(await items.allTextContents(), ["Steps", "Terminal", "Canvas", "Todo", "Jobs", "Helpers", "Outputs", "Board", "Notes"], "all but Info and Files, in brook's order");
 	const icons = await items.evaluateAll(l => l.map(b => b.querySelector("svg").innerHTML));
 	assert.equal(new Set(icons).size, icons.length, "each has its own icon"); assert.ok(icons.every(Boolean));
 	const box = await page.locator(".insp-add").boundingBox(), panel = await page.locator("#inspector").boundingBox();
@@ -149,18 +151,36 @@ for (const device of Object.keys(DEVICES)) test(`${device} ${DEVICES[device].wid
 	assert.deepEqual(errors, []);
 });
 
-test("iPhone 402: with every section open the tabs go on in a second line and the + is still in reach", async t => {
-	setInspTabs(["helpers", "cron", "outputs", "todo", "files", "board", "terminal", "steps"].map(k => [k[0].toUpperCase() + k.slice(1), k]));
-	const { page, errors } = await open(t, "iPhone");
-	await page.evaluate(() => ws.toggleInspector(true));
-	const b = await page.locator(".insp-tabs [data-insp-add]").boundingBox();
-	assert.ok(b.x + b.width <= 402, `the + ends at ${b.x + b.width}`);
-	await page.locator(".insp-tabs [data-insp-add]").tap();
-	assert.match(await page.innerText(".insp-add"), /Everything has a tab/);
-	await shot(page, "full-402");
+const SIX = [["Files", "files"], ["Feed", "feed"], ["Steps", "steps"], ["Terminal", "terminal"], ["Canvas", "canvas"]];
+for (const device of ["iPhone", "iPad"]) test(`${device} ${DEVICES[device].width}: six tabs: the row scrolls, the + stays at its right with its list under it`, async t => {
+	setInspTabs(SIX);
+	const { page, errors } = await open(t, device), plus = page.locator("[data-insp-add]"), left = () => page.evaluate(() => document.querySelector(".insp-tabs").scrollLeft);
+	const inside = async () => { const p = await plus.boundingBox(), i = await page.locator("#inspector").boundingBox(); assert.ok(p.x + p.width <= i.x + i.width && p.x > i.x + i.width - 70, `the + is at ${p.x}`); return p; };
+	await page.evaluate(() => { for (const [k, n] of [["feed", "Feed"], ["canvas", "Canvas"]]) inspSection(k, n, "insp" + n, document.createElement("div")); ws.toggleInspector(true); });
+	const at = await inside(); assert.equal(await left(), 0);
+	assert.ok(await page.evaluate(() => { const r = document.querySelector(".insp-tabs"); return r.scrollWidth > r.clientWidth; }), "six do not fit");
+	const cdp = await page.context().newCDPSession(page), y = at.y + at.height / 2, touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
+	const drag = async (dx, dy) => { const x = at.x - 100; await touch("touchStart", [{ x, y }]); for (let i = 1; i <= 8; i++) await touch("touchMove", [{ x: x + dx * i / 8, y: y + dy * i / 8 }]); await touch("touchEnd", []); };
+	const scrolled = async f => page.waitForFunction(f, null, { timeout: 3000 });
+	await drag(-90, 2); await scrolled(() => document.querySelector(".insp-tabs").scrollLeft > 9);
+	await inside();
+	await drag(90, 2); await scrolled(() => document.querySelector(".insp-tabs").scrollLeft < 2);
+	assert.ok(await page.locator("#inspector").isVisible(), "a finger to the right on the row scrolls it, it does not close the inspector");
+	await page.evaluate(() => inspGo({ type: "open", tab: "canvas" }));
+	const c = await page.locator('[data-insp-tab="canvas"]').boundingBox();
+	assert.ok(c.x + c.width <= at.x + 1, "the shown tab comes into sight");
+	await plus.tap();
+	const l = await page.locator(".insp-add").boundingBox(), p = await inside();
+	assert.ok(l.y >= p.y + p.height && l.y < p.y + p.height + 12, "under the +"); assert.ok(l.x <= p.x + p.width && l.x + l.width >= p.x, "at the +");
+	assert.ok(l.x >= 0 && l.x + l.width <= DEVICES[device].width && l.y + l.height <= DEVICES[device].height, "inside the screen");
+	await shot(page, `six-${DEVICES[device].width}`);
+	await page.keyboard.press("Escape");
+	if (device === "iPhone") { await drag(2, 330); await page.locator("#inspector").waitFor({ state: "hidden" }); }
 	assert.deepEqual(errors, []);
 });
 
+// brook 2026-12-13: "Settings page: an 'Inspector' block listing tabs; per tab the known sections with checkboxes and up/down,
+// add/rename/remove tab."
 test("Settings: every change is one action; Info cannot be removed; a refusal is said there", async t => {
 	setInspTabs([["Files", "files"]], [{ name: "Info", icon: "info", sections: ["info", "helpers", "cron", "todo"] }]);
 	const { page, errors } = await open(t), sent = [];

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { setInspTabs } from "../../helpers/insp-tabs.mjs";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "s-")));
 process.env.STATE_EVENTS = join(dir, "events");
@@ -31,7 +32,7 @@ test.before(async () => {
 	const put = (id, name, messages, pid = process.pid) => post(`/agent/${id}`, "PUT", { name, pid, named: true, cwd: dir, busy: false, messages });
 	const send = () => Promise.all([put("A", "phi", messages), put("B", LONG, [{ id: "long", role: "user", text: "long name" }], process.ppid)]); // one pid is one session
 	await send(); beat = setInterval(() => void send().catch(() => {}), 3000);
-	await post("/api/inspector", "POST", { tabs: [["Info", "info"], ["Files", "files"], ["Steps", "steps"]].map(([name, key]) => ({ name, icon: key, sections: [key] })) });
+	setInspTabs([["Files", "files"], ["Steps", "steps"]]);
 });
 test.after(async () => { clearInterval(beat); await hub?.close(); });
 
@@ -120,7 +121,7 @@ for (const [name, width, height] of [["iPad portrait", 820, 1180], ["iPad", 1180
 	await page.locator("[data-step-run=a11]").click(); await page.locator('#inspSteps [data-step="r11s0"]').waitFor();
 	const b = await box();
 	assert.deepEqual([b.y, b.height, b.x + b.width, b.width], [0, height, width, 280]);
-	assert.deepEqual(await page.evaluate(() => { const s = getComputedStyle($("inspector")), q = getComputedStyle($("inspector").querySelector(".insp-tabs")); return [s.borderTopLeftRadius, q.position === "sticky", getComputedStyle($("shade")).backgroundColor === "rgba(0, 0, 0, 0)"]; }), ["0px", false, false]);
+	assert.deepEqual(await page.evaluate(() => { const s = getComputedStyle($("inspector")), q = getComputedStyle($("inspector").querySelector(".insp-head")); return [s.borderTopLeftRadius, q.position === "sticky", getComputedStyle($("shade")).backgroundColor === "rgba(0, 0, 0, 0)"]; }), ["0px", false, false]);
 	await shot(page, width);
 	assert.deepEqual(errors, []);
 });
