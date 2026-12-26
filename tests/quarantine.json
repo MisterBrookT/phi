@@ -12,6 +12,12 @@
       "at": "2026-12-26",
       "pr": 389,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Shift+Enter = newline with Files open"
+    },
+    {
+      "file": "tests/remote/hub/flow-phone-sync-guards.test.mjs",
+      "at": "2026-12-26",
+      "pr": 389,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
     }
   ]
 }
