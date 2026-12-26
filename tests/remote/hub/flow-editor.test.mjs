@@ -34,6 +34,13 @@ async function setup(t) {
 }
 const scrollTop = (page, id) => page.evaluate(id => document.getElementById(id).scrollTop, id);
 const settle = page => page.waitForTimeout(450);
+/** Resolves to {chooser}: a promise of the next file picker. Playwright turns its catching on without waiting for it, so a key or
+ * click sent right after could open the picker first and it was missed (2 of 600 on a bare page under load; 0 with this trip). */
+async function catchChooser(page, options) {
+  const chooser = page.waitForEvent("filechooser", options);
+  await page.evaluate(() => 0);
+  return { chooser };
+}
 
 test("edit a Markdown note from Files and save it to the Mac", async t => {
   const { page, note, errors } = await setup(t);
@@ -216,7 +223,7 @@ test("while typing, Ctrl+U attaches a photo and the conversation stays at the bo
   const input = page.locator("#input");
   await input.focus();
   await input.fill("draft");
-  const chooser = page.waitForEvent("filechooser", { timeout: 3000 });
+  const { chooser } = await catchChooser(page, { timeout: 3000 });
   await page.keyboard.press("Control+u");
   await chooser;
   assert.equal(await input.inputValue(), "draft", "the draft is untouched");
@@ -267,7 +274,7 @@ test("create a new Markdown file from Files, add a photo, and see it in the prev
   await page.waitForFunction(() => document.activeElement?.id === "editor");
   await page.keyboard.type("# Day one\n\nA picture:");
   const png = Buffer.from((await page.evaluate(() => { const c = document.createElement("canvas"); c.width = 40; c.height = 30; const x = c.getContext("2d"); x.fillStyle = "#c63"; x.fillRect(0, 0, 40, 30); return c.toDataURL("image/png"); })).split(",")[1], "base64");
-  const chooser = page.waitForEvent("filechooser");
+  const { chooser } = await catchChooser(page);
   // Linux Chromium keeps Ctrl+U (View Source) now and then (CI page run, 12-09): there the Insert photo button stands in.
   if (process.platform === "darwin") await page.keyboard.press("Control+u"); else await page.locator("#insertImage").click();
   await (await chooser).setFiles({ name: "IMG_0001.png", mimeType: "image/png", buffer: png });
