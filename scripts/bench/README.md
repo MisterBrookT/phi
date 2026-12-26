@@ -4,7 +4,7 @@ What phi costs in memory, CPU and time. `scripts/bench.mjs` runs the parts, comp
 
 | Run | What |
 |---|---|
-| `npm run bench` | the short set, under 2.5 min in one go; a PR runs it as two jobs side by side |
+| `npm run bench` | the short set, about 3.5 min in one go; a PR runs it as two jobs side by side (about 1.3 and 2.3 min) |
 | `npm run bench -- --full` | 5 runs of each part (nightly) |
 | `-- --only hub,page,pi,reload,long` | some parts |
 | `-- --plant slow` or `leak` | a planted fault, to see it go red |
