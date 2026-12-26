@@ -1,5 +1,6 @@
 // brook 11-10: "can we add tests. so that migrating guarantee, ui behavior not changed?" (plan ~/Desktop/phi-remote-layout.md, step B).
 // @area ui-phone @speed commit
+// @passes-on-base tools 2026-12-27: only drops the test of v1Pieces, deleted with /v2/
 // Replaces the byte-hash test (pieces moved into core/ and features/<name>/, so bytes stop being the guard; tests/ui-net-* are).
 // build must use every piece under plugins/remote/web exactly once, and features.json must list every feature, all on by default.
 import test from "node:test";

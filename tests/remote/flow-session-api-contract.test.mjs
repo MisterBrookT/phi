@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base tools 2026-12-27: only drops the deleted /v2/ page and its ?outputs=1 field; what it checks on / is unchanged
 import "../helpers/hermetic.mjs";
 import { startRemoteHub } from "../../plugins/remote/hub/remote-hub.ts";
 import assert from "node:assert/strict";

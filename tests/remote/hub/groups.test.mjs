@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base tools 2026-12-27: only drops the deleted /v2/ page's tab titles; the name rule is unchanged
 // @passes-on-base 2026-12-14: the read loop stops on stream end instead of spinning (no behaviour change when the stream works)
 // brook 2026-12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): "the board is the one source of truth
 // (hub data): groups (a meta session and the sessions whose parent it is), sessions, running subagents, each run's state,

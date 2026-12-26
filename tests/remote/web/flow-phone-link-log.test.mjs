@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base tools 2026-12-27: only drops the two tests of the page name (v1 or v2), which is no longer logged
 // brook 11-17 ~19:58: "about 1h ago, my phone cannot connect to it. so if the blue-green ready, later hope the connection
 // is stable?" The Mac's relay.log showed nothing wrong, and the phone kept no record. So the phone keeps a ring of its own
 // link events, the Mac stores them in ~/.phi/phone-link.log tagged iPhone/iPad, `phi doctor` names the last outage, the
