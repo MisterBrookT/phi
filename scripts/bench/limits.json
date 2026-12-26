@@ -2,7 +2,7 @@
 	"referenceMs": 200,
 	"metrics": {
 		"hub.startCpu": { "limit": 1840, "unit": "ms CPU" },
-		"hub.idleCpu": { "limit": 116, "unit": "ms CPU per min" },
+		"hub.idleCpu": { "limit": 113, "unit": "ms CPU per min" },
 		"hub.putCpu": { "limit": 8.84, "unit": "ms CPU each" },
 		"hub.streamCpu": { "limit": null, "unit": "ms CPU each" },
 		"hub.putProcesses": { "limit": 0, "unit": "processes each" },
@@ -21,7 +21,7 @@
 		"pi.plain.startCpu": { "limit": null, "unit": "ms CPU" },
 		"pi.phi.startCpu": { "limit": 2250, "unit": "ms CPU" },
 		"pi.plain.idleCpu": { "limit": null, "unit": "ms CPU per min" },
-		"pi.phi.idleCpu": { "limit": 161, "unit": "ms CPU per min" },
+		"pi.phi.idleCpu": { "limit": 151, "unit": "ms CPU per min" },
 		"pi.plain.heap": { "limit": null, "unit": "MB" },
 		"pi.phi.heap": { "limit": 59.7, "unit": "MB" },
 		"pi.plain.memory": { "limit": null, "unit": "MB" },
