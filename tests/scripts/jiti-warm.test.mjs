@@ -4,6 +4,7 @@
 // at load 30. Rule: release.mjs warms the candidate before the flip, so a load of that release then compiles nothing; the
 // cache drops files unused for a day.
 import test from "node:test";
+import { spawnSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,4 +49,27 @@ test("prune drops cache files unused for a day, keeps the rest", () => {
 		assert.deepEqual(readdirSync(dir), ["new.mjs"]);
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 	assert.match(readFileSync(join(repo, "scripts/release.mjs"), "utf8"), /scripts\/jiti-warm\.mjs"\), dir\]/, "release.mjs warms the candidate");
+});
+
+// tools 2026-12-26: pi-x releases on its own, so a day without one left its compiled files "unused" and a phi release deleted them.
+test("a phi release keeps the compiled files of pi-x's releases, also of modules loaded later, and drops those of a gone one", async t => {
+	const home = mkdtempSync(join(tmpdir(), "jiti-pix-")), cache = join(home, "cache"), pix = join(home, ".pix/releases");
+	const saved = process.env.TMPDIR; process.env.TMPDIR = cache; mkdirSync(cache); mkdirSync(pix, { recursive: true });
+	t.after(() => { process.env.TMPDIR = saved; rmSync(home, { recursive: true, force: true }); });
+	const live = release(pix, "x2"), gone = release(pix, "x1"), manifest = join(live, "package.json"), plain = readFileSync(manifest, "utf8");
+	symlinkSync(live, join(home, ".pix/live"));
+	// later.ts is compiled, but no extension imports it at load: warming the release again would not name it.
+	writeFileSync(join(live, "later.ts"), "export default function (pi: unknown): void {}\n");
+	writeFileSync(manifest, JSON.stringify({ name: "x2", pi: { extensions: ["./a.ts", "./later.ts"] } }));
+	const kept = (await warm(live)).used, dead = (await warm(gone)).used;
+	writeFileSync(manifest, plain); rmSync(gone, { recursive: true });
+	assert.ok(kept.some(f => f.includes("later")) && dead.length >= 3);
+	const old = new Date(Date.now() - 2 * 86_400_000);
+	for (const f of [...kept, ...dead]) utimesSync(f, old, old);
+	const run = spawnSync(process.execPath, [join(repo, "scripts/jiti-warm.mjs"), release(home, "phi1")], { encoding: "utf8", env: { ...process.env, HOME: home, TMPDIR: cache } });
+	assert.equal(run.status, 0, run.stderr);
+	const left = new Set(readdirSync(cache, { recursive: true }).map(f => f.split("/").pop())), names = l => l.map(f => f.split("/").pop());
+	assert.deepEqual(names(kept).filter(f => !left.has(f)), [], "the live pi-x release lost compiled files");
+	assert.deepEqual(names(dead).filter(f => left.has(f)), [], "a gone release's files stay");
+	assert.equal((await warm(live)).miss, 0, "nothing is compiled again");
 });
