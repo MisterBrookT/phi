@@ -24,6 +24,7 @@ import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from 
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { relayLog } from "./session/relay-log.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
+import { confirmed } from "./session/confirm-controls.ts";
 import { takenIds } from "./session/taken-ids.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
@@ -421,10 +422,10 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const controller = polling = new AbortController();
     while (connected && polling === controller) {
       try {
-        const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?got=${(taken?.all() ?? []).join(",")}`, { signal: controller.signal });
+        const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?controls=1&got=${(taken?.all() ?? []).join(",")}`, { signal: controller.signal });
         if (res.status === 404) { lastPut = ""; await push(); continue; }
         const { prompts = [] } = (await res.json()) as { prompts?: (string | RemotePrompt | RemoteAbort | RemoteAction)[] };
-        for (const prompt of prompts) deliver(prompt);
+        for (const prompt of await confirmed(prompts, sessionId, request, controller.signal)) deliver(prompt);
       } catch {
         if (controller.signal.aborted) return;
         await new Promise((resolve) => setTimeout(resolve, 1_000));
