@@ -2,6 +2,7 @@
 // @area relay/pins @speed commit
 // @passes-on-base config PR 2a: fixture moved from the old accounts.json/knobs form to config.json (strict schema), behavior unchanged
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -253,8 +254,9 @@ test("restart marks shutdown immediately, but execve gets a fresh env without th
 // 12-25 (real-session check of the phi/pi-x switch): a subagent finished just before its session restarted onto a new release.
 // pi-subagents gives a result only to the owner id of the process that started it; the restart kept the pid but made a new id,
 // so the old owner looked alive and the result was never delivered. The id must survive the restart, for the same pid only.
-test("a restart keeps the owner id of the session's subagent results", async () => {
-	const { restoreSubagentOwner } = await import("../../../plugins/remote/session/remote-autoreload.ts");
+// 12-26 (real restarts): phi read the id first and removed it, so the subagents plugin did not know of the restart and the parent
+// never went on. phi only passes it.
+test("a restart passes the owner id of the session's subagent results, and phi leaves it for the subagents plugin", () => {
 	const KEY = Symbol.for("pi-subagents.completion-owner-id"), before = globalThis[KEY], execve = process.execve, marker = process.env.PHI_RESTARTING;
 	const listeners = process.listeners("exit"), calls = [];
 	try {
@@ -262,13 +264,11 @@ test("a restart keeps the owner id of the session's subagent results", async () 
 		process.execve = (...args) => calls.push(args);
 		restartProcess({ shutdown() {} }, ["/bin/pi"]);
 		process.listeners("exit").find(fn => !listeners.includes(fn))();
-		const env = calls[0][2];
-		delete globalThis[KEY];
-		restoreSubagentOwner({ ...env }, process.pid + 1);
-		assert.equal(globalThis[KEY], undefined, "a Pi started from this session's shell is another owner");
-		restoreSubagentOwner(env, process.pid);
-		assert.equal(globalThis[KEY], "owner-1");
-		assert.ok(!Object.values(env).some(v => String(v).includes("owner-1")), "read once, not passed on to children");
+		const passed = calls[0][2].PI_SUBAGENT_OWNER;
+		assert.equal(passed, `${process.pid}:owner-1`);
+		const url = new URL("../../../plugins/remote/session/remote-autoreload.ts", import.meta.url).href;
+		const left = execFileSync(process.execPath, ["--input-type=module", "-e", `process.env.PI_SUBAGENT_OWNER = process.pid + ":owner-1"; await import(${JSON.stringify(url)}); process.stdout.write(String(process.env.PI_SUBAGENT_OWNER === process.pid + ":owner-1"))`], { encoding: "utf8" });
+		assert.equal(left, "true");
 	} finally {
 		process.execve = execve;
 		for (const fn of process.listeners("exit")) if (!listeners.includes(fn)) process.removeListener("exit", fn);
