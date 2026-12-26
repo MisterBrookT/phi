@@ -24,6 +24,7 @@ import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from 
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "./session/dialog.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
+import { confirmed } from "./session/confirm-controls.ts";
 import { takenIds } from "./session/taken-ids.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
@@ -48,7 +49,7 @@ import { registerHubPlugin } from "../core/hub-plugin.ts"; import { agentFields,
 import { recordToolRenderers } from "../core/shown-renderers.ts";
 import { codeServerHub, codeRelayAllowed } from "./hub/code-server.ts";
 import { planFromResult, planItems } from "../core/plan-state.ts";
-import { modelKey, cycleScopedModel, modelCatalog, REMOTE_HEARTBEAT_MS } from "./session/remote-models.ts";
+import { modelKey, cycleScopedModel, modelCatalog, REMOTE_FULL_MS, REMOTE_HEARTBEAT_MS } from "./session/remote-models.ts";
 
 /** True when brook has typed something not yet sent in the Mac input box (a reload would lose it). */
 export function hasDraft(ctx: { hasUI?: boolean; ui?: { getEditorText?: () => string } } | undefined) {
@@ -287,13 +288,15 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     return leafMemo.messages;
   };
   let streamTimer: ReturnType<typeof setTimeout> | undefined, streamBusy = false, streamDirty = false;
-  let lastPut = "", lastPutAt = 0;
+  // tools 2026-12-26 (idle CPU): `changed` is set where changes arrive, schedulePush and scheduleStream; a heartbeat without it
+  // builds nothing. What nobody announces (a file behind a link, a late slash command) goes with the full PUT each minute.
+  let lastPut = "", lastPutAt = 0, changed = true, sending = 0; // sending: since when a push is on its way, 0 = none
   const push = async () => {
     if (!connected) return;
     for (let i = 0; i < 40 && streamBusy; i++) await new Promise(r => setTimeout(r, 25));
     const branch = ctx ? leafMessages(ctx) : [];
     const body = snapshot(branch);
-    if (!body) return;
+    if (!body) return; changed = false; const since = sending = Date.now();
     const media = [...remoteMedia(branch.slice(-messageLimit * 2)), ...markdownMedia()];
     const publish = async () => {
       for (const image of media) {
@@ -305,7 +308,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       // An idle heartbeat with nothing new sends nothing: every hub PUT is a ~1 MB JSON parse in the hub, 13 sessions
       // every 8 s (brook 11-03, idle CPU). The /next long-poll keeps the session alive; a full PUT still goes out each minute.
       const json = JSON.stringify(body);
-      if (json === lastPut && Date.now() - lastPutAt < 60_000 && !media.some(m => !uploadedMedia.has(m.id))) return;
+      if (json === lastPut && Date.now() - lastPutAt < REMOTE_FULL_MS && !media.some(m => !uploadedMedia.has(m.id))) return;
       const res = await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "PUT", body: json });
       if (!res.ok) throw new Error(String(res.status));
       lastPut = json; lastPutAt = Date.now();
@@ -315,8 +318,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     try { await publish(); }
     catch {
       // The phi-hub service may have restarted: probe it again (logs once while it is down).
-      try { await ensureHub(); uploadedMedia.clear(); lastPut = ""; await publish(); } catch {}
-    }
+      lastPut = ""; try { await ensureHub(); uploadedMedia.clear(); await publish(); } catch {}
+    } finally { if (sending === since) sending = 0; }
   };
   // Live text goes out on its own small channel: only the growing reply, not the whole session,
   // so the phone sees it word by word instead of in lumps. One request in flight; the newest text wins.
@@ -330,9 +333,9 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       if (res.status === 404) schedulePush(); // the hub does not know this session yet
     } catch {} finally { streamBusy = false; if (streamDirty) scheduleStream(); }
   };
-  const scheduleStream = () => { if (!connected || streamTimer) return; streamTimer = setTimeout(quietly(() => { streamTimer = undefined; void quietAsync(sendStream); }), 80); };
+  const scheduleStream = () => { changed = true; if (!connected || streamTimer) return; streamTimer = setTimeout(quietly(() => { streamTimer = undefined; void quietAsync(sendStream); }), 80); };
   const schedulePush = (delay = 0) => {
-    if (!connected || pushTimer) return;
+    changed = true; if (!connected || pushTimer) return;
     pushTimer = setTimeout(quietly(() => { pushTimer = undefined; void quietAsync(push); }), delay);
   };
 
@@ -419,10 +422,10 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const controller = polling = new AbortController();
     while (connected && polling === controller) {
       try {
-        const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?got=${(taken?.all() ?? []).join(",")}`, { signal: controller.signal });
+        const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?controls=1&got=${(taken?.all() ?? []).join(",")}`, { signal: controller.signal });
         if (res.status === 404) { lastPut = ""; await push(); continue; }
         const { prompts = [] } = (await res.json()) as { prompts?: (string | RemotePrompt | RemoteAbort | RemoteAction)[] };
-        for (const prompt of prompts) deliver(prompt);
+        for (const prompt of await confirmed(prompts, sessionId, request, controller.signal)) deliver(prompt);
       } catch {
         if (controller.signal.aborted) return;
         await new Promise((resolve) => setTimeout(resolve, 1_000));
@@ -455,7 +458,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     busy = !next.isIdle();
     connected = true;
     phase("snapshot"); await push();
-    phase("watchers"); heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(push); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
+    // The first heartbeat always builds: a plugin may register a slash command just after the start.
+    phase("watchers"); let first = true; heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(async () => { if (first || changed || (Date.now() - sending >= REMOTE_FULL_MS && (!lastPut || Date.now() - lastPutAt >= REMOTE_FULL_MS)) || (ctx && sessionBranch(ctx) !== leafMemo?.branch)) { first = false; await push(); } }); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
     heartbeat.unref?.();
     lastLive = ""; // Sample on the safety tick, not during connection setup.
     // brook 11-14 "the filter in iPhone or iPad is not consistent with what is shown in Mac": only the live line was

@@ -21,7 +21,7 @@ for (const [vp, width] of Object.entries(LAYOUTS)) {
 			return { chat: [cs(".msg.assistant .bubble").fontSize, cs(".msg.assistant .bubble").fontFamily], input: [cs("#input").fontSize, cs("#input").fontFamily] };
 		});
 		assert.deepEqual(f.input, f.chat, "same size and family");
-		assert.match(f.input[1], /^"JetBrains Mono"/, "the theme's mono font");
+		assert.match(f.input[1], /^-apple-system/, "the theme's UI font (Phi next, 12-26: chat text is prose, code and steps stay mono)");
 		assert.equal(f.input[0], "14px", "the theme's text size; iOS focus zoom is off by the viewport meta (brook 12-04)");
 	});
 }
