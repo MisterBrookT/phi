@@ -53,6 +53,7 @@ export const SCHEMA = open({
 			dark: str(/^[a-z0-9-]+$/, "theme name", "the theme Auto uses on a dark device"),
 		}),
 	}),
+	chat: obj({ detail: num(1, 4, "how much of each turn the chat shows: 1 = answers only, 2 = standard (steps between two texts are one line), 3 = with thinking, 4 = every step", true) }),
 	// brook 12-13 (inspector PR 3): the inspector's tabs, each an ordered list of section keys (sections are code; a key no
 	// installed plugin draws is skipped on the page).
 	inspector: obj({

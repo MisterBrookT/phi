@@ -111,6 +111,7 @@ const FLIPS = {
 	"remote.tailscale.owner": ["me@example.com", async () => C.readConfig().remote.tailscale.owner],
 	"remote.theme.light": ["glass-dark", async () => (await import("../../plugins/remote/web/themes/theme-hub.ts")).autoThemes().light],
 	"remote.theme.dark": ["glass-light", async () => (await import("../../plugins/remote/web/themes/theme-hub.ts")).autoThemes().dark],
+	"chat.detail": [2, async () => C.readConfig().chat.detail],
 	"inspector.cron.running": [false, async () => C.readConfig().inspector.cron.running],
 	"inspector.cron.finished": [true, async () => C.readConfig().inspector.cron.finished],
 	"inspector.tabs": [[{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }], async () => C.readConfig().inspector.tabs],

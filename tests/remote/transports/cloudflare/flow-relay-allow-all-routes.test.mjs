@@ -26,6 +26,7 @@ const ROUTERS = {
 	"plugins/remote/hub/accounts.ts": "accountsRelayAllowed",
 	"plugins/remote/hub/groups.ts": "groupsRelayAllowed",
 	"plugins/remote/hub/open-quickly.ts": "openQuicklyRelayAllowed",
+	"plugins/remote/hub/settings-routes.ts": "settingsRelayAllowed",
 	"plugins/foryou/hub.ts": "forYouRelayAllowed",
 	"plugins/account/hub.ts": "relay",
 };

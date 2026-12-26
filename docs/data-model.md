@@ -31,6 +31,7 @@ Loading is strict: a wrong value, an unknown key inside a known one or unreadabl
 | `remote.tailscale.owner` | login | absent | the Tailscale login trusted without the token (absent = the Self user) |
 | `remote.theme.light` | theme name | `"glass-light"` | the theme Auto uses on a light device (plugins/remote/web/themes/*.ottytheme) |
 | `remote.theme.dark` | theme name | `"glass-dark"` | the theme Auto uses on a dark device |
+| `chat.detail` | a whole number 1-4 | `4` | how much of each turn the chat shows: 1 = answers only, 2 = standard (steps between two texts are one line), 3 = with thinking, 4 = every step |
 | `inspector.cron.running` | true or false | `true` | show running cron jobs in the inspector |
 | `inspector.cron.finished` | true or false | `false` | show finished cron jobs in the inspector |
 | `inspector.tabs[].name` | text | absent | the tab name shown in the picker |

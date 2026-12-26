@@ -21,7 +21,7 @@ import { multiQuestions } from "./hub/hub-input.ts";
 import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
 import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
-import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
+import { branchMessages, remoteMedia, remoteMessages, sendsThinking, streamingToolRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "./session/dialog.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { confirmed } from "./session/confirm-controls.ts";
@@ -219,7 +219,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const manager = ctx.sessionManager;
     // Render only the tail: markdown for a whole long session took ~1 s per push and froze typing (2026-10-31).
     // A margin of messages keeps tool calls paired with their results; ids stay full-branch indexes.
-    const messages = remoteMessages(branch, { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }, Math.max(0, branch.length - messageLimit * 3), ctx.cwd).slice(-messageLimit);
+    const messages = remoteMessages(branch, { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }, Math.max(0, branch.length - messageLimit * 3), ctx.cwd, sendsThinking()).slice(-messageLimit);
     for (const m of messages) for (const t of m.role === "assistant" ? m.tools ?? [] : []) {
       const x = toolTimes.get(t.id); if (!x) continue;
       if (x.ms !== undefined) t.ms = x.ms; else if (t.output == null) { t.startedAt = x.startedAt; if (x.live) t.live = x.live; }
@@ -466,8 +466,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     // watched, so a new plan, 4u rows or status row waited for the 8 s heartbeat (and an unchanged-looking heartbeat
     // skipped). The whole screen (rows + footer, the very parts the Mac draws) is watched now.
     // A screen part that changed pushes at once (core/screen-state.ts onScreenChange); the slow poll is a safety net.
-    onScreenChange("remote-push", quietly(() => { const s = currentLiveSession(pi, busy, pendingNow()); lastLive = screenKey(s); schedulePush(); }));
-    liveWatch = singleInterval("remote-live-watch", () => { const s = currentLiveSession(pi, busy, pendingNow()), l = screenKey(s); if (l !== lastLive) { lastLive = l; schedulePush(); } }, SCREEN_SAFETY_MS);
+    onScreenChange("remote-push", quietly(() => { const s = currentLiveSession(pi, busy, pendingNow()); lastLive = screenKey(s) + (sendsThinking() ? " thinking" : ""); schedulePush(); }));
+    liveWatch = singleInterval("remote-live-watch", () => { const s = currentLiveSession(pi, busy, pendingNow()), l = screenKey(s) + (sendsThinking() ? " thinking" : ""); if (l !== lastLive) { lastLive = l; schedulePush(); } }, SCREEN_SAFETY_MS);
     liveWatch.unref?.();
     void quiet(poll);
     next.ui.setStatus("phi-remote", "remote on");

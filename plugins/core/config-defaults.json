@@ -46,6 +46,9 @@
       "dark": "glass-dark"
     }
   },
+  "chat": {
+    "detail": 4
+  },
   "release": {
     "packages": [],
     "comparePackage": true,
