@@ -1,6 +1,5 @@
 // @area relay/pins @speed pr
-// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
-// @passes-on-base only the waits grew (10 -> 30 s) for full-suite load; the rules are unchanged
+// @passes-on-base sessions without Otty 2026-12-26: only the switch that kept Otty out of this test is gone
 // brook 2026-12-19 02:20 ("must never happen again"): every pi died at 19:23 and 01:40-02:02 when the proxy dropped; the hub
 // ran with a hard-coded proxy port (svkit) while mls net said the proxy was elsewhere.
 // The hub takes its proxy env from `sh net.sh env` (mls net), rereads it, and gives it to every session it starts (tmux -e).
@@ -61,7 +60,7 @@ test("every session the hub starts gets mls net's proxy env (tmux -e), not the h
 	t.after(() => { for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v; });
 	process.env.HTTPS_PROXY = "http://127.0.0.1:1";
 	const seen = [], port = await freePort();
-	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], hasOtty: false, net: { script: await netScript(dir, "http://127.0.0.1:4343"), watchMs: false }, spawn: async (command, args) => { seen.push(args); } });
+	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], net: { script: await netScript(dir, "http://127.0.0.1:4343"), watchMs: false }, spawn: async (command, args) => { seen.push(args); } });
 	t.after(() => svc.close());
 	assert.equal(process.env.HTTPS_PROXY, "http://127.0.0.1:4343");
 	const r = await fetch(`http://127.0.0.1:${port}/api/launch`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ path: homedir() }) });

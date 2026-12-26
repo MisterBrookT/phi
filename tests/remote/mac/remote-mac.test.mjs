@@ -1,5 +1,5 @@
 // @area ui-phone @speed pr
-// @passes-on-base public prep 2026-12-11: only the fixture names/IPs changed (made-up name, doc IP); behavior is the same
+// @passes-on-base sessions without Otty 2026-12-26: the cases about tabs went with the code; flow-sessions-without-otty fails on the base
 import assert from "node:assert/strict";
 import { sessionHub } from "../../helpers/session-hub.mjs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
@@ -54,16 +54,10 @@ test("folder picker lists recent session folders and visible home subfolders onl
   assert.equal(await launchableFolder("code", f.home, f.sessions), undefined, "relative paths are refused");
 });
 
-// brook 2026-12-18 (#72 failed: quitting Otty killed every pi again): the tmux server an Otty tab started with
-// `new-session -A` belonged to Otty. An Otty tab now only attaches; creating is `new-session -d` by the hub.
-test("New session starts Pi with remote on in tmux on the hub's socket; an Otty tab only attaches, never creates", async () => {
-  const tab = launchCommand("/Users/me/a b", "1", true, { name: "n" }).args;
-  assert.deepEqual(tab.slice(0, 5), ["tab", "new", "--cwd", "/Users/me/a b", "--command"]);
-  assert.equal(tab[5], `tmux ${server.join(" ")} attach -t =n`);
-  assert.doesNotMatch(tab.join(" "), /new-session/);
-  assert.deepEqual(launchCommand("/Users/me/a b", "1", false, { name: "n" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --name 'n'"] });
+test("New session starts Pi with remote on in tmux on the hub's socket, detached", async () => {
+  assert.deepEqual(launchCommand("/Users/me/a b", { name: "n" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --name 'n'"] });
   const calls = [];
-  await launchPi("/x", "1", { hasOtty: false, spawn: async (command, args) => { calls.push([command, ...args]); }, sessionId: "s1", env: { PHI_AGENT: "meta" } });
+  await launchPi("/x", { spawn: async (command, args) => { calls.push([command, ...args]); }, sessionId: "s1", env: { PHI_AGENT: "meta" } });
   assert.deepEqual(calls, [["tmux", ...server, "-f", "/dev/null", "new-session", "-d", "-s", "s1", "-c", "/x", "-e", "PHI_AGENT=meta", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session-id 's1'"]]);
 });
 
@@ -170,42 +164,6 @@ test("phone Delete quits Pi and removes only that session's file; Close keeps it
   }
 });
 
-test("launchPi adds a tab to an open Otty window, never starts a second Otty, and passes session id and name", async () => {
-  const calls = [];
-  const spawn = async (command, args) => { calls.push([command, ...args]); };
-  await (await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, sessionId: "foryou-x", name: "4u", prompt: "go" })).tab;
-  assert.deepEqual(calls[0].slice(0, 6), ["tmux", ...server, "-f", "/dev/null", "new-session"], "the session is created detached first");
-  assert.match(calls[0].at(-1), /^env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 "\$\(command -v pi\)" --session-id 'foryou-x' --name '4u' 'go'$/);
-  assert.deepEqual(calls[1].slice(0, 6), ["otty", "tab", "new", "--window", "w_1", "--cwd"]);
-  assert.equal(calls[1].at(-2), `tmux ${server.join(" ")} attach -t =4u`);
-  await (await launchPi("/p", "1", { hasOtty: true, window: async () => undefined, spawn })).tab;
-  assert.equal(calls.length, 3, "Otty not running: only the tmux session, not a new Otty app");
-  assert.equal(calls[2][0], "tmux");
-  assert.ok(calls[1].includes("--no-focus"), "phone taps open quietly");
-  await (await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, focus: true })).tab;
-  assert.ok(!calls[4].includes("--no-focus"), "Mac taps bring the tab to the front");
-});
-
-// A failed tab was reported as a failed start while the Pi already ran, so sending again started a second one.
-test("an Otty tab that fails or never answers does not fail or hold up the start: the Pi runs in tmux", async () => {
-  for (const tab of [async () => { throw Error("Otty quit"); }, () => new Promise(() => {})]) {
-    const made = [];
-    const spawn = async (command, args) => { if (command === "tmux") made.push(args); else await tab(); };
-    const r = await Promise.race([launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", spawn, name: "n" }).then(() => "started", e => `failed: ${e.message}`), new Promise(ok => setTimeout(ok, 500, "held up"))]);
-    assert.equal(r, "started"); assert.equal(made.length, 1);
-  }
-  const made = [];
-  const r = await Promise.race([launchPi("/p", "1", { hasOtty: true, window: () => new Promise(() => {}), spawn: async c => { made.push(c); }, name: "n" }).then(() => "started"), new Promise(ok => setTimeout(ok, 500, "held up"))]);
-  assert.deepEqual([r, made], ["started", ["tmux"]], "Otty hangs when asked for its window");
-});
-
-test("ottyWindow prefers the focused window and tolerates errors", async () => {
-  const { ottyWindow } = await import("../../../plugins/core/launch.ts");
-  assert.equal(await ottyWindow("otty", async () => JSON.stringify({ data: [{ id: "a" }, { id: "b", focused: true }] })), "b");
-  assert.equal(await ottyWindow("otty", async () => JSON.stringify({ data: [] })), undefined);
-  assert.equal(await ottyWindow("otty", async () => { throw Error("no socket"); }), undefined);
-});
-
 test("Resume lists saved sessions newest first like pi -r, skipping live and empty ones", async t => {
   const { pastSessions } = await import("../../../plugins/remote/mac/remote-mac.ts");
   const { utimes } = await import("node:fs/promises");
@@ -255,7 +213,7 @@ test("Resume accepts only a real session file under the sessions folder", async 
 });
 
 test("Resume reopens the file with pi --session in its folder through the New session launcher", async t => {
-  assert.deepEqual(launchCommand("/w", "1", false, { session: "/s/a b.jsonl" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session '/s/a b.jsonl'"] });
+  assert.deepEqual(launchCommand("/w", { session: "/s/a b.jsonl" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session '/s/a b.jsonl'"] });
   const f = await fixture(t);
   const file = join(f.sessions, "--code--", "2026-01-01_abc.jsonl");
   await writeFile(file, JSON.stringify({ type: "session", id: "abc", cwd: join(f.home, "code") }) + "\n" + JSON.stringify({ type: "message", message: { role: "user", content: "x" } }) + "\n");
@@ -281,56 +239,13 @@ test("Resume reopens the file with pi --session in its folder through the New se
   assert.doesNotMatch(remoteAppHtml, /id="resumeSession"/, "brook 11-17: the Resume row is gone from the sidebar; the API stays");
 });
 
-// brook 11-13 16:22: "my Mac sometimes switches to another session, as if a new session opened". Otty's --no-focus still
-// makes the new tab active (4u reproduced on 1.6.5), so a background open gives the previous tab back.
-test("a background Otty tab ends with the previous tab active and the previous app in front; focus:true does not restore", async () => {
-  const { ottyBackgroundTab } = await import("../../../plugins/core/launch.ts");
-  const fake = (frontApp = "com.otty.app") => {
-    const o = { tabs: [{ id: "t_a", active: true }, { id: "t_b", active: false }], front: frontApp, calls: [] };
-    o.run = async (cmd, args) => {
-      o.calls.push([cmd, ...args].join(" "));
-      if (cmd === "lsappinfo") return args[0] === "front" ? "ASN:0x0-1:\n" : `"LSBundleID"="${o.front}"\n`;
-      if (cmd === "open") { o.front = args[1]; return ""; }
-      if (args[1] === "list") return JSON.stringify({ data: o.tabs });
-      if (args[1] === "new") { for (const t of o.tabs) t.active = false; o.tabs.push({ id: "t_new", active: true }); return ""; } // what Otty does, flag or not
-      if (args[1] === "focus") { for (const t of o.tabs) t.active = t.id === args[2]; o.front = "com.otty.app"; return ""; }
-      throw new Error("unexpected " + args.join(" "));
-    };
-    return o;
-  };
-  const o = fake();
-  await ottyBackgroundTab(["--cwd", "/p", "--command", "pi"], "otty", o.run);
-  assert.equal(o.tabs.find(t => t.active).id, "t_a", "the tab brook was on is active again");
-  assert.ok(o.calls.includes("otty tab new --cwd /p --command pi --no-focus")); assert.ok(!o.calls.some(c => c.startsWith("open ")));
-  // brook was in another app: Otty's focus call brings Otty forward, so that app comes back.
-  const s = fake("com.apple.Safari");
-  await ottyBackgroundTab(["--cwd", "/p", "--command", "pi"], "otty", s.run);
-  assert.equal(s.tabs.find(t => t.active).id, "t_a"); assert.equal(s.front, "com.apple.Safari");
-  // The hub launch and the 4u wake go through it; a launch that asks for focus keeps the new tab.
-  const h = fake();
-  await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", run: h.run, spawn: async () => {} });
-  assert.equal(h.tabs.find(t => t.active).id, "t_a");
-  const f = fake(), spawned = [];
-  await launchPi("/p", "1", { hasOtty: true, window: async () => "w_1", run: f.run, focus: true, spawn: async (c, a) => { if (c === "tmux") return; spawned.push(a); await f.run(c, a); } });
-  assert.equal(f.tabs.find(t => t.active).id, "t_new"); assert.ok(!spawned[0].includes("--no-focus")); assert.ok(!f.calls.some(c => c.includes("tab focus")));
-  // Otty not answering the list: the tab still opens, nothing else is touched.
-  const calls = [];
-  await ottyBackgroundTab(["--cwd", "/p"], "otty", async (c, a) => { calls.push(a.join(" ")); if (a[1] !== "new") throw new Error("no"); return ""; });
-  assert.ok(calls.includes("tab new --cwd /p --no-focus")); assert.ok(!calls.some(c => c.startsWith("tab focus")));
-});
-
-test("every background tab open goes through the one helper", () => {
-  // brook 12-18: reopen goes through launchPi (the hub's tmux server, then the background tab), never a bare `pi` in an Otty tab.
-  for (const f of ["plugins/remote/mac/reopen.ts"]) { const src = readFileSync(f, "utf8"); assert.match(src, /launchPi\(/, f); assert.doesNotMatch(src, /"tab", "new"|ottyBackgroundTab\(/, f); }
-});
-
 // phi-perf 12-20 (9.1 GB swap, 14 idle Pis at 400-800 MB): Node's default heap sizing let an idle Pi on a long session keep
 // ~780 MB for a ~135 MB live heap. Every Pi the hub starts gets an explicit old-space limit (V8 then sizes the heap to what is
 // live: ~340 MB), set on node's command line so a `node` the Pi runs keeps Node's defaults (NODE_OPTIONS would leak to it).
 test("a Pi the hub starts runs with Phi's heap limits on node's command line, not in NODE_OPTIONS", async () => {
   const { PI_NODE_FLAGS } = await import("../../../plugins/core/launch.ts");
   assert.ok(PI_NODE_FLAGS.some(f => /^--max-old-space-size=\d+$/.test(f)));
-  const cmd = launchCommand("/w", "1", false, {}).args.at(-1);
+  const cmd = launchCommand("/w", {}).args.at(-1);
   assert.ok(cmd.includes(`node ${PI_NODE_FLAGS.join(" ")} "$(command -v pi)"`));
   assert.doesNotMatch(cmd, /NODE_OPTIONS/);
 });

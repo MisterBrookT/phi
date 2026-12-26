@@ -1,5 +1,5 @@
 // @area relay/pins @speed commit
-// @passes-on-base tools 2026-12-26 (Mac restart): the old rules "Otty down = nothing" and "never twice per boot" were the fault; replaced below
+// @passes-on-base sessions without Otty 2026-12-26: the cases about tabs went with the code; an older note is still read
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -13,10 +13,10 @@ function mac(t, rows, more = {}) {
   const dir = mkdtempSync(join(tmpdir(), "reopen-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
   const f = join(dir, "registered.json"), at = BOOT - 60_000;
   writeFileSync(f, JSON.stringify({ at, ids: rows.map(r => r.id), sessions: rows })); utimesSync(f, at / 1000, at / 1000);
-  const m = { dir, alive: new Set(), opened: [], tabs: [], log: [], now: BOOT + 30_000, load: 1, slept: 0 };
+  const m = { dir, alive: new Set(), opened: [], log: [], now: BOOT + 30_000, load: 1, slept: 0 };
   m.deps = { dir, boot: BOOT, mode: () => "reopen", now: () => m.now, sleep: async ms => { m.now += ms; m.slept += ms; }, load: () => m.load,
     live: async () => m.alive, file: id => ({ file: `/s/x_${id}.jsonl`, cwd: `/w/${id}` }),
-    start: async s => { assert.ok(!m.alive.has(s.id), `two Pis for ${s.id}`); m.opened.push(s); m.alive.add(s.id); }, tab: async s => { m.tabs.push(s.id); }, log: l => m.log.push(l), ...more };
+    start: async s => { assert.ok(!m.alive.has(s.id), `two Pis for ${s.id}`); m.opened.push(s); m.alive.add(s.id); }, log: l => m.log.push(l), ...more };
   return m;
 }
 const ids = m => m.opened.map(s => s.id);
@@ -27,7 +27,6 @@ test("every session comes back once with its name, lead and cut jobs; leads star
   assert.deepEqual(ids(m), ["a", "z", "b", "c"]);
   const c = m.opened[3];
   assert.deepEqual([c.name, c.parent, c.cwd, c.file, c.jobs], ["kairos", "b", "/w/c", "/s/x_c.jsonl", ["wait 07:00"]]);
-  assert.deepEqual(m.tabs, ids(m));
   await reopenAfterBoot(m.deps);
   assert.equal(m.opened.length, 4, "a second hub start in the same boot opens nothing more");
 });
@@ -56,15 +55,6 @@ test("a session brook closed after it came back stays closed at the next hub sta
   await reopenAfterBoot(m.deps); m.alive.delete("a");
   await reopenAfterBoot(m.deps);
   assert.deepEqual(ids(m), ["a", "b"]);
-});
-
-test("Otty never answers: every Pi still starts; the tabs are tried again for a while", async t => {
-  let asked = 0; const m = mac(t, [{ id: "a" }, { id: "b" }], { tab: async () => { asked++; throw new Error("no window"); } });
-  await reopenAfterBoot(m.deps);
-  assert.deepEqual(ids(m), ["a", "b"]); assert.ok(asked > 4);
-  let n = 0; const late = mac(t, [{ id: "a" }, { id: "b" }]); const tab = late.deps.tab;
-  await reopenAfterBoot({ ...late.deps, tab: async s => { if (n++ < 5) throw new Error("no window"); await tab(s); } });
-  assert.deepEqual(late.tabs.sort(), ["a", "b"]);
 });
 
 test("high load delays the starts, but for a bounded time in all", async t => {
@@ -121,18 +111,16 @@ test("the same boot stays the same when macOS moves its boot time by seconds, al
   assert.deepEqual(ids(old), ["a"], "the next boot reopens");
 });
 
-test("a hub killed before the Otty tabs were made: the next one makes the missing ones, each once", async t => {
-  // Seen in the scratch restart of 12-26: 17 sessions back, 10 tabs; the 7 opened before the kill had none.
-  const m = mac(t, ["a", "b", "c"].map(id => ({ id }))), { start, tab } = m.deps;
-  const dies = l => { if (/killed/.test(l)) throw new Error("killed"); };
-  await assert.rejects(reopenAfterBoot({ ...m.deps, log: dies, start: async s => { if (s.id === "c") throw new Error("killed"); await start(s); } }));
-  assert.deepEqual([ids(m), m.tabs], [["a", "b"], []]);
-  let n = 0;
-  await assert.rejects(reopenAfterBoot({ ...m.deps, tab: async s => { if (n++) throw new Error("no window"); await tab(s); }, sleep: async ms => { if (ms > 5_000) throw new Error("killed"); } }));
-  assert.deepEqual([ids(m), m.tabs], [["a", "b", "c"], ["a"]]);
-  await reopenAfterBoot(m.deps);
-  await reopenAfterBoot(m.deps);
-  assert.deepEqual([ids(m), m.tabs], [["a", "b", "c"], ["a", "b", "c"]]);
+test("a note with the Otty tabs an older phi still had to make: the rest opens once, a finished one opens nothing", async t => {
+  const row = id => ({ id, file: `/s/x_${id}.jsonl`, cwd: `/w/${id}` });
+  const half = mac(t, [{ id: "a" }, { id: "b" }]); half.alive.add("a");
+  writeFileSync(join(half.dir, "reopened.json"), JSON.stringify({ boot: BOOT, done: ["a"], finished: false, left: [{ id: "b" }], tabs: [row("a")] }));
+  await reopenAfterBoot(half.deps); await reopenAfterBoot(half.deps);
+  assert.deepEqual(ids(half), ["b"]);
+  const done = mac(t, [{ id: "a" }]);
+  writeFileSync(join(done.dir, "reopened.json"), JSON.stringify({ boot: BOOT, done: ["a"], finished: true, left: [], tabs: [row("a")] }));
+  await reopenAfterBoot(done.deps);
+  assert.deepEqual(ids(done), []);
 });
 
 test("a session whose file is named after another id is found by the id in its first line, the newest file first", t => {

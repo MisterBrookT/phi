@@ -1,7 +1,7 @@
 // The phone hub as its own always-on service (brook 11-10: "can we use a wifi here? so that every session just connects to it?").
 // svkit runs `node plugins/remote/hub/hub-service.ts` (mackit/svkit/services.toml [service.phi-hub]). Sessions only connect over
 // loopback HTTP (PUT /agent/:id, GET /agent/:id/next); a hub restart is a 404 they answer with a fresh PUT.
-// Everything the session-hosted hub did lives here: hub plugins, New session, otty sync, push, the transports, cover, reopen.
+// Everything the session-hosted hub did lives here: hub plugins, New session, push, the transports, cover, reopen.
 // The token, relay key and push keys are read from their files, never argv or env (they would show in `ps`).
 import { quiet, quietAsync, quietly, quietlyVoid } from "../../core/stale.ts";
 import { KEEP_DAYS, prune } from "../../../state/agents.ts";
@@ -32,7 +32,7 @@ import type { HubContext } from "../../core/hub-plugin.ts";
 
 const phiRoot = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
 
-/** launchd/svkit start the service with a thin PATH and no terminal env. A phone "New session" needs otty, pi and node. */
+/** launchd/svkit start the service with a thin PATH and no terminal env. A phone "New session" needs tmux, pi and node. */
 export function serviceEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv & { PATH: string } {
 	const home = env.HOME || homedir();
 	const want = [join(home, ".pi/agent/bin"), join(home, ".phi/bin"), join(home, ".local/bin"), "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
@@ -99,7 +99,7 @@ export interface HubServiceOptions {
 	plugins?: HubPluginSpec[];
 	/** Test seams; all on by default. */
 	reopen?: boolean; cover?: boolean; watchCode?: boolean; jobs?: boolean; eventCap?: boolean;
-	spawn?: Spawner; hasOtty?: boolean;
+	spawn?: Spawner;
 	/** Hub handoff: runs after every module and plugin loaded, right before the port is taken (the old worker frees it). */
 	beforeListen?: () => Promise<void>;
 	/** The MCP listener's port (default PHI_MCP_PORT or 8790); false = off. It runs only while ~/.pi/agent/phi-remote/mcp-token exists. */
@@ -137,7 +137,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	// The hub owns Phi's tmux server: started here, kept (exit-empty off), re-made by a cheap check if it is gone.
 	if (o.tmuxSocket) { markHubProcess(); await ensureTmuxServer(o.tmuxSocket).catch(e => log(`tmux server did not start: ${(e as Error)?.message ?? e}`)); }
 	const launch = async (cwd: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string; tmuxName?: string; env?: Record<string, string> }) => {
-		await launchPi(cwd, "1", { spawn: o.spawn, hasOtty: o.hasOtty, session, ...first, env: { ...net.sessionEnv(), ...first?.env }, ...(o.tmuxSocket ? { socket: o.tmuxSocket } : {}) });
+		await launchPi(cwd, { spawn: o.spawn, session, ...first, env: { ...net.sessionEnv(), ...first?.env }, ...(o.tmuxSocket ? { socket: o.tmuxSocket } : {}) });
 	};
 	const ensureTmux = async (socket: string) => { markHubProcess(); await ensureTmuxServer(socket); };
 	// A handoff: the old worker is still closing its port; retry for up to 3 s.

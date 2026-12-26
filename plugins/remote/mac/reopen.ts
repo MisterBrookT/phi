@@ -1,7 +1,6 @@
 // After a Mac restart: open the sessions that were open before it (Settings > Mac > After a Mac restart), or none.
 // The hub runs this at every start; `phi.mjs reopen` runs the same by hand. Progress is saved per session, so a hub that
-// stops halfway goes on where it was. The Pis start in the hub's tmux server; an Otty tab is only a view of one, so Otty may
-// be slow or closed. Leads start before the sessions they lead. A session with a running Pi is never started again.
+// stops halfway goes on where it was. The Pis start in the hub's tmux server. Leads start before the sessions they lead. A session with a running Pi is never started again.
 import { quietly } from "../../core/stale.ts";
 import { execFile } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
@@ -9,7 +8,7 @@ import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
 import { userAgent, userPhi } from "../../core/phi-home.ts";
 import { autoLaunches, bootId, bootTimeMs, pidAlive, recordLaunch, runDir, sessionsBeforeBoot, STARTING_MS, type OpenSession } from "../../core/launch-guard.ts";
-import { launchPi, openTab } from "../../core/launch.ts";
+import { launchPi } from "../../core/launch.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
 import { readControls } from "./mac-controls.ts";
 
@@ -24,13 +23,11 @@ export interface ReopenDeps {
 	live: () => Promise<Set<string>>;
 	file: (id: string) => { file: string; cwd: string } | undefined;
 	start: (s: Reopened) => Promise<void>;
-	/** Show it in Otty; fails when Otty has no window. */
-	tab: (s: Reopened) => Promise<void>;
 	log: (line: string) => void;
 	/** `phi.mjs reopen`: whatever the setting and the notes of this boot say. */
 	byHand?: boolean;
 }
-const SAME_BOOT_MS = 60_000, GAP_MS = 5_000, MAX_LOAD = 20, LOAD_WAIT_MS = 5 * 60_000, TRIES = 3, TAB_TRIES = 20, TAB_WAIT_MS = 15_000;
+const SAME_BOOT_MS = 60_000, GAP_MS = 5_000, MAX_LOAD = 20, LOAD_WAIT_MS = 5 * 60_000, TRIES = 3;
 
 /** Leads before the sessions they lead, else the order they had. */
 function leadsFirst(rows: OpenSession[]): OpenSession[] {
@@ -41,17 +38,15 @@ function leadsFirst(rows: OpenSession[]): OpenSession[] {
 
 export async function reopenAfterBoot(d: ReopenDeps): Promise<string[]> {
 	const notes = join(d.dir, "reopened.json"), log = (m: string) => d.log(`${new Date(d.now()).toISOString()} ${m}`);
-	let was: { boot?: number; bootId?: string; done?: string[]; finished?: boolean; left?: OpenSession[]; tabs?: Reopened[] } = {};
+	let was: { boot?: number; bootId?: string; done?: string[]; finished?: boolean; left?: OpenSession[] } = {};
 	try { was = JSON.parse(readFileSync(notes, "utf8")); } catch { /* none yet */ }
 	was.finished ??= !!was.boot; // the note of an older phi: written once per boot, with no list
 	const same = was.bootId && d.bootId ? was.bootId === d.bootId : Math.abs((was.boot ?? 0) - d.boot) < SAME_BOOT_MS, done = new Set(same && !d.byHand ? was.done : []);
-	const tabs = new Map((same && !d.byHand ? was.tabs ?? [] : []).map(s => [s.id, s]));
-	if (!d.boot || (same && was.finished && !d.byHand && !tabs.size)) return [];
+	if (!d.boot || (same && was.finished && !d.byHand)) return [];
 	// `left` also carries over a second restart that comes before all of them were opened.
 	const before = sessionsBeforeBoot(d.dir, d.boot), rows = leadsFirst([...before, ...(was.finished ? [] : was.left ?? []).filter(l => !before.some(s => s.id === l.id))]);
-	let finished = same && !d.byHand && !!was.finished;
-	const save = () => { mkdirSync(d.dir, { recursive: true }); writeFileSync(notes, JSON.stringify({ boot: d.boot, bootId: d.bootId, done: [...done], finished, left: finished ? [] : rows.filter(s => !done.has(s.id)), tabs: [...tabs.values()] })); };
-	if (finished) { await showTabs(d, tabs, save, log); return []; }
+	let finished = false;
+	const save = () => { mkdirSync(d.dir, { recursive: true }); writeFileSync(notes, JSON.stringify({ boot: d.boot, bootId: d.bootId, done: [...done], finished, left: finished ? [] : rows.filter(s => !done.has(s.id)) })); };
 	if (!d.byHand && d.mode() === "empty") { log(`start empty: ${rows.length} sessions left closed`); finished = true; save(); return []; }
 
 	save();
@@ -67,7 +62,7 @@ export async function reopenAfterBoot(d: ReopenDeps): Promise<string[]> {
 		const f = d.file(s.id);
 		if (!f) { log(`${s.name ?? s.id}: no session file or folder`); return true; }
 		const row = { ...s, ...f };
-		recordLaunch(s.id, d.dir, d.now()); tabs.set(s.id, row); save();
+		recordLaunch(s.id, d.dir, d.now());
 		try { await d.start(row); } catch (e) { recordLaunch(s.id, d.dir, 0); log(`${s.name ?? s.id}: failed, ${e instanceof Error ? e.message : e}`); return false; }
 		opened.push(row); log(`${s.name ?? s.id}: opened in ${f.cwd}`);
 		return true;
@@ -83,21 +78,7 @@ export async function reopenAfterBoot(d: ReopenDeps): Promise<string[]> {
 	}
 	finished = true; save();
 	log(`done: ${opened.length} of ${rows.length} opened${left.length ? `, failed: ${left.map(s => s.name ?? s.id).join(", ")}` : ""}`);
-	await showTabs(d, tabs, save, log);
 	return opened.map(s => s.id);
-}
-
-/** The Otty tabs still to make. One whose session ended meanwhile gets none. */
-async function showTabs(d: ReopenDeps, tabs: Map<string, Reopened>, save: () => void, log: (m: string) => void) {
-	for (let n = 0; n < TAB_TRIES && tabs.size; n++) {
-		if (n) await d.sleep(TAB_WAIT_MS);
-		const live = await d.live();
-		for (const [id, s] of tabs) {
-			if (live.has(id)) try { await d.tab(s); } catch { continue; }
-			tabs.delete(id); save();
-		}
-	}
-	if (tabs.size) { log(`no Otty tab for ${tabs.size}: they run in tmux`); tabs.clear(); save(); }
 }
 
 /** What a session with cut jobs is told when it opens; one without gets no prompt, so no turn. */
@@ -146,8 +127,7 @@ export function defaultReopenDeps(o: { socket?: string; dir?: string; boot?: num
 	return {
 		dir, boot: o.boot ?? bootTimeMs(), bootId: o.boot ? undefined : bootId(), mode: () => readControls().afterRestart, now: Date.now, sleep: ms => new Promise(r => setTimeout(r, ms)), load: () => loadavg()[0],
 		live: () => liveIds(dir, o.socket), file: id => sessionFile(id, o.sessionsDir ?? join(userAgent(), "sessions")),
-		start: async s => { await launchPi(s.cwd, "1", { hasOtty: false, session: s.file, prompt: cutJobsNote(s.jobs), tmuxName: tmuxNameOf(s), env: { ...o.env?.(), PHI_AGENT: "", PI_SESSION_ID: s.parent ?? "" }, ...place }); },
-		tab: s => openTab(s.cwd, tmuxNameOf(s), o.socket),
+		start: async s => { await launchPi(s.cwd, { session: s.file, prompt: cutJobsNote(s.jobs), tmuxName: tmuxNameOf(s), env: { ...o.env?.(), PHI_AGENT: "", PI_SESSION_ID: s.parent ?? "" }, ...place }); },
 		log: line => { try { mkdirSync(join(logFile, ".."), { recursive: true }); appendFileSync(logFile, line + "\n"); } catch { /* the log is not worth a stop */ } },
 	};
 }

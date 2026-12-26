@@ -1,6 +1,5 @@
 // @area relay/pins @speed pr
-// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
-// @passes-on-base the hub-priority test moved here from the deleted tests/scripts/run-gate.test.mjs
+// @passes-on-base sessions without Otty 2026-12-26: only the switch that kept Otty out of this test is gone
 // brook 11-10: "can we use a wifi here? so that every session just connects to it?" and "pls do it".
 // The phone hub runs as its own always-on service (plugins/remote/hub/hub-service.ts, svkit `phi-hub`). Sessions only connect to it;
 // they never host it.
@@ -38,7 +37,7 @@ test("the service gives phone-launched sessions a full PATH with otty and pi, wh
 	const port = await freePort();
 	const saved = process.env.PATH; process.env.PATH = "/usr/bin:/bin";
 	t.after(() => { process.env.PATH = saved; });
-	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], hasOtty: false, spawn: async (command, args) => { seen.push({ command, args, PATH: process.env.PATH }); } });
+	const svc = await startHubService({ ...quiet, port, tokenPath, plugins: [], spawn: async (command, args) => { seen.push({ command, args, PATH: process.env.PATH }); } });
 	t.after(() => svc.close());
 	const r = await fetch(`http://127.0.0.1:${port}/api/launch`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ path: homedir() }) });
 	assert.equal(r.status, 202, await r.text());

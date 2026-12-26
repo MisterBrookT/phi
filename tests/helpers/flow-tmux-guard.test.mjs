@@ -41,11 +41,11 @@ try { stopTmux(${JSON.stringify(live)}); console.log("REACHED"); } catch (e) { c
 	assert.equal(r.out.match(/^97 tmux guard: refused/gm)?.length, 5, r.out); assert.doesNotMatch(r.out, /REACHED/); assert.deepEqual(r.calls, []);
 });
 test("product code in a test process without PHI_TMUX_SOCKET refuses instead of using the live server", () => {
-	const r = child(`delete process.env.PHI_TMUX_SOCKET; for (const f of [() => tmuxServer(), () => launchCommand("/x", "1", false, { name: "n" })]) try { f(); console.log("REACHED"); } catch (e) { console.log(e.message); }`);
+	const r = child(`delete process.env.PHI_TMUX_SOCKET; for (const f of [() => tmuxServer(), () => launchCommand("/x", { name: "n" })]) try { f(); console.log("REACHED"); } catch (e) { console.log(e.message); }`);
 	assert.equal(r.out.match(/PHI_TMUX_SOCKET is not set in a test process/g)?.length, 2, r.out); assert.doesNotMatch(r.out, /REACHED/);
 });
 test("a test's own server is reached by its full path, and stopped by it", () => {
-	const r = child(`const s = testTmux(); s.tmux("new-session", "-d"); writeFileSync(s.socket, ""); s.stop(); console.log("SOCK " + s.socket); const l = launchCommand("/x", "1", false, { name: "n" }); run(...l.args); console.log("MAIN " + process.env.PHI_TMUX_SOCKET);`);
+	const r = child(`const s = testTmux(); s.tmux("new-session", "-d"); writeFileSync(s.socket, ""); s.stop(); console.log("SOCK " + s.socket); const l = launchCommand("/x", { name: "n" }); run(...l.args); console.log("MAIN " + process.env.PHI_TMUX_SOCKET);`);
 	assert.equal(r.status, 0, r.out); const sock = /SOCK (.*)/.exec(r.out)[1], main = /MAIN (.*)/.exec(r.out)[1];
 	assert.equal(r.calls[0], `-S ${sock} -f /dev/null new-session -d`); assert.equal(r.calls[1], `-S ${sock} kill-server`); assert.ok(r.calls[2].startsWith(`-S ${main} -f /dev/null new-session -d -s n`), r.calls[2]);
 });
