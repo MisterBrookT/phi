@@ -303,7 +303,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        only: ["hub,page", "pi,reload,long"]
+        only: ["hub,page", "pi,reload,long", "idle"]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup

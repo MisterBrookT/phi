@@ -20,7 +20,7 @@ function piHome(s, phi) {
 }
 
 /** Start Pi on `file`; resolves when its session started and, with phi, the hub has its messages. */
-async function openPi(s, hub, file, phi, { nodeArgs = [] } = {}) {
+export async function openPi(s, hub, file, phi, { nodeArgs = [] } = {}) {
 	const sock = join(s.home, phi ? "phi.sock" : "plain.sock"), t0 = performance.now();
 	const args = [...PI_NODE_FLAGS, "--import", probe, ...nodeArgs, join(root, "node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js"), "--session", file, "-e", join(root, "scripts/bench/count-starts.mjs"), "--approve"];
 	const child = spawn("python3", ["-c", PTY, process.execPath, ...args], { cwd: s.home, stdio: ["pipe", "ignore", "inherit"], env: { ...s.env, PI_CODING_AGENT_DIR: piHome(s, phi), PHI_BENCH_SOCK: sock, ...(phi ? { PHI_REMOTE_AUTOSTART: "1", PHI_REMOTE_PORT: String(hub.port) } : {}) } });
@@ -48,16 +48,10 @@ async function settled(sock) {
 	}
 }
 
-const cpuOver = async (socks, ms) => {
-	const before = await Promise.all(socks.map(x => ask(x, "cpu")));
-	await sleep(ms);
-	return Promise.all(socks.map(async (x, i) => ((await ask(x, "cpu")).cpuMs - before[i].cpuMs) * 60_000 / ms));
-};
-
 /** Starts phi's Pi once before, not counted: a first start on a machine compiles phi's TypeScript into jiti's cache. */
-async function warm(s, hub, file) { await (await openPi(s, hub, file, true)).quit(); }
+export async function warm(s, hub, file) { await (await openPi(s, hub, file, true)).quit(); }
 
-/** Idle cost next to plain Pi. */
+/** Start and memory next to plain Pi. */
 export async function piPart({ nodeArgs } = {}) {
 	const s = scratch();
 	try {
@@ -66,11 +60,9 @@ export async function piPart({ nodeArgs } = {}) {
 		await warm(s, hub, file);
 		const plain = await openPi(s, hub, file2, false), phi = await openPi(s, hub, file, true, { nodeArgs });
 		const start = await Promise.all([plain, phi].map(p => ask(p.sock, "cpu")));
-		await sleep(3000);
-		const [plainIdle, phiIdle] = await cpuOver([plain.sock, phi.sock], 16_000); // two of phi's 8 s heartbeats
 		const p = await ask(plain.sock), f = await ask(phi.sock);
 		return {
-			"pi.plain.startCpu": start[0].cpuMs, "pi.phi.startCpu": start[1].cpuMs, "pi.plain.idleCpu": plainIdle, "pi.phi.idleCpu": phiIdle,
+			"pi.plain.startCpu": start[0].cpuMs, "pi.phi.startCpu": start[1].cpuMs,
 			"pi.plain.heap": p.heapMb, "pi.phi.heap": f.heapMb, "pi.plain.memory": p.ownMb, "pi.phi.memory": f.ownMb,
 		};
 	} finally { await s.stop(); }
