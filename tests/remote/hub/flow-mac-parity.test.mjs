@@ -10,7 +10,7 @@ import { chromium } from "playwright";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 
 for (const [layout, viewport] of [["iPad", { width: 1180, height: 820 }], ["iPhone", { width: 390, height: 844 }]]) {
-	test(`Mac parity (${layout} ${viewport.width}): user and assistant messages fill the chat column, no avatar`, async t => {
+	test(`Mac parity (${layout} ${viewport.width}): replies fill the chat column, his message is a bubble on the right, no avatar`, async t => {
 		const token = "m".repeat(32), hub = await startRemoteHub({ token, port: 0 }), browser = await chromium.launch();
 		t.after(async () => { await browser.close(); await hub.close(); });
 		const base = `http://127.0.0.1:${hub.port}`;
@@ -22,17 +22,18 @@ for (const [layout, viewport] of [["iPad", { width: 1180, height: 820 }], ["iPho
 		const r = await page.evaluate(() => {
 			const col = document.querySelector("#messages"), cs = getComputedStyle(col), c = col.getBoundingClientRect();
 			const left = c.left + parseFloat(cs.paddingLeft), right = c.right - parseFloat(cs.paddingRight);
-			const tl = document.querySelector("#messages .tools>.tool"), ub = document.querySelector("#messages .msg.user .bubble");
-			return { toolRadius: tl && getComputedStyle(tl).borderTopLeftRadius, userRadius: getComputedStyle(ub).borderTopLeftRadius, left, right, avatars: document.querySelectorAll("#messages .av").length, msgs: [...document.querySelectorAll("#messages .msg.user, #messages .msg.assistant")].map(m => { const b = (m.querySelector(".bubble") || m).getBoundingClientRect(); return { key: m.dataset.key, left: b.left, right: b.right }; }) };
+			const tl = document.querySelector("#messages .tools>.tool");
+			return { toolRadius: tl && getComputedStyle(tl).borderTopLeftRadius, left, right, avatars: document.querySelectorAll("#messages .av").length, msgs: [...document.querySelectorAll("#messages .msg.user, #messages .msg.assistant")].map(m => { const b = (m.querySelector(".bubble") || m).getBoundingClientRect(); return { key: m.dataset.key, user: m.classList.contains("user"), left: b.left, right: b.right }; }) };
 		});
 		assert.equal(r.msgs.length, 5);
+		// brook 12-26 (Phi next, the approved picture): his own message is a small bubble at the right edge; a reply still fills the column.
 		for (const m of r.msgs) {
-			assert.ok(Math.abs(m.left - r.left) <= 1, `${m.key} starts at ${m.left}, column at ${r.left}`);
+			if (m.user) assert.ok(m.left > r.left + (r.right - r.left) / 2, `${m.key}: a short message of his is a bubble on the right (${m.left})`);
+			else assert.ok(Math.abs(m.left - r.left) <= 1, `${m.key} starts at ${m.left}, column at ${r.left}`);
 			assert.ok(Math.abs(m.right - r.right) <= 1, `${m.key} ends at ${m.right}, column at ${r.right}`);
 		}
 		assert.equal(r.avatars, 0, "no avatar on replies");
-		// The Mac paints the user message and each tool as a square full-width background block.
-		assert.equal(r.userRadius, "0px", "user message is a square block");
+		// The Mac paints each tool as a square full-width background block.
 		assert.equal(r.toolRadius, "0px", "tool card is a square block");
 		// 4u 11-09 (diff list item, OK'd): one blank line between messages, as on the Mac: the gap equals the reply's line height.
 		const g = await page.evaluate(() => { const m = document.querySelector("#messages .msg.assistant"), cs = getComputedStyle(m.querySelector("p") || m); return { gap: parseFloat(getComputedStyle(m).marginBottom), line: parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5 }; });
