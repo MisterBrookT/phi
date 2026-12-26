@@ -56,7 +56,7 @@ enum Out {
 struct Tab {
     id: String,
     pid: i64,
-    writer: Box<dyn Write + Send>,
+    writer: std::fs::File,
     master: Box<dyn MasterPty + Send>,
     killer: Box<dyn ChildKiller + Send + Sync>,
     chunks: VecDeque<String>,
@@ -105,6 +105,17 @@ fn strip_da1(d: &str) -> (usize, String) {
     (n, d.replace("\x1b[0c", "").replace("\x1b[c", ""))
 }
 
+/// What types into a terminal. Not portable-pty's own writer: that one writes Enter and Ctrl+D when it is dropped, and a tmux
+/// client still attached at that moment passes both on to the session, which sends a draft or ends its Pi (phi 12-27).
+fn typist(master: &dyn MasterPty) -> std::io::Result<std::fs::File> {
+    let fd = master
+        .as_raw_fd()
+        .ok_or_else(|| std::io::Error::other("the terminal has no file descriptor"))?;
+    // SAFETY: `master` is borrowed for this whole call, so its descriptor stays open while it is duplicated.
+    let fd = unsafe { std::os::fd::BorrowedFd::borrow_raw(fd) };
+    Ok(fd.try_clone_to_owned()?.into())
+}
+
 fn create_tab(
     host: &Shared,
     o: &Arc<Opts>,
@@ -137,7 +148,7 @@ fn create_tab(
     let pid = child.process_id().map(i64::from).unwrap_or(0);
     let killer = child.clone_killer();
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
+    let writer = typist(&*pair.master).map_err(|e| e.to_string())?;
     let id = {
         let mut h = host.lock().unwrap();
         let id = h.next_id.to_string();
@@ -893,6 +904,24 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn dropping_the_typist_types_nothing() {
+        let pair = portable_pty::native_pty_system()
+            .openpty(PtySize::default())
+            .unwrap();
+        let mut slave = std::fs::File::open(pair.master.tty_name().unwrap()).unwrap();
+        let mut w = typist(&*pair.master).unwrap();
+        w.write_all(b"a\n").unwrap();
+        drop(w);
+        typist(&*pair.master).unwrap().write_all(b"b\n").unwrap();
+        let (mut got, mut buf) = (vec![], [0u8; 16]);
+        while !got.ends_with(b"b\n") {
+            let n = slave.read(&mut buf).unwrap();
+            assert!(n > 0, "a Ctrl+D ended the input");
+            got.extend_from_slice(&buf[..n]);
+        }
+        assert_eq!(got, b"a\nb\n");
+    }
     #[test]
     fn utf16_lengths() {
         assert_eq!(u16len("aπ😀"), 4);
