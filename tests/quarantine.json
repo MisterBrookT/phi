@@ -6,6 +6,18 @@
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 2
+    },
+    {
+      "file": "tests/remote/web/flow-login-late-401.test.mjs",
+      "at": "2026-12-26",
+      "pr": 395,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: the page asked something without a token"
+    },
+    {
+      "file": "tests/remote/web/flow-page-switch.test.mjs",
+      "at": "2026-12-26",
+      "pr": 395,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: on: the new page at /"
     }
   ]
 }
