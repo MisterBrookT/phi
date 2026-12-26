@@ -127,12 +127,6 @@ async function readPastSession(file: string, modified: number): Promise<PastSess
   } catch { return undefined; }
 }
 
-/** The folder a session was started in, from its first line. */
-export async function sessionCwd(file: string): Promise<string | undefined> {
-  try { for await (const line of fileLines(file)) return JSON.parse(line.toString("utf8"))?.cwd; } catch {}
-  return undefined;
-}
-
 /** Saved sessions newest first (by file time, as `pi -r` orders them), minus the ids in `exclude`. */
 export async function pastSessions(sessionsDir = remoteSessionsDir, exclude: ReadonlySet<string> = new Set(), limit = 50): Promise<PastSession[]> {
   let dirs: string[];

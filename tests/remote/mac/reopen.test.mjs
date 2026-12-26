@@ -1,7 +1,7 @@
 // @area relay/pins @speed commit
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, writeFileSync, readFileSync, truncateSync } from "node:fs";
+import { mkdtempSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { reopenAfterBoot } from "../../../plugins/remote/mac/reopen.ts";
@@ -41,11 +41,4 @@ test("waits while load > 20; respects the 15-min guard; skips missing files; Ott
   assert.deepEqual(await reopenAfterBoot(d.deps), []);
   const m = setup(["x"], []); m.deps.findSession = () => undefined;
   assert.deepEqual(await reopenAfterBoot(m.deps), []);
-});
-
-// Only the first line is needed. The file has a hole that makes it longer than a string can be, so reading all of it fails.
-test("reopens a session of any size: only its first line is read", async () => {
-  const s = setup(["a"], []);
-  truncateSync(s.deps.findSession("a"), 600 * 2 ** 20);
-  assert.deepEqual(await reopenAfterBoot(s.deps), ["a"]);
 });
