@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base 2026-12-26 only the case of doctor's removed `tests` line went; the others are unchanged
 // @passes-on-base the post-commit deploy hook is deleted (2026-12-26) and only its cases went; the other cases are unchanged
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base the hook list drops pre-push (deleted); the rule itself is unchanged.

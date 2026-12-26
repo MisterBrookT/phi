@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-12-26 only the cases of the removed hand-out, lastPass and package runs went; sortRed is unchanged
 // tools 2026-12-25 (nightly owners): "Only new breaks make the night red. A quarantined file that fails every rerun alone
 // counts as a new break."
 import test from "node:test";
