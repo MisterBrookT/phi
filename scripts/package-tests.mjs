@@ -2,9 +2,13 @@
 // brook 2026-12-24 (no-pin): phi and its packages (pi-x) are released as their newest mains, so a phi change that breaks a
 // package must show on the phi PR. CI checks the package out beside phi, links it to this checkout and runs the package's
 // tests the PR's phi files reach: through the linked folders (plugins/core, scripts/*, tests/helpers/*) and the import graph.
-//   node scripts/package-tests.mjs <package dir> --base <sha> [--shard i/n] [--count]
+//   node scripts/package-tests.mjs <package dir> --base <sha> [--shard i/n] [--count] [--new-pi]
+// --new-pi (a Pi update's PR, tools 2026-12-26): the package's tests load this checkout's Pi, not the one the package pins;
+// files that are red run once more on the Pi that main has, and an error annotation says which of the two it is (the Pi
+// update on the Mac puts it in its alert, scripts/nightly.mjs). Red either way.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { affected, FOUNDATIONS, importers } from "./test-select.mjs";
 
@@ -51,6 +55,53 @@ export function packageTests(root, paths, tests) {
 	return tests.filter(t => hit.has(t));
 }
 
+const SCOPE = "node_modules/@earendil-works", PI = "@earendil-works/pi-coding-agent";
+const linkScope = (from, root) => { rmSync(join(root, SCOPE), { recursive: true, force: true }); mkdirSync(join(root, "node_modules"), { recursive: true }); symlinkSync(from, join(root, SCOPE)); };
+/** Make the package at `root` load the Pi of the checkout `phi`, and prove it: a process started in the package must load that
+ *  very copy, and no other copy may lie deeper in the package. -> its version. */
+export function usePi(root, phi) {
+	linkScope(join(phi, SCOPE), root);
+	const at = dir => realpathSync(join(dir, "node_modules", PI)), code = `console.log(import.meta.resolve("${PI}")); console.log((await import("${PI}")).VERSION)`;
+	const [url, version] = execFileSync(process.execPath, ["--input-type=module", "-e", code], { cwd: root, encoding: "utf8" }).trim().split("\n");
+	const want = JSON.parse(readFileSync(join(at(phi), "package.json"), "utf8")).version;
+	const other = readdirSync(join(root, "node_modules"), { recursive: true }).map(String).filter(f => f.endsWith(`node_modules/${PI}`));
+	if (!url.includes(`${at(phi)}/`) || version !== want || other.length) throw Error(`the package loads Pi ${version} from ${url}, not ${want} from ${at(phi)}${other.length ? `; other copies: ${other.join(", ")}` : ""}`);
+	return version;
+}
+
+/** Files red on the new Pi, and those of them red on the current one too (undefined: that run did not work) -> one sentence. */
+export function piVerdict({ to, from, failed, still }) {
+	if (!failed.length) return `the tests did not finish on Pi ${to}`;
+	if (!still) return `red on Pi ${to}: ${failed.join(", ")}; not known whether Pi ${from} is red too`;
+	const fresh = failed.filter(f => !still.includes(f));
+	return [fresh.length ? `broken by Pi ${to}: ${fresh.join(", ")}` : "", still.length ? `red on Pi ${from} too, so not the update: ${still.join(", ")}` : ""].filter(Boolean).join("; ");
+}
+
+/** One run of the package's own runner -> {code, failed} (failed undefined when it ended without a result). */
+function runPackage(root, files, more = []) {
+	const out = join(mkdtempSync(join(tmpdir(), "package-tests-")), "result.json");
+	const code = spawnSync(process.execPath, ["scripts/test.mjs", ...files, "--browser", ...more, "--result", out], { cwd: root, stdio: "inherit" }).status ?? 1;
+	try { return { code, failed: JSON.parse(readFileSync(out, "utf8")).failed }; } catch { return { code }; }
+}
+/** The Pi of the PR's base goes into this checkout too: phi files linked into the package load Pi from here. */
+function currentPi(root, phi, from) {
+	const dir = mkdtempSync(join(tmpdir(), "current-pi-"));
+	execFileSync("npm", ["install", "--prefix", dir, "--ignore-scripts", "--no-audit", "--no-fund", ...["pi-ai", "pi-coding-agent", "pi-tui", "pi-agent-core"].map(p => `@earendil-works/${p}@${from}`)], { stdio: "inherit" });
+	linkScope(join(dir, SCOPE), phi);
+	return usePi(root, phi);
+}
+function onNewPi(root, phi, base, files, more) {
+	const to = usePi(root, phi);
+	console.log(`package tests: on Pi ${to}, loaded from this checkout`);
+	const { code, failed = [] } = runPackage(root, files, more);
+	if (!code) return 0;
+	const from = JSON.parse(execFileSync("git", ["show", `${base}:package.json`], { cwd: phi, encoding: "utf8" })).devDependencies[PI];
+	let still;
+	if (failed.length) try { console.log(`package tests: ${failed.length} red file(s) again, on Pi ${currentPi(root, phi, from)}`); still = runPackage(root, failed).failed; } catch (e) { console.log(String(e.message ?? e)); }
+	console.log(`::error title=new Pi::${piVerdict({ to, from, failed, still })}`);
+	return code;
+}
+
 if (import.meta.main) {
 	const args = process.argv.slice(2), val = k => args.includes(k) ? args[args.indexOf(k) + 1] : undefined;
 	const root = resolve(args[0]), read = f => readFileSync(join(root, f), "utf8"), head = f => read(f).split("\n").slice(0, 5).join("\n");
@@ -60,5 +111,6 @@ if (import.meta.main) {
 	if (args.includes("--count")) { console.log(`files=${files.length}\nbrowser=${files.filter(f => /playwright|helpers\/(ui-net|browser)\.mjs|chromium\./.test(read(f))).length}`); process.exit(0); }
 	console.log(`package tests: ${files.length} of ${tests.length} files reached`);
 	if (!files.length) process.exit(0);
-	process.exit(spawnSync(process.execPath, ["scripts/test.mjs", ...files, "--browser", ...(val("--shard") ? ["--shard", val("--shard")] : [])], { cwd: root, stdio: "inherit" }).status ?? 1);
+	const more = val("--shard") ? ["--shard", val("--shard")] : [];
+	process.exit(args.includes("--new-pi") ? onNewPi(root, process.cwd(), val("--base"), files, more) : runPackage(root, files, more).code);
 }

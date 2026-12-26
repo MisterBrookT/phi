@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { packageTests } from "../../scripts/package-tests.mjs";
+import { packageTests, piVerdict, usePi } from "../../scripts/package-tests.mjs";
 
 test("a phi change picks the package tests it reaches", t => {
 	const d = mkdtempSync(join(tmpdir(), "pkg-tests-")), phi = join(d, "phi"), pkg = join(d, "pkg");
@@ -35,4 +35,30 @@ test("pr.yml runs pi-x's main on the PR's phi, inside the required check", () =>
 	assert.match(y, /repository: MisterBrookT\/pi-x\n\s+ref: main/);
 	assert.match(y, /package-tests\.mjs \.packages\/pi-x --base \S.* --shard/);
 	assert.match(y, /needs: \[[^\]]*\bpackage\b[^\]]*\]/);
+});
+
+// tools 2026-12-26: a Pi update's PR ran pi-x's tests on the Pi that pi-x pins, so a Pi that breaks pi-x passed.
+const PI = "node_modules/@earendil-works/pi-coding-agent";
+const withPi = (dir, version, at = PI) => { mkdirSync(join(dir, at), { recursive: true }); writeFileSync(join(dir, at, "package.json"), JSON.stringify({ version, type: "module", exports: "./i.js" })); writeFileSync(join(dir, at, "i.js"), `export const VERSION = "${version}";`); return dir; };
+const pair = () => [withPi(mkdtempSync(join(tmpdir(), "pkg-pi-")), "1.0.0"), withPi(mkdtempSync(join(tmpdir(), "phi-pi-")), "2.0.0")];
+test("--new-pi: the package loads the checkout's Pi instead of its own; another copy or version is an error", () => {
+	const [pkg, phi] = pair();
+	assert.equal(usePi(pkg, phi), "2.0.0");
+	const [pkg2, phi2] = pair(); withPi(pkg2, "1.0.0", `node_modules/dep/${PI}`);
+	assert.throws(() => usePi(pkg2, phi2), /other copies: dep\/node_modules/);
+	const [pkg3, phi3] = pair(); writeFileSync(join(phi3, PI, "i.js"), 'export const VERSION = "1.0.0";');
+	assert.throws(() => usePi(pkg3, phi3), /loads Pi 1\.0\.0 .* not 2\.0\.0/);
+});
+test("--new-pi: the verdict says whether the new Pi broke a file or it is red on the current one too", () => {
+	const v = o => piVerdict({ to: "2", from: "1", failed: ["a", "b"], ...o });
+	assert.equal(v({ still: [] }), "broken by Pi 2: a, b");
+	assert.equal(v({ still: ["a", "b"] }), "red on Pi 1 too, so not the update: a, b");
+	assert.equal(v({ still: ["b"] }), "broken by Pi 2: a; red on Pi 1 too, so not the update: b");
+	assert.match(v({}), /not known whether Pi 1/);
+	assert.match(v({ failed: [] }), /did not finish/);
+});
+test("pr.yml: pi-x's tests run on the new Pi on a Pi update's PR only", () => {
+	const y = readFileSync(new URL("../../.github/workflows/pr.yml", import.meta.url), "utf8");
+	assert.equal(y.match(/--new-pi' /g)?.length, 1);
+	assert.match(y, /package-tests\.mjs .* --shard \S+ \S+ \}\} \$\{\{ startsWith\(github\.head_ref, 'nightly\/pi-'\) && '--new-pi' \|\| '' \}\}/);
 });
