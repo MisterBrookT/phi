@@ -72,9 +72,21 @@ tabs of its own: it follows the page's open session. The engine and socket (`cor
 - Actions that write into the message box (snip, voice, drafts) show it under the terminal until it is sent.
 - A plain click on an http or https link opens the browser (Phi.app: the default browser). Not after a drag, and not while the program in the terminal takes the mouse. ⌘-click opens it too. File paths are not links here yet.
 
+## Inspector tabs
+
+The tabs are `inspector.tabs` (`~/.phi/config/inspector.json`), the same on every device. Page: `features/workspace/js/36b-inspector.ts`.
+
+- **+** (beside the picker on the Mac, at the end of the tab row on iPhone and iPad) lists the registered sections without a tab of their own.
+  A tap adds one as its own tab and shows it; it never goes into Info. x in the picker's menu, or holding a tab on touch, closes it. Info stays.
+- Names, moves and several sections in one tab: Settings > Inspector.
+- A change is one action (`plugins/remote/api/inspector-tabs.ts`: add, remove, rename, move, section) to `POST /api/inspector`. The hub
+  applies it to the saved list and sends the event `inspector`; every open page redraws. A whole list, as pages before 2026-12-27 sent, is refused.
+- A plugin adds a section with `inspSection(key, label, id, el, icon)`; `icon` is a Lucide name from `01b-lucide.ts`.
+- `inspAddTab(key)` shows a section's own tab from anywhere on the page, and makes it first when there is none.
+
 ## Terminal in the inspector
 
-`features/term-middle/js/45-term-tab.ts`. Off until an inspector tab lists `terminal` (Settings > Inspector); then it fills that tab.
+`features/term-middle/js/45-term-tab.ts`. Off until an inspector tab lists `terminal` (the inspector's +); then it fills that tab.
 
 - It shows this session's Pi, or a shell in the session's folder. The choice is kept per device (`localStorage.phiTermPick`).
 - A session has one shell, the same on every page and device. Unwatched for 10 minutes it closes, unless something runs in it.

@@ -8,7 +8,7 @@ import { matchPageRoute } from "../api/session-routes.ts";
 import { execFile } from "node:child_process";
 import { quietly } from "../../core/stale.ts";
 import type { HubPlugin } from "../../core/hub-plugin.ts";
-import { changeInspectorTabs, readConfig } from "../../core/config.ts";
+import { writeInspectorTabs, readConfig } from "../../core/config.ts";
 import { changeTabs, type InspectorAction } from "../api/inspector-tabs.ts";
 
 export type Run = (cmd: string, args: string[]) => void;
@@ -30,7 +30,7 @@ export const inspectorHub = (opts: { run?: Run } = {}): HubPlugin => ctx => {
 					// A page from before 12-27 sends its whole list, which may be old.
 					if (!b || "tabs" in b) return { status: 409, body: { error: "Not saved: this page is from an older Phi. Reload it, then change the tabs again." } };
 					try {
-						if (changeInspectorTabs(tabs => changeTabs(tabs, b as InspectorAction))) { rev = Math.max(rev + 1, Date.now()); ctx.publish("inspector", state()); }
+						if (writeInspectorTabs(tabs => changeTabs(tabs, b as InspectorAction))) { rev = Math.max(rev + 1, Date.now()); ctx.publish("inspector", state()); }
 					} catch (e) { return { status: 400, body: { error: (e as Error).message } }; }
 					return { status: 200, body: state() };
 				})();

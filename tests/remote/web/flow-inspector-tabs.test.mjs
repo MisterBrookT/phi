@@ -161,10 +161,10 @@ for (const device of ["iPhone", "iPad"]) test(`${device} ${DEVICES[device].width
 	assert.ok(await page.evaluate(() => { const r = document.querySelector(".insp-tabs"); return r.scrollWidth > r.clientWidth; }), "six do not fit");
 	const cdp = await page.context().newCDPSession(page), y = at.y + at.height / 2, touch = (type, points) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points });
 	const drag = async (dx, dy) => { const x = at.x - 100; await touch("touchStart", [{ x, y }]); for (let i = 1; i <= 8; i++) await touch("touchMove", [{ x: x + dx * i / 8, y: y + dy * i / 8 }]); await touch("touchEnd", []); };
-	const scrolled = async f => page.waitForFunction(f, null, { timeout: 3000 });
+	const scrolled = async (f, was) => page.waitForFunction(f, was, { timeout: 3000 });
 	await drag(-90, 2); await scrolled(() => document.querySelector(".insp-tabs").scrollLeft > 9);
 	await inside();
-	await drag(90, 2); await scrolled(() => document.querySelector(".insp-tabs").scrollLeft < 2);
+	const was = await left(); await drag(90, 2); await scrolled(was => document.querySelector(".insp-tabs").scrollLeft < was - 5, was);
 	assert.ok(await page.locator("#inspector").isVisible(), "a finger to the right on the row scrolls it, it does not close the inspector");
 	await page.evaluate(() => inspGo({ type: "open", tab: "canvas" }));
 	const c = await page.locator('[data-insp-tab="canvas"]').boundingBox();

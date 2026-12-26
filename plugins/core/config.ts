@@ -148,7 +148,7 @@ export const writeAccounts = (list: AccountEntry[], h = home()) => writeKey("acc
 /** brook 12-27: one change to the saved inspector tabs. It reads the file, changes that list and writes it in one go (no await
  * between), so two changes at the same moment are both kept and nobody can save an old list. `change` gives back the list it got when
  * nothing changes. True when the file was written. */
-export const changeInspectorTabs = (change: (tabs: InspectorTab[]) => InspectorTab[], h = home()): boolean => {
+export const writeInspectorTabs = (change: (tabs: InspectorTab[]) => InspectorTab[], h = home()): boolean => {
 	const problem = configProblem(h);
 	if (problem) throw new Error(problem);
 	const had = readConfig(h).inspector.tabs, tabs = change(had);
