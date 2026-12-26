@@ -3,6 +3,7 @@
 // in the PR gate only (type-aware lint roughly doubles lint time, so not pre-commit)".
 // Rule: type-aware ESLint (eslint.typed.config.mjs) is clean; a promise nobody awaits or catches, an async callback where
 // a void one is expected, and a non-exhaustive switch over a union fail the PR gate. Pre-commit `npm run check` does not run it.
+// Bug behind it: 12 async handlers whose rejection nobody saw (code audit 2026-12-15).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";

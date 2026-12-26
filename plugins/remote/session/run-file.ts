@@ -1,14 +1,14 @@
 // ~/.phi/run/<pid>.json: one file per Pi process, with remote on or off. The release cleanup (scripts/release.mjs) keeps the
 // release folder it names; the release watch (scripts/release-watch.mjs) takes a session's pid from it.
 import { mkdirSync, unlinkSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { join } from "node:path";
+import { userPhi } from "../../core/phi-home.ts";
 
 /** Which Phi code this process runs: commit, code fingerprint, and root, the folder it loads from. */
 export type Loaded = { commit?: string; code: string; loadedAt: number; root?: string };
 type Session = { mode: string; sessionManager: { getSessionId(): string } };
 
-const phiRunDir = () => join(homedir(), ".phi", "run");
+const phiRunDir = () => join(userPhi(), "run");
 // On globalThis: a /reload loads this module again, and a subagent can run in its parent's process with its own copy.
 const KEY = Symbol.for("phi.run-file.sessions");
 const shared = globalThis as unknown as Record<symbol, Set<object> | undefined>;

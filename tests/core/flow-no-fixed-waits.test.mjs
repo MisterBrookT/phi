@@ -4,6 +4,7 @@
 // selector, a response, a file, a poll with a deadline), never for a fixed time: no `page.waitForTimeout(n)`, no
 // `await new Promise(r => setTimeout(r, n))` / `await sleep(n)` used as a wait. Existing ones are counted; the count
 // may only go down (lower BASELINE when you convert some), never up.
+// Bug behind it: 224 fixed waits, and browser files that were flaky because of them (5eb3087b).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
