@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 12-26 gate flake: the presence test drives the clock, the on-screen test waits for the send itself; same behaviour checked
 // @passes-on-base timing fix (wait for the event, not a fixed window); the behavior is unchanged
 import assert from "node:assert/strict";
 import { createDecipheriv, createECDH, createHmac, createPublicKey, randomBytes, verify } from "node:crypto";
@@ -108,12 +109,15 @@ test("a waiting question notifies once and can be answered from the phone", asyn
 test("no notification to a phone that has Phi on screen; it resumes once the phone leaves", async t => {
   const dir = await mkdtemp(join(tmpdir(), "phi-push-")); t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
   const sent = [];
-  const push = createPushSender(join(dir, "push.json"), { fetch: async url => { sent.push(url); return new Response(null, { status: 201 }); } });
+  const sender = createPushSender(join(dir, "push.json"), { fetch: async url => { sent.push(url); return new Response(null, { status: 201 }); } });
+  // tools 2026-12-26: a push is encrypted before it is sent. The hub starts it before it answers the update, so the test waits
+  // for that work itself, not 50 ms.
+  const sending = [], push = { ...sender, notify: (...a) => { const p = sender.notify(...a); sending.push(p); return p; } };
   const p = phone(); await push.subscribe(p.sub);
   const token = "t".repeat(40);
   const hub = await startRemoteHub({ token, port: 0, push, macIdleMs: () => Infinity }); t.after(() => hub.close());
   const req = (path, body) => fetch(`http://127.0.0.1:${hub.port}${path}`, { method: body.id ? "PUT" : "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
-  const turn = async () => { await req("/agent/s1", { id: "s1", name: "w", cwd: "/", busy: true, messages: [] }); await req("/agent/s1", { id: "s1", name: "w", cwd: "/", busy: false, messages: [] }); await new Promise(r => setTimeout(r, 50)); };
+  const turn = async () => { await req("/agent/s1", { id: "s1", name: "w", cwd: "/", busy: true, messages: [] }); await req("/agent/s1", { id: "s1", name: "w", cwd: "/", busy: false, messages: [] }); await Promise.all(sending); };
   await turn();
   assert.equal(sent.length, 1, "notifies while Phi is not open");
   await req("/api/push", { presence: "visible", endpoint: p.sub.endpoint });
@@ -128,22 +132,24 @@ test("a turn finishing after the phone left Phi without a hidden report still no
   const notes = [];
   const push = { publicKey: async () => "k", count: async () => 1, subscribe: async () => {}, notify: async (m, skip = () => false) => { if (!skip("https://push.example/abc")) notes.push(m); } };
   const token = "t".repeat(40);
-  const hub = await startRemoteHub({ token, port: 0, push, macIdleMs: () => Infinity, presenceMs: 200 }); t.after(() => hub.close());
+  // tools 2026-12-26: a report was good for 200 ms here, and on a busy runner the first refresh came later than that: the hub
+  // was right to push. Now the time is the real one (a report every 10 s, good for 25 s) and passes only when the test says so.
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  const pass = ms => t.mock.timers.tick(ms);
+  const hub = await startRemoteHub({ token, port: 0, push, macIdleMs: () => Infinity, presenceMs: 25_000 }); t.after(() => hub.close());
   const req = (path, body) => fetch(`http://127.0.0.1:${hub.port}${path}`, { method: body.id ? "PUT" : "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify(body) });
   const turn = async () => { await req("/agent/s1", { id: "s1", name: "w", cwd: "/", busy: true, messages: [] }); await req("/agent/s1", { id: "s1", name: "w", cwd: "/", busy: false, messages: [] }); };
-  const wait = ms => new Promise(r => setTimeout(r, ms));
+  const visible = () => req("/api/push", { presence: "visible", endpoint: "https://push.example/abc" });
   // Brook sends from the phone, then switches apps; iOS suspends Phi before "hidden" is sent.
-  await req("/api/push", { presence: "visible", endpoint: "https://push.example/abc" });
-  await turn();
+  await visible(); pass(10_000);
+  await turn(); pass(14_000);
   assert.equal(notes.length, 0, "held back while the last report says Phi is on screen");
-  // brook 12-06 (CI red under full load): wait for the event, not a fixed window.
-  for (let i = 0; i < 150 && !notes.length; i++) await wait(20);
+  pass(2_000);
   assert.deepEqual(notes.map(n => n.body), ["Pi finished"], "sent once the stale presence expires");
   // Actually reading Phi: presence keeps being refreshed, so the held push is dropped.
-  await req("/api/push", { presence: "visible", endpoint: "https://push.example/abc" });
+  await visible();
   await turn();
-  // Refresh well inside the 200 ms window (a page on screen reports often), so load cannot let it lapse.
-  for (let i = 0; i < 8; i++) { await wait(50); await req("/api/push", { presence: "visible", endpoint: "https://push.example/abc" }); }
+  for (let i = 0; i < 6; i++) { pass(10_000); await visible(); }
   assert.equal(notes.length, 1, "no notification while Brook is reading Phi");
 });
 
