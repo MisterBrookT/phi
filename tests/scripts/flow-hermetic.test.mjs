@@ -17,6 +17,8 @@ test("net", async () => {
   assert.equal(await tryConnect("127.0.0.1", srv.address().port), "connected"); srv.close();
   await assert.rejects(fetch("http://10.255.255.1/"), e => /EHERMETIC/.test(String(e.cause?.message ?? e.message)));
   assert.equal(await tryConnect("10.255.255.1", 9), "EHERMETIC");
+  assert.notEqual(await tryConnect("site.localhost", 9), "EHERMETIC"); // *.localhost is always this machine
+  for (const h of ["localhost.example.com", "evil-localhost"]) assert.equal(await tryConnect(h, 9), "EHERMETIC");
 });`;
 
 test("a gated test file reaches loopback but not the outside network", async () => {

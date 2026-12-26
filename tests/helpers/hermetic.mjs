@@ -44,7 +44,7 @@ if (!realFile) {
   (await import("./tmux-guard.mjs")).guardTmux();
 }
 
-const LOOPBACK = /^(localhost|127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+|0\.0\.0\.0)$/i;
+const LOOPBACK = /^((?:[\w-]+\.)*localhost|127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+|0\.0\.0\.0)$/i;
 const target = args => {
   const a = args[0];
   if (Array.isArray(a)) return target(a);

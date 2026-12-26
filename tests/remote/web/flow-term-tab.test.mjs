@@ -67,7 +67,7 @@ async function open(t, viewport, store = {}) {
 	await page.locator('#sessions [data-id="B"]').waitFor({ state: "attached" });
 	return { page, errors };
 }
-const text = page => page.evaluate(() => { const b = termViews.get(termTab)?.t?.buffer.active, out = []; if (b) for (let y = 0; y < b.length; y++) out.push(b.getLine(y)?.translateToString(true) ?? ""); return out.join("\n"); });
+const text = page => page.evaluate(() => { const b = termViews.get(termTab)?.t?.buffer.active, out = []; if (b) for (let y = 0; y < b.length; y++) { const l = b.getLine(y), s = l?.translateToString(true) ?? ""; if (l?.isWrapped) out[out.length - 1] += s; else out.push(s); } return out.join("\n"); }); // a long path wraps on a phone
 const has = (page, s) => until(async () => (await text(page)).includes(s), `"${s}" in the tab`);
 const showTab = async page => { await page.waitForFunction(() => INSP_TABS.includes("terminal")); await page.evaluate(() => inspGo({ type: "open", tab: "terminal" })); };
 const type = async (page, s) => { await page.evaluate(() => termViews.get(termTab).t.focus()); await page.keyboard.type(s); };

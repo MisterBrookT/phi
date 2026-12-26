@@ -1,4 +1,4 @@
-// @area relay/pins @speed nightly @real
+// @area relay/pins @speed nightly
 // brook 2026-11-23 (iPad, tapping a file path in phi opens the file preview): "HTML files don't render correctly … It must
 // run as a real page". Then (2026-11-23, after the LAN-only /view/ route): "not acceptable", he is on the relay most of the
 // time, and "as few assumptions as possible, one code path that works on any network (LAN, Tailscale or relay alike)":
