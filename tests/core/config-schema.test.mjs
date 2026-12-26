@@ -84,7 +84,6 @@ const FLIPS = {
 	"knobs.ui.footer": [["talk", "health", "jobs"], async () => (await import("../../plugins/core/screen-state.ts")).PLACE().jobs, "footer", { "knobs.ui.aboveInput": ["waits"] }],
 	"knobs.page.v2": [true, async () => C.readConfig().knobs.page.v2],
 	"knobs.reload.afterDeploy": ["off", async () => C.readConfig().knobs.reload.afterDeploy],
-	"knobs.restart.sessions": ["empty", async () => (await import("../../plugins/remote/mac/reopen.ts")).defaultReopenDeps({ boot: 1 }).mode()],
 	...Object.fromEntries(S.ROLES.map(r => [`models.${r}`, [{ provider: "x-prov", family: "zeta", version: "zeta-9" }, async () => C.readConfig().models[r]]])),
 	"accounts": [[{ id: "z", label: "Z" }], async () => C.readConfig().accounts.map(a => a.id), ["z"]],
 	"remote.transports": [["tailscale"], async () => (await import("../../plugins/remote/transports/index.ts")).remoteConfig().transports],

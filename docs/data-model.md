@@ -19,7 +19,6 @@ Loading is strict: a wrong value, an unknown key inside a known one or unreadabl
 | `knobs.ui.footer` | a list of one of talk, waits, health, jobs without repeats | `["talk","health"]` | shown on the footer line |
 | `knobs.page.v2` | true or false | `false` | the new page (terminal tabs, docs/page-plugins.md) at / for a device that has not chosen; each device can switch in Settings > This device |
 | `knobs.reload.afterDeploy` | one of idle, now, off | `"idle"` | after new Phi code: idle = each session reloads when its turn ends, now = right away even mid-turn, off = only by hand |
-| `knobs.restart.sessions` | one of reopen, empty | `"reopen"` | after a Mac restart: reopen = open the sessions that were open before it, empty = open none |
 | `accounts[].id` | id | absent | the account id |
 | `accounts[].label` | text | absent | the name shown (absent = the id) |
 | `accounts[].email` | email | absent | the login it must be signed in as |

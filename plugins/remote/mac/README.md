@@ -4,5 +4,5 @@ Mac-side actions the phone triggers: folder picker / session launch / delete / m
 
 ## Ownership
 
-- **Writes:** `mac-controls` in phi.db, ~/.phi/run/reopened.json, `knobs.restart.sessions` in config.json (Settings > Mac > After a Mac restart).
+- **Writes:** `mac-controls` in phi.db, ~/.phi/run/reopened.json.
 - **Check:** `tests/remote/mac/`.

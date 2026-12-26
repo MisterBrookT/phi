@@ -1,4 +1,4 @@
-// After a Mac restart: open the sessions that were open before it (config knobs.restart.sessions "reopen"), or none ("empty").
+// After a Mac restart: open the sessions that were open before it (Settings > Mac > After a Mac restart), or none.
 // The hub runs this at every start; `phi.mjs reopen` runs the same by hand. Progress is saved per session, so a hub that
 // stops halfway goes on where it was. The Pis start in the hub's tmux server; an Otty tab is only a view of one, so Otty may
 // be slow or closed. Leads start before the sessions they lead. A session with a running Pi is never started again.
@@ -7,12 +7,12 @@ import { execFile } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
-import { readConfig } from "../../core/config.ts";
 import { autoLaunches, bootId, bootTimeMs, pidAlive, recordLaunch, runDir, sessionsBeforeBoot, type OpenSession } from "../../core/launch-guard.ts";
 import { launchPi, openTab } from "../../core/launch.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
+import { readControls } from "./mac-controls.ts";
 
-export type Reopened = OpenSession & { file: string; cwd: string };
+type Reopened = OpenSession & { file: string; cwd: string };
 export interface ReopenDeps {
 	dir: string; boot: number;
 	/** macOS's id of this boot. The boot time alone moves by seconds whenever the clock is set. */
@@ -32,7 +32,7 @@ export interface ReopenDeps {
 const SAME_BOOT_MS = 60_000, GAP_MS = 5_000, MAX_LOAD = 20, LOAD_WAIT_MS = 5 * 60_000, STARTING_MS = 60_000, TRIES = 3, TAB_TRIES = 20, TAB_WAIT_MS = 15_000;
 
 /** Leads before the sessions they lead, else the order they had. */
-export function leadsFirst(rows: OpenSession[]): OpenSession[] {
+function leadsFirst(rows: OpenSession[]): OpenSession[] {
 	const by = new Map(rows.map(r => [r.id, r]));
 	const depth = (r: OpenSession) => { let n = 0; for (let p = by.get(r.parent ?? ""); p && n < rows.length; p = by.get(p.parent ?? "")) n++; return n; };
 	return rows.map((r, i) => ({ r, i, d: depth(r) })).sort((a, b) => a.d - b.d || a.i - b.i).map(x => x.r);
@@ -101,7 +101,7 @@ async function showTabs(d: ReopenDeps, tabs: Map<string, Reopened>, save: () => 
 
 /** What a session with cut jobs is told when it opens; one without gets no prompt, so no turn. */
 export const cutJobsNote = (jobs?: string[]) => jobs?.length ? `The Mac restarted. This background work of yours was running then and was cut:\n${jobs.map(j => `- ${j}`).join("\n")}\nCheck what each had done, then start again only what is still needed.` : undefined;
-export const tmuxNameOf = (s: OpenSession) => (s.name || s.id).replace(/[.:]/g, "_");
+const tmuxNameOf = (s: OpenSession) => (s.name || s.id).replace(/[.:]/g, "_");
 
 const out = (cmd: string, args: string[]) => new Promise<string>(ok => execFile(cmd, args, { timeout: 5_000 }, quietly((_e, o) => ok(String(o ?? "")))));
 /** Ids with a running Pi: from the files each Pi keeps in ~/.phi/run (pid, session) and the commands in the hub's tmux server. */
@@ -129,7 +129,7 @@ function sessionFile(id: string, sessionsDir: string) {
 export function defaultReopenDeps(o: { socket?: string; dir?: string; boot?: number; sessionsDir?: string; logFile?: string; env?: () => Record<string, string> } = {}): ReopenDeps {
 	const dir = o.dir ?? runDir(), logFile = o.logFile ?? join(homedir(), ".phi", "logs", "reopen.log"), place = o.socket ? { socket: o.socket } : {};
 	return {
-		dir, boot: o.boot ?? bootTimeMs(), bootId: o.boot ? undefined : bootId(), mode: () => readConfig().knobs.restart.sessions, now: Date.now, sleep: ms => new Promise(r => setTimeout(r, ms)), load: () => loadavg()[0],
+		dir, boot: o.boot ?? bootTimeMs(), bootId: o.boot ? undefined : bootId(), mode: () => readControls().afterRestart, now: Date.now, sleep: ms => new Promise(r => setTimeout(r, ms)), load: () => loadavg()[0],
 		live: () => liveIds(dir, o.socket), file: id => sessionFile(id, o.sessionsDir ?? join(homedir(), ".pi", "agent", "sessions")),
 		start: async s => { await launchPi(s.cwd, "1", { hasOtty: false, session: s.file, prompt: cutJobsNote(s.jobs), tmuxName: tmuxNameOf(s), env: { ...o.env?.(), PHI_AGENT: "", PI_SESSION_ID: s.parent ?? "" }, ...place }); },
 		tab: s => openTab(s.cwd, tmuxNameOf(s), o.socket),
