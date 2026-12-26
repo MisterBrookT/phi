@@ -166,6 +166,8 @@ for (const device of ["iPhone", "iPad"]) test(`${device} ${DEVICES[device].width
 	await inside();
 	const was = await left(); await drag(90, 2); await scrolled(was => document.querySelector(".insp-tabs").scrollLeft < was - 5, was);
 	assert.ok(await page.locator("#inspector").isVisible(), "a finger to the right on the row scrolls it, it does not close the inspector");
+	// The finger's push still rolls the row for some 0.3 s, and would carry it away from the tab again (CI 12-27). A tap, the way brook opens a tab, stops it first.
+	await page.evaluate(async () => { const r = document.querySelector(".insp-tabs"); for (let same = 0, at = -1; same < 15; await new Promise(requestAnimationFrame)) { same = r.scrollLeft === at ? same + 1 : 0; at = r.scrollLeft; } });
 	await page.evaluate(() => inspGo({ type: "open", tab: "canvas" }));
 	const c = await page.locator('[data-insp-tab="canvas"]').boundingBox();
 	assert.ok(c.x + c.width <= at.x + 1, "the shown tab comes into sight");
