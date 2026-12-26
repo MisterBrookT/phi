@@ -294,6 +294,22 @@ jobs:
       - run: cargo clippy --locked -- -D warnings
       - run: cargo test --locked
 
+  bench:
+    name: bench ${{ matrix.n }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          chromium: "true"
+      - run: node scripts/bench.mjs
+      - run: node scripts/bench.mjs
+
   # brook 2026-12-03 (dev loop): the one required check (ruleset `main`). Green only when every job above passed or was
   # skipped on purpose (page when no page input changed).
   # brook 12-14 (testing.md rule 8): files that were flaky in this gate (failed, passed when rerun alone) go to
