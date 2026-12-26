@@ -21,26 +21,24 @@ import { openQuicklyHub, openQuicklyRelayAllowed } from "../../../plugins/remote
 async function until(ok, ms = 5000) { const end = Date.now() + ms; while (!ok()) { if (Date.now() > end) throw new Error("timed out"); await new Promise(r => setTimeout(r, 20)); } }
 const token = "q".repeat(32), auth = { authorization: `Bearer ${token}` };
 
-let made = 0;
 function fixture() {
-	const id = `past${++made}`; // each hub its own session: starts are noted per id for the whole Mac
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "phi-oq-"))), home = join(dir, "home"), proj = join(home, "proj");
 	for (const d of ["src/app", "docs/guides", "node_modules/left-pad", ".git"]) mkdirSync(join(proj, d), { recursive: true });
 	writeFileSync(join(proj, "src/app/main.ts"), "x"); writeFileSync(join(proj, "docs/guides/setup.md"), "# setup");
 	writeFileSync(join(proj, "node_modules/left-pad/index.js"), "x"); writeFileSync(join(proj, ".git/config"), "x");
 	const old = join(home, "old"), sessions = join(dir, "sessions"), sdir = join(sessions, "--old--"); mkdirSync(old); mkdirSync(sdir, { recursive: true });
-	const past = join(sdir, `2026-12-01T00-00-00-000Z_${id}.jsonl`);
-	writeFileSync(past, [{ type: "session", id, cwd: old }, { type: "session_info", name: "budget review" }, { type: "message", message: { role: "user", content: "check the zebracorn budget" } }].map(e => JSON.stringify(e)).join("\n") + "\n");
+	const past = join(sdir, "2026-12-01T00-00-00-000Z_past1.jsonl");
+	writeFileSync(past, [{ type: "session", id: "past1", cwd: old }, { type: "session_info", name: "budget review" }, { type: "message", message: { role: "user", content: "check the zebracorn budget" } }].map(e => JSON.stringify(e)).join("\n") + "\n");
 	// history.db as phi-personal's history plugin writes it (plugins/history/store.ts): files, docs, fts (trigram).
 	const historyDb = join(dir, "history.db"), db = new DatabaseSync(historyDb);
 	db.exec(`CREATE TABLE files(path TEXT PRIMARY KEY, offset INTEGER, ino INTEGER, session TEXT, name TEXT);
 		CREATE TABLE docs(rowid INTEGER PRIMARY KEY, file TEXT, entry TEXT, at TEXT, role TEXT, text TEXT);
 		CREATE VIRTUAL TABLE fts USING fts5(text, content='docs', content_rowid='rowid', tokenize='trigram');`);
-	db.prepare("INSERT INTO files VALUES (?,?,?,?,?)").run(past, 0, 0, id, "budget review");
+	db.prepare("INSERT INTO files VALUES (?,?,?,?,?)").run(past, 0, 0, "past1", "budget review");
 	const r = db.prepare("INSERT INTO docs(file, entry, at, role, text) VALUES (?,?,?,?,?)").run(past, "e1", "2026-12-01T00:01:00.000Z", "assistant", "We moved the zebracorn budget to the second quarter after the review.");
 	db.prepare("INSERT INTO fts(rowid, text) VALUES (?,?)").run(r.lastInsertRowid, "We moved the zebracorn budget to the second quarter after the review.");
 	db.close();
-	return { id, dir, home, proj, old, sessions, past, historyDb };
+	return { dir, home, proj, old, sessions, past, historyDb };
 }
 
 test("hub: files and folders of the session's folder, transcript text from history.db, relay rules", async t => {
@@ -67,10 +65,8 @@ test("hub: files and folders of the session's folder, transcript text from histo
 for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
 	test(`Open Quickly scopes (${layout}): tab row, files, folders, conversations, transcript text`, async t => {
 		const f = fixture(); t.after(() => rmSync(f.dir, { recursive: true, force: true }));
-		const launched = [];
-		// The Pi of a resumed session registers, and is closed again before the next pick.
-		const comesAndGoes = async () => { const at = `http://127.0.0.1:${hub.port}/agent/${f.id}`; await fetch(at, { method: "PUT", headers: auth, body: JSON.stringify({ name: "budget review", named: true, cwd: f.old, messages: [] }) }); await fetch(`${at}?closed=1`, { method: "DELETE", headers: auth }); };
-		const hub = await startRemoteHub({ token, port: 0, home: f.home, sessionsDir: f.sessions, launch: async (d, s) => { await comesAndGoes(); launched.push([d, s]); }, plugins: [openQuicklyHub({ home: f.home, historyDb: f.historyDb })] });
+		const launched = []; // no Pi starts here, so a start is over at once (`stopped`): the same session is picked twice
+		const hub = await startRemoteHub({ token, port: 0, home: f.home, sessionsDir: f.sessions, launch: async (d, s) => { launched.push([d, s]); }, stopped: { registerMs: 1, launchedAt: () => 0, launching() {} }, plugins: [openQuicklyHub({ home: f.home, historyDb: f.historyDb })] });
 		const browser = await chromium.launch({ headless: true, ...(process.env.PHI_TEST_BROWSER_PATH ? { executablePath: process.env.PHI_TEST_BROWSER_PATH } : {}) });
 		t.after(async () => { await browser.close(); await hub.close(); });
 		const base = `http://127.0.0.1:${hub.port}`;
@@ -141,7 +137,6 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.waitForFunction(() => document.getElementById("switcher").hidden);
 		await until(() => launched.length === 2);
 		assert.deepEqual(launched[1], [f.old, f.past]);
-		await page.waitForFunction(id => !sessions.some(s => s.id === id), f.id); // the page has heard that it closed
 		// Each open starts on Sessions (so ⌘⇧O ⏎ still flips back); ⇧Tab from Sessions wraps to Text.
 		await page.keyboard.press("Meta+Shift+KeyO");
 		assert.equal(await tabs.getByRole("tab", { selected: true }).textContent(), "Sessions");
