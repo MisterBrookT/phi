@@ -25,14 +25,10 @@ import { flat } from "../helpers/session-read.mjs";
 const token = "t".repeat(32);
 const auth = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 
-test("remote app script parses and preserves expanded tool cards across updates", () => {
+test("remote app script parses", () => {
   const script = remoteAppHtml.match(/<script>([\s\S]*?)<\/script>/)?.[1];
   assert.ok(script);
   assert.doesNotThrow(() => new Script(script));
-  assert.match(script, /details\.tool\[open\]/);
-  assert.match(script, /details\.activity\[open\]/);
-  assert.match(script, /expanded\.has\(el\.dataset\.tool\)/);
-  assert.match(script, /groups\.has\(el\.dataset\.group\)/);
 });
 
 test("remote messages keep text and attach tool results to their calls", () => {

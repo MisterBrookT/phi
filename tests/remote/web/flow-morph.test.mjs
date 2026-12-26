@@ -7,7 +7,7 @@ import test from "node:test";
 import { parseHTML } from "linkedom";
 import { remoteAppHtml } from "../../../plugins/remote/web/build.ts";
 
-const src = remoteAppHtml.match(/function morph\(el,html\)\{[^\n]*/)[0];
+const src = remoteAppHtml.match(/const drawnAs=[\s\S]*?\nfunction morph\(el,html\)\{[^\n]*/)[0];
 
 // The page's morph() source, run against a linkedom document: `fn` sees `document` and `morph` as globals, as in the page.
 async function run(fn) {
@@ -45,4 +45,18 @@ test("reorder and duplicates end in the exact new HTML", async () => {
     const one = el.innerHTML; morph(el, ""); return [one, el.innerHTML];
   });
   assert.deepEqual(r, ['<i data-key="c">3</i>text<i data-key="a">1</i><i data-key="a">1</i>', ""]);
+});
+
+// tools 12-26 ("text selection must not change"): a node that stays is never moved, as a move drops its selection; and in a
+// run of steps where one step changed, the box and the other steps stay.
+test("a new row or a changed step leaves the other nodes untouched in the page", async () => {
+  const r = await run(() => {
+    const el = document.getElementById("m"), run = (...t) => '<div class="tools" data-key="g">' + t.map((x, i) => `<details data-tool="t${i}">${x}</details>`).join("") + "</div>";
+    morph(el, '<p data-key="a">a</p><p data-key="b">b</p>' + run("one", "two"));
+    const [, b, box] = el.children, first = box.children[0], moved = [], insert = el.insertBefore;
+    el.insertBefore = function (n, at) { moved.push(n.textContent); return insert.call(this, n, at); };
+    morph(el, '<p data-key="b">b</p><p data-key="c">c</p>' + run("one", "TWO", "three"));
+    return { text: el.textContent, moved, b: el.children[0] === b, box: el.children[2] === box, first: box.children[0] === first };
+  });
+  assert.deepEqual(r, { text: "bconeTWOthree", moved: ["c"], b: true, box: true, first: true });
 });
