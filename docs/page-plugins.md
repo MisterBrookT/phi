@@ -115,6 +115,6 @@ tabs of its own: it follows the page's open session. The engine and socket (`cor
 
 ## The switch
 
-- Settings > This device > New page: a cookie `phiPage=v1|v2` on that device (`features/page-switch/`).
-- Unset: config `knobs.page.v2` (default false) on the Mac's page; the relay serves today's page.
-- `/v1/` and `/v2/` always serve one page, on the Mac hub and the relay.
+- `/` and `/v1/` serve today's page, `/v2/` the new page, for every device, on the Mac hub and the relay.
+- Settings > This device > New page opens `/v2/`, or goes back to `/` (`features/page-switch/`). Nothing is saved: a bookmark or an app that opens `/` gets today's page.
+- An old `phiPage` cookie and config `knobs.page.v2` have no effect.

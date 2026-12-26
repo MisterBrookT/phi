@@ -10,6 +10,7 @@ try {
 	const env = { ...process.env, HOME: home, PHI_CHECK: "1", PHI_HOME: join(home, ".phi"), PI_CODING_AGENT_DIR: join(home, ".pi/agent") };
 	delete env.PI_SESSION_ID;
 	delete env.PHI_REMOTE_PORT;
+	delete env.PIX_HOME; // an installed package's own home: unset, it lies under the disposable HOME
 	for (const dir of [env.PHI_HOME, env.PI_CODING_AGENT_DIR]) mkdirSync(dir, { recursive: true });
 	const child = spawnSync(command, args, { stdio: "inherit", env });
 	if (child.error) throw child.error;

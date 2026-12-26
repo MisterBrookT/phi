@@ -28,9 +28,10 @@ test("a check cannot publish a role or parent or change real kv", t => {
 
 test("check-home isolates both stores and removes them on exit", () => {
 	const out = execFileSync(process.execPath, ["tests/helpers/check-home.mjs", process.execPath, "-e",
-		"const e=process.env; console.log(JSON.stringify([e.HOME,e.PHI_HOME,e.PI_CODING_AGENT_DIR,e.PHI_CHECK]))"]);
-	const [home, phi, agent, check] = JSON.parse(out);
+		"const e=process.env; console.log(JSON.stringify([e.HOME,e.PHI_HOME,e.PI_CODING_AGENT_DIR,e.PHI_CHECK,e.PIX_HOME ?? null]))"], { env: { ...process.env, PIX_HOME: "/somewhere/.pix" } });
+	const [home, phi, agent, check, pix] = JSON.parse(out);
 	assert.deepEqual([phi, agent, check], [join(home, ".phi"), join(home, ".pi/agent"), "1"]);
+	assert.equal(pix, null, "an inherited PIX_HOME would be the real one");
 	assert.equal(existsSync(home), false);
 });
 
