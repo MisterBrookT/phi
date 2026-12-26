@@ -9,6 +9,6 @@ import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 
 test("launch command carries --skill and no prompt for learn", async () => {
 	const { launchCommand } = await import("../../../plugins/core/launch.ts");
-	const l = launchCommand("/Users/x", "1", false, { sessionId: "phi-learn", name: "learn", skill: "/Users/x/.pi/agent/skills/learn" });
+	const l = launchCommand("/Users/x", { sessionId: "phi-learn", name: "learn", skill: "/Users/x/.pi/agent/skills/learn" });
 	assert.match(l.args.at(-1), /--session-id 'phi-learn' --name 'learn' --skill '\/Users\/x\/\.pi\/agent\/skills\/learn'$/);
 });

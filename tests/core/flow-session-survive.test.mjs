@@ -34,7 +34,7 @@ test("a pi the hub starts survives the whole process group of a terminal showing
   writeFileSync(hubJs, `import { launchPi, markHubProcess } from ${JSON.stringify(launchTs)};
 import { writeFileSync } from "node:fs";
 markHubProcess();
-await launchPi(${JSON.stringify(dir)}, "1", { name: "survivor", socket: ${JSON.stringify(socket)} });
+await launchPi(${JSON.stringify(dir)}, { name: "survivor", socket: ${JSON.stringify(socket)} });
 writeFileSync(${JSON.stringify(upFile)}, String(process.pid));
 setTimeout(() => {}, 600_000);
 `);

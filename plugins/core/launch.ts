@@ -7,8 +7,6 @@ import { basename } from "node:path";
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "./hub-paths.ts";
 import { PHI_TMUX, tmuxServer } from "./tmux-server.ts";
 
-/** PHI_REMOTE_AUTOSTART for the new Pi: "1" = remote on (which transports carry it is the hub's config). */
-export type RemoteMode = "1";
 export interface Launch { command: string; args: string[] }
 
 /** Extra Pi arguments for a launch: a fixed session to create or resume, its name, and a first prompt. */
@@ -46,12 +44,10 @@ async function askHubForServer(socket: string): Promise<void> {
 }
 
 /** The command that starts Pi in `dir`, remote on, as a detached tmux session on the phi socket. -f /dev/null = no user tmux
- *  config; the server runs with SHELL=/bin/sh so PATH reaches pi unchanged (a login fish resets it).
- *  phi-personal's restart calls this too, and either repo can be a version behind the other: `_tab` (always false) and
- *  `_window` stay in the signature until both have dropped them. */
-export function launchCommand(dir: string, mode: RemoteMode, _tab: false, a: PiArgs = {}, _window?: undefined, place: TmuxPlace = {}): Launch {
+ *  config; the server runs with SHELL=/bin/sh so PATH reaches pi unchanged (a login fish resets it). */
+export function launchCommand(dir: string, a: PiArgs = {}, place: TmuxPlace = {}): Launch {
   const env = Object.entries(place.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-  return { command: "tmux", args: [...tmuxServer(place.socket), "-f", "/dev/null", "new-session", "-d", "-s", place.tmuxName ?? tmuxName(a), "-c", dir, ...env, piCommand(mode, a)] };
+  return { command: "tmux", args: [...tmuxServer(place.socket), "-f", "/dev/null", "new-session", "-d", "-s", place.tmuxName ?? tmuxName(a), "-c", dir, ...env, piCommand(a)] };
 }
 /** V8 flags every Pi the hub starts runs with (phi-perf 12-20). Node's default heap sizing let an idle Pi on a long session
  *  grow to ~780 MB footprint for a ~135 MB live heap (14 Pis = 9 GB swap); an explicit old-space limit makes V8 size the heap
@@ -59,7 +55,7 @@ export function launchCommand(dir: string, mode: RemoteMode, _tab: false, a: PiA
  *  Flags on the node command line, not NODE_OPTIONS, so a `node` the Pi runs (tests, builds) keeps Node's defaults. */
 export const PI_NODE_FLAGS = ["--max-semi-space-size=1", "--max-old-space-size=1792"];
 /** `env PHI_REMOTE_AUTOSTART=1 node <PI_NODE_FLAGS> "$(command -v pi)" ...` with the launch's arguments. */
-const piCommand = (mode: RemoteMode, a: PiArgs) => `env PHI_REMOTE_AUTOSTART=${mode} node ${PI_NODE_FLAGS.join(" ")} "$(command -v pi)"${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
+const piCommand = (a: PiArgs) => `env PHI_REMOTE_AUTOSTART=1 node ${PI_NODE_FLAGS.join(" ")} "$(command -v pi)"${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
 /** A tmux session name: the pi's name, else its id, else a fresh one. tmux forbids "." and ":" in names. */
 const tmuxName = (a: PiArgs) => (a.name || a.sessionId || (a.session ? basename(a.session).replace(/\.jsonl$/, "") : `pi-${Date.now().toString(36)}`)).replace(/[.:]/g, "_");
 
@@ -75,11 +71,10 @@ const detachedSpawn: Spawner = (command, args) => new Promise((resolve, reject) 
 /** POSIX single-quote, so a starting prompt reaches Pi as one argument. */
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-/** `hasOtty` and `focus` are what an older phi-personal still passes; they do nothing. */
-type LaunchOptions = PiArgs & TmuxPlace & { spawn?: Spawner; hasOtty?: false; focus?: false };
+type LaunchOptions = PiArgs & TmuxPlace & { spawn?: Spawner };
 /** Starts the Pi in tmux and returns the command it ran. */
-export async function launchPi(dir: string, mode: RemoteMode, options: LaunchOptions = {}): Promise<Launch> {
-  const create = launchCommand(dir, mode, false, options, undefined, options), socket = options.socket ?? PHI_TMUX;
+export async function launchPi(dir: string, options: LaunchOptions = {}): Promise<Launch> {
+  const create = launchCommand(dir, options, options), socket = options.socket ?? PHI_TMUX;
   // A caller's own spawn (tests, a hub plugin) runs the command as is; otherwise the hub ensures the server and creates, and
   // any other process asks the hub for the server and creates with -N (never starts one itself).
   if (options.spawn) await options.spawn(create.command, create.args);

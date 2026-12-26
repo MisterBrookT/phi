@@ -55,9 +55,9 @@ test("folder picker lists recent session folders and visible home subfolders onl
 });
 
 test("New session starts Pi with remote on in tmux on the hub's socket, detached", async () => {
-  assert.deepEqual(launchCommand("/Users/me/a b", "1", false, { name: "n" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --name 'n'"] });
+  assert.deepEqual(launchCommand("/Users/me/a b", { name: "n" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "n", "-c", "/Users/me/a b", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --name 'n'"] });
   const calls = [];
-  await launchPi("/x", "1", { spawn: async (command, args) => { calls.push([command, ...args]); }, sessionId: "s1", env: { PHI_AGENT: "meta" } });
+  await launchPi("/x", { spawn: async (command, args) => { calls.push([command, ...args]); }, sessionId: "s1", env: { PHI_AGENT: "meta" } });
   assert.deepEqual(calls, [["tmux", ...server, "-f", "/dev/null", "new-session", "-d", "-s", "s1", "-c", "/x", "-e", "PHI_AGENT=meta", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session-id 's1'"]]);
 });
 
@@ -213,7 +213,7 @@ test("Resume accepts only a real session file under the sessions folder", async 
 });
 
 test("Resume reopens the file with pi --session in its folder through the New session launcher", async t => {
-  assert.deepEqual(launchCommand("/w", "1", false, { session: "/s/a b.jsonl" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session '/s/a b.jsonl'"] });
+  assert.deepEqual(launchCommand("/w", { session: "/s/a b.jsonl" }), { command: "tmux", args: [...server, "-f", "/dev/null", "new-session", "-d", "-s", "a b", "-c", "/w", "env PHI_REMOTE_AUTOSTART=1 node --max-semi-space-size=1 --max-old-space-size=1792 \"$(command -v pi)\" --session '/s/a b.jsonl'"] });
   const f = await fixture(t);
   const file = join(f.sessions, "--code--", "2026-01-01_abc.jsonl");
   await writeFile(file, JSON.stringify({ type: "session", id: "abc", cwd: join(f.home, "code") }) + "\n" + JSON.stringify({ type: "message", message: { role: "user", content: "x" } }) + "\n");
@@ -245,7 +245,7 @@ test("Resume reopens the file with pi --session in its folder through the New se
 test("a Pi the hub starts runs with Phi's heap limits on node's command line, not in NODE_OPTIONS", async () => {
   const { PI_NODE_FLAGS } = await import("../../../plugins/core/launch.ts");
   assert.ok(PI_NODE_FLAGS.some(f => /^--max-old-space-size=\d+$/.test(f)));
-  const cmd = launchCommand("/w", "1", false, {}).args.at(-1);
+  const cmd = launchCommand("/w", {}).args.at(-1);
   assert.ok(cmd.includes(`node ${PI_NODE_FLAGS.join(" ")} "$(command -v pi)"`));
   assert.doesNotMatch(cmd, /NODE_OPTIONS/);
 });

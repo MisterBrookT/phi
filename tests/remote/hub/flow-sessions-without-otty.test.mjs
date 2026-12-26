@@ -43,9 +43,9 @@ for (const otty of ["open", "closed"]) {
 		await until(() => started().length === 1, "New session starts a Pi");
 		await post("/api/resume", { path: old });
 		await until(() => started().some(a => a.includes(old)), "Resume starts a Pi on the file");
-		// Another process: phi-personal's wake calls launchPi as it did before this change.
+		// A process outside the hub, as `phi reopen` by hand: it asks the hub for the tmux server.
 		const other = join(dir, "wake.mjs"), tokenFile = join(process.env.PI_CODING_AGENT_DIR, "phi-remote", "token"); mkdirSync(join(tokenFile, ".."), { recursive: true }); writeFileSync(tokenFile, token);
-		writeFileSync(other, `import { launchPi } from ${JSON.stringify(new URL("../../../plugins/core/launch.ts", import.meta.url).href)};\nawait launchPi(${JSON.stringify(cwd)}, "1", { session: ${JSON.stringify(asleep)}, focus: false, socket: ${JSON.stringify(socket)} });\n`);
+		writeFileSync(other, `import { launchPi } from ${JSON.stringify(new URL("../../../plugins/core/launch.ts", import.meta.url).href)};\nawait launchPi(${JSON.stringify(cwd)}, { session: ${JSON.stringify(asleep)}, socket: ${JSON.stringify(socket)} });\n`);
 		const code = await new Promise(ok => spawn(process.execPath, [other], { env: { ...process.env, PHI_REMOTE_PORT: String(port) }, stdio: ["ignore", "ignore", "inherit"] }).once("exit", ok));
 		assert.equal(code, 0); await until(() => started().some(a => a.includes(asleep)), "the wake starts a Pi");
 		// A Mac restart: one session was open before this boot.

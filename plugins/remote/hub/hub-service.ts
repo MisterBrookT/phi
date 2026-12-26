@@ -137,7 +137,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	// The hub owns Phi's tmux server: started here, kept (exit-empty off), re-made by a cheap check if it is gone.
 	if (o.tmuxSocket) { markHubProcess(); await ensureTmuxServer(o.tmuxSocket).catch(e => log(`tmux server did not start: ${(e as Error)?.message ?? e}`)); }
 	const launch = async (cwd: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string; tmuxName?: string; env?: Record<string, string> }) => {
-		await launchPi(cwd, "1", { spawn: o.spawn, session, ...first, env: { ...net.sessionEnv(), ...first?.env }, ...(o.tmuxSocket ? { socket: o.tmuxSocket } : {}) });
+		await launchPi(cwd, { spawn: o.spawn, session, ...first, env: { ...net.sessionEnv(), ...first?.env }, ...(o.tmuxSocket ? { socket: o.tmuxSocket } : {}) });
 	};
 	const ensureTmux = async (socket: string) => { markHubProcess(); await ensureTmuxServer(socket); };
 	// A handoff: the old worker is still closing its port; retry for up to 3 s.

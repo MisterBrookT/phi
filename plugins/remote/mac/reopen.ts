@@ -127,7 +127,7 @@ export function defaultReopenDeps(o: { socket?: string; dir?: string; boot?: num
 	return {
 		dir, boot: o.boot ?? bootTimeMs(), bootId: o.boot ? undefined : bootId(), mode: () => readControls().afterRestart, now: Date.now, sleep: ms => new Promise(r => setTimeout(r, ms)), load: () => loadavg()[0],
 		live: () => liveIds(dir, o.socket), file: id => sessionFile(id, o.sessionsDir ?? join(userAgent(), "sessions")),
-		start: async s => { await launchPi(s.cwd, "1", { session: s.file, prompt: cutJobsNote(s.jobs), tmuxName: tmuxNameOf(s), env: { ...o.env?.(), PHI_AGENT: "", PI_SESSION_ID: s.parent ?? "" }, ...place }); },
+		start: async s => { await launchPi(s.cwd, { session: s.file, prompt: cutJobsNote(s.jobs), tmuxName: tmuxNameOf(s), env: { ...o.env?.(), PHI_AGENT: "", PI_SESSION_ID: s.parent ?? "" }, ...place }); },
 		log: line => { try { mkdirSync(join(logFile, ".."), { recursive: true }); appendFileSync(logFile, line + "\n"); } catch { /* the log is not worth a stop */ } },
 	};
 }
