@@ -4,6 +4,7 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- `docs/code_quality.md` maps each rule to its check; the incident column is gone, because the checks tell it. The few reasons no check tells stay beside their rule.
 - A closed terminal tab goes away even when its program ignores the hangup signal: it gets 3 s to finish (`PHI_TERM_KILL_MS`), then it is killed. Before, such a tab stayed open for good, which also kept the terminal host from swapping to a new release.
 - `flow-push-switch` waits for the per-event toggles, which come with their own request; `flow-term-host-swap` is out of quarantine.
 - `docs/method/properties.md` is gone and `docs/method/invariants.md` is one short page: the tests state their own rules, limits and past bugs, so the page only says how to find them and what they do not cover.
