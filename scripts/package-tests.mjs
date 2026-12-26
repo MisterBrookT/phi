@@ -2,9 +2,13 @@
 // brook 2026-12-24 (no-pin): phi and its packages (pi-x) are released as their newest mains, so a phi change that breaks a
 // package must show on the phi PR. CI checks the package out beside phi, links it to this checkout and runs the package's
 // tests the PR's phi files reach: through the linked folders (plugins/core, scripts/*, tests/helpers/*) and the import graph.
-//   node scripts/package-tests.mjs <package dir> --base <sha> [--shard i/n] [--count]
+//   node scripts/package-tests.mjs <package dir> --base <sha> [--shard i/n] [--count] [--new-pi]
+// --new-pi (a Pi update's PR, tools 2026-12-26): the package's tests run on this checkout's Pi version, not the one the package pins;
+// files that are red run once more on the Pi that main has, and an error annotation says which of the two it is (the Pi
+// update on the Mac puts it in its alert, scripts/nightly.mjs). Red either way.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { affected, FOUNDATIONS, importers } from "./test-select.mjs";
 
@@ -51,6 +55,48 @@ export function packageTests(root, paths, tests) {
 	return tests.filter(t => hit.has(t));
 }
 
+const PI = "@earendil-works/pi-coding-agent", sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
+/** Put Pi `version` into the package with its own script `use-pi`, and prove it: a process started in the package, and one in
+ *  the checkout `phi` (phi's files linked into the package load Pi from there), must load exactly that version. */
+export function usePi(root, phi, version, run = sh) {
+	run("npm", ["run", "use-pi", "--", version], root);
+	for (const dir of [root, phi]) {
+		const loaded = execFileSync(process.execPath, ["--input-type=module", "-e", `console.log((await import("${PI}")).VERSION)`], { cwd: dir, encoding: "utf8" }).trim();
+		if (loaded !== version) throw Error(`the package's tests would load Pi ${loaded} from ${dir}, not ${version}`);
+	}
+	console.log(`package tests: on Pi ${version}`);
+}
+
+/** Files red on the new Pi, and those of them red on the current one too (undefined: that run did not work) -> one sentence. */
+export function piVerdict({ to, from, failed, still }) {
+	if (!failed.length) return `the tests did not finish on Pi ${to}`;
+	if (!still) return `red on Pi ${to}: ${failed.join(", ")}; not known whether Pi ${from} is red too`;
+	const fresh = failed.filter(f => !still.includes(f));
+	return [fresh.length ? `broken by Pi ${to}: ${fresh.join(", ")}` : "", still.length ? `red on Pi ${from} too, so not the update: ${still.join(", ")}` : ""].filter(Boolean).join("; ");
+}
+
+/** One run of the package's own runner -> {code, failed} (failed undefined when it ended without a result). */
+function runPackage(root, files, more = []) {
+	const out = join(mkdtempSync(join(tmpdir(), "package-tests-")), "result.json");
+	const code = spawnSync(process.execPath, ["scripts/test.mjs", ...files, "--browser", ...more, "--result", out], { cwd: root, stdio: "inherit" }).status ?? 1;
+	try { return { code, failed: JSON.parse(readFileSync(out, "utf8")).failed }; } catch { return { code }; }
+}
+const pinned = text => JSON.parse(text).devDependencies[PI];
+function onNewPi(root, phi, base, files, more) {
+	const to = pinned(readFileSync(join(phi, "package.json"), "utf8")), from = pinned(execFileSync("git", ["show", `${base}:package.json`], { cwd: phi, encoding: "utf8" }));
+	usePi(root, phi, to);
+	const { code, failed = [] } = runPackage(root, files, more);
+	if (!code) return 0;
+	let still;
+	if (failed.length) try {
+		sh("npm", ["install", "--no-save", "--ignore-scripts", "--no-audit", "--no-fund", ...["pi-ai", "pi-coding-agent", "pi-tui", "pi-agent-core"].map(p => `@earendil-works/${p}@${from}`)], phi);
+		usePi(root, phi, from);
+		still = runPackage(root, failed).failed;
+	} catch (e) { console.log(String(e.message ?? e)); }
+	console.log(`::error title=new Pi::${piVerdict({ to, from, failed, still })}`);
+	return code;
+}
+
 if (import.meta.main) {
 	const args = process.argv.slice(2), val = k => args.includes(k) ? args[args.indexOf(k) + 1] : undefined;
 	const root = resolve(args[0]), read = f => readFileSync(join(root, f), "utf8"), head = f => read(f).split("\n").slice(0, 5).join("\n");
@@ -60,5 +106,6 @@ if (import.meta.main) {
 	if (args.includes("--count")) { console.log(`files=${files.length}\nbrowser=${files.filter(f => /playwright|helpers\/(ui-net|browser)\.mjs|chromium\./.test(read(f))).length}`); process.exit(0); }
 	console.log(`package tests: ${files.length} of ${tests.length} files reached`);
 	if (!files.length) process.exit(0);
-	process.exit(spawnSync(process.execPath, ["scripts/test.mjs", ...files, "--browser", ...(val("--shard") ? ["--shard", val("--shard")] : [])], { cwd: root, stdio: "inherit" }).status ?? 1);
+	const more = val("--shard") ? ["--shard", val("--shard")] : [];
+	process.exit(args.includes("--new-pi") ? onNewPi(root, process.cwd(), val("--base"), files, more) : runPackage(root, files, more).code);
 }

@@ -109,6 +109,14 @@ test("pi update: red or no result closes the PR and installs nothing", async () 
 	const justMerged = await update([{ state: "OPEN" }, { state: "OPEN" }, { state: "OPEN" }, { state: "OPEN" }, { state: "MERGED" }], { closeFails: true });
 	assert.deepEqual([justMerged.r.kept, justMerged.installed], [true, true], "merged while it gave up");
 });
+// tools 2026-12-26: "on red ... say in the alert which of the two it is". The job says it in an annotation (scripts/package-tests.mjs).
+test("pi update: the reason names each red check with what the check itself says", async () => {
+	const red = (name, job) => ({ name, conclusion: "FAILURE", detailsUrl: `https://github.com/o/r/actions/runs/1/job/${job}` });
+	const said = { 7: [{ title: "", message: "Process completed with exit code 1." }, { title: "new Pi", message: "broken by Pi 1.6.0: a" }], 8: [{ title: "", message: "Process completed with exit code 1." }] };
+	const run = (cmd, a) => a[0] === "view" ? "1.6.0" : a[0] === "api" ? JSON.stringify(said[/check-runs\/(\d+)/.exec(a[1])[1]]) : a[1] === "view" ? JSON.stringify({ state: "OPEN", statusCheckRollup: [red("pkg 1/3", 7), red("pr 2/3", 8), LOCKED("FAILURE")] }) : "";
+	const r = await piUpdate({ run, pin: () => "1.5.2", open: () => "u", wait: async () => {}, everyMs: 1, limitMs: 4 });
+	assert.equal(r.why, "red on its PR: pkg 1/3 (broken by Pi 1.6.0: a), pr 2/3");
+});
 test("the full suite runs on a Pi update's PR and on no other, and the merge waits for it", () => {
 	const pr = parse(readFileSync(join(root, ".github/workflows/pr.yml"), "utf8")).jobs, night = parse(readFileSync(join(root, ".github/workflows/nightly.yml"), "utf8")).jobs;
 	const suite = "./.github/actions/full-suite";

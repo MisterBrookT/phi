@@ -126,12 +126,18 @@ let dir = root;
 const sh = (cmd, a) => execFileSync(cmd, a, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] }).trim();
 export const PI_PKGS = ["@earendil-works/pi-ai", "@earendil-works/pi-coding-agent", "@earendil-works/pi-tui", "@earendil-works/pi-agent-core"];
 const RED = ["FAILURE", "TIMED_OUT", "CANCELLED", "STARTUP_FAILURE"];
-const redChecks = pr => (pr.statusCheckRollup ?? []).filter(c => RED.includes(c.conclusion ?? c.state)).map(c => c.name ?? c.context);
+const nameOf = c => c.name ?? c.context;
+/** A red check's name, with what it says itself: its first titled annotation (a job prints `::error title=...::...`). */
+function redCheck(c, run) {
+	const id = /\/job\/(\d+)/.exec(c.detailsUrl ?? "")?.[1];
+	try { const said = JSON.parse(run("gh", ["api", `repos/{owner}/{repo}/check-runs/${id}/annotations`])).find(a => a.title); if (said) return `${nameOf(c)} (${said.message})`; } catch { /* the name alone */ }
+	return nameOf(c);
+}
 /** Why an update's PR will not merge; "" while it still can. */
-function stopped(pr) {
+function stopped(pr, run) {
 	if (pr.state === "CLOSED") return "its PR was closed";
-	const red = redChecks(pr);
-	return red.includes("test (locked)") ? `red on its PR: ${red.filter(n => n !== "test (locked)").join(", ")}` : "";
+	const red = (pr.statusCheckRollup ?? []).filter(c => RED.includes(c.conclusion ?? c.state));
+	return red.some(c => nameOf(c) === "test (locked)") ? `red on its PR: ${red.filter(c => nameOf(c) !== "test (locked)").map(c => redCheck(c, run)).join(", ")}` : "";
 }
 /** Wait until GitHub merged the PR; red or too late: close it. -> "" when merged, else why not. */
 async function mergedOrClosed(url, { run, wait, everyMs, limitMs }) {
@@ -140,7 +146,7 @@ async function mergedOrClosed(url, { run, wait, everyMs, limitMs }) {
 	for (let left = limitMs; left > 0 && !why; left -= everyMs) {
 		await wait(everyMs);
 		const pr = read(); if (pr.state === "MERGED") return "";
-		why = stopped(pr);
+		why = stopped(pr, run);
 	}
 	try { run("gh", ["pr", "close", url, "--delete-branch"]); } catch { if (read().state === "MERGED") return ""; } // merged just now
 	return why || `no result after ${Math.round(limitMs / 60_000)} min`;
