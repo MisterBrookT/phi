@@ -16,7 +16,7 @@ test("the open list has the lead set on the board, running jobs and helpers, and
 	t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 });
 	const seen = [], sessions = new Map([
 		["a", { id: "a", name: "desk", role: "desk", cwd: "/a", parent: undefined }],
-		["b", { id: "b", name: "ml", cwd: "/b", parent: "old", jobList: [{ state: "running", label: "job", command: "sleep 9" }, { state: "running", label: "wait 07:00", command: "x" }, { state: "completed", label: "gone", command: "y" }],
+		["b", { id: "b", name: "ml", cwd: "/b", parent: "old", jobList: [{ state: "running", label: "job", command: "sleep 9" }, { state: "running", label: "x", command: "x --long" }, { state: "completed", label: "gone", command: "y" }],
 			helpers: [{ running: true, agent: "scout", task: "find it" }, { running: false, agent: "worker", task: "ended" }] }],
 		["h", { id: "h", name: "helper", cwd: "/b", parent: "b", run: "r1" }],
 	]);
@@ -24,7 +24,7 @@ test("the open list has the lead set on the board, running jobs and helpers, and
 	const tell = openSessionsRecorder(sessions, home, open => seen.push(open));
 	tell(); tell();
 	assert.equal(seen.length, 1, "nothing new, nothing told");
-	assert.deepEqual(seen[0].map(s => [s.id, s.name, s.parent, s.role, s.cwd, s.jobs]), [["a", "desk", undefined, "desk", "/a", []], ["b", "ml", "a", undefined, "/b", ["sleep 9", "wait 07:00", "subagent scout: find it"]]]);
+	assert.deepEqual(seen[0].map(s => [s.id, s.name, s.parent, s.role, s.cwd, s.jobs]), [["a", "desk", undefined, "desk", "/a", []], ["b", "ml", "a", undefined, "/b", ["sleep 9", "x --long", "subagent scout: find it"]]]);
 	kvSet("session-parents", { b: "" }, home); tell();
 	assert.equal(seen.at(-1)[1].parent, undefined, "moved to the top level on the board");
 	t.mock.timers.tick(61_000); tell();

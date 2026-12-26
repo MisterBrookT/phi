@@ -61,3 +61,14 @@ test("the sessions before a boot include those that signed off as the Mac went d
   assert.deepEqual(sessionsBeforeBoot(dir, boot).map(s => s.id).sort(), ["a", "b"], "the same after the hub's first write since the boot");
   assert.deepEqual(sessionsBeforeBoot(dir, Date.now() + 60 * min), [row("new")], "the next boot reads the newer list, never the older one");
 });
+
+test("a job that ended as the Mac went down is still told as cut; one that ended long before is not", async () => {
+  const { sessionsBeforeBoot } = await import("../../plugins/core/launch-guard.ts");
+  const dir = mkdtempSync(join(tmpdir(), "guard-")), T = 2_000_000_000_000, boot = T + 60_000, open = jobs => [{ id: "a", jobs }];
+  recordRegistered(open(["train", "early"]), dir, 1, T - 600_000);
+  recordRegistered(open(["train"]), dir, 1, T - 500_000); // "early" ended by itself
+  recordRegistered(open([]), dir, 1, T - 2_000); // shutdown: the job dies first, then its Pi
+  recordRegistered([], dir, 1, T);
+  utimesSync(join(dir, "registered.json"), T / 1000, T / 1000);
+  assert.deepEqual(sessionsBeforeBoot(dir, boot), [{ id: "a", jobs: ["train"] }]);
+});

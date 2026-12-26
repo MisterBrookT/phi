@@ -61,7 +61,7 @@ const ALIVE_MS = 60_000;
  *  (mac/reopen.ts). A helper is not one of them: its lead is told that it was cut, like a job. */
 export function openSessionsRecorder(sessions: Map<string, OpenRow>, phiHome: string | undefined, on?: (open: OpenSession[]) => void) {
 	let last = "", at = 0;
-	const cut = (s: OpenRow) => [...(s.jobList ?? []).filter(j => j.state === "running").map(j => !j.label || j.label === "job" ? j.command.slice(0, 80) : j.label),
+	const cut = (s: OpenRow) => [...(s.jobList ?? []).filter(j => j.state === "running").map(j => j.command.replace(/\s+/g, " ").slice(0, 160)),
 		...(s.helpers ?? []).filter(h => h.running).map(h => `subagent ${h.agent}: ${h.task.slice(0, 80)}`)];
 	return () => {
 		if (!on) return;

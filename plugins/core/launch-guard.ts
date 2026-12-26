@@ -13,10 +13,11 @@ const launchesFile = (dir: string) => join(dir, "auto-launches.json");
 
 /** A session as it was open: enough to start it again under the same name and lead, and to say which jobs were cut. */
 export interface OpenSession { id: string; name?: string; parent?: string; role?: string; cwd?: string; jobs?: string[] }
-interface ListFile { at: number; ids: string[]; sessions?: OpenSession[]; left?: { at: number; session: OpenSession }[] }
-/** On an orderly shutdown every Pi signs off first. Who left this shortly before the hub's last sign of life was still open. */
+type Row = OpenSession & { ended?: { at: number; job: string }[] };
+interface ListFile { at: number; ids: string[]; sessions?: Row[]; left?: { at: number; session: Row }[] }
+/** On an orderly shutdown every Pi signs off first, and its jobs end before it. What ended this shortly before the hub's last sign of life was still open. */
 const LEFT_MS = 2 * 60_000;
-const rowsOf = (f?: ListFile): OpenSession[] => f?.sessions ?? (f?.ids ?? []).map(id => ({ id }));
+const rowsOf = (f?: ListFile): Row[] => f?.sessions ?? (f?.ids ?? []).map(id => ({ id }));
 const olderThan = (file: string, t: number) => { try { return statSync(file).mtimeMs < t; } catch { return false; } };
 
 /** The hub records its open sessions: on every change, and once a minute as a sign of life. The first write after a boot
@@ -27,7 +28,12 @@ export function recordRegistered(list: (string | OpenSession)[], dir = runDir(),
     const old = olderThan(liveFile(dir), boot);
     if (old) writeFileSync(shutdownFile(dir), readFileSync(liveFile(dir)));
     const prev: ListFile | undefined = old ? undefined : readJson(liveFile(dir));
-    const sessions = list.map(s => typeof s === "string" ? { id: s } : s), open = new Set(sessions.map(s => s.id));
+    const before = new Map([...(prev?.left ?? []).map(l => l.session), ...rowsOf(prev)].map(s => [s.id, s]));
+    const sessions = list.map((x): Row => {
+      const s: OpenSession = typeof x === "string" ? { id: x } : x, was = before.get(s.id);
+      const ended = [...was?.ended ?? [], ...(was?.jobs ?? []).map(job => ({ at: now, job }))].filter((e, i, all) => !s.jobs?.includes(e.job) && now - e.at < LEFT_MS && all.findIndex(o => o.job === e.job) === i);
+      return ended.length ? { ...s, ended } : s;
+    }), open = new Set(sessions.map(s => s.id));
     const left = [...prev?.left ?? [], ...rowsOf(prev).map(session => ({ at: now, session }))]
       .filter((l, i, all) => !open.has(l.session.id) && now - l.at < LEFT_MS && all.findIndex(x => x.session.id === l.session.id) === i);
     writeFileSync(liveFile(dir), JSON.stringify({ at: now, ids: sessions.map(s => s.id), sessions, left } satisfies ListFile));
@@ -37,7 +43,8 @@ export function recordRegistered(list: (string | OpenSession)[], dir = runDir(),
 export function sessionsBeforeBoot(dir = runDir(), boot = bootTimeMs()): OpenSession[] {
   const kept = shutdownFile(dir), file = olderThan(liveFile(dir), boot) ? liveFile(dir) : olderThan(kept, boot) ? undefined : kept;
   const f: ListFile | undefined = file && readJson(file);
-  return [...rowsOf(f), ...(f?.left ?? []).filter(l => f!.at - l.at < LEFT_MS).map(l => l.session)];
+  return [...rowsOf(f), ...(f?.left ?? []).filter(l => f!.at - l.at < LEFT_MS).map(l => l.session)]
+    .map(({ ended, ...s }) => ended ? { ...s, jobs: [...s.jobs ?? [], ...ended.filter(e => f!.at - e.at < LEFT_MS).map(e => e.job)] } : s);
 }
 
 /** macOS's id of this boot; undefined elsewhere. */
