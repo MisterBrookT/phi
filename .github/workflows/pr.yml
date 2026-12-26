@@ -206,6 +206,30 @@ jobs:
       - if: steps.n.outputs.files != '0'
         run: node scripts/package-tests.mjs .packages/pi-x --base ${{ github.event.pull_request.base.sha }} --shard ${{ matrix.shard }} ${{ startsWith(github.head_ref, 'nightly/pi-') && '--new-pi' || '' }}
 
+  # tools 2026-12-26: brook runs Pi only on a Mac, so a new Pi also runs pi-x's macOS-only files before it goes live.
+  package-mac:
+    name: pi-x mac tests on the new Pi
+    if: github.event_name == 'pull_request' && startsWith(github.head_ref, 'nightly/pi-')
+    runs-on: macos-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - uses: actions/checkout@v4
+        with:
+          repository: MisterBrookT/pi-x
+          ref: main
+          path: .packages/pi-x
+          persist-credentials: false
+      - run: node .packages/pi-x/scripts/link-base.mjs "$PWD"
+      - run: npm ci --prefix .packages/pi-x --no-audit --no-fund
+      - run: npx playwright install chromium
+      - run: node scripts/package-tests.mjs .packages/pi-x --base ${{ github.event.pull_request.base.sha }} --new-pi --mac
+
   # Release design step 1 (tools 2026-12-26): the release's package is built and checked before the merge. Nobody installs it
   # yet; the job gives the times. Only this repo's own branches, no secrets, kept 3 days.
   release-package:
@@ -280,7 +304,7 @@ jobs:
   test:
     name: test (locked)
     if: always()
-    needs: [pr, checks, page, package, mac-count, mac, release-package, pi-update, mac-app]
+    needs: [pr, checks, page, package, package-mac, mac-count, mac, release-package, pi-update, mac-app]
     runs-on: ubuntu-latest
     timeout-minutes: 3
     permissions:
