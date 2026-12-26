@@ -24,8 +24,8 @@ async function start(t, script = () => say("ok")) {
 	let hub = await sessionHub(t, tokenPath, { transports: [], phiHome: dir });
 	const { port } = hub, base = `http://127.0.0.1:${port}`, headers = { authorization: `Bearer ${(await readFile(tokenPath, "utf8")).trim()}`, "content-type": "application/json" };
 	const s = { builds: 0, beat: undefined, later: 0, hidden: undefined, pi: undefined, dir, base, headers };
-	const every = globalThis.setInterval, now = Date.now;
-	globalThis.setInterval = (fn, ms, ...a) => { if (ms !== BEAT) return every(fn, ms, ...a); s.beat = fn; return every(() => {}, 1 << 30); };
+	const every = globalThis.setInterval, now = Date.now, made = new Map();
+	globalThis.setInterval = (fn, ms, ...a) => { if (ms !== BEAT) { const h = every(fn, ms, ...a); made.set(h, fn); return h; } s.beat = fn; return every(() => {}, 1 << 30); };
 	Date.now = () => now() + s.later;
 	t.after(() => { globalThis.setInterval = every; Date.now = now; });
 	const waits = new Map(), plan = { plan: [{ step: "measure", status: "in_progress" }] };
@@ -44,11 +44,14 @@ async function start(t, script = () => say("ok")) {
 	s.read = async () => { const r = await fetch(`${base}/api/sessions/${id}?after=0&all=1`, { headers }); const j = r.ok ? await r.json() : undefined; return j?.meta ? { ...j.meta, messages: j.changed.map(x => x[1]) } : j; };
 	s.sees = async (what, ok) => { let last; for (let i = 0; i < 150; i++) { last = await s.read(); if (last && ok(last)) return last; await delay(30); } assert.fail(`the hub never got: ${what}\n${JSON.stringify(last)?.slice(0, 1500)}`); };
 	s.quiet = async () => { for (let last = -1; last !== s.builds;) { last = s.builds; await delay(250); } };
+	/** The 5 s screen check, taken off the real clock: its first look after a connect always pushes, and on a slow machine that
+	 *  landed between counted heartbeats (tools 2026-12-26, flaky in the gate of #370). */
+	s.look = async () => { const { handle } = globalThis.__phiReloadResources.get("remote-live-watch"); clearInterval(handle); made.get(handle)(); await s.quiet(); };
 	/** `n` heartbeats, 8 s apart on the test's clock -> how many snapshots they built. */
 	s.beats = async n => { const before = s.builds; for (let i = 0; i < n; i++) { s.later += BEAT; s.beat(); await delay(40); } return s.builds - before; };
 	s.post = (path, body) => fetch(`${base}/api/sessions/${id}/${path}`, { method: "POST", headers, body: JSON.stringify(body) });
 	s.restartHub = async () => { await hub.close(); hub = await sessionHub(t, tokenPath, { transports: [], port, phiHome: dir }); };
-	await s.sees("the session", x => x.cwd); await s.quiet();
+	await s.sees("the session", x => x.cwd); await s.quiet(); await s.look();
 	return Object.assign(s, { h, id });
 }
 const has = text => x => x.messages.some(m => m.text === text);
@@ -59,6 +62,7 @@ test("heartbeats of an idle session build nothing, but once a minute all of it",
 	await s.beats(1); s.later = 0; await s.quiet();
 	assert.ok(await s.beats(6) <= 1, "48 s idle");
 	assert.ok(await s.beats(75) <= 11, "10 min idle: one build a minute, not one a heartbeat");
+	const before = s.builds; await s.look(); await s.look(); assert.equal(s.builds, before, "a screen check that finds nothing new builds nothing");
 });
 
 // tools 2026-12-26: "a slash command that a plugin registers just after the start would be missing on the page for a minute
@@ -69,7 +73,7 @@ test("the first heartbeat after connecting builds, once: a command registered ju
 	await s.sees("the command", x => x.commands?.some(c => c.name === "after-start"));
 	assert.equal(await s.beats(4), 0, "only the first one");
 	await s.h.session.reload(); await s.quiet();
-	late("after-reload"); assert.equal(await s.beats(1), 1, "the first heartbeat after the reload");
+	await s.look(); late("after-reload"); assert.equal(await s.beats(1), 1, "the first heartbeat after the reload");
 	await s.sees("the command after the reload", x => x.commands?.some(c => c.name === "after-reload"));
 	assert.equal(await s.beats(4), 0, "only the first one after the reload");
 });
