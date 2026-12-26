@@ -27,12 +27,12 @@ test("closing a terminal types nothing into it", async t => {
 	const dir = mkdtempSync(join(tmpdir(), "phi-types-")), socket = join(dir, "t.sock"), up = join(dir, "up"), read = join(dir, "read"), ended = join(dir, "ended");
 	const host = await startHost(socket, { env: { SHELL: "/bin/sh" } });
 	t.after(() => host.stop());
-	// The reader ends by itself when the terminal is gone.
 	const tab = await call(socket, "/api/term/tabs", "POST", { cmd: `stty raw -echo; (trap '' HUP; touch ${up}; cat > ${read}; touch ${ended}) < /dev/tty & wait` });
 	await until(() => existsSync(up), "the reader runs");
 	await call(socket, `/api/term/tabs/${tab.id}/close`, "POST");
 	await until(async () => !(await call(socket, "/api/term/tabs", "GET")).length, "the tab is gone");
-	await until(() => existsSync(ended), "the terminal is gone");
+	host.stop(); // it holds the terminal while the reader has it open; then the reader comes to its end
+	await until(() => existsSync(ended), "the reader is done");
 	assert.equal(JSON.stringify(readFileSync(read, "utf8")), '""');
 });
 
