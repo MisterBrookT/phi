@@ -60,6 +60,7 @@ export async function piPart({ nodeArgs } = {}) {
 		await warm(s, hub, file);
 		const plain = await openPi(s, hub, file2, false), phi = await openPi(s, hub, file, true, { nodeArgs });
 		const start = await Promise.all([plain, phi].map(p => ask(p.sock, "cpu")));
+		await sleep(19_000); // V8 gives back what the load took only some seconds later: read sooner, memory is up to 35 MB higher
 		const p = await ask(plain.sock), f = await ask(phi.sock);
 		return {
 			"pi.plain.startCpu": start[0].cpuMs, "pi.phi.startCpu": start[1].cpuMs,
