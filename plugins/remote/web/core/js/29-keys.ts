@@ -34,8 +34,9 @@ function openPanel(){for(const id of ['sheet','modelSheet','actions'])if(!$(id).
 function panelButtons(el){return [...el.querySelectorAll('button')].filter(b=>!b.disabled&&!b.hidden&&b.offsetParent!==null&&!b.closest('[hidden]'))}
 function focusIn(el,pick){const items=panelButtons(el);const b=(pick&&el.querySelector(pick))||items[0];b?.focus();b?.scrollIntoView({block:'nearest'})}
 function moveFocus(el,dir){const items=el===$('filesPanel')?panelButtons(el).filter(b=>b.classList.contains('file-row')):el===document.querySelector('aside.list')?panelButtons(el).filter(b=>b.dataset.id):panelButtons(el);if(!items.length)return;const i=items.indexOf(document.activeElement);const n=i<0?(dir>0?0:items.length-1):Math.max(0,Math.min(items.length-1,i+dir));items[n].focus();items[n].scrollIntoView({block:'nearest'})}
-/* A panel that opens gets the focus a moment later, unless he went to a text box meanwhile: his keys stay there. */
-function soon(f){const was=document.activeElement;setTimeout(()=>{const a=document.activeElement;if(a===was||!a?.closest?.('textarea,input'))f()},60)}
+/* A panel that opens gets the focus a moment later, unless he went to a text box meanwhile: his keys stay there. 'always':
+   after a dialog, when the iPhone puts the cursor back in the message box by itself. */
+function soon(f,always){const was=document.activeElement;setTimeout(()=>{const a=document.activeElement;if(always||a===was||!a?.closest?.('textarea,input'))f()},60)}
 function readHere(){markKeyboard(true);($('fileView').hidden?$('chat'):$('fileScroll')).focus({preventScroll:true});updateSend()}
 // Quick switcher (⌘K / ⌘P / ⇧⌘P, or P in reading mode): type to filter sessions by name or folder,
 // ↑↓ to choose, ⏎ to open. With no query the previous session is selected, so ⌘K ⏎ flips back.

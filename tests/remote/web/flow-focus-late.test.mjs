@@ -26,5 +26,12 @@ for (const [layout, viewport, touch] of [["iPhone", { width: 402, height: 874 },
 		await page.evaluate(() => { setFiles(false); $("input").focus(); });
 		await page.keyboard.press("Meta+KeyE"); await page.waitForTimeout(200);
 		assert.equal(await at(), "message box", "opened by its key while typing: he keeps typing (brook 12-04)");
+		// After a dialog the iPhone puts the cursor back in the message box by itself: Files takes the focus back (CI run of #392).
+		for (const [what, name] of [["New file, Cancel", null], ["New file refused", "notes.md"]]) {
+			await page.evaluate(name => { const back = () => setTimeout(() => $("input").focus()); window.prompt = () => { back(); return name; }; window.alert = () => { window.alerted = true; back(); }; window.alerted = false; }, name);
+			await page.evaluate(() => $("newFile").click());
+			if (name) await page.waitForFunction(() => window.alerted);
+			await page.waitForTimeout(250); assert.equal(await at(), "files", what);
+		}
 	});
 }
