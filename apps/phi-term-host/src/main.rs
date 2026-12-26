@@ -8,7 +8,9 @@
 //! `{"t":"r",cols,rows}` resize.
 //! Exits: no hub alive for PHI_TERM_ORPHAN_GRACE_MS; no tab and idle PHI_TERM_IDLE_MS; no tab and a hub from another
 //! release (its x-phi-host-code differs from this host's --code), checked every PHI_TERM_WATCH_MS. A tab opened by the
-//! terminal view (`/open-session` with `device`) closes after PHI_TERM_VIEW_MS with no page connected; the Pi lives on.
+//! terminal view (`/open-session` with `device`) closes with no page connected: a shell after PHI_TERM_VIEW_MS, a view attached
+//! to a Pi after 10 s at most; the Pi lives on.
+//! A session's shell (`shell`) does too, but only when nothing runs in it.
 mod kv;
 mod procs;
 mod sessions;
@@ -393,6 +395,20 @@ fn attach_target(cmd: &str) -> Option<(Vec<String>, String)> {
     Some((server.iter().map(|s| s.to_string()).collect(), name))
 }
 
+/// The rows tmux's bar takes and where (options `status` and `status-position`), or null when tmux did not say: the page
+/// then hides nothing.
+fn bar(status: &str, position: &str) -> Value {
+    let rows = match status {
+        "off" => 0,
+        "on" => 1,
+        n => match n.parse() {
+            Ok(n @ 2..=5) => n,
+            _ => return Value::Null,
+        },
+    };
+    json!({ "rows": rows, "top": position == "top" })
+}
+
 /// What a session's pane shows and its history, with colours: read only, the session and its other clients do not notice.
 async fn history(cmd: &str) -> Option<String> {
     let (server, name) = attach_target(cmd)?;
@@ -501,7 +517,7 @@ async fn open_session(
     o: &Arc<Opts>,
     id: &str,
     view: Option<View>,
-) -> Result<(String, String), (u16, &'static str)> {
+) -> Result<((String, String), Value), (u16, &'static str)> {
     const FAILED: (u16, &str) = (500, "could not open a terminal");
     // One view opens at a time: two opens at once would both miss the tab to reuse.
     static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -537,10 +553,18 @@ async fn open_session(
             std::env::var_os("PHI_HERMETIC").is_some(),
         ) {
             let mut args: Vec<&str> = server.iter().map(String::as_str).collect();
-            args.extend(["list-panes", "-a", "-F", "#{pane_pid} #{session_name}"]);
+            // In a format an option has its effective value: the session's own, or the global one it inherits.
+            args.extend([
+                "list-panes",
+                "-a",
+                "-F",
+                "#{pane_pid} #{status} #{status-position} #{session_name}",
+            ]);
             for line in procs::run("tmux", &args, None).await.lines() {
-                let mut it = line.splitn(2, ' ');
-                let (Some(pid), Some(name)) = (it.next(), it.next()) else {
+                let mut it = line.splitn(4, ' ');
+                let (Some(pid), Some(status), Some(position), Some(name)) =
+                    (it.next(), it.next(), it.next(), it.next())
+                else {
                     continue;
                 };
                 if !name.is_empty() && chain.contains(&pid.parse::<i64>().unwrap_or(-1)) {
@@ -558,7 +582,7 @@ async fn open_session(
                             .find(|t| t.device == device && t.cmd.as_ref() == Some(&cmd))
                         {
                             t.left = Instant::now();
-                            return Ok((t.id.clone(), t.cwd.clone()));
+                            return Ok(((t.id.clone(), t.cwd.clone()), bar(status, position)));
                         }
                     }
                     let made = create_tab(host, o, cwd.clone(), Some(cmd), device.is_some(), None)
@@ -566,7 +590,7 @@ async fn open_session(
                     if let Some(t) = host.lock().unwrap().tabs.get_mut(&made.0) {
                         t.device = device;
                     }
-                    return Ok(made);
+                    return Ok((made, bar(status, position)));
                 }
             }
         }
@@ -582,7 +606,37 @@ async fn open_session(
         false,
         Some(format!("pi --session {id}")),
     )
+    .map(|made| (made, Value::Null))
     .map_err(|_| FAILED)
+}
+
+/// The shell of a session (`/open-session` with `shell`): one per session in its folder, the same one for every page and
+/// device, so what runs in it is always found again. It never holds a Pi of its own.
+fn open_shell(
+    host: &Shared,
+    o: &Arc<Opts>,
+    id: &str,
+    cwd: Option<String>,
+) -> Result<(String, String), (u16, &'static str)> {
+    static OPENING: Mutex<()> = Mutex::new(());
+    let _one = OPENING.lock().unwrap();
+    let device = Some(format!("shell:{id}"));
+    if let Some(t) = host
+        .lock()
+        .unwrap()
+        .tabs
+        .values_mut()
+        .find(|t| t.device == device && t.cmd.is_none() && !t.closing)
+    {
+        t.left = Instant::now();
+        return Ok((t.id.clone(), t.cwd.clone()));
+    }
+    let made = create_tab(host, o, cwd, None, true, None)
+        .map_err(|_| (500, "could not open a terminal"))?;
+    if let Some(t) = host.lock().unwrap().tabs.get_mut(&made.0) {
+        t.device = device;
+    }
+    Ok(made)
 }
 
 fn reply(code: u16, v: Value) -> Response<Full<Bytes>> {
@@ -814,6 +868,16 @@ async fn handle(
                     .as_str()
                     .map(String::from)
                     .unwrap_or_else(|| a["id"].to_string());
+                if a["shell"] == true {
+                    // The hub fills in the folder of a session it knows; without one there is nothing to open.
+                    let Some(cwd) = a["cwd"].as_str().map(String::from) else {
+                        return Ok((404, json!({ "error": "no such session" })));
+                    };
+                    return Ok(match open_shell(&host, &o, &id, Some(cwd)) {
+                        Ok((id, cwd)) => (200, json!({ "id": id, "cwd": cwd })),
+                        Err((code, e)) => (code, json!({ "error": e })),
+                    });
+                }
                 let view = match (a["device"].as_str(), a["pid"].as_i64()) {
                     (Some(d), Some(pid)) => Some(View {
                         device: d.into(),
@@ -824,7 +888,7 @@ async fn handle(
                     _ => None,
                 };
                 match open_session(&host, &o, &id, view).await {
-                    Ok((id, cwd)) => (200, json!({ "id": id, "cwd": cwd })),
+                    Ok(((id, cwd), bar)) => (200, json!({ "id": id, "cwd": cwd, "bar": bar })),
                     Err((code, e)) => (code, json!({ "error": e })),
                 }
             }
@@ -1151,12 +1215,32 @@ async fn main() {
             (idle.as_millis() as u64 / 4).clamp(200, 30_000),
         ));
         let view = Duration::from_millis(env_num("PHI_TERM_VIEW_MS", 600_000));
-        let every = every.min(view / 4);
+        // An attached view holds the session's window at its size, so Otty stays as small as a phone that has left. It has
+        // nothing of its own, and the next open attaches again: it only outlives a reload or a short loss of the link.
+        let attached = view.min(Duration::from_secs(10));
+        let every = every.min(attached / 4);
         loop {
             tokio::time::sleep(every).await;
+            let unwatched = |t: &Tab| {
+                t.device.is_some()
+                    && t.clients.is_empty()
+                    && t.left.elapsed() > if t.cmd.is_some() { attached } else { view }
+            };
+            // A shell nobody watches stays while something runs in it (a build); an attached view has nothing of its own.
+            let shells = h2
+                .lock()
+                .unwrap()
+                .tabs
+                .values()
+                .any(|t| t.cmd.is_none() && unwatched(t));
+            let all = if shells {
+                procs::proc_table().await
+            } else {
+                Default::default()
+            };
             let mut h = h2.lock().unwrap();
             for t in h.tabs.values_mut() {
-                if t.device.is_some() && t.clients.is_empty() && t.left.elapsed() > view {
+                if unwatched(t) && (t.cmd.is_some() || procs::tree(t.pid, &all).len() == 1) {
                     close_tab(&h2, t);
                 }
             }
@@ -1208,6 +1292,16 @@ mod tests {
             (0, "\x1b[?62;22c\x1b[>c".into())
         );
     }
+    #[test]
+    fn the_bar_is_what_tmux_says_or_unknown() {
+        assert_eq!(bar("off", "bottom"), json!({ "rows": 0, "top": false }));
+        assert_eq!(bar("on", "top"), json!({ "rows": 1, "top": true }));
+        assert_eq!(bar("5", "bottom"), json!({ "rows": 5, "top": false }));
+        for unknown in ["", "1", "6", "#{status}"] {
+            assert_eq!(bar(unknown, "bottom"), Value::Null);
+        }
+    }
+
     #[test]
     fn a_test_process_never_looks_at_a_live_tmux_server() {
         assert_eq!(

@@ -46,7 +46,7 @@ export function termProxy(o: { socket?: string; start?: boolean; session?: (id: 
 		if (/^\/api\/term\/open-session(\?|$)/.test(req.url ?? "")) {
 			let a: Record<string, unknown> = {}; try { a = JSON.parse(body) ?? {}; } catch { /* the host answers a bad body */ }
 			const s = o.session?.(String(a.id));
-			body = JSON.stringify({ id: a.id, ...(typeof a.device === "string" ? { device: a.device, pid: s?.pid, cwd: s?.cwd } : {}) });
+			body = JSON.stringify(a.shell === true ? { id: a.id, shell: true, cwd: s?.cwd } : { id: a.id, ...(typeof a.device === "string" ? { device: a.device, pid: s?.pid, cwd: s?.cwd } : {}) });
 		}
 		await new Promise<void>(done => {
 			const r = request({ socketPath: socket, path: req.url, method: req.method, headers: { "content-type": "application/json", "x-phi-hub": String(process.pid), "x-phi-host-code": currentHostCode() } }, quietly((up: IncomingMessage) => {

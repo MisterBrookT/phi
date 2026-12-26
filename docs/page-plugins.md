@@ -107,11 +107,28 @@ Settings > This device > Terminal view (`localStorage.phiMiddle`). Off, it loads
 tabs of its own: it follows the page's open session. The engine and socket (`core/js/33-term-engine.ts`) are shared with the new page.
 
 - One terminal per window and session, reused; the last 4 stay connected. The hub, not the page, names the Pi's pid and folder.
-- The terminal host closes a view's terminal after 10 minutes with no page connected (`PHI_TERM_VIEW_MS`); the Pi keeps running.
+- The terminal host closes a view's terminal with no page connected: a shell after 10 minutes (`PHI_TERM_VIEW_MS`), one attached to a Pi after 10 s, so Otty's window gets its size back. The Pi keeps running.
 - A session outside tmux cannot be shown: the view says so and offers chat. It never starts a second Pi.
 - Scrolling up shows a copy of the session's history in the page (`/api/term/history`, read only) over the live terminal. tmux and
   its other clients (Otty) do not scroll. A key, or the end of the history, goes back to the live screen.
 - Actions that write into the message box (snip, voice, drafts) show it under the terminal until it is sent.
+
+## Terminal in the inspector
+
+`features/term-middle/js/45-term-tab.ts`. Off until an inspector tab lists `terminal` (Settings > Inspector); then it fills that tab.
+
+- It shows this session's Pi, or a shell in the session's folder. The choice is kept per device (`localStorage.phiTermPick`).
+- A session has one shell, the same on every page and device. Unwatched for 10 minutes it closes, unless something runs in it.
+- It hides tmux's status bar, in this tab only. The host reads the bar's rows and place with each open; when they are not known the bar
+  stays. tmux's own prompts and messages use that row, so they are hidden too.
+- With the keyboard open on a phone, the keys sit on the keyboard and the terminal takes the smaller height.
+- A terminal that does not open within 15 s says why, with "Try again" (also in the middle of the page). The reason goes to the
+  console and, over the relay, to the phone's link log (`~/.phi/phone-link.log`).
+- While the middle of the page shows this session's Pi, the tab says so and does not open it a second time.
+- It has its own width (`localStorage.phiTermW`) and can be dragged wider than the other tabs. Phones get a row of keys (Esc, Tab, Ctrl, arrows).
+- Its text is 14 px on every screen: the starting width, 600 px, holds 66 columns. A terminal that is not shown does not draw.
+- "Open terminal" is offered where the page refuses a command that needs Pi's terminal, and while an extension's dialog is open in Pi
+  (`dialog` in the session's snapshot). Without the tab neither is shown.
 
 ## Steps in the inspector
 
