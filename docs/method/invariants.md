@@ -1,39 +1,14 @@
-# State machine invariants
+# Invariants and what they leave out
 
-The implicit rules of phi's state machines, written down and checked (brook 12-09, refactor phase 5). Each is
-checked by a model-based fast-check test against the real code (`fc.commands` or generated sequences) within the
-stated bounds, or by TLC on a TLA+ spec. A counterexample becomes a failing test plus a fix PR.
+Rules that must hold in every order of events are checked with generated cases (fast-check) or a model checker (TLC), not
+with examples. The test states its rules, limits and the bug behind it in its first lines, so nothing is listed here.
 
-| Machine | Invariant | Bound | Check | Result |
-|---|---|---|---|---|
-| Phone -> Mac prompt delivery (hub) | D1 exactly once per cid, under retries, snapshots and polls | 20 steps, 60 runs, last 200 cids per session | `tests/remote/hub/flow-prompt-delivery-model.test.mjs` | holds |
-| | D2 per session, Pi gets prompts in first-send order | same | same | holds |
-| | D3 nothing lost while the hub runs | same | same | holds |
-| Phone page live sync | R1 converges, ResumeConverges, R2 view still | TLC full state space | `spec/PhoneSync.tla` | holds (each guard needed) |
-| Release switch (`scripts/release.mjs`) | S1 live always passed its check | 8 commits x 3 ticks, 120 runs | `tests/scripts/flow-release-model.test.mjs` | holds |
-| | S2 a red sha is checked once while main sits on it | same | same | holds |
-| | S3 a rollback sticks until main moves | one case | same | **counterexample, fixed #186** |
-| | S4 live.previous = the last release whose watch passed | same | same | holds |
-| | S6 a rolled-back release is never a rollback target | same | same | holds |
-| 4u intake | I1 an outside add is refused, whatever its fields; outside senders only resolve | fast-check default runs | `phi-personal:tests/foryou/flow-intake-model.test.mjs` | holds |
-| Nightly ratchet | R1 floors only go up (raise never lowers; lowering needs a dated reset) | 300 runs | `tests/scripts/flow-ratchet-props.test.mjs` | holds |
-| | R2 known failures only shrink | same | same | holds |
-| | R3 a raised config passes its own check | same | same | holds |
-| | Q1 a quarantined file leaves after exactly 3 green nights in a row; a bad night resets the count | 8 nights, 100 runs | same | holds |
-| Background jobs + check clock | J1 the list = started and not ended; an end wakes once; a question once per text | 30 steps, 300 runs | `phi-personal:tests/core/flow-check-clock-model.test.mjs` | holds |
-| | J2 checks only while something is open, at 30 then 60 min, then only when the agent picks; none while held | same | same | holds |
-| Session reload | L1 a reload keeps the check schedule (no check repeated or skipped) | same | same | holds (needs sources added before `session()`, as background/index.ts does) |
-| | L2 one running timer per name after any reloads | 20 starts | same | holds |
-
-## Counterexamples
-
-- **4u restore duplicate (I1).** add k, resolve k, add k again, restore the first item: two open items on one intake
-  key. `restoreItem` reopened any closed item. Fix: an intake item is not restored while its key has an open item.
-- **Rollback undone (S3).** `release.mjs --rollback` flipped live back but remembered nothing; the next `--follow` tick
-  (2 min) saw origin/main != live and flipped the bad sha back. Fix: kv `release-held` = the sha left; `--follow`
-  skips it until main moves.
-- **Wide char overflow** (phase 4, not a state machine): `wordCut("中", 1)` returned 2 columns.
+- Find them: `git grep -lE "fast-check|helpers/props" -- tests`, in phi and in phi-personal. The phone page's live sync is `spec/PhoneSync.tla`.
+- Search deeper by hand: `PHI_FC_SEED` and `PHI_FC_RUNS` (`tests/helpers/props.mjs`).
+- A counterexample becomes a failing test and a fix in the same PR.
 
 ## Not covered
 
-- Delivery across a hub restart: the last 200 cids per session are kept in phi.db (`plugins/remote/hub/send-queue.ts`); a retry older than that relies on Pi's own cid check, not modelled here.
+- Prompt delivery: the hub keeps the last 200 message ids per session (`plugins/remote/hub/send-queue.ts`). A retry older than that relies on Pi's own check of the id, which no model covers.
+- The Mac terminal: that no row jumps and nothing is fully redrawn needs a real Pi, so `tests/core/flow-tui-jitter.test.mjs` checks examples only.
+- The check clock keeps its schedule over a reload only when its sources are added before `session()`; the model always adds them in that order.
