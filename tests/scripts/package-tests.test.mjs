@@ -81,6 +81,7 @@ test("a test that skipped itself is named, and a file that ran nothing is said s
 	const r = await runFiles(["none", "some", "all"].map(f => `${f}.test.mjs`), { cwd: d, log: join(d, "log"), print: () => {}, freeMb: () => Infinity });
 	assert.equal(r.ok, true);
 	assert.deepEqual(skipLines(readFileSync(list, "utf8"), realpathSync(d)).map(l => l.replace(/^(.*? )\S*\/(?=\w+\.test)/, "$1")), ["DID NOT RUN none.test.mjs: n1 (needs java); n2", "skipped in some.test.mjs: s1 (no login)"]);
+	assert.deepEqual(skipLines(JSON.stringify({ file: "/elsewhere/tmp.test.mjs", name: "x", skip: true }), realpathSync(d)), [], "a file a test made in a temp folder is not the package's");
 });
 test("pr.yml: pi-x's tests run on the new Pi on a Pi update's PR only", () => {
 	const y = readFileSync(new URL("../../.github/workflows/pr.yml", import.meta.url), "utf8");

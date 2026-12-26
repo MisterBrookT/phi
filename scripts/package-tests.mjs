@@ -82,10 +82,11 @@ export function piVerdict({ to, from, failed, still }) {
 	return [fresh.length ? `broken by Pi ${to}: ${fresh.join(", ")}` : "", still.length ? `red on Pi ${from} too, so not the update: ${still.join(", ")}` : ""].filter(Boolean).join("; ");
 }
 
-/** The reporter's lines -> one line per file with tests that skipped themselves; a file that ran none is said so. */
+/** The reporter's lines -> one line per file with tests that skipped themselves; a file that ran none is said so. A test of the
+ *  runner starts files of its own in a temp folder; those are not the package's. */
 export function skipLines(text, root) {
 	const files = new Map();
-	for (const l of text.split("\n").filter(Boolean)) { const { file, name, skip } = JSON.parse(l), f = relative(root, file); if (!files.has(f)) files.set(f, new Map()); files.get(f).set(name, skip); }
+	for (const l of text.split("\n").filter(Boolean)) { const { file, name, skip } = JSON.parse(l), f = relative(root, file); if (f.startsWith("..")) continue; if (!files.has(f)) files.set(f, new Map()); files.get(f).set(name, skip); }
 	return [...files].sort().flatMap(([f, tests]) => {
 		const out = [...tests].filter(([, s]) => s !== undefined).map(([name, s]) => name + (s === true ? "" : ` (${s})`));
 		return !out.length ? [] : [`${out.length === tests.size ? "DID NOT RUN" : "skipped in"} ${f}: ${out.join("; ")}`];
