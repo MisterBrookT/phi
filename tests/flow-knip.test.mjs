@@ -3,6 +3,7 @@
 // Rule: no new dead code. knip (knip.json: plugin entry points from package.json `pi.extensions`, scripts, tests) finds
 // unused files, exports, types and dependencies; findings that existed on 12-01 are listed in tests/knip-baseline.json
 // and may only go away (delete the line when you fix one). knip has no baseline flag of its own, hence this file.
+// Bug behind it: 170 unused exports and helpers had to be removed by hand (2026-11-20).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

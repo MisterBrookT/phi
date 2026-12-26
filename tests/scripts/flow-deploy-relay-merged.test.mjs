@@ -1,5 +1,5 @@
 // @area relay/pins @speed pr
-// Only merged code goes on the phone page. 4u 11-10: a worker's commit on a worktree branch went live. tools 2026-12-26: the
+// Only merged code goes on the phone page. 4u 11-10: a worker's commit on a worktree branch went live (844b33b7). tools 2026-12-26: the
 // branch name is not enough (a local main can hold unpushed work), and there is no bypass.
 import test from "node:test";
 import assert from "node:assert/strict";
