@@ -28,7 +28,7 @@ export const SCHEMA = open({
 			aboveInput: list(oneOf(PLACES, "a status item"), "shown in the row above the input, where Thinking shows", { unique: true }),
 			footer: list(oneOf(PLACES, "a status item"), "shown on the footer line", { unique: true }),
 		}),
-		page: obj({ v2: bool("the new page (terminal tabs, docs/page-plugins.md) at / for a device that has not chosen; each device can switch in Settings > This device") }),
+		page: obj({ v2: bool("not read any more: / is today's page, the terminal page is at /v2/; kept so a config that has it stays valid, goes with /v2/") }),
 		reload: obj({ afterDeploy: oneOf(["idle", "now", "off"], "after new Phi code: idle = each session reloads when its turn ends, now = right away even mid-turn, off = only by hand") }),
 		...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.knobs ?? {}))),
 	}),

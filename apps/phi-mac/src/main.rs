@@ -3,12 +3,14 @@
 //! and adds what a page cannot: the dock badge, a global show/hide key, and closing to the dock.
 //! Its menu is explicit (`menu`): no item takes a key the page uses (`PAGE_KEYS`), so ⌘W closes a tab, not the window.
 
-use std::{env, fs, path::PathBuf, thread, time::Duration};
+use std::{env, fs, path::PathBuf, process::Command, thread, time::Duration};
 use tauri::{
     menu::{Menu, MenuItem, PredefinedMenuItem, Submenu},
     utils::config::WindowEffectsConfig,
+    webview::NewWindowResponse,
     window::Effect,
-    AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Manager, RunEvent, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
+    WindowEvent,
 };
 use tauri_plugin_global_shortcut::ShortcutState;
 
@@ -54,6 +56,11 @@ fn glass() -> WindowEffectsConfig {
         effects: vec![Effect::LiquidGlassRegular],
         ..Default::default()
     }
+}
+
+/// Only web addresses leave the app: a terminal's output can hold any link.
+fn is_web(url: &Url) -> bool {
+    matches!(url.scheme(), "http" | "https")
 }
 
 /// How many sessions need brook, from the hub's /api/sessions JSON: an open question (`asks`) or a 4u card (`card`),
@@ -344,6 +351,13 @@ fn main() {
                 .traffic_light_position(TRAFFIC_LIGHTS);
             let window = builder
                 .initialization_script(MAC_APP_SCRIPT)
+                // A link the page opens in a new window goes to the default browser; without this WebKit drops it.
+                .on_new_window(|url, _| {
+                    if is_web(&url) {
+                        let _ = Command::new("/usr/bin/open").arg(url.as_str()).spawn();
+                    }
+                    NewWindowResponse::Deny
+                })
                 // The page puts the session name in document.title; it becomes the window title, as in Otty.
                 .on_document_title_changed(|w, t| {
                     let _ = w.set_title(&t);
@@ -381,6 +395,18 @@ mod tests {
 
     fn s(v: &[&str]) -> Vec<String> {
         v.iter().map(|x| x.to_string()).collect()
+    }
+
+    #[test]
+    fn only_web_addresses_leave_the_app() {
+        for (url, ok) in [
+            ("https://ok.test/a?b=1", true),
+            ("http://localhost:3000/", true),
+            ("file:///etc/hosts", false),
+            ("ssh://host", false),
+        ] {
+            assert_eq!(super::is_web(&url.parse().unwrap()), ok, "{url}");
+        }
     }
 
     #[test]

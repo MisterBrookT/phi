@@ -361,7 +361,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const path = url.pathname; const page = (key: Parameters<typeof matchPageRoute>[0]) => matchPageRoute(key, req.method, path); const route = (key: Parameters<typeof matchSessionRoute>[0]) => matchSessionRoute(key, req.method, path);
       // One auth check for every route (page, API, event stream, push): the token, or a transport that vouches for the request.
       const trusted = !!await trustedBy(transports, req);
-      if (req.method === "GET" && /^\/(index\.html|v[12]\/?)?$/.test(path)) return send(res, 200, pageHtml(path, req.headers.cookie, trusted), "text/html");
+      if (req.method === "GET" && /^\/(index\.html|v[12]\/?)?$/.test(path)) return send(res, 200, pageHtml(path, trusted), "text/html");
       if (req.method === "GET" && path === "/version") return send(res, 200, { build: localBuild }); // no token, like the relay's; only the build id
       if (req.method === "GET" && path === "/manifest.webmanifest") return send(res, 200, remoteManifest, "application/manifest+json");
       if (req.method === "GET" && path === "/sw.js") return send(res, 200, remoteServiceWorker, "text/javascript");

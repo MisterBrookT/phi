@@ -17,7 +17,7 @@ Loading is strict: a wrong value, an unknown key inside a known one or unreadabl
 | `knobs.health.days` | a list of one of Sun, Mon, Tue, Wed, Thu, Fri, Sat without repeats | `["Mon","Tue","Wed","Thu","Fri"]` | which evenings count (a night belongs to the evening it starts) |
 | `knobs.ui.aboveInput` | a list of one of talk, waits, health, jobs without repeats | `["waits","jobs"]` | shown in the row above the input, where Thinking shows |
 | `knobs.ui.footer` | a list of one of talk, waits, health, jobs without repeats | `["talk","health"]` | shown on the footer line |
-| `knobs.page.v2` | true or false | `false` | the new page (terminal tabs, docs/page-plugins.md) at / for a device that has not chosen; each device can switch in Settings > This device |
+| `knobs.page.v2` | true or false | `false` | not read any more: / is today's page, the terminal page is at /v2/; kept so a config that has it stays valid, goes with /v2/ |
 | `knobs.reload.afterDeploy` | one of idle, now, off | `"idle"` | after new Phi code: idle = each session reloads when its turn ends, now = right away even mid-turn, off = only by hand |
 | `accounts[].id` | id | absent | the account id |
 | `accounts[].label` | text | absent | the name shown (absent = the id) |
