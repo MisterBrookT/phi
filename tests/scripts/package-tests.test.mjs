@@ -38,16 +38,15 @@ test("pr.yml runs pi-x's main on the PR's phi, inside the required check", () =>
 });
 
 // tools 2026-12-26: a Pi update's PR ran pi-x's tests on the Pi that pi-x pins, so a Pi that breaks pi-x passed.
-const PI = "node_modules/@earendil-works/pi-coding-agent";
-const withPi = (dir, version, at = PI) => { mkdirSync(join(dir, at), { recursive: true }); writeFileSync(join(dir, at, "package.json"), JSON.stringify({ version, type: "module", exports: "./i.js" })); writeFileSync(join(dir, at, "i.js"), `export const VERSION = "${version}";`); return dir; };
-const pair = () => [withPi(mkdtempSync(join(tmpdir(), "pkg-pi-")), "1.0.0"), withPi(mkdtempSync(join(tmpdir(), "phi-pi-")), "2.0.0")];
-test("--new-pi: the package loads the checkout's Pi instead of its own; another copy or version is an error", () => {
-	const [pkg, phi] = pair();
-	assert.equal(usePi(pkg, phi), "2.0.0");
-	const [pkg2, phi2] = pair(); withPi(pkg2, "1.0.0", `node_modules/dep/${PI}`);
-	assert.throws(() => usePi(pkg2, phi2), /other copies: dep\/node_modules/);
-	const [pkg3, phi3] = pair(); writeFileSync(join(phi3, PI, "i.js"), 'export const VERSION = "1.0.0";');
-	assert.throws(() => usePi(pkg3, phi3), /loads Pi 1\.0\.0 .* not 2\.0\.0/);
+const withPi = (dir, version) => { const at = join(dir, "node_modules/@earendil-works/pi-coding-agent"); mkdirSync(at, { recursive: true }); writeFileSync(join(at, "package.json"), '{"type":"module","exports":"./i.js"}'); writeFileSync(join(at, "i.js"), `export const VERSION = "${version}";`); return dir; };
+test("--new-pi: the package's own use-pi installs the version; another one loaded, in the package or in phi, is an error", t => {
+	const d = mkdtempSync(join(tmpdir(), "pkg-pi-")), pkg = join(d, "pkg"), phi = withPi(join(d, "phi"), "2.0.0"); withPi(pkg, "1.0.0");
+	t.after(() => rmSync(d, { recursive: true, force: true }));
+	assert.throws(() => usePi(pkg, phi, "2.0.0", () => {}), /would load Pi 1\.0\.0 from .*pkg, not 2\.0\.0/);
+	const calls = [], install = (cmd, a, cwd) => { calls.push([cmd, ...a].join(" ")); withPi(cwd, a.at(-1)); };
+	usePi(pkg, phi, "2.0.0", install);
+	assert.deepEqual(calls, ["npm run use-pi -- 2.0.0"]);
+	assert.throws(() => usePi(pkg, phi, "1.0.0", install), /would load Pi 2\.0\.0 from .*phi, not 1\.0\.0/);
 });
 test("--new-pi: the verdict says whether the new Pi broke a file or it is red on the current one too", () => {
 	const v = o => piVerdict({ to: "2", from: "1", failed: ["a", "b"], ...o });

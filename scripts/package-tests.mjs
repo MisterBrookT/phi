@@ -3,11 +3,11 @@
 // package must show on the phi PR. CI checks the package out beside phi, links it to this checkout and runs the package's
 // tests the PR's phi files reach: through the linked folders (plugins/core, scripts/*, tests/helpers/*) and the import graph.
 //   node scripts/package-tests.mjs <package dir> --base <sha> [--shard i/n] [--count] [--new-pi]
-// --new-pi (a Pi update's PR, tools 2026-12-26): the package's tests load this checkout's Pi, not the one the package pins;
+// --new-pi (a Pi update's PR, tools 2026-12-26): the package's tests run on this checkout's Pi version, not the one the package pins;
 // files that are red run once more on the Pi that main has, and an error annotation says which of the two it is (the Pi
 // update on the Mac puts it in its alert, scripts/nightly.mjs). Red either way.
 import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { affected, FOUNDATIONS, importers } from "./test-select.mjs";
@@ -55,18 +55,16 @@ export function packageTests(root, paths, tests) {
 	return tests.filter(t => hit.has(t));
 }
 
-const SCOPE = "node_modules/@earendil-works", PI = "@earendil-works/pi-coding-agent";
-const linkScope = (from, root) => { rmSync(join(root, SCOPE), { recursive: true, force: true }); mkdirSync(join(root, "node_modules"), { recursive: true }); symlinkSync(from, join(root, SCOPE)); };
-/** Make the package at `root` load the Pi of the checkout `phi`, and prove it: a process started in the package must load that
- *  very copy, and no other copy may lie deeper in the package. -> its version. */
-export function usePi(root, phi) {
-	linkScope(join(phi, SCOPE), root);
-	const at = dir => realpathSync(join(dir, "node_modules", PI)), code = `console.log(import.meta.resolve("${PI}")); console.log((await import("${PI}")).VERSION)`;
-	const [url, version] = execFileSync(process.execPath, ["--input-type=module", "-e", code], { cwd: root, encoding: "utf8" }).trim().split("\n");
-	const want = JSON.parse(readFileSync(join(at(phi), "package.json"), "utf8")).version;
-	const other = readdirSync(join(root, "node_modules"), { recursive: true }).map(String).filter(f => f.endsWith(`node_modules/${PI}`));
-	if (!url.includes(`${at(phi)}/`) || version !== want || other.length) throw Error(`the package loads Pi ${version} from ${url}, not ${want} from ${at(phi)}${other.length ? `; other copies: ${other.join(", ")}` : ""}`);
-	return version;
+const PI = "@earendil-works/pi-coding-agent", sh = (cmd, args, cwd) => execFileSync(cmd, args, { cwd, stdio: "inherit" });
+/** Put Pi `version` into the package with its own script `use-pi`, and prove it: a process started in the package, and one in
+ *  the checkout `phi` (phi's files linked into the package load Pi from there), must load exactly that version. */
+export function usePi(root, phi, version, run = sh) {
+	run("npm", ["run", "use-pi", "--", version], root);
+	for (const dir of [root, phi]) {
+		const loaded = execFileSync(process.execPath, ["--input-type=module", "-e", `console.log((await import("${PI}")).VERSION)`], { cwd: dir, encoding: "utf8" }).trim();
+		if (loaded !== version) throw Error(`the package's tests would load Pi ${loaded} from ${dir}, not ${version}`);
+	}
+	console.log(`package tests: on Pi ${version}`);
 }
 
 /** Files red on the new Pi, and those of them red on the current one too (undefined: that run did not work) -> one sentence. */
@@ -83,21 +81,18 @@ function runPackage(root, files, more = []) {
 	const code = spawnSync(process.execPath, ["scripts/test.mjs", ...files, "--browser", ...more, "--result", out], { cwd: root, stdio: "inherit" }).status ?? 1;
 	try { return { code, failed: JSON.parse(readFileSync(out, "utf8")).failed }; } catch { return { code }; }
 }
-/** The Pi of the PR's base goes into this checkout too: phi files linked into the package load Pi from here. */
-function currentPi(root, phi, from) {
-	const dir = mkdtempSync(join(tmpdir(), "current-pi-"));
-	execFileSync("npm", ["install", "--prefix", dir, "--ignore-scripts", "--no-audit", "--no-fund", ...["pi-ai", "pi-coding-agent", "pi-tui", "pi-agent-core"].map(p => `@earendil-works/${p}@${from}`)], { stdio: "inherit" });
-	linkScope(join(dir, SCOPE), phi);
-	return usePi(root, phi);
-}
+const pinned = text => JSON.parse(text).devDependencies[PI];
 function onNewPi(root, phi, base, files, more) {
-	const to = usePi(root, phi);
-	console.log(`package tests: on Pi ${to}, loaded from this checkout`);
+	const to = pinned(readFileSync(join(phi, "package.json"), "utf8")), from = pinned(execFileSync("git", ["show", `${base}:package.json`], { cwd: phi, encoding: "utf8" }));
+	usePi(root, phi, to);
 	const { code, failed = [] } = runPackage(root, files, more);
 	if (!code) return 0;
-	const from = JSON.parse(execFileSync("git", ["show", `${base}:package.json`], { cwd: phi, encoding: "utf8" })).devDependencies[PI];
 	let still;
-	if (failed.length) try { console.log(`package tests: ${failed.length} red file(s) again, on Pi ${currentPi(root, phi, from)}`); still = runPackage(root, failed).failed; } catch (e) { console.log(String(e.message ?? e)); }
+	if (failed.length) try {
+		sh("npm", ["install", "--no-save", "--ignore-scripts", "--no-audit", "--no-fund", ...["pi-ai", "pi-coding-agent", "pi-tui", "pi-agent-core"].map(p => `@earendil-works/${p}@${from}`)], phi);
+		usePi(root, phi, from);
+		still = runPackage(root, failed).failed;
+	} catch (e) { console.log(String(e.message ?? e)); }
 	console.log(`::error title=new Pi::${piVerdict({ to, from, failed, still })}`);
 	return code;
 }
