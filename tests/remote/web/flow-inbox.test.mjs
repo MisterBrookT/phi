@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 12-26: opens the page with the shared settle(), which waits for its data; same behaviour checked
 // brook 2026-12-18 (otty top 5, item 3 inbox): "one page/panel listing what every session is doing: working / needs you /
 // waiting on X / background jobs, from the existing board ('groups' event) and needs data only. Opens from the sidebar or a
 // key; a row opens that session." Like Otty's Inbox ("what every tab is doing").
