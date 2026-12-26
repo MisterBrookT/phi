@@ -9,6 +9,7 @@
 //! Exits: no hub alive for PHI_TERM_ORPHAN_GRACE_MS; no tab and idle PHI_TERM_IDLE_MS; no tab and a hub from another
 //! release (its x-phi-host-code differs from this host's --code), checked every PHI_TERM_WATCH_MS. A tab opened by the
 //! terminal view (`/open-session` with `device`) closes after PHI_TERM_VIEW_MS with no page connected; the Pi lives on.
+//! A session's shell (`shell`) does too, but only when nothing runs in it.
 mod kv;
 mod procs;
 mod sessions;
@@ -585,6 +586,35 @@ async fn open_session(
     .map_err(|_| FAILED)
 }
 
+/// The shell of a session (`/open-session` with `shell`): one per session in its folder, the same one for every page and
+/// device, so what runs in it is always found again. It never holds a Pi of its own.
+fn open_shell(
+    host: &Shared,
+    o: &Arc<Opts>,
+    id: &str,
+    cwd: Option<String>,
+) -> Result<(String, String), (u16, &'static str)> {
+    static OPENING: Mutex<()> = Mutex::new(());
+    let _one = OPENING.lock().unwrap();
+    let device = Some(format!("shell:{id}"));
+    if let Some(t) = host
+        .lock()
+        .unwrap()
+        .tabs
+        .values_mut()
+        .find(|t| t.device == device && t.cmd.is_none() && !t.closing)
+    {
+        t.left = Instant::now();
+        return Ok((t.id.clone(), t.cwd.clone()));
+    }
+    let made = create_tab(host, o, cwd, None, true, None)
+        .map_err(|_| (500, "could not open a terminal"))?;
+    if let Some(t) = host.lock().unwrap().tabs.get_mut(&made.0) {
+        t.device = device;
+    }
+    Ok(made)
+}
+
 fn reply(code: u16, v: Value) -> Response<Full<Bytes>> {
     Response::builder()
         .status(code)
@@ -814,6 +844,16 @@ async fn handle(
                     .as_str()
                     .map(String::from)
                     .unwrap_or_else(|| a["id"].to_string());
+                if a["shell"] == true {
+                    // The hub fills in the folder of a session it knows; without one there is nothing to open.
+                    let Some(cwd) = a["cwd"].as_str().map(String::from) else {
+                        return Ok((404, json!({ "error": "no such session" })));
+                    };
+                    return Ok(match open_shell(&host, &o, &id, Some(cwd)) {
+                        Ok((id, cwd)) => (200, json!({ "id": id, "cwd": cwd })),
+                        Err((code, e)) => (code, json!({ "error": e })),
+                    });
+                }
                 let view = match (a["device"].as_str(), a["pid"].as_i64()) {
                     (Some(d), Some(pid)) => Some(View {
                         device: d.into(),
@@ -1154,9 +1194,23 @@ async fn main() {
         let every = every.min(view / 4);
         loop {
             tokio::time::sleep(every).await;
+            let unwatched =
+                |t: &Tab| t.device.is_some() && t.clients.is_empty() && t.left.elapsed() > view;
+            // A shell nobody watches stays while something runs in it (a build); an attached view has nothing of its own.
+            let shells = h2
+                .lock()
+                .unwrap()
+                .tabs
+                .values()
+                .any(|t| t.cmd.is_none() && unwatched(t));
+            let all = if shells {
+                procs::proc_table().await
+            } else {
+                Default::default()
+            };
             let mut h = h2.lock().unwrap();
             for t in h.tabs.values_mut() {
-                if t.device.is_some() && t.clients.is_empty() && t.left.elapsed() > view {
+                if unwatched(t) && (t.cmd.is_some() || procs::tree(t.pid, &all).len() == 1) {
                     close_tab(&h2, t);
                 }
             }
