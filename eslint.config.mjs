@@ -46,7 +46,7 @@ const TEMP_LISTING = [
 export default [
 	{ ignores: ["**/node_modules/**", "plugins/remote/transports/cloudflare/worker/.wrangler/**", "**/*.d.ts", ".shots/**", ".packages/**",
 		// A vendored minified bundle (its header has the rebuild command); not our code to lint or size.
-		"plugins/remote/web/term/vendor/**"] },
+		"plugins/remote/web/assets/vendor/**"] },
 	{
 		files: ["plugins/**/*.{ts,mjs,js}", "scripts/**/*.{ts,mjs,js}", "state/**/*.{ts,mjs,js}"],
 		ignores: ["**/*.test.*", "plugins/subagents/backend/**"],

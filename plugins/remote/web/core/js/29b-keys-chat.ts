@@ -1,5 +1,5 @@
 // Phone page script, verbatim, in page order.
-// brook 12-13 ("one keymap for phi, used by both pages"): today's page's actions for the shared keymap's ids (14-keymap.ts)
+// brook 12-13 (one keymap for phi): the actions for the keymap's ids (14-keymap.ts)
 // that no feature owned before. A tab here is a session (the sidebar row); a pane is a split half (features/workspace).
 // Search everywhere and Jump to have no page of their own here yet: they open the session switcher (open quickly), the
 // nearest thing; Find is a small box over the chat.

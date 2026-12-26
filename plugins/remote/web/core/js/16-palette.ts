@@ -1,18 +1,17 @@
-// The command palette on both pages (brook 12-12): ninja-keys (vendored, term/vendor/ninja-keys.js, served as /term/ninja-keys.js),
-// loaded on first use. One script string for both pages: the old page's $ is getElementById, the new page's querySelector,
-// so this uses document.* only. Names start with palette so they never meet another piece's globals in the shared script.
+// The command palette (brook 12-12): ninja-keys (vendored, assets/vendor/ninja-keys.js, served as /term/ninja-keys.js),
+// loaded on first use. Names start with palette so they never meet another piece's globals in the shared script.
 // API: paletteOpen(items, opts?) with items [{id, title, section, hotkey?, handler}] (hotkey = a phi label such as '⌘⇧P', shown only;
 // phi's keymap runs the keys), paletteClose(), paletteOpenNow() -> bool. opts.scopes [[id, label, placeholder]] adds a tab row
 // (Tab / ⇧Tab or a click picks one; the first scope is the items given); in another scope opts.query(scope, q, again) gives
 // {items, note} for each search, and again() asks for the list again (data that was loading arrived).
 // ninja must bind no page key: openHotkey '' and disableHotkeys. Its own Enter/arrows/Esc listen on document (hotkeys-js),
-// after the pages' listeners (Esc closes the top layer, arrows scroll the chat, keys type into the composer), so while it is
+// after the page's listeners (Esc closes the top layer, arrows scroll the chat, keys type into the composer), so while it is
 // open every key stops at the palette and Enter, Esc, ↑↓ and Tab are handled here.
 export default String.raw`const paletteNonce=document.currentScript?.nonce||'';
 let paletteLoading=null,paletteEl=null,paletteBefore=null;
 function paletteLoad(){return paletteLoading||(paletteLoading=new Promise((ok,bad)=>{const s=document.createElement('script');s.nonce=paletteNonce;s.src='/term/ninja-keys.js';
   s.onload=ok;s.onerror=()=>{paletteLoading=null;s.remove();bad(Error('cannot load the command palette'))};document.head.append(s)}).then(()=>customElements.whenDefined('ninja-keys')))}
-/* Theme: the page's own variables only (ninja reads --ninja-*); both pages define these (core/css/00-theme.ts). */
+/* Theme: the page's own variables only (ninja reads --ninja-*; core/css/00-theme.ts). */
 const paletteVars={'--ninja-width':'min(640px,92vw)','--ninja-top':'min(20%,120px)','--ninja-z-index':'9000','--ninja-font-family':'var(--font-ui)','--ninja-font-size':'var(--size)',
   '--ninja-modal-background':'var(--panel)','--ninja-modal-shadow':'var(--token-shadow)','--ninja-text-color':'var(--text)','--ninja-accent-color':'var(--accent)',
   '--ninja-selected-text-color':'var(--text)','--ninja-selected-background':'var(--pill)','--ninja-secondary-background-color':'var(--line)',

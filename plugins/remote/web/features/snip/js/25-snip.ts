@@ -19,6 +19,6 @@ if(url&&selectedImages.length<MAX_IMAGES){const data=url.split(',')[1];addImage(
 /* Its key (⌘⇧X by default) lives in the shortcuts list (features/settings/js/20b-shortcuts.ts). */
 /* Accounts (Kaji's numbers): % left of the binding window (the tighter of 5 h and week) as a ring, its reset,
    and which account this session runs on. Moving a session applies from its next request; a running turn is not touched. */
-/* accountsData and loadAccounts live in features/settings/js/26-accounts.ts (both pages). */
+/* accountsData and loadAccounts live in features/settings/js/26-accounts.ts. */
 // Provider marks reused from Kaji ProviderLogo.swift (OpenAI knot and Claude radial burst).
 `;

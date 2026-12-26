@@ -168,8 +168,6 @@ const derived = [
 	"--size:var(--font-size)",
 	// brook 12-08 (Otty-compact side panels): secondary text (session paths, inspector rows) is one step below the chat size.
 	"--size-sm:calc(var(--size) - 1px)",
-	// The new page's secondary text (details panel rows): one step below Otty's 13 px UI font.
-	"--otty-font-sm:calc(var(--otty-font) - 1px)",
 	// brook 12-10 (Otty look, wide only): three steps from --size. Rows (sidebar, inspector) a step down, group headers and
 	// numbers three steps down; numbers are mono. The phone keeps --size and --size-sm.
 	"--size-row:calc(var(--size) - 1px)", "--size-header:calc(var(--size) - 3px)", "--size-number:calc(var(--size) - 3px)",

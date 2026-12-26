@@ -1,6 +1,6 @@
 import { themeFiles } from "../../themes/index.ts";
 
-// The terminal engine, shared by the terminal page (04-term.ts) and the terminal view in today's page (features/term-middle):
+// The terminal engine, for the terminal view (features/term-middle):
 // the engine (ghostty-web, ?engine=xterm for xterm.js), one socket per tab (direct WebSocket, or a
 // stream over the encrypted relay), the replay position that makes a reload or a dropped phone link lossless.
 const palettes = Object.fromEntries(Object.entries(themeFiles).map(([n, t]) => [n, (t as { terminal?: { palette?: string[] } }).terminal?.palette ?? []]));
@@ -40,7 +40,7 @@ function engine(){return engineReady||=(async()=>{
   if(ENGINE==='xterm'){const l=document.createElement('link');l.rel='stylesheet';l.href='/term/xterm.css';document.head.append(l);for(const s of ['xterm','xterm-fit','xterm-links','xterm-image'])await loadScript('/term/'+s+'.js')}
   else{await loadScript('/term/ghostty.js');await GhosttyWeb.init()}})().catch(e=>{engineReady=null;throw e})/* the next open loads it again */}
 async function makeTerm(size){await engine();
-  const opts={fontSize:size||(typeof ui!=='undefined'&&ui.font)||termFontSize(),fontFamily:termFont,theme:termTheme(),cursorStyle:'bar',cursorBlink:true,scrollback:100000,allowProposedApi:true,allowTransparency:true,lineHeight:TERM_LINE};
+  const opts={fontSize:size||termFontSize(),fontFamily:termFont,theme:termTheme(),cursorStyle:'bar',cursorBlink:true,scrollback:100000,allowProposedApi:true,allowTransparency:true,lineHeight:TERM_LINE};
   if(ENGINE==='xterm'){const t=new Terminal({...opts,linkHandler:{activate:(e,uri)=>termLink(uri,e,t)}}),fit=new FitAddon.FitAddon();t.loadAddon(fit);t.loadAddon(new WebLinksAddon.WebLinksAddon((e,uri)=>termLink(uri,e,t)));t.loadAddon(new ImageAddon.ImageAddon());return{t,fit}}
   /* ghostty-web's scrollback is in bytes (Ghostty's default is 10 MB). */
   const t=new GhosttyWeb.Terminal({...opts,scrollback:20000000}),fit=new GhosttyWeb.FitAddon();t.loadAddon(fit);
@@ -49,23 +49,16 @@ async function makeTerm(size){await engine();
      the keyboard. While the palette is open it keeps it; this terminal gets it when the palette closes. */
   const own=()=>{if(!t.element)return;if(paletteOpenNow())paletteBefore=t.element;else t.element.focus()};
   t.focus=()=>{own();const was=document.activeElement;setTimeout(()=>{const a=document.activeElement;if(!a||a===was||a===document.body)own()},0)};return{t,fit}}
-/* Links in a terminal (brook 12-12): a URL (OSC 8 or plain text) and whatever a kind adds through hooks 'termLinkKinds'
-   ([{re, open(text, e)}], e.g. file paths). ⌘-click (Ctrl elsewhere) is the system browser; a plain click asks the kinds
-   (hooks 'termLink'); when none takes it, a web address opens in the browser. Not after a drag (that selects text; the engine
+/* Links in a terminal (brook 12-12): a URL (OSC 8 or plain text). ⌘-click (Ctrl elsewhere) is the system browser; a plain click asks
+   hooks 'termLink'; when none takes it, a web address opens in the browser. Not after a drag (that selects text; the engine
    sends a click for it too), and not while the program in the terminal takes the mouse: then the click is the program's. */
 let termDown=null;addEventListener('pointerdown',e=>{termDown=[e.clientX,e.clientY]},true);
 const termMouse=t=>ENGINE==='xterm'?(t?.modes?.mouseTrackingMode??'none')!=='none':!!t?.wasmTerm?.hasMouseTracking?.();
 function termLink(uri,e,t){if(e?.metaKey||e?.ctrlKey){e.preventDefault?.();window.open(uri,'_blank','noopener');return}
   if(termMouse(t)||(termDown&&Math.hypot(e.clientX-termDown[0],e.clientY-termDown[1])>4))return;
   if(!hooks.run('termLink',uri,e)&&/^https?:\/\//i.test(uri))window.open(uri,'_blank','noopener')}
-const lineText=l=>l?.translateToString?l.translateToString(false):'';
-function termLinks(t){const kinds=(hooks.l.termLinkKinds||[]).flatMap(f=>f()||[]);
-  if(ENGINE==='xterm'){for(const k of kinds)t.registerLinkProvider({provideLinks(y,cb){const s=lineText(t.buffer.active.getLine(y-1)),out=[];
-    for(const m of s.matchAll(new RegExp(k.re.source,'g')))out.push({text:m[0],range:{start:{x:m.index+1,y},end:{x:m.index+m[0].length,y}},activate:(e,text)=>k.open(text,e)});cb(out.length?out:undefined)}});return}
-  /* ghostty-web: its OSC 8 and URL providers only window.open on ⌘-click; route their clicks here, then add the kinds'. */
-  for(const p of t.linkDetector?.providers||[]){const orig=p.provideLinks.bind(p);p.provideLinks=(y,cb)=>orig(y,links=>cb(links&&links.map(l=>({...l,activate:e=>termLink(l.text,e,t)}))))}
-  for(const k of kinds)t.registerLinkProvider({provideLinks(y,cb){const s=lineText(t.buffer.active.getLine(y)),out=[];
-    for(const m of s.matchAll(new RegExp(k.re.source,'g')))out.push({text:m[0],range:{start:{x:m.index,y},end:{x:m.index+m[0].length-1,y}},activate:e=>{if(!e.metaKey&&!e.ctrlKey)k.open(m[0],e)}});cb(out.length?out:undefined)},dispose(){}})}
+/* ghostty-web: its OSC 8 and URL providers only window.open on ⌘-click; route their clicks here (xterm has a link handler). */
+function termLinks(t){for(const p of t.linkDetector?.providers||[]){const orig=p.provideLinks.bind(p);p.provideLinks=(y,cb)=>orig(y,links=>cb(links&&links.map(l=>({...l,activate:e=>termLink(l.text,e,t)}))))}}
 
 /* One socket per tab. First frame: {start,reset} (where the replay starts); then output. Over the relay the same stream
    rides the encrypted socket as term frames (relay-agent.ts). */

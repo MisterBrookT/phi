@@ -24,7 +24,7 @@ import { settle, startFakeHub } from "../../helpers/ui-net.mjs";
 const dir = mkdtempSync(join(tmpdir(), "phi-keys-"));
 process.env.STATE_EVENTS = join(dir, "events");
 const { remoteAppHtml } = await import("../../../plugins/remote/web/build.ts");
-const { termAsset } = await import("../../../plugins/remote/web/term/assets.ts");
+const { termAsset } = await import("../../../plugins/remote/web/assets/term-assets.ts");
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
 
 const token = "t".repeat(32), browser = useBrowser();

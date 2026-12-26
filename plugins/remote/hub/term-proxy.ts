@@ -4,7 +4,7 @@
 import { quietly, quietlyVoid } from "../../core/stale.ts";
 import { spawn } from "node:child_process";
 import { request, type IncomingMessage, type Server, type ServerResponse } from "node:http";
-import { termAsset } from "../web/term/assets.ts";
+import { termAsset } from "../web/assets/term-assets.ts";
 import { connect } from "node:net";
 import type { Duplex } from "node:stream";
 import { join } from "node:path";
@@ -20,8 +20,7 @@ const maxSocketPath = process.platform === "darwin" ? 103 : 107;
 let hostCode: string | undefined;
 const currentHostCode = () => hostCode ??= crateHash(crateDir("phi-term-host"));
 /** Relay rule: what the phone may ask through the encrypted relay. */
-export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\/(tabs|meta|home|ui|open|open-session|history|upload)$/.test(path) && (method === "GET" || method === "POST")
-	|| /^\/api\/term\/tabs\/\d+(\/(info|git|files|close))?$/.test(path) && (method === "GET" || method === "POST");
+export const termRelayAllowed = (path: string, method: string) => /^\/api\/term\/(open-session|history|upload)$/.test(path) && method === "POST";
 
 const alive = (socket: string) => new Promise<boolean>(ok => { const s = connect(socket); s.once("connect", quietly(() => { s.destroy(); ok(true); })); s.once("error", quietly(() => ok(false))); });
 

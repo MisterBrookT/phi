@@ -1,9 +1,8 @@
-// brook 12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): the sidebar is configurable, one code path
-// for both pages. This piece is in today's page (before core/js/08-sessions.ts) and in the new page (after
-// term/script/01-core.ts); each page turns its own list into items, picks a config, calls sideModel and draws the rows.
+// brook 12-13 (phi-personal docs/agents.md "Two tiers, the board, the sidebar"): the sidebar is configurable.
+// core/js/08-sessions.ts turns the session list into items, picks a config, calls sideModel and draws the rows.
 // No DOM at load: tests run it with new Function (tests/remote/web/core/js/07-side-model.test.mjs).
-//   item:   { id, session?: { id, parent? }, busy?, running?, ... } (anything else the page draws)
-//   config: { id, label?, default?, board?, pages?, levels, nest, parts, sort?, filter? }
+//   item:   { id, session?: { id, parent? }, busy?, ... } (anything else the page draws)
+//   config: { id, label?, default?, board?, levels, nest, parts, sort?, filter? }
 //     levels: [{ key(item, x) -> header key | null, header?(key, items, x) -> label | { label, parts }, head? }]: one header
 //             row per key, in first-seen order; a null key = no header. Levels nest (level 1 inside level 0, ...).
 //             head: true (brook 12-14, "ml / ml" drawn twice): the key is a session id and that session's row IS the header
@@ -26,12 +25,12 @@ function applySharedUi(r){
 }
 const sideConfigs=new Map();
 /* brook 12-20 (two worker rows both read "phi-personal"): a session brook did not name, with a task label on the board
-   (board.labels, hub groups.ts: its helper task), shows the label; a named session keeps its name. Both pages. */
+   (board.labels, hub groups.ts: its helper task), shows the label; a named session keeps its name. */
 function sideName(id,name,named,board=sideBoard){const l=!named&&id?board?.labels?.[id]:'';return l||name||''}
-/* A plugin registers a config: sideConfigAdd({id, label, default?, pages?: ['v1','v2'], board?: true, levels, nest, parts, sort?, filter?}). */
+/* A plugin registers a config: sideConfigAdd({id, label, default?, board?: true, levels, nest, parts, sort?, filter?}). */
 function sideConfigAdd(c){sideConfigs.set(c.id,c)}
-/* The plugin config for this page: the one picked by id, else (nothing picked) the one marked default (true, or a function of the board). null = the page's own. */
-function sidePick(page,id){const here=[...sideConfigs.values()].filter(c=>!c.pages||c.pages.includes(page));return here.find(c=>c.id===id)||(id==null?here.find(c=>typeof c.default==='function'?c.default(sideBoard):c.default):null)||null}
+/* The plugin config: the one picked by id, else (nothing picked) the one marked default (true, or a function of the board). null = the page's own. */
+function sidePick(id){const here=[...sideConfigs.values()];return here.find(c=>c.id===id)||(id==null?here.find(c=>typeof c.default==='function'?c.default(sideBoard):c.default):null)||null}
 const SIDE_PARTS={
   role:(t,x)=>{const r=x.info(t)?.role;return r&&r!=='pi'?r:''},
   run:(t,x)=>x.runs(t).map(r=>r.label).join(', '),
@@ -58,10 +57,9 @@ function sideModel(items,cfg,ctx={}){
       const key='group:'+(path?path+'/':'')+g,h=L.header?L.header(g,sub,x):g;
       out.push({kind:'header',level:i,id:g,key,collapsed:!!col[key],...(typeof h==='object'&&h?h:{label:String(h)})});if(!col[key])level(sub,i+1,path?path+'/'+g:String(g))}};
   level(list.filter(t=>!parentOf(t)),0,'');return out}
-/* A data part as both pages draw it: a small quiet span (role, run state, needs you). */
 /* brook 12-20 (the running ring jittered): a list redraw keeps every node that did not change, so a busy row's spinner is
    never rebuilt and its rotation never restarts. Rows match by data-key, else by position; a changed element stays, takes the
-   new attributes and click handlers, and does the same for its children. Both pages draw their lists through it. */
+   new attributes and click handlers, and does the same for its children. */
 function sideKeep(box,next){const old=[...box.childNodes],byKey=new Map(),used=new Set();for(const o of old)if(o.nodeType===1&&o.dataset.key)byKey.set(o.dataset.key,o);
   next.forEach((n,i)=>{const key=n.nodeType===1&&n.dataset.key,c=key?byKey.get(key):old[i]&&!(old[i].nodeType===1&&old[i].dataset.key)?old[i]:null;
     const pick=c&&!used.has(c)&&c.nodeName===n.nodeName?sideKeepNode(c,n):n;used.add(pick);const at=box.childNodes[i];if(at!==pick)box.insertBefore(pick,at||null)});
@@ -71,6 +69,7 @@ function sideKeep(box,next){const old=[...box.childNodes],byKey=new Map(),used=n
 function sideKeepNode(o,n){if(o.nodeType!==1){if(o.data!==n.data)o.data=n.data;return o}o.onclick=n.onclick;o.oncontextmenu=n.oncontextmenu;if(o.outerHTML===n.outerHTML)return o;
   for(const a of [...o.attributes])if(!n.hasAttribute(a.name))o.removeAttribute(a.name);for(const a of n.attributes)if(o.getAttribute(a.name)!==a.value)o.setAttribute(a.name,a.value);
   sideKeep(o,[...n.childNodes]);return o}
+/* A data part: a small quiet span (role, run state, needs you). */
 const sidePartHtml=p=>p.text?'<span class="part part-'+esc(p.k)+'">'+esc(p.text)+'</span>':'';
 /* Drag a session row ([data-session]) onto a group header ([data-group]): POST /api/groups/parent, then draw with the answer. */
 function sideGroupDrop(box,redraw){let from='';
@@ -82,8 +81,8 @@ function sideGroupDrop(box,redraw){let from='';
 async function sideSetParent(session,parent){try{sideBoard=await pageApi('postGroupsParent',[],'',{body:JSON.stringify({session,parent,caller:'web'})})}catch(e){(typeof composerStatus==='function'?composerStatus:console.warn)(String(e?.message||e))}}
 /* brook 12-18 (Otty's Spaces): named sets of sessions from the board (sideBoard.spaces, hub groups.ts). A strip on top
    switches the list to one space (localStorage phiSpace, '' = all); + makes a space with the open session in it; a
-   double-click renames one; a session's ⋯ menu moves it. An empty space says how to bring a session in. One copy for both pages
-   (brook 12-19, v2 audit): each page defines sideSpaceRedraw() and wires its list box with sideSpaceEvents(box, currentSessionId). */
+   double-click renames one; a session's ⋯ menu moves it. An empty space says how to bring a session in. The page
+   defines sideSpaceRedraw() and wires its list box with sideSpaceEvents(box, currentSessionId). */
 let sideSpace=(()=>{try{return localStorage.phiSpace||''}catch{return ''}})();
 const sideSpaces=()=>sideBoard?.spaces||[];
 function spaceStripHtml(){const sp=sideSpaces();if(!sp.length&&!sideSpace)return '<div class="spaces" role="tablist" aria-label="Spaces"><button type="button" class="space-add" data-space-add aria-label="New space" title="New space with this session">+ Space</button></div>';
@@ -92,7 +91,7 @@ function spaceStripHtml(){const sp=sideSpaces();if(!sp.length&&!sideSpace)return
 function inSpace(s){if(!sideSpace)return true;return sideSpaces().find(x=>x.name===sideSpace)?.members.includes(s.id)}
 async function sideMoveSpace(session,space){try{sideBoard=await pageApi('postGroupsSpace',[],'',{body:JSON.stringify({session,space})});sideSpaceRedraw()}catch(e){composerStatus(String(e?.message||e))}}
 function pickSpace(n){sideSpace=n;try{localStorage.phiSpace=n}catch{}sideSpaceRedraw()}
-/* The strip's clicks on a page's list box: a space picks it, + makes one with the page's open session in it, a double-click renames. */
+/* The strip's clicks on the list box: a space picks it, + makes one with the page's open session in it, a double-click renames. */
 function sideSpaceEvents(box,current){box.addEventListener('click',e=>{const t=e.target.closest('[data-space]');if(t){e.stopImmediatePropagation();return pickSpace(t.dataset.space)}
   if(e.target.closest('[data-space-add]')){e.stopImmediatePropagation();const n=(prompt('New space name')||'').trim(),id=current();if(n&&id){sideSpace=n;try{localStorage.phiSpace=n}catch{}void sideMoveSpace(id,n)}}},true);
   box.addEventListener('dblclick',async e=>{const t=e.target.closest('[data-space]');if(!t||!t.dataset.space)return;const to=(prompt('Rename space',t.dataset.space)||'').trim();if(!to||to===t.dataset.space)return;

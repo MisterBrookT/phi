@@ -68,24 +68,8 @@ import jWs5 from "./features/workspace/js/36e-split.ts";
 import cWs from "./features/workspace/css/36-workspace.ts";
 import jProbe from "./features/path-probe/js/37-path-probe.ts";
 import jPasskey from "./features/passkey/js/38-passkey.ts";
-import jPage from "./features/page-switch/js/39-page-switch.ts";
-import cTerm from "./term/style/10-term.ts";
-import cKeys from "./term/style/11-keys.ts";
 import jLucide from "./core/js/01b-lucide.ts";
-import t01 from "./term/script/01-core.ts";
-import t02 from "./term/script/02-model.ts";
-import t03 from "./term/script/03-ui.ts";
 import tEngine from "./core/js/33-term-engine.ts";
-import t04 from "./term/script/04-term.ts";
-import t05 from "./term/script/05-sidebar.ts";
-import t06 from "./term/script/06-details.ts";
-import t07 from "./term/script/07-app.ts";
-import t08 from "./term/script/08-keys.ts";
-import t99 from "./term/script/99-boot.ts";
-import jChatTab from "./features/chat-tab/script/40-chat-tab.ts";
-import jFileTab from "./features/file-tab/script/41-file-tab.ts";
-import jWebTab from "./features/web-tab/script/42-web-tab.ts";
-import cWebTab from "./features/web-tab/style/42-web-tab.ts";
 import cPasskey from "./features/passkey/css/38-passkey.ts";
 import jStopped from "./features/stopped-list/js/45-stopped-list.ts";
 import cStopped from "./features/stopped-list/css/45-stopped-list.ts";
@@ -182,7 +166,6 @@ export const jsPieces: [string, string, string][] = [
 	["workspace", "features/workspace/js/36e-split.ts", jWs5],
 	["path-probe", "features/path-probe/js/37-path-probe.ts", jProbe],
 	["passkey", "features/passkey/js/38-passkey.ts", jPasskey],
-	["page-switch", "features/page-switch/js/39-page-switch.ts", jPage],
 	["inbox", "features/inbox/js/43-inbox.ts", jInbox],
 	["stopped-list", "features/stopped-list/js/45-stopped-list.ts", jStopped],
 	["core", "core/js/33-term-engine.ts", tEngine],
@@ -190,44 +173,4 @@ export const jsPieces: [string, string, string][] = [
 	["term-middle", "features/term-middle/js/45-term-tab.ts", jTermMidTab],
 	["steps", "features/steps/js/46-steps.ts", jSteps],
 	["core", "core/js/34-boot.ts", j38],
-];
-
-// The new page (brook 12-12, behind the "New page" switch; docs/page-plugins.md): the frame (term/) and its tab kinds.
-export const v2CssPieces: [string, string, string][] = [
-	["core", "core/css/00-theme.ts", c00],
-	["core", "term/style/10-term.ts", cTerm],
-	["core", "term/style/11-keys.ts", cKeys],
-	["core", "core/css/07-board-tree.ts", cTree],
-	["settings", "features/settings/css/16-settings.ts", c21],
-	["web-tab", "features/web-tab/style/42-web-tab.ts", cWebTab],
-	["passkey", "features/passkey/css/38-passkey.ts", cPasskey],
-	["inbox", "features/inbox/css/43-inbox.ts", cInbox],
-];
-export const v2JsPieces: [string, string, string][] = [
-	["core", "core/js/01b-lucide.ts", jLucide],
-	["core", "term/script/01-core.ts", t01],
-	["core", "core/js/07-side-model.ts", jSide],
-	["core", "core/js/07b-board-tree.ts", jTree],
-	["core", "core/js/07c-side-groups.ts", jSideGroups],
-	["core", "core/js/14-keymap.ts", jKeys],
-	["core", "core/js/16-palette.ts", jPalette],
-	["core", "core/js/16b-open-quickly.ts", jOpenQuickly],
-	["core", "term/script/02-model.ts", t02],
-	["core", "term/script/03-ui.ts", t03],
-	["core", "core/js/33-term-engine.ts", tEngine],
-	["core", "term/script/04-term.ts", t04],
-	["core", "term/script/05-sidebar.ts", t05],
-	["core", "term/script/06-details.ts", t06],
-	["core", "term/script/07-app.ts", t07],
-	["core", "term/script/08-keys.ts", t08],
-	["settings", "features/settings/js/20-settings.ts", j24],
-	["settings", "features/settings/js/26-accounts.ts", j30],
-	["chat-tab", "features/chat-tab/script/40-chat-tab.ts", jChatTab],
-	["file-tab", "features/file-tab/script/41-file-tab.ts", jFileTab],
-	["web-tab", "features/web-tab/script/42-web-tab.ts", jWebTab],
-	["path-probe", "features/path-probe/js/37-path-probe.ts", jProbe],
-	["passkey", "features/passkey/js/38-passkey.ts", jPasskey],
-	["page-switch", "features/page-switch/js/39-page-switch.ts", jPage],
-	["inbox", "features/inbox/js/43-inbox.ts", jInbox],
-	["core", "term/script/99-boot.ts", t99],
 ];

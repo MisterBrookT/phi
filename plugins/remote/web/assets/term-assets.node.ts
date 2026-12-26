@@ -3,7 +3,7 @@ import { createRequire } from "node:module";
 
 // Mac / tests: the terminal engines and the font, read from node_modules on first request: every Pi loads this module
 // through the relay agent, so reading them at load slowed each start (tests/remote/flow-startup-imports.test.mjs).
-// The relay Worker imports the same files as text / data (assets.worker.ts, wrangler rules in slot/wrangler.*.jsonc).
+// The relay Worker imports the same files as text / data (term-assets.worker.ts, wrangler rules in slot/wrangler.*.jsonc).
 const require = createRequire(import.meta.url);
 const file = (spec: string) => readFileSync(require.resolve(spec));
 const readers: Record<string, () => string | Uint8Array> = {

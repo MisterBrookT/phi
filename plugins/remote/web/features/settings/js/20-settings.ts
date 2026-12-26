@@ -1,11 +1,9 @@
 import { themeFiles } from "../../../themes/index.ts";
 import { themeLabel } from "../../../core/css/00-theme.ts";
 
-// Settings, one component for both pages (brook 12-13: "the same settings component must serve the old and the new page").
-// Each page gives a host, settingsHost = {open(html) -> the element it drew into, close(), apply() (re-apply the theme),
-// fontSize (the page has the Font size row)}: the old page's #sheet (core/js/17-sheets-memory.ts), the new page's #settings
-// (term/script/07-app.ts). Sections are a registry: {id, label, icon (Lucide), html(), mount?(card), when?(), card?}; a section
-// whose when() is false (it needs an old-page-only piece) is drawn hidden, so both pages carry the same section ids.
+// Settings, drawn into settingsHost = {open(html) -> the element it drew into, close(), apply() (re-apply the theme)}: the
+// page's #sheet (core/js/17-sheets-memory.ts). Sections are a registry: {id, label, icon (Lucide), html(), mount?(card), when?(), card?}; a section
+// whose when() is false is drawn hidden.
 // The look is Otty's own settings window (~/.phi/otty-ref/otty-settings-values.md): features/settings/css/16-settings.ts.
 export default String.raw`const setThemes=${JSON.stringify(Object.entries(themeFiles).map(([n, t]) => [n, themeLabel(n, t)]))};
 const settingsSections=[];function settingsSection(s){settingsSections.push(s)}
@@ -15,11 +13,11 @@ const setRow=(id,label,desc,ctl)=>'<div class="set-row">'+setLbl(id,label,desc)+
 const setSelect=(attr,id,list,on)=>'<span class="set-sel"><select '+attr+' aria-labelledby="'+id+'">'+list.map(([v,l])=>'<option value="'+esc(v)+'"'+(String(on)===String(v)?' selected':'')+'>'+esc(l)+'</option>').join('')+'</select>'+lucideSvg('chevrons-up-down',12,'set-chev')+'</span>';
 /* An On/Off row: Otty's 38x22 toggle. */
 const setToggle=(attr,id,on)=>'<button type="button" class="set-tog" role="switch" '+attr+' aria-checked="'+!!on+'" aria-labelledby="'+id+'"></button>';
-/* Appearance, per device: theme (localStorage phiTheme, Auto follows the system) and, on the page that has it, Font size. */
+/* Appearance, per device: theme (localStorage phiTheme, Auto follows the system) and Font size. */
 const setThemeNow=()=>{try{const v=localStorage.phiTheme;return setThemes.some(t=>t[0]===v)?v:'auto'}catch{return 'auto'}};
 document.addEventListener('change',e=>{const s=e.target.closest?.('select[data-theme]');if(!s)return;try{if(s.value==='auto')delete localStorage.phiTheme;else localStorage.phiTheme=s.value}catch{}settingsHost.apply()});
 document.addEventListener('change',e=>{const s=e.target.closest?.('select[data-font-size]');if(s)setFontSize(+s.value)});
-settingsSection({id:'look',label:'Appearance',icon:'palette',html:()=>setRow('appearance-theme','Theme','Auto follows this device\'s light or dark mode.',setSelect('data-theme','appearance-theme',[['auto','Auto'],...setThemes],setThemeNow()))+(settingsHost.fontSize&&typeof fontSizes!=='undefined'?setRow('appearance-size','Font size','One size for the whole page; ⌘+ and ⌘− step it.',setSelect('data-font-size','appearance-size',fontSizes.map(v=>[v,v+' px']),fontSizeValue()||themeFontSize())):'')});
+settingsSection({id:'look',label:'Appearance',icon:'palette',html:()=>setRow('appearance-theme','Theme','Auto follows this device\'s light or dark mode.',setSelect('data-theme','appearance-theme',[['auto','Auto'],...setThemes],setThemeNow()))+setRow('appearance-size','Font size','One size for the whole page; ⌘+ and ⌘− step it.',setSelect('data-font-size','appearance-size',fontSizes.map(v=>[v,v+' px']),fontSizeValue()||themeFontSize()))});
 settingsSection({id:'accounts',label:'Accounts',icon:'users',card:'accountsRows',when:()=>typeof accountRowsHtml==='function'&&typeof loadAccounts==='function'&&!accountsGone,html:()=>accountRowsHtml()});
 settingsSection({id:'insp',label:'Inspector',icon:'panel-right',card:'inspSetRows',when:()=>typeof inspSetHtml==='function'&&!!document.getElementById('inspWork'),html:()=>{inspEdit=null;return inspSetHtml()}});
 /* Mac: the privacy cover and keep-awake, turned on by hand only (here or ⌃⌥C / ⌃⌥W), saved on the Mac in phi.db. */
@@ -30,7 +28,7 @@ function macHtml(){if(!macData)return setRow('mac-none',macFailed?'Not available
   +(macData.afterRestart?setRow('mac-afterRestart','After a Mac restart','Open the sessions that were open before it, or none.',setSelect('data-after-restart','mac-afterRestart',[['reopen','Reopen last sessions'],['empty','Start empty']],macData.afterRestart)):'')}
 /* Notifications (brook 12-18, Otty's per-event toggles): which agent events push to the phone; saved with the Mac controls. */
 const notifyKnobs=[['working','Agent starts working','A session starts a turn.'],['done','Task complete','A session finishes and waits for you.'],['ask','Awaiting input','A session asks you a question.']];
-/* This device (brook 12-19, one copy for both pages): web push for this browser. On subscribes through the service worker
+/* This device (brook 12-19): web push for this browser. On subscribes through the service worker
    with the Mac's key (GET /api/push) and sends a test; off unsubscribes. While on, the page tells the Mac when it is on
    screen (presence) so the Mac does not notify a phone that is being read. iOS allows web push only in a Home Screen app. */
 const b64u=s=>Uint8Array.from(atob(s.replace(/-/g,"+").replace(/_/g,"/").padEnd(Math.ceil(s.length/4)*4,"=")),c=>c.charCodeAt(0));
@@ -68,9 +66,9 @@ settingsSection({id:'mac',label:'Mac',icon:'monitor',card:'macRows',html:macHtml
 settingsSection({id:'notify',label:'Notifications',icon:'bell',card:'notifyRows',html:notifyHtml});
 settingsSection({id:'keys',label:'Keyboard',icon:'keyboard',when:()=>typeof shortcutsHtml==='function',html:()=>'<div id="shortcutRows">'+shortcutsHtml()+'</div><button type="button" class="setting-row" id="keysRow">Keyboard shortcuts<small>⌘; settings, ? all keys</small></button>',
   mount:()=>{$('keysRow').onclick=()=>{keyHelp();soon(()=>focusIn($('sheet')))}}});
-/* This device: the page build, and the rows other features give (path probe, new page, passkeys). */
+/* This device: the page build, and the rows other features give (path probe, terminal, passkeys). */
 settingsSection({id:'device',label:'This device',icon:'smartphone',card:'deviceRows',html:()=>'<div class="set-row" id="buildRow">'+setLbl('build-l','Page build ','')+'<span class="set-val">'+esc(typeof PHI_BUILD==='string'?PHI_BUILD:'local (served by the Mac)')+'</span></div>',
-  mount:card=>{if(typeof probeRow==='function')card.append(probeRow());if(typeof pageRow==='function')card.append(pageRow());if(typeof termRow==='function')card.append(termRow());if(typeof stoppedRow==='function')card.append(stoppedRow());if(typeof passkeyOk==='function'&&passkeyOk()&&typeof passkeyRows==='function')card.append(passkeyRows())}});
+  mount:card=>{if(typeof probeRow==='function')card.append(probeRow());if(typeof termRow==='function')card.append(termRow());if(typeof stoppedRow==='function')card.append(stoppedRow());if(typeof passkeyOk==='function'&&passkeyOk()&&typeof passkeyRows==='function')card.append(passkeyRows())}});
 /* Wide Settings is paged like Otty: the left column shows one section at a time. Narrow (phone) is one scrolling list. */
 let setCur='look';
 const setRoot=()=>document.querySelector('.set-root');

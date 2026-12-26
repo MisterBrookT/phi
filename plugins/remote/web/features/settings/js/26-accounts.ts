@@ -1,5 +1,5 @@
 // Phone page script, verbatim, in page order (split, brook 11-10).
-export default String.raw`/* Both pages (brook 12-18: Sign in lives in the shared Settings). The old page also repaints its footer and model sheet. */
+export default String.raw`/* Sign in lives in Settings (brook 12-18). */
 /* accountsGone: the Mac answered 404, so no add-on has accounts. Any other error keeps what is on screen. */
 let accountsGone=false,accountsData=null,accountsAt=0,accountsAsk=0,accountsGot=0;
 /* A slow answer is {pending: run}: ask for that run (hub/package-command.ts). */
@@ -55,7 +55,7 @@ async function signinSend(f){const id=f.dataset.signinForm,s=signins.get(id),i=f
   const b=f.querySelector('button');b.disabled=true;
   try{await api('/api/accounts/signin/'+encodeURIComponent(id)+'/input',{method:'POST',body:JSON.stringify({text})});i.value='';s.draft='';s.sent=true;s.err=''}catch(err){s.err=err.message||'Could not send the code'}
   finally{b.disabled=false}paintFlow(id)}
-function acctOpenUrl(u){(typeof tabKinds==='undefined'&&typeof window.newTab==='function'?window.newTab:window.open).call(window,u,'_blank','noopener')}
+function acctOpenUrl(u){window.newTab(u,'_blank','noopener')}
 function acctCopy(b){const code=signins.get(b.dataset.signinCopy)?.st?.code||'';navigator.clipboard.writeText(code).then(()=>{b.textContent='Copied';setTimeout(()=>{b.textContent='Copy'},1500)},()=>{b.textContent='Copy failed'})}
 document.addEventListener('click',e=>{const t=e.target;let b;
   if((b=t.closest('[data-signin-account]')))return void signinStart(b.dataset.signinAccount);
