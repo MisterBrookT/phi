@@ -289,13 +289,13 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   let streamTimer: ReturnType<typeof setTimeout> | undefined, streamBusy = false, streamDirty = false;
   // tools 2026-12-26 (idle CPU): `changed` is set where changes arrive, schedulePush and scheduleStream; a heartbeat without it
   // builds nothing. What nobody announces (a file behind a link, a late slash command) goes with the full PUT each minute.
-  let lastPut = "", lastPutAt = 0, changed = true;
+  let lastPut = "", lastPutAt = 0, changed = true, sending = 0; // sending: since when a push is on its way, 0 = none
   const push = async () => {
     if (!connected) return;
     for (let i = 0; i < 40 && streamBusy; i++) await new Promise(r => setTimeout(r, 25));
     const branch = ctx ? leafMessages(ctx) : [];
     const body = snapshot(branch);
-    if (!body) return; changed = false;
+    if (!body) return; changed = false; const since = sending = Date.now();
     const media = [...remoteMedia(branch.slice(-messageLimit * 2)), ...markdownMedia()];
     const publish = async () => {
       for (const image of media) {
@@ -318,7 +318,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     catch {
       // The phi-hub service may have restarted: probe it again (logs once while it is down).
       lastPut = ""; try { await ensureHub(); uploadedMedia.clear(); await publish(); } catch {}
-    }
+    } finally { if (sending === since) sending = 0; }
   };
   // Live text goes out on its own small channel: only the growing reply, not the whole session,
   // so the phone sees it word by word instead of in lumps. One request in flight; the newest text wins.
@@ -458,7 +458,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     connected = true;
     phase("snapshot"); await push();
     // The first heartbeat always builds: a plugin may register a slash command just after the start.
-    phase("watchers"); let first = true; heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(async () => { if (first || changed || !lastPut || Date.now() - lastPutAt >= REMOTE_FULL_MS || (ctx && sessionBranch(ctx) !== leafMemo?.branch)) { first = false; await push(); } }); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
+    phase("watchers"); let first = true; heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(async () => { if (first || changed || (Date.now() - sending >= REMOTE_FULL_MS && (!lastPut || Date.now() - lastPutAt >= REMOTE_FULL_MS)) || (ctx && sessionBranch(ctx) !== leafMemo?.branch)) { first = false; await push(); } }); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
     heartbeat.unref?.();
     lastLive = ""; // Sample on the safety tick, not during connection setup.
     // brook 11-14 "the filter in iPhone or iPad is not consistent with what is shown in Mac": only the live line was
