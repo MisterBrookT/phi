@@ -128,7 +128,8 @@ export const restartArgv = (args: string[], execPath = process.execPath, execArg
   return [execPath, ...execArgv, ...PI_NODE_FLAGS.filter(f => !has(f)), ...args];
 };
 /** pi-subagents delivers a result only to the owner id of the Pi that started the run. A restart keeps the pid, so the old
- *  owner looks alive and a result that finished just before it would never arrive: the id goes along, for this pid only. */
+ *  owner looks alive and a result that finished just before it would never arrive: the id goes along, for this pid only. The
+ *  subagents plugin reads it, and only that: it also tells it to wake the parent. phi loads first and must leave it there. */
 const OWNER = Symbol.for("pi-subagents.completion-owner-id"), OWNER_ENV = "PI_SUBAGENT_OWNER";
 const owned = globalThis as { [OWNER]?: string };
 /** Name saved results pi-subagents refuses silently, once it has looked at them itself. */
@@ -139,12 +140,6 @@ export function logRefusedResults(ctx: { hasUI: boolean; sessionManager: { getSe
     if (ids.length) log(`subagent result not delivered, its owner id is not this session's: ${ids.join(", ")}`);
   }), waitMs).unref();
 }
-export function restoreSubagentOwner(env: NodeJS.ProcessEnv = process.env, pid = process.pid): void {
-  const [owner, id] = (env[OWNER_ENV] ?? "").split(":");
-  delete env[OWNER_ENV];
-  if (id && owner === String(pid)) owned[OWNER] ??= id;
-}
-restoreSubagentOwner(); // while phi loads, before pi-subagents reads the id
 export function restartProcess(ctx: { shutdown(): void }, args: string[]): void {
   const env = { ...process.env };
   delete env.PHI_RESTARTING;
