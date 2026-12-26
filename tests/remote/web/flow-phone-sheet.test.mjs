@@ -17,6 +17,7 @@ const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.
 const { inspectorHub } = await import("../../../plugins/remote/hub/inspector-routes.ts");
 const token = "s".repeat(32), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 useBrowser(process.env.PHI_TEST_BROWSER);
+const LONG = "a session name that is far too long for the title bar of a phone";
 let hub, base, beat;
 const step = (r, i) => ({ id: `r${r}s${i}`, name: i % 3 ? "read" : "bash", label: i % 3 ? `~/w/file-${i}.ts` : "npm test", input: "", preview: "ok", output: "ok", ms: 400 });
 const messages = Array.from({ length: 12 }, (_, r) => [
@@ -27,7 +28,8 @@ const messages = Array.from({ length: 12 }, (_, r) => [
 const post = (path, method, body) => fetch(base + path, { method, headers, body: JSON.stringify(body) });
 test.before(async () => {
 	hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: join(dir, "p"), plugins: [inspectorHub()] }); base = `http://127.0.0.1:${hub.port}`;
-	const send = () => post("/agent/A", "PUT", { name: "phi", pid: process.pid, named: true, cwd: dir, busy: false, messages });
+	const put = (id, name, messages, pid = process.pid) => post(`/agent/${id}`, "PUT", { name, pid, named: true, cwd: dir, busy: false, messages });
+	const send = () => Promise.all([put("A", "phi", messages), put("B", LONG, [{ id: "long", role: "user", text: "long name" }], process.ppid)]); // one pid is one session
 	await send(); beat = setInterval(() => void send().catch(() => {}), 3000);
 	await post("/api/inspector", "POST", { tabs: [["Info", "info"], ["Files", "files"], ["Steps", "steps"]].map(([name, key]) => ({ name, icon: key, sections: [key] })) });
 });
@@ -120,5 +122,64 @@ for (const [name, width, height] of [["iPad portrait", 820, 1180], ["iPad", 1180
 	assert.deepEqual([b.y, b.height, b.x + b.width, b.width], [0, height, width, 280]);
 	assert.deepEqual(await page.evaluate(() => { const s = getComputedStyle($("inspector")), q = getComputedStyle($("inspector").querySelector(".insp-tabs")); return [s.borderTopLeftRadius, q.position === "sticky", getComputedStyle($("shade")).backgroundColor === "rgba(0, 0, 0, 0)"]; }), ["0px", false, false]);
 	await shot(page, width);
+	assert.deepEqual(errors, []);
+});
+
+// brook 2026-12-26 (Phi next, phones.png, via phi): the swipe that opens the session list cannot be seen, so the iPhone's title bar
+// has a visible button "‹ Sessions" at the top left. Up to 760 px only; the name stays centred and is cut before the button.
+const back = page => page.getByRole("button", { name: "Sessions", exact: true });
+const bar = page => page.evaluate(() => {
+	const r = e => { const b = e.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, mid: b.left + b.width / 2 }; }, t = $("title");
+	return { button: r($("openSessions")), title: r(t), bar: r($("titleTabs")), card: r($("card")), cut: t.scrollWidth > t.clientWidth, wide: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth), inner: innerWidth };
+});
+const drawer = page => page.evaluate(() => document.body.classList.contains("open"));
+
+test("iPhone 402: the Sessions button opens the drawer; a long name is cut before it and stays centred", async t => {
+	const { page, errors } = await open(t, 402, H);
+	await back(page).waitFor(); await shot(page, "back-402");
+	const b = await bar(page);
+	assert.ok(b.button.left >= 0 && b.button.bottom - b.button.top >= 44 && b.button.right - b.button.left >= 44, "a finger's size");
+	assert.deepEqual([b.bar.bottom, b.card.top], [44, 44], "the bar is as high as the button");
+	assert.ok(Math.abs(b.title.mid - 201) <= 1, "the name is centred");
+	assert.equal(await back(page).getAttribute("aria-expanded"), "false");
+	await back(page).tap(); assert.equal(await drawer(page), true);
+	assert.equal(await page.locator("#openSessions").getAttribute("aria-expanded"), "true");
+	await page.locator('#sessions .row[data-id="B"]').tap(); await page.getByText("long name", { exact: true }).waitFor();
+	assert.equal(await drawer(page), false);
+	for (const size of [14, 18]) {
+		await page.evaluate(v => setFontSize(v), size);
+		const l = await bar(page);
+		assert.ok(l.cut, `${size} px: the long name is cut`);
+		assert.ok(l.title.left >= l.button.right, `${size} px: name from ${l.title.left}, button to ${l.button.right}`);
+		assert.ok(Math.abs(l.title.mid - 201) <= 1); assert.ok(l.wide <= l.inner, "no sideways scroll");
+		assert.ok(await page.evaluate(() => $("openSessions").scrollWidth <= $("openSessions").clientWidth), `${size} px: the label fits its button`);
+		await shot(page, `back-402-long-${size}`);
+	}
+	await page.addStyleTag({ content: ":root{--safe-inset:47px!important}" });
+	const s = await bar(page); assert.deepEqual([s.button.top, s.bar.bottom], [47, 91], "below the safe area");
+	assert.deepEqual(errors, []);
+});
+
+test("iPhone 402: the Sessions button is under the drawer, the sheet, the inbox and the settings", async t => {
+	const { page, errors } = await open(t, 402, H);
+	const p = await page.locator("#openSessions").boundingBox(), x = p.x + p.width / 2, y = p.y + p.height / 2;
+	const onTop = () => page.evaluate(([x, y]) => !!document.elementFromPoint(x, y).closest("#openSessions"), [x, y]);
+	const covered = why => page.waitForFunction(([x, y]) => !document.elementFromPoint(x, y).closest("#openSessions"), [x, y]).catch(() => assert.fail(why));
+	assert.equal(await onTop(), true);
+	for (const [name, show, hide] of [["drawer", "setDrawer(true)", "setDrawer(false)"], ["inbox", "keyRun.inbox()", "keyRun.inbox()"], ["settings", "showAppearance()", "sheet('')"]]) {
+		await page.evaluate(show); await covered(`${name} covers it`); await page.evaluate(hide);
+		await page.waitForFunction(([x, y]) => document.elementFromPoint(x, y).closest("#openSessions"), [x, y]);
+	}
+	await page.locator("[data-step-run=a11]").tap(); await page.locator('#inspSteps [data-step="r11s0"]').waitFor();
+	await covered("the sheet's shade covers it"); await page.touchscreen.tap(x, y);
+	assert.deepEqual([await page.locator("#inspector").isVisible(), await drawer(page)], [false, false], "a tap there only closes the sheet");
+	assert.deepEqual(errors, []);
+});
+
+for (const [width, height] of [[1180, 820], [1920, 1080]]) test(`${width}: no Sessions button, also in a split; the bar keeps its height`, async t => {
+	const { page, errors } = await open(t, width, height);
+	const check = async () => { assert.equal(await page.locator("#openSessions").count(), 1); assert.equal(await back(page).count(), 0); assert.equal((await page.locator("#titleTabs").boundingBox()).height, 34); };
+	await check(); await shot(page, `back-${width}`);
+	await page.keyboard.press("Meta+KeyD"); await page.locator("#wsOtherPane").waitFor(); await check(); await shot(page, `back-${width}-split`);
 	assert.deepEqual(errors, []);
 });
