@@ -2,7 +2,7 @@
 // brook 11-10: "yes, but can we add tests. so that migrating guarantee, ui behavior not changed?"
 // Safety net for the web/core + web/features split: 9 key views x iPhone 390 / iPad 1180 / Mac 1440, painted from a frozen
 // state (tests/fixtures/ui-baseline/state.json) with a fixed clock, and compared pixel by pixel with the baselines recorded
-// on main before the move. Threshold 0. Re-recorded 12-19: the "+ Space" sidebar row (Spaces, #84). 12-11: the Otty look (#248), base alone (no 4u, PHI_PACKAGES=""). Re-recorded 12-13: the inspector's Info tab (#260) and the one-line composer pill; 12-14: the inspector Board tab (#305) (#286). 12-16: plain sidebar rows and Otty's 26x24 header buttons (ui-plain; the sidebar box only, x 12-228 y 28-302). Re-record ONLY on purpose: PHI_UI_RECORD=1 node --test tests/remote/web/flow-ui-net-pixels.test.mjs
+// on main before the move. Threshold 0. Re-recorded 12-26: the chat reads in one column in the UI font, his messages are bubbles (Phi next). Re-recorded 12-19: the "+ Space" sidebar row (Spaces, #84). 12-11: the Otty look (#248), base alone (no 4u, PHI_PACKAGES=""). Re-recorded 12-13: the inspector's Info tab (#260) and the one-line composer pill; 12-14: the inspector Board tab (#305) (#286). 12-16: plain sidebar rows and Otty's 26x24 header buttons (ui-plain; the sidebar box only, x 12-228 y 28-302). Re-record ONLY on purpose: PHI_UI_RECORD=1 node --test tests/remote/web/flow-ui-net-pixels.test.mjs
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
