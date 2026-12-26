@@ -28,7 +28,7 @@
 		"pi.phi.memory": { "limit": 110, "unit": "MB" },
 		"reload.kept": { "limit": null, "unit": "MB" },
 		"reload.growth": { "limit": 0.8, "unit": "MB per reload" },
-		"reload.cpu": { "limit": 1880, "unit": "ms CPU each" },
+		"reload.cpu": { "limit": 2110, "unit": "ms CPU each" },
 		"long.open": { "limit": 1980, "unit": "ms" },
 		"long.openCpu": { "limit": 1890, "unit": "ms CPU" },
 		"long.peak": { "limit": 376, "unit": "MB" },

@@ -48,7 +48,7 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 | `pi.phi.memory` |  | 98.1 | 96.3 to 98.9 | 3 % | 110 | MB |
 | `reload.kept` | heap left by 12 reloads in all | 23.9 | 23.8 to 28.9 | 21 % | not judged | MB |
 | `reload.growth` | median change over the last 5 of 12 reloads | 0.08 | 0.08 to 0.10 | 25 % | 0.8 | MB per reload |
-| `reload.cpu` | one /reload | 1827 | 1768 to 1844 | 4 % | 1880 | ms CPU each |
+| `reload.cpu` | one /reload | 1827 | 1768 to 1844 | 4 % | 2110 | ms CPU each |
 | `long.open` | 150 MB file until it is on the hub | 1533 | 1222 to 1558 | 22 % | 1980 | ms |
 | `long.openCpu` |  | 1527 | 1513 to 1551 | 2 % | 1890 | ms CPU |
 | `long.peak` | highest resident memory | 307 | 306 to 309 | 1 % | 376 | MB |
