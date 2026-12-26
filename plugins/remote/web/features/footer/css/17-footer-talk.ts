@@ -13,7 +13,7 @@ export default String.raw`
 /* brook 12-04: iPad and monitor use the same pill as the iPhone (ChatGPT-like), centred at the reading width. */
 @media(min-width:761px){
 .composer{background:var(--bg);padding:6px 24px 8px}
-.composer>.box,.composer>.pi-footer{max-width:calc(var(--size) * 720 / 14);margin-left:auto;margin-right:auto}
+.composer>.box,.composer>.pi-footer{max-width:720px;margin-left:auto;margin-right:auto}
 }
 
 `;

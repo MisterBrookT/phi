@@ -93,7 +93,7 @@ test("the message box grows with long drafts, then scrolls", async t => {
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.evaluate(() => { document.getElementById("login").hidden = true; });
   const input = page.getByPlaceholder("Message Pi");
-  await input.fill("word ".repeat(42)); // five lines in the UI font (12-26: chat text and the box left the mono font)
+  await input.fill("word ".repeat(30));
   const mid = (await input.boundingBox()).height;
   assert.ok(mid > 100, `a five-line draft shows all its lines (got ${mid}px)`);
   await input.fill("word ".repeat(400));
