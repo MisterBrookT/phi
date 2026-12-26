@@ -48,6 +48,13 @@ test("one that came up and ended again at once can be resumed at once", async ()
 	assert.equal(await a.up, true);
 	assert.equal((await s.begin(row("A"), async () => {})).status, 202); assert.equal(s.list()[0].error, undefined);
 });
+test("one that came up and was closed on purpose can be resumed at once", async () => {
+	const at = new Map(), { s, live } = rig({ deps: { launchedAt: id => at.get(id) ?? 0, launching: (id, t = Date.now()) => at.set(id, t) } });
+	for (const n of [1, 2]) {
+		assert.equal((await s.begin(row("A"), async () => { live.add("A"); s.joined("A", 99); })).status, 202, `resume ${n}`);
+		live.delete("A"); s.ended(row("A"), true);
+	}
+});
 test("refused while a pane runs that session, or when tmux gives no answer", async () => {
 	for (const panes of [async () => ["env X=1 node pi --session '/s/2026_A.jsonl'"], async () => ["node pi --session-id 'A'"], async () => { throw new Error("timeout"); }]) {
 		const { s } = rig({ deps: { panes } }); s.ended(row("A"), false);

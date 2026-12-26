@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
 // @passes-on-base 12-24: the retry case uses a stand-in worker, so a slow Mac no longer fails it; the supervisor is unchanged (checked: it fails when the worker stays stuck)
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged

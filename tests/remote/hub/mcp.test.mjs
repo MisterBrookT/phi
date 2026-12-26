@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
 // brook 12-15 (phi-mcp): a read-only MCP server so ChatGPT/Claude can ask "what are my sessions doing". Rules:
 // - three tools only (list_sessions, session_tail, needs), all read-only; nothing can send, steer, start, stop or open files.
 // - its own token (file, 0600), Bearer or ?token=; without it 401; rotating = a new file, picked up on the next request.

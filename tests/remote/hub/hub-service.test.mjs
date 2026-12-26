@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
 // @passes-on-base the hub-priority test moved here from the deleted tests/scripts/run-gate.test.mjs
 // brook 11-10: "can we use a wifi here? so that every session just connects to it?" and "pls do it".
 // The phone hub runs as its own always-on service (plugins/remote/hub/hub-service.ts, svkit `phi-hub`). Sessions only connect to it;

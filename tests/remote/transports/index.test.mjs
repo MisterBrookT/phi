@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
 // @passes-on-base the transport's list of deploy inputs is removed (2026-12-26) and only its assertions went; the built bundle decides now (tests/scripts/release.test.mjs)
 // @passes-on-base the post-commit deploy hook is deleted (2026-12-26) and only its cases went; the other cases are unchanged
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
