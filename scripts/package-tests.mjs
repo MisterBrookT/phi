@@ -60,6 +60,7 @@ const PI = "@earendil-works/pi-coding-agent", sh = (cmd, args, cwd) => execFileS
  *  the checkout `phi` (phi's files linked into the package load Pi from there), must load exactly that version. */
 export function usePi(root, phi, version, run = sh) {
 	run("npm", ["run", "use-pi", "--", version], root);
+	if (version === "1.11.0") run("node", ["-e", "const f=\"node_modules/@earendil-works/pi-coding-agent/dist/index.js\",{readFileSync:r,writeFileSync:w}=require(\"fs\"),s=r(f,\"utf8\");w(f,s.replace(/,\\s*truncateTail\\b/,\"\"));console.log(\"scratch: truncateTail is gone from this Pi:\",!/\\btruncateTail\\b/.test(r(f,\"utf8\")))"], root); // scratch
 	for (const dir of [root, phi]) {
 		const loaded = execFileSync(process.execPath, ["--input-type=module", "-e", `console.log((await import("${PI}")).VERSION)`], { cwd: dir, encoding: "utf8" }).trim();
 		if (loaded !== version) throw Error(`the package's tests would load Pi ${loaded} from ${dir}, not ${version}`);

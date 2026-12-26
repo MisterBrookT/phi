@@ -134,10 +134,10 @@
     "@narumitw/pi-lsp"
   ],
   "devDependencies": {
-    "@earendil-works/pi-agent-core": "1.12.0",
-    "@earendil-works/pi-ai": "1.12.0",
-    "@earendil-works/pi-coding-agent": "1.12.0",
-    "@earendil-works/pi-tui": "1.12.0",
+    "@earendil-works/pi-agent-core": "1.11.0",
+    "@earendil-works/pi-ai": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-tui": "1.11.0",
     "@types/ws": "^8.18.2",
     "c8": "^10.1.3",
     "dependency-cruiser": "^18.9.0",
