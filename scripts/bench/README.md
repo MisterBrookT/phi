@@ -56,7 +56,7 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 
 Not judged: `hub.streamCpu` (the planted slowdown gave 0.33 to 0.46 and normal runs 0.32 to 0.35, too close to noise), `reload.kept` (moves in steps of 5 MB) and plain Pi (not ours, shown to compare).
 
-`hub.idleCpu` and `pi.phi.idleCpu` are too high as a picture of real idle, use them only to compare runs. The probe's memory question collects garbage, and that work falls into the hub's 10 s window: 1559 and 1650 ms per minute with it, 61 and 67 without (two runs, not divided by the reference work). Pi is measured right after its start, while it still settles: from 26 s on it used about 410 ms per minute with phi and 26 plain. To do: measure both without this, and set their limits again.
+`hub.idleCpu` and `pi.phi.idleCpu` are too high as a picture of real idle, use them only to compare runs. Both windows start seconds after the load, and V8 cleans up its heap once some seconds after that: 100 to 200 ms, multiplied by 6 for the hub and by 3.75 for Pi. Later the hub used about 60 ms per minute, and Pi about 510 with phi and close to 0 plain (GitHub, not divided by the reference work). To do: measure both after that cleanup, and set their limits again.
 
 ### These are first limits
 
