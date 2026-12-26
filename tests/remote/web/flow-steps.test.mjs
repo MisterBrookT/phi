@@ -108,6 +108,23 @@ test("a change on one page shows at once on the other, without a reload, and kee
 	assert.deepEqual([...a.errors, ...b.errors], []);
 });
 
+test("a late answer to a page's own change does not undo a newer one; a change that is not saved goes back and says so", async t => {
+	const { page } = await open(t, MONITOR);
+	let go; const held = new Promise(r => { go = r; });
+	await page.route("**/api/density", async r => { const answer = await r.fetch(); await held; await r.fulfill({ response: answer }); });
+	await page.evaluate(() => { window.saved = setDensity("verbose"); });
+	await page.waitForFunction(() => density === "verbose");
+	await new Promise(r => setTimeout(r, 200));
+	await setDensity("precise");
+	await page.waitForFunction(() => density === "precise");
+	go(); await page.evaluate(() => window.saved);
+	assert.equal(await page.evaluate(() => density), "precise");
+	await page.unroute("**/api/density"); await page.route("**/api/density", r => r.fulfill({ status: 400, json: { error: "not saved today" } }));
+	await page.evaluate(() => setDensity("verbose"));
+	assert.equal(await page.evaluate(() => density), "precise");
+	await page.getByText("not saved today").waitFor();
+});
+
 test("the command palette has both densities", async t => {
 	const { page } = await open(t, MONITOR);
 	await page.keyboard.press("Meta+Shift+KeyP");

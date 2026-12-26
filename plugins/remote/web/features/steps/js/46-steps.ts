@@ -103,7 +103,8 @@ function applyDensity(v){if(!DENSITIES.some(x=>x[0]===v))return;try{localStorage
   density=v;for(const s of document.querySelectorAll('select[data-density]'))s.value=v;
   if(current)renderChat(stick);for(const [k,y] of at){const el=$('messages').querySelector(':scope>.msg[data-key="'+CSS.escape(k)+'"]');if(el){c.scrollTop+=el.getBoundingClientRect().top-y;break}}
   /* The other half of a split and a helper's tab draw again too. */stepsElse=new Map();wsOtherShown='';wsShown='';wsChanged()}
-async function setDensity(v){const was=density;applyDensity(v);try{applyDensity((await pageApi('postDensity',[],'',{body:JSON.stringify({density:v})})).density)}catch(err){applyDensity(was);composerStatus(err.message||'Could not save Density')}}
+/* The event says what is saved. The answer is not used: it can come after another device's newer change. */
+async function setDensity(v){const was=density;applyDensity(v);try{await pageApi('postDensity',[],'',{body:JSON.stringify({density:v})})}catch(err){if(density===v)applyDensity(was);composerStatus(err.message||'Could not save Density')}}
 /* No value here yet: the chat is drawn but not seen until the Mac says it (it comes with the first events), so it never jumps. */
 hooks.on('stream',ev=>{let known=true;try{known=!!localStorage.phiDensity}catch{}if(!known){document.body.classList.add('density-wait');clearTimeout(densityWait);densityWait=setTimeout(densityShow,1500)}
   ev.addEventListener('density',e=>{applyDensity(JSON.parse(e.data).density);densityShow()});ev.addEventListener('sessions',()=>setTimeout(densityShow,120),{once:true})});
