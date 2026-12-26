@@ -56,7 +56,7 @@ flowchart LR
 - The Mac TUI and the phone draw the same rows from `core/screen-state`; neither decides what shows.
 - The hub is its own service (`phi-hub`); sessions only connect to it.
 - The hub owns the list of sessions, running and stopped. A session leaves the list only when it is closed on purpose (`/quit`, Close); a crash, a kill or a lost tmux server leaves it as stopped (`plugins/remote/hub/stopped.ts`). Resume, the reopen after a Mac restart and a delete take the same claim on a session, so it never gets two Pis.
-- The page shows the stopped ones with the `stopped-list` switch in `features.json` (off).
+- The page lists the stopped ones per device, off by default: Settings > This device > Stopped sessions.
 - The phone page is served by the primary transport: the relay Worker (cloudflare, default) or the hub itself through `tailscale serve`.
 
 ## Where data lives

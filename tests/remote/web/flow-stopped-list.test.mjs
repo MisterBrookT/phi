@@ -1,17 +1,13 @@
 // @area ui-phone @speed pr
 // tools 2026-12-24: sessions that are not running stay reachable from the sidebar. Rule: newest first, five rows, the rest
 // behind one button; Resume asks the hub once and opens the session when it is live; Archive keeps the chat; Delete asks
-// first and a No sends nothing. Off in features.json: then the page has none of it. One case per width (402, 1180, 1920).
+// first and a No sends nothing. Per device, off by default; the switch in Settings shows it. One case per width (402, 1180, 1920).
 import "../../helpers/hermetic.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { launch, settle, startFakeHub, STATE } from "../../helpers/ui-net.mjs";
 
-const { buildPage } = await import("../../../plugins/remote/web/build.ts");
-const features = (await import("../../../plugins/remote/web/features.json", { with: { type: "json" } })).default;
-const html = buildPage({ ...features, "stopped-list": true });
-
-test("off: the page has no stopped list", () => assert.ok(!buildPage({ ...features, "stopped-list": false }).includes("stoppedBox")));
+const { remoteAppHtml: html } = await import("../../../plugins/remote/web/build.ts");
 
 for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
 	test(`stopped sessions: resume, archive, delete (${layout} ${viewport.width})`, async t => {
@@ -30,6 +26,10 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const drawer = async () => { if (viewport.width < 761) await page.evaluate(() => setDrawer(true)); };
 		await drawer(); hub.send("groups", board());
 		const ids = () => page.$$eval("#stopped .stopped-main", b => b.map(x => x.dataset.stoppedMenu));
+		await page.waitForFunction(() => sideBoard?.stopped?.length === 7);
+		assert.ok(await page.locator("#stopped").isHidden(), "off by default");
+		await page.evaluate(() => document.getElementById("app").append(stoppedRow()));
+		await page.evaluate(() => { const b = document.querySelector("#stoppedRowBox button"); b.click(); b.closest(".set-row").remove(); });
 		await page.locator("#stopped [data-stopped-go=one]").waitFor();
 		assert.deepEqual(await ids(), ["one", "two", "three", "four", "five"]);
 		assert.equal(await page.textContent("#stopped [data-stopped-menu=two] small"), "2 h ago in phi");

@@ -2,10 +2,12 @@
 // The rows are the board's `stopped` (hub/stopped.ts), so helpers and old files are never in it. Newest first, the first five,
 // the rest behind one button; a session of a temporary folder comes last. Resume starts it and opens it once it is live,
 // unless brook went elsewhere meanwhile. Archive takes it off the list and keeps the chat; Delete asks first.
+// Per device (localStorage phiStopped=1), off by default: Settings > This device > Stopped sessions.
 export default String.raw`
+const stoppedOn=()=>localStorage.phiStopped==='1';
 let stoppedAll=false,stoppedWant=null;
 const stoppedBox=document.createElement('section');stoppedBox.id='stopped';stoppedBox.setAttribute('aria-label','Stopped sessions');$('sessions').after(stoppedBox);
-const stoppedRows=()=>{const tmp=r=>/^(\/private)?\/(tmp|var\/folders)\//.test(r.cwd+'/')?1:0;return[...(sideBoard?.stopped||[])].sort((a,b)=>tmp(a)-tmp(b)||b.stopped-a.stopped)};
+const stoppedRows=()=>{const tmp=r=>/^(\/private)?\/(tmp|var\/folders)\//.test(r.cwd+'/')?1:0;return[...(stoppedOn()&&sideBoard?.stopped||[])].sort((a,b)=>tmp(a)-tmp(b)||b.stopped-a.stopped)};
 function stoppedAgo(at){const m=Math.max(0,Math.round((Date.now()-at)/60000));return m<1?'just now':m<60?m+' min ago':m<1440?Math.floor(m/60)+' h ago':Math.floor(m/1440)+' d ago'}
 function stoppedHtml(r){const sub=r.starting?'Starting…':r.error?'Not started: '+r.error:stoppedAgo(r.stopped)+' in '+shortName(r.cwd),name=esc(r.name||r.id);
   return '<div class="stopped-row" data-key="'+esc(r.id)+'"><button type="button" class="stopped-main" data-stopped-menu="'+esc(r.id)+'"><b>'+name+'</b><small'+(r.error&&!r.starting?' class="bad"':'')+'>'+esc(sub)+'</small></button>'+(r.starting?'':'<button type="button" class="stopped-go" data-stopped-go="'+esc(r.id)+'" aria-label="Resume '+name+'">Resume</button>')+'</div>'}
@@ -23,4 +25,8 @@ function stoppedClick(e){const b=e.target.closest('button');if(!b)return;const d
     else if(confirm('Delete "'+name+'" for good? Its chat is removed from the Mac and cannot be brought back. Archive keeps it.'))void stoppedDrop(id,true)}}
 stoppedBox.addEventListener('click',stoppedClick);$('sheetBody').addEventListener('click',stoppedClick);
 hooks.on('list',renderStopped);
+/* Settings > This device. */
+function stoppedRow(){const r=document.createElement('div');r.className='set-row';r.id='stoppedRowBox';
+  r.innerHTML=setLbl('stopped-l','Stopped sessions','List them under the running ones, to resume, archive or delete')+'<button type="button" class="set-tog" role="switch" aria-checked="'+stoppedOn()+'" aria-labelledby="stopped-l"></button>';
+  const b=r.querySelector('button');b.onclick=()=>{if(stoppedOn())localStorage.removeItem('phiStopped');else localStorage.phiStopped='1';b.setAttribute('aria-checked',String(stoppedOn()));renderStopped()};return r}
 `;
