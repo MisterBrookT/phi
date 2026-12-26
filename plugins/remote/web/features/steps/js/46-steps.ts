@@ -50,16 +50,27 @@ hooks.on('steps',(all,messages,from,to,last)=>{const mine=!!current&&messages===
   if(ts.length)(mine?stepsRuns:stepsElse).set(id,ts);if(density==='verbose')return;
   const ask=all.filter(t=>t.name==='question');let h='';
   if(ts.length){/* The run Pi works on now says its newest step; the text being written ends it. */
-    const run=ts.findLast(t=>t.output==null),going=!!run||mine&&last&&current.busy&&!current.question&&!current.streaming,bad=ts.filter(stepBad).length,open=going?[]:stepsOpenFails(ts,messages),t0=messages[from].timestamp||run?.startedAt,ms=going?0:stepsTook(ts,messages,from,to);
+    const run=ts.findLast(t=>t.output==null),going=!!run||mine&&last&&current.busy&&!current.question&&!current.streaming,open=going?[]:stepsOpenFails(ts,messages),/* The red line below says the others. */fixed=ts.filter(stepBad).length-open.length,t0=messages[from].timestamp||run?.startedAt,ms=going?0:stepsTook(ts,messages,from,to);
     h='<button type="button" class="step-run'+(going?' live':'')+'" data-key="r'+esc(id)+'" data-step-run="'+esc(id)+'" aria-pressed="'+(id===stepsLit)+'">'+(going?'<i class="spin" aria-hidden="true">'+SPIN[spinK]+'</i>':'')+'<span>'+esc(going?stepNow(run||ts.at(-1)):stepsWords(ts))+'</span>'
-      +'<small>'+(going?t0?stepEl(t0):'':'<span>'+ts.length+' step'+(ts.length===1?'':'s')+'</span>'+(bad?'<span class="bad">'+bad+' failed</span>':'')+(ms?'<span>'+toolDur(ms)+'</span>':''))+'</small>'+lucideSvg('chevron-right',14,'step-go')+'</button>';
+      +'<small>'+(going?t0?stepEl(t0):'':(fixed?'<span class="failed">'+fixed+' failed</span>':'')+(ms?'<span>'+toolDur(ms)+'</span>':''))+'</small>'+lucideSvg('chevron-right',14,'step-go')+'</button>';
     const f=open.at(-1);if(f)h+='<button type="button" class="step-run step-bad" data-key="f'+esc(id)+'" data-step-run="'+esc(id)+'" data-step-open="'+esc(f.id)+'"><span>'+esc(((f.name==='bash'?'':stepName(f)+' ')+stepWhat(f)).trim()||stepName(f))+'</span><small>failed'+(open.length>1?', and '+(open.length-1)+' more':'')+'</small></button>'}
   return h+(ask.length?'<div class="tools" data-key="k'+esc(ask[0].id)+'">'+ask.map(tool).join('')+'</div>':'')
     +all.filter(t=>t.images?.length).map(t=>'<div class="tool-images">'+imagesHtml(t.images,'tool image')+'</div>').join('')});
 /* The Steps tab: every step closed (name, what, time); a click opens its input and output. */
+/* A call's input as a person reads it; JSON for a tool without a known shape, or one that cannot be read. Pi's text is cut at 2000
+   characters (remote-state.ts): then the open strings and brackets are closed again, and the last value ends in "…". */
+function stepArgs(s){try{return JSON.parse(s)}catch{}let q=false,o=[];s=s.replace(/(\\(u[0-9a-f]{0,3})?)?\n… truncated$/i,'…');for(let i=0;i<s.length;i++){const c=s[i];if(q){if(c==='\\')i++;else if(c==='"')q=false}else if(c==='"')q=true;else if(c==='{'||c==='[')o.push(c==='{'?'}':']');else if(c==='}'||c===']')o.pop()}
+  try{return JSON.parse((q?s+'"':s.replace(/,?\s*…$/,''))+o.reverse().join(''))}catch{return null}}
+function stepInput(name,s){if(!s)return'';const a=stepArgs(s),pre=h=>'<pre>'+h+'</pre>',str=v=>typeof v==='string'&&v,lines=(v,sign,tag)=>str(v)?'<'+tag+'>'+esc(v.split('\n').map(l=>sign+l).join('\n'))+'</'+tag+'>':'',at=a&&(str(a.path)||str(a.file_path));
+  if(name==='bash'&&a&&str(a.command))return pre(esc(a.command));
+  if(at&&name==='read')return pre(esc(at+(a.offset||a.limit?'  lines '+(a.offset||1)+(a.limit?'-'+((a.offset||1)+a.limit-1):' on'):'')));
+  if(at&&name==='write'&&str(a.content))return pre(esc(at)+'\n'+lines(a.content,'+ ','ins'));
+  if(at&&name==='edit'){const es=(Array.isArray(a.edits)?a.edits:[a]).map(e=>[lines(e?.oldText,'- ','del'),lines(e?.newText,'+ ','ins')].filter(Boolean).join('\n')).filter(Boolean);if(es.length)return pre(esc(at)+'\n'+es.join('\n\n'))}
+  if((name==='grep'||name==='find')&&a&&str(a.pattern))return pre(esc([a.pattern,at,str(a.glob)].filter(Boolean).join('\n')));
+  return pre(esc(s))}
 function stepRow(t){const bad=stepBad(t),open=stepsOpen.has(t.id),full=stepsFull.get(t.id)||t,out=t.output==null?t.live:full.output||t.preview;
   return'<div class="step'+(bad?' bad':t.output==null?' live':'')+'" data-key="'+esc(t.id)+'"><button type="button" data-step="'+esc(t.id)+'" aria-expanded="'+open+'" title="'+esc(stepLabel(t))+'"><b>'+esc(stepName(t))+'</b><span>'+esc(stepWhat(t))+'</span><small>'+(bad?'<span>failed</span>':'')+stepTime(t)+'</small></button>'
-    +(open?(full.input?'<pre>'+esc(full.input)+'</pre>':'')+'<pre class="step-out">'+esc(out||(t.output==null?'No output yet':'No output'))+'</pre>':'')+'</div>'}
+    +(open?stepInput(t.name,full.input)+'<pre class="step-out">'+esc(out||(t.output==null?'No output yet':'No output'))+'</pre>':'')+'</div>'}
 const stepsShown=()=>stepsRuns.has(stepsPick)||stepsElse.has(stepsPick)?stepsPick:[...stepsRuns.keys()].at(-1)||'';
 const stepsRun=()=>{const id=stepsShown();return stepsRuns.get(id)||stepsElse.get(id)||[]};
 function stepsPaint(){const sid=current?.id===active?active:'';if(sid!==stepsSid){stepsSid=sid;stepsPick='';stepsElse=new Map();stepsOpen.clear();stepsFull.clear();stepsAsked.clear()}

@@ -80,6 +80,10 @@ test("precise: what stays in the chat", async t => {
 	assert.deepEqual(await shape(page), ["first ask", "line", "picture", "a note on the way", "line", "first answer", "second ask", "line", "red", "tool t6", "second answer"], "the failed npm test was repaired by a later one; npm publish was not");
 	await noOutput(page);
 	assert.equal((await lineTexts(page))[0], "Read 1 file, ran 1 command, made 1 edit");
+	const failed = page.locator(".step-run small .failed"), color = l => l.evaluate(el => getComputedStyle(el).color);
+	assert.deepEqual(await failed.allInnerTexts(), ["1 failed"], "a failure is said once: the run with the red line has no count");
+	assert.doesNotMatch(await page.locator("#messages").innerText(), /\d steps?/);
+	assert.equal(await color(failed.first()), await color(page.locator(".step-run small").first()), "the count is grey: red is only the line of a failure nothing repaired");
 	const red = page.locator(".step-bad"); assert.equal(await red.count(), 1);
 	assert.match(await red.innerText(), /^npm publish\s+failed$/);
 	assert.deepEqual(errors, []);
@@ -221,4 +225,20 @@ test("while it works the line says what it does now, then sums up; the open pane
 	answer();
 	await page.locator('#inspSteps [data-step="t9"]').waitFor();
 	assert.deepEqual(errors, []);
+});
+
+test("an opened step shows its input as a person reads it, JSON only for a tool without a known shape", async t => {
+	const { page } = await open(t, MONITOR);
+	const read = (name, input, raw) => page.evaluate(([name, s]) => { const d = document.createElement("div"); d.innerHTML = stepInput(name, s); return d.textContent; }, [name, raw ?? JSON.stringify(input, null, 2)]);
+	assert.equal(await read("bash", { command: "echo \"<b>\"\nls", timeout: 5 }), 'echo "<b>"\nls');
+	assert.equal(await read("read", { path: "src/a.ts" }), "src/a.ts");
+	assert.equal(await read("read", { path: "src/a.ts", offset: 10, limit: 5 }), "src/a.ts  lines 10-14");
+	assert.equal(await read("write", { path: "a.ts", content: "one\ntwo" }), "a.ts\n+ one\n+ two");
+	assert.equal(await read("edit", { path: "a.ts", edits: [{ oldText: "x\ny", newText: "z" }, { oldText: "gone", newText: "" }] }), "a.ts\n- x\n- y\n+ z\n\n- gone");
+	assert.equal(await read("grep", { pattern: "foo", path: "src" }), "foo\nsrc");
+	const cut = `${JSON.stringify({ path: "a.ts", content: "one\ntwo\nthree" }).slice(0, -4)}\n… truncated`;
+	assert.equal(await read("write", 0, cut), "a.ts\n+ one\n+ two\n+ thr…", "a long input is cut on its way here");
+	assert.equal(await read("write", 0, '{"path":"a.ts","content":"one\\\n… truncated'), "a.ts\n+ one…");
+	assert.match(await read("other", { a: 1 }), /^\{\s+"a": 1/);
+	assert.equal(await read("bash", 0, "in of t1"), "in of t1", "text that is no JSON stays as it is");
 });
