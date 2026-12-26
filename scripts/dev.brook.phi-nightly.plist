@@ -29,6 +29,9 @@
 		<key>Minute</key>
 		<integer>0</integer>
 	</dict>
+	<!-- Without it macOS delays the job's timers (16 ms became 134 ms) and perf measures that, not Phi. -->
+	<key>ProcessType</key>
+	<string>Interactive</string>
 	<key>StandardOutPath</key>
 	<string>__HOME__/.phi/logs/nightly.log</string>
 	<key>StandardErrorPath</key>

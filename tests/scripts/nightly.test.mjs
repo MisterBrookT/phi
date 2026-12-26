@@ -241,6 +241,13 @@ test("the launchd agent runs nightly.mjs from the live release, not the dev chec
 	assert.match(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).scripts["nightly:install"], /dev\.brook\.phi-nightly\.plist/);
 });
 
+// tools 2026-12-27: term.keyEchoMs was red at 443 ms, noise. launchd delays the timers of a job without this (a 16 ms wait took
+// 134 ms, a blank page drew every 70 ms), so the test browser was measured, not Phi: 265 to 349 ms per key without it, 60 to 61 with it.
+test("the launchd agent is Interactive: macOS does not delay its timers, so perf measures Phi", () => {
+	const p = readFileSync(join(root, "scripts/dev.brook.phi-nightly.plist"), "utf8");
+	assert.match(p, /<key>ProcessType<\/key>\s*<string>Interactive<\/string>/);
+});
+
 // brook 2026-12-05: launchd runs ~/.phi/live/scripts/nightly.mjs, a path through a symlink; the entry check must still fire.
 test("nightly starts when run through a symlinked path (the live release)", async () => {
 	const { isMain } = await import("../../scripts/nightly.mjs");
