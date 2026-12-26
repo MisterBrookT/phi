@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 12-26 home guard: only the setup changed, so that homeRefusal answers and not phiHome's own refusal
 // 2026-12-20: "Checks never touch the real home."
 import test from "node:test";
 import assert from "node:assert/strict";

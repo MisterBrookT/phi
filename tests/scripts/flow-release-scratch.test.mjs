@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 12-26 home guard: only the list of files copied for the check grew by phi-home.ts
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
