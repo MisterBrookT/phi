@@ -113,6 +113,17 @@ tabs of its own: it follows the page's open session. The engine and socket (`cor
   its other clients (Otty) do not scroll. A key, or the end of the history, goes back to the live screen.
 - Actions that write into the message box (snip, voice, drafts) show it under the terminal until it is sent.
 
+## Terminal in the inspector
+
+`features/term-middle/js/45-term-tab.ts`. Off until an inspector tab lists `terminal` (Settings > Inspector); then it fills that tab.
+
+- It shows this session's Pi, or a shell in the session's folder. The choice is kept per device (`localStorage.phiTermPick`).
+- A session has one shell, the same on every page and device. Unwatched for 10 minutes it closes, unless something runs in it.
+- While the middle of the page shows this session's Pi, the tab says so and does not open it a second time.
+- It has its own width (`localStorage.phiTermW`) and can be dragged wider than the other tabs. Phones get a row of keys (Esc, Tab, Ctrl, arrows).
+- "Open terminal" is offered where the page refuses a command that needs Pi's terminal, and while an extension's dialog is open in Pi
+  (`dialog` in the session's snapshot). Without the tab neither is shown.
+
 ## The switch
 
 - Settings > This device > New page: a cookie `phiPage=v1|v2` on that device (`features/page-switch/`).
