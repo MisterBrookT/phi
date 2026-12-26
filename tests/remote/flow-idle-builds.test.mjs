@@ -74,6 +74,21 @@ test("the first heartbeat after connecting builds, once: a command registered ju
 	assert.equal(await s.beats(4), 0, "only the first one after the reload");
 });
 
+// tools 2026-12-26: "If a slow send really makes a live Pi build twice, that is a product fault: fix it in the code, not in the
+// test." The heartbeat asked when the last send was answered, so each one during a slow send built and sent all of it again.
+test("a send slower than the next heartbeats is not built again, but a change is, and so is a send that hangs a minute", async t => {
+	const s = await start(t), real = globalThis.fetch; let release; const gate = new Promise(r => { release = r; });
+	await s.beats(1); await s.quiet();
+	globalThis.fetch = async (url, init) => { if (init?.method === "PUT") await gate; return real(url, init); };
+	t.after(() => { release(); globalThis.fetch = real; });
+	s.later += 60_000; assert.equal(await s.beats(4), 1, "the send of the first heartbeat is still on its way");
+	s.pi.setSessionName("changed meanwhile"); await s.quiet();
+	assert.equal(await s.beats(3), 0, "the change was built at once, and is on its way too");
+	assert.ok(await s.beats(6) >= 1, "a send that hangs is given up after a minute");
+	release(); await s.sees("the change", x => x.name === "changed meanwhile");
+	await s.quiet(); await s.beats(1); await s.quiet(); assert.equal(await s.beats(4), 0, "idle again");
+});
+
 test("a missed mark heals within a minute", async t => {
 	const s = await start(t);
 	s.later += 60_000; s.beat(); await s.quiet(); // a fresh minute
