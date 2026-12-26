@@ -297,20 +297,19 @@ jobs:
   # tools 2026-12-26: "a PR that makes Phi clearly heavier cannot merge": what phi costs against its limits (scripts/bench/README.md),
   # the short set in two jobs side by side. The table is on the run's summary page.
   bench:
-    name: bench ${{ matrix.only }} ${{ matrix.n }}
+    name: bench ${{ matrix.only }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
         only: ["hub,page", "pi,reload,long"]
-        n: ["", " ", "  ", "   ", "    ", "--plant slow", "--plant leak"]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
           chromium: ${{ matrix.only == 'hub,page' }}
-      - run: node scripts/bench.mjs --only ${{ matrix.only }} ${{ matrix.n }}
+      - run: node scripts/bench.mjs --only ${{ matrix.only }}
 
   # brook 2026-12-03 (dev loop): the one required check (ruleset `main`). Green only when every job above passed or was
   # skipped on purpose (page when no page input changed).
