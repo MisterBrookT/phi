@@ -66,21 +66,25 @@ test("PHI_HOME unset or empty means ~/.phi; a relative one, such as the text \"u
 	for (const PHI_HOME of ["undefined", "phi", "./phi"]) assert.throws(() => phiHome({ PHI_HOME }), /absolute path/);
 });
 
-// phi 2026-12-26: plain `node --test` on a file that does not import the preload used the real ~/.phi, and its test hub started
-// a terminal host on the live socket. Rule: such a test gets an error that names the right command; a normal process does not.
-test("a test process without the preload may not use the real ~/.phi", async () => {
+// phi 2026-12-26: plain `node --test` used the real home: its hub started a terminal host on the live socket, and test records
+// landed in ~/.phi. Rule: in a test process both homes refuse to be the real one, with the right command in the error, also when
+// the file imports the preload itself (too late: the other imports have read the home by then). A normal process is not affected.
+test("a test process may not use the real ~/.phi or ~/.pi/agent", async () => {
 	const { spawnSync } = await import("node:child_process");
 	const { mkdtempSync, rmSync, writeFileSync } = await import("node:fs");
-	const dir = mkdtempSync(join(tmpdir(), "herm-plain-")), src = new URL("../../plugins/core/phi-home.ts", import.meta.url).href;
+	const dir = mkdtempSync(join(tmpdir(), "herm-plain-")), core = new URL("../../plugins/core/", import.meta.url).href, helper = join(import.meta.dirname, "../helpers/hermetic.mjs");
+	const env = { ...process.env, HOME: userInfo().homedir }; for (const k of ["PHI_HOME", "PI_CODING_AGENT_DIR", "NODE_TEST_CONTEXT", "NODE_OPTIONS"]) delete env[k];
+	const file = join(dir, "plain.test.mjs"), run = (code, args = [], more = {}) => { writeFileSync(file, code); return spawnSync(process.execPath, [...args, "--test", file], { env: { ...env, ...more }, encoding: "utf8" }); };
+	const use = name => `import { ${name} } from "${core}phi-home.ts"; console.log("home=" + ${name}());`, real = userInfo().homedir;
 	try {
-		const file = join(dir, "plain.test.mjs"), code = `import { phiHome } from ${JSON.stringify(src)}; console.log("home=" + phiHome());`;
-		writeFileSync(file, `import test from "node:test"; test("x", async () => { ${code.replace(/^import \{ phiHome \} from (.*?);/, "const { phiHome } = await import($1);")} });`);
-		const env = { ...process.env, HOME: userInfo().homedir }; for (const k of ["PHI_HOME", "NODE_TEST_CONTEXT", "NODE_OPTIONS"]) delete env[k];
-		const plain = spawnSync(process.execPath, ["--test", file], { env, encoding: "utf8" });
-		assert.equal(plain.status, 1); assert.match(plain.stdout, /may not use the real ~\/\.phi: run it with node --import/);
-		const loaded = spawnSync(process.execPath, ["--import", join(import.meta.dirname, "../helpers/hermetic.mjs"), "--test", file], { env, encoding: "utf8" });
-		assert.equal(loaded.status, 0, loaded.stdout);
-		const normal = spawnSync(process.execPath, ["--input-type=module", "-e", code], { env, encoding: "utf8" });
-		assert.equal(normal.stdout.trim(), `home=${join(userInfo().homedir, ".phi")}`, normal.stderr);
+		for (const [name, home] of [["phiHome", ".phi"], ["userPhi", ".phi"], ["agentHome", ".pi/agent"], ["userAgent", ".pi/agent"]]) {
+			const plain = run(use(name)); assert.equal(plain.status, 1, name); assert.ok(plain.stdout.includes(`may not use the real ~/${home}: run it with node --import`), plain.stdout);
+			assert.equal(run(use(name), ["--import", helper]).status, 0, name);
+			const normal = spawnSync(process.execPath, ["--input-type=module", "-e", use(name)], { env, encoding: "utf8" });
+			assert.equal(normal.stdout.trim(), `home=${join(real, home)}`, normal.stderr);
+		}
+		assert.equal(run(use("phiHome"), [], { PHI_HOME: join(real, ".phi") }).status, 1, "named in the env");
+		assert.equal(run(use("phiHome"), [], { PHI_HOME: join(dir, "p") }).status, 0, "a home of its own");
+		const late = run(`import "${helper}"; import "${core}hub-paths.ts";`); assert.equal(late.status, 1); assert.match(late.stdout, /may not use the real ~\/\.pi\/agent/);
 	} finally { rmSync(dir, { recursive: true, force: true }); }
 });

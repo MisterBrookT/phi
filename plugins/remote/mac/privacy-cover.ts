@@ -5,9 +5,9 @@ import { quiet, quietly } from "../../core/stale.ts";
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { userPhi } from "../../core/phi-home.ts";
 import { controlsPath } from "./mac-controls.ts";
 import { phiDbPath } from "../../core/phidb.ts";
 
@@ -17,7 +17,7 @@ const coverSource = join(dirname(fileURLToPath(import.meta.url)), "privacy-cover
 async function coverBinary(): Promise<string | undefined> {
 	if (process.platform !== "darwin" || !existsSync(coverSource)) return undefined;
 	const hash = createHash("sha256").update(readFileSync(coverSource)).digest("hex").slice(0, 12);
-	const out = join(homedir(), ".phi", "bin", `phi-cover-${hash}`);
+	const out = join(userPhi(), "bin", `phi-cover-${hash}`);
 	if (existsSync(out)) return out;
 	mkdirSync(dirname(out), { recursive: true });
 	return new Promise(res => execFile("swiftc", ["-O", coverSource, "-o", out], { timeout: 180_000 }, quietly(e => res(e ? undefined : out))));
