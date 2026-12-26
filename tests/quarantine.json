@@ -6,12 +6,6 @@
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 2
-    },
-    {
-      "file": "tests/remote/hub/flow-phone-sync-guards.test.mjs",
-      "at": "2026-12-26",
-      "pr": 389,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
     }
   ]
 }
