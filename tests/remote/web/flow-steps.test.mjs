@@ -195,7 +195,7 @@ for (const [name, viewport] of [["402", { width: 402, height: 874 }], ["1920", M
 	tabs([]);
 	const { page, errors } = await open(t, viewport); // leaves a copy of the chat, which the next load draws at once
 	await page.evaluate(() => { localStorage.removeItem("phiDensity"); });
-	await page.addInitScript(() => { window.seen = []; const look = () => { const m = document.getElementById("messages"), a = m?.querySelector('[data-key="a3"]'); if (a && getComputedStyle(a).visibility === "visible") seen.push([m.querySelectorAll("details.tool").length, Math.round(a.getBoundingClientRect().top)].join()); requestAnimationFrame(look); }; look(); });
+	await page.addInitScript(() => { window.seen = []; const look = () => { const m = document.getElementById("messages"), a = m?.querySelector('[data-key="a3"]'); if (a && getComputedStyle(m).opacity === "1") seen.push([m.querySelectorAll("details.tool").length, Math.round(a.getBoundingClientRect().top)].join()); requestAnimationFrame(look); }; look(); });
 	await page.reload();
 	await page.locator("[data-step-run]").first().waitFor(); await page.waitForTimeout(300);
 	const seen = await page.evaluate(() => [...new Set(window.seen)]);
@@ -210,7 +210,7 @@ test("a Mac that never says the density still shows the chat", async t => {
 	await page.addInitScript(() => { const E = window.EventSource; window.EventSource = class extends E { addEventListener(n, ...a) { if (n !== "density") super.addEventListener(n, ...a); } }; });
 	await page.evaluate(() => { localStorage.removeItem("phiDensity"); });
 	await page.reload();
-	await page.locator('#messages details.tool[data-tool="t1"]').waitFor();
+	await page.waitForFunction(() => document.querySelector('#messages [data-tool="t1"]') && getComputedStyle($("messages")).opacity === "1");
 });
 
 test("the other half of a split and a helper's tab follow the setting, and their lines open too", async t => {

@@ -40,11 +40,11 @@ async function open(t, width, height) {
 	const page = await newPage(t, { viewport: { width, height }, hasTouch: width < 1400 }), errors = [];
 	page.setDefaultTimeout(10000); page.on("pageerror", e => errors.push(e.message));
 	await page.addInitScript(() => {
-		localStorage.phiRemoteSession = "A";
+		localStorage.phiRemoteSession = "A"; localStorage.phiDensity = "precise"; // one line per run
 		window.fakeKeyboard = 0; Object.defineProperty(window.visualViewport, "height", { get: () => innerHeight - window.fakeKeyboard });
 	});
 	await page.goto(`${base}/v1/#token=${token}`);
-	await page.locator("[data-step-run=a11]").waitFor();
+	await page.locator("[data-step-run=r11s0]").waitFor();
 	return { page, errors, box: () => page.locator("#inspector").boundingBox(), at: () => page.evaluate(() => $("chat").scrollTop), shown: () => page.locator("#inspector").isVisible() };
 }
 /** A real finger through the browser (CDP), so touch-action and preventDefault count. */
@@ -59,8 +59,8 @@ const H = 874;
 
 test("iPhone: a run line opens the sheet, tabs switch, it closes three ways and the chat stays", async t => {
 	const { page, errors, box, at, shown } = await open(t, 402, H);
-	await page.evaluate(() => { setFollow(false); document.querySelector("[data-step-run=a10]").scrollIntoView({ block: "center" }); });
-	const was = await at(), line = page.locator("[data-step-run=a10]"); assert.ok(was > 0);
+	await page.evaluate(() => { setFollow(false); document.querySelector("[data-step-run=r10s0]").scrollIntoView({ block: "center" }); });
+	const was = await at(), line = page.locator("[data-step-run=r10s0]"); assert.ok(was > 0);
 	const tap = async () => { await line.tap(); await page.locator('#inspSteps [data-step="r10s0"]').waitFor(); };
 	await tap();
 	const b = await box();
@@ -99,9 +99,9 @@ test("iPhone, keyboard open: the sheet sits above the keyboard, also while a fie
 	await page.locator("#input").tap(); await keyboard(K);
 	// The chat settles for the smaller screen first (22-send keeps its end in view); then the reader scrolls.
 	await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
-	await page.evaluate(() => { setFollow(false); document.querySelector("[data-step-run=a10]").scrollIntoView({ block: "center" }); });
+	await page.evaluate(() => { setFollow(false); document.querySelector("[data-step-run=r10s0]").scrollIntoView({ block: "center" }); });
 	const was = await at();
-	await page.locator("[data-step-run=a10]").tap(); await page.locator('#inspSteps [data-step="r10s0"]').waitFor();
+	await page.locator("[data-step-run=r10s0]").tap(); await page.locator('#inspSteps [data-step="r10s0"]').waitFor();
 	await above(K, "above the keyboard"); assert.equal(await at(), was);
 	if (process.env.SHOTS) {
 		await page.evaluate(k => { const d = document.createElement("div"); d.id = "fakeKb"; d.textContent = "keyboard (drawn by the test)"; d.style.cssText = `position:fixed;inset:auto 0 0;height:${k}px;z-index:99;background:#d3dae0;color:#555;display:grid;place-items:center`; document.body.append(d); }, K);
@@ -118,7 +118,7 @@ test("iPhone, keyboard open: the sheet sits above the keyboard, also while a fie
 
 for (const [name, width, height] of [["iPad portrait", 820, 1180], ["iPad", 1180, 820], ["monitor", 1920, 1080]]) test(`${name} ${width}: still the side panel, full height`, async t => {
 	const { page, errors, box } = await open(t, width, height);
-	await page.locator("[data-step-run=a11]").click(); await page.locator('#inspSteps [data-step="r11s0"]').waitFor();
+	await page.locator("[data-step-run=r11s0]").click(); await page.locator('#inspSteps [data-step="r11s0"]').waitFor();
 	const b = await box();
 	assert.deepEqual([b.y, b.height, b.x + b.width, b.width], [0, height, width, 280]);
 	assert.deepEqual(await page.evaluate(() => { const s = getComputedStyle($("inspector")), q = getComputedStyle($("inspector").querySelector(".insp-head")); return [s.borderTopLeftRadius, q.position === "sticky", getComputedStyle($("shade")).backgroundColor === "rgba(0, 0, 0, 0)"]; }), ["0px", false, false]);
@@ -173,7 +173,7 @@ test("iPhone 402: the Sessions button is under the drawer, the sheet, the inbox 
 		await page.evaluate(show); await covered(`${name} covers it`); await page.evaluate(hide);
 		await page.waitForFunction(([x, y]) => document.elementFromPoint(x, y).closest("#openSessions"), [x, y]);
 	}
-	await page.locator("[data-step-run=a11]").tap(); await page.locator('#inspSteps [data-step="r11s0"]').waitFor();
+	await page.locator("[data-step-run=r11s0]").tap(); await page.locator('#inspSteps [data-step="r11s0"]').waitFor();
 	await covered("the sheet's shade covers it"); await page.touchscreen.tap(x, y);
 	assert.deepEqual([await page.locator("#inspector").isVisible(), await drawer(page)], [false, false], "a tap there only closes the sheet");
 	assert.deepEqual(errors, []);

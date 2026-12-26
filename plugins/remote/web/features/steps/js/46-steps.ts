@@ -95,8 +95,7 @@ async function stepsGo(one){await inspAddTab('steps');if(!inspOwn('steps'))retur
 stepsBox.addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)return;const id=b.dataset.step,on=!stepsOpen.has(id);
   if(on&&!stepsFull.has(id))stepsAsked.delete(id);stepsOpen[on?'add':'delete'](id);stepsPaint();stepsBox.querySelector('[data-step="'+CSS.escape(id)+'"]')?.focus({preventScroll:true})});
 /* The setting. The last value is kept here too, so a page opens right before the Mac answers. */
-const DENSITIES=[['precise','Precise'],['verbose','Verbose']];let density='verbose';densityWait=0;try{const v=localStorage.phiDensity;if(v==='precise')density=v;
-  /* No value here yet: the chat is drawn but not shown until the Mac says it (it comes with the first events), so it never jumps. */if(!v&&token){document.body.classList.add('density-wait');densityWait=setTimeout(densityShow,1500)}}catch{}
+const DENSITIES=[['precise','Precise'],['verbose','Verbose']];let density='verbose',densityWait=0;try{if(localStorage.phiDensity==='precise')density='precise'}catch{}
 function densityShow(){clearTimeout(densityWait);document.body.classList.remove('density-wait')}
 /* A Mac that does not know the setting sends its list without it; one that is away sends nothing. */hooks.on('offline',densityShow);
 function applyDensity(v){if(!DENSITIES.some(x=>x[0]===v))return;try{localStorage.phiDensity=v}catch{}if(v===density)return;const c=$('chat'),stick=nearBottom(),top=c.getBoundingClientRect().top;
@@ -105,6 +104,8 @@ function applyDensity(v){if(!DENSITIES.some(x=>x[0]===v))return;try{localStorage
   if(current)renderChat(stick);for(const [k,y] of at){const el=$('messages').querySelector(':scope>.msg[data-key="'+CSS.escape(k)+'"]');if(el){c.scrollTop+=el.getBoundingClientRect().top-y;break}}
   /* The other half of a split and a helper's tab draw again too. */stepsElse=new Map();wsOtherShown='';wsShown='';wsChanged()}
 async function setDensity(v){const was=density;applyDensity(v);try{applyDensity((await pageApi('postDensity',[],'',{body:JSON.stringify({density:v})})).density)}catch(err){applyDensity(was);composerStatus(err.message||'Could not save Density')}}
-hooks.on('stream',ev=>{ev.addEventListener('density',e=>{applyDensity(JSON.parse(e.data).density);densityShow()});ev.addEventListener('sessions',()=>setTimeout(densityShow,120),{once:true})});
+/* No value here yet: the chat is drawn but not seen until the Mac says it (it comes with the first events), so it never jumps. */
+hooks.on('stream',ev=>{let known=true;try{known=!!localStorage.phiDensity}catch{}if(!known){document.body.classList.add('density-wait');clearTimeout(densityWait);densityWait=setTimeout(densityShow,1500)}
+  ev.addEventListener('density',e=>{applyDensity(JSON.parse(e.data).density);densityShow()});ev.addEventListener('sessions',()=>setTimeout(densityShow,120),{once:true})});
 paletteMore.push(()=>DENSITIES.map(([v,l])=>({id:'density-'+v,title:'Density: '+l+(v===density?' (now)':''),section:'View',handler:()=>void setDensity(v)})));
 `;
