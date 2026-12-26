@@ -5,14 +5,14 @@
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
 test("one shell per session, in its folder; it closes unwatched, but not while something runs in it", async t => {
 	const dir = realpathSync(mkdtempSync(join(tmpdir(), "s-")));
-	Object.assign(process.env, { STATE_EVENTS: join(dir, "events"), PHI_TERM_VIEW_MS: "1500", SHELL: "/bin/sh" });
+	Object.assign(process.env, { STATE_EVENTS: join(dir, "events"), PHI_TERM_VIEW_MS: "1500", SHELL: existsSync("/bin/dash") ? "/bin/dash" : "/bin/sh" }); // dash (Linux's sh) reaps a finished job only at its next prompt
 	const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
 	const token = "s".repeat(32), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 	const hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: join(dir, "p"), termSocket: join(dir, "t.sock") }), base = `http://127.0.0.1:${hub.port}`, pis = [];
