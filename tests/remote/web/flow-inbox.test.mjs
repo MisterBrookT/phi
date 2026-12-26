@@ -38,7 +38,7 @@ for (const [layout, viewport, touch] of [["iPhone", { width: 402, height: 874 },
 		await page.clock.setFixedTime(new Date(STATE.now));
 		await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
 		await page.goto(`${hub.base}/#token=${"t".repeat(32)}`);
-		await page.waitForFunction(() => document.querySelector(".msg"), null, { timeout: 20000 });
+		await settle(page);
 		hub.send("groups", BOARD);
 		await page.waitForFunction(() => sideBoard?.needs?.length === 1);
 		// The key the page shows for it, pressed for real.
