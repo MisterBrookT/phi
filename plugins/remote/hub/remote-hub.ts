@@ -36,6 +36,7 @@ import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../cor
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
 import { queuedCids, sendQueue } from "./send-queue.ts";
+import { nextPoll } from "./next-poll.ts";
 import { remoteHost, remoteDefaultPort, remoteUploadsDir, readRemoteLinks } from "../../core/hub-paths.ts";
 
 import { cleanHelpers, cleanJobs, helperTranscript, jobLog, publicHelpers, publicJobs, type HubHelper, type HubJob } from "./workspace-routes.ts";
@@ -54,7 +55,6 @@ interface Registered extends RemoteSnapshot {
 
 /** A fresh open shows the last 5 whole turns; "Show earlier" asks for all. */
 const relayTurns = 5;
-const pollMs = 25_000;
 // A relay frame base64-encodes the encrypted JSON again; leave room for that wrapper.
 /**
  * Only the last `turns` turns (0 = all): from the `turns`-th last user message on. Tool calls and results
@@ -649,27 +649,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           if (!session) return send(res, 404, { error: "not registered" });
           if (session.restored) return send(res, 404, { error: "not registered" }); // restored (hub restart): its Pi must PUT first
           seen(session);
-          const got = url.searchParams.get("got")?.split(",").filter(Boolean), confirms = got !== undefined;
-          queue.confirm(session, got);
-          if (session.prompts.length) { const prompts = queue.next(session); send(res, 200, { prompts }); queue.handedOut(session, prompts, confirms); return; }
-          if (url.searchParams.get("wait") === "0") return send(res, 200, { prompts: [] }); // a peek: answer now (tests)
-          session.waiter?.([]);
-          let finished = false;
-          let timer: ReturnType<typeof setTimeout>;
-          const finish = (prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[]) => {
-            if (finished) return;
-            finished = true;
-            clearTimeout(timer);
-            const now = sessions.get(id); // each PUT makes a new row, which took this poll along; none = archived or deleted meanwhile
-            if (now?.waiter === finish) now.waiter = undefined;
-            // The Mac's poll went away (sleep, network change): keep its prompts for the next poll instead of dropping them.
-            if (!res.destroyed && !res.writableEnded) { send(res, 200, { prompts }); if (now && prompts.length) queue.handedOut(now, prompts, confirms); }
-            else if (now && prompts.length) { now.prompts.unshift(...prompts); queue.save(now); }
-          };
-          timer = setTimeout(quietly(() => finish([])), pollMs);
-          session.waiter = finish;
-          res.on("close", quietly(() => finish([])));
-          return;
+          return nextPoll({ session, url, res, queue, row: key => sessions.get(key), answer: prompts => send(res, 200, { prompts }) });
         }
       }
       send(res, 404, { error: "not found" });
