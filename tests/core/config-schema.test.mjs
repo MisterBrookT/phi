@@ -1,4 +1,5 @@
 // @area health @speed commit
+// @passes-on-base 2026-12-27 only a row for the new key density; the base has no such key, so it asks for none
 // @passes-on-base 2026-12-26 only a row for the new key release.comparePackage; the base has no such key, so it asks for none
 // @passes-on-base import the Cloudflare setting reader from its owning module; schema behavior stays the same.
 // brook 2026-12-06 (handoff "routing + config" PR 2, approved): "One schema for ~/.phi/config.json: strict loading, one
