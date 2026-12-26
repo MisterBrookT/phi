@@ -343,9 +343,23 @@ export const diffLines = base => f => { try { return execFileSync("git", ["diff"
 // changed package-lock gets its own `npm ci`), the files run in parallel through runFiles (hermetic, no rerun), a file
 // still running after BASE_FILE_MS is killed and counts as failing there, and the whole check stops at BASE_TOTAL_MS.
 export const BASE_FILE_MS = 30_000, BASE_TOTAL_MS = 90_000;
-/** Runs each file against the base's code (a worktree at `base` with the new test copied in); -> the files that pass there. */
-export async function failsOnBase(files, base, cwd = root, { fileMs = BASE_FILE_MS, totalMs = BASE_TOTAL_MS } = {}) {
-  if (!files.length) return [];
+// phi 2026-12-27: the gate asks another question of the base, "was this file red on main already?". There a killed file is no
+// answer: four files that #400 broke first had to compile main's terminal host, were killed at 30 s, counted as main's break
+// and let #400 through. So a killed file stays this PR's, and the gate gives the base time to compile.
+export const GATE_BASE = { fileMs: 150_000, totalMs: 240_000 };
+/** The files that fail on the base as well: main's break. A file that passes there or was killed there is not. */
+export async function redOnBase(files, base, cwd = root, limits = GATE_BASE) {
+  const r = await runOnBase(files, base, cwd, { ...limits, killed: "no verdict: it stays this PR's failure" });
+  return files.filter(f => r.failed.includes(f) && !r.timedOut.includes(f));
+}
+/** The files that pass on the base (a killed one counts as failing there): what a new or changed test must not do. */
+export async function failsOnBase(files, base, cwd = root, limits = {}) {
+  const r = await runOnBase(files, base, cwd, limits);
+  return files.filter(f => !r.failed.includes(f));
+}
+/** Runs each file against the base's code (a worktree at `base` with the new test copied in). */
+async function runOnBase(files, base, cwd, { fileMs = BASE_FILE_MS, totalMs = BASE_TOTAL_MS, killed = "counts as failing there" }) {
+  if (!files.length) return { failed: [], timedOut: [] };
   const dir = mkdtempSync(join(tmpdir(), "phi-base-"));
   // brook 2026-12-02: under a git hook GIT_DIR/GIT_INDEX_FILE point at the outer repo; `cwd` must decide the repo.
   const env = gitEnv(), opt = { cwd, env, stdio: "ignore" };
@@ -358,8 +372,8 @@ export async function failsOnBase(files, base, cwd = root, { fileMs = BASE_FILE_
     else spawnSync("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], { cwd: dir, env: childEnv(), stdio: "ignore", timeout: totalMs });
     for (const f of files) { mkdirSync(dirname(join(dir, f)), { recursive: true }); writeFileSync(join(dir, f), readFileSync(join(cwd, f))); }
     const r = await runFiles(files, { cwd: dir, timeoutMs: fileMs, rerun: false, jobs: jobsFor("phi-test"), log: join(dir, ".timings.jsonl"), print: () => {}, freeMb: () => Infinity });
-    for (const f of r.timedOut) console.error(`base check: ${f} still ran after ${fileMs / 1000} s on the base, killed (counts as failing there)`);
-    return files.filter(f => !r.failed.includes(f));
+    for (const f of r.timedOut) console.error(`base check: ${f} still ran after ${fileMs / 1000} s on the base, killed (${killed})`);
+    return r;
   } finally { clearTimeout(deadline); try { execFileSync("git", ["worktree", "remove", "--force", dir], opt); } catch {} }
 }
 /** The base check: new or changed test files (vs the merge base, uncommitted included) must fail there. -> ok. */
@@ -452,8 +466,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   // the nightly reports it). Green there = this PR broke it: red.
   if (ci && o.base && r.failed?.length) {
     const own = new Set(changed.filter(p => TEST.test(p))), other = r.failed.filter(f => !own.has(f));
-    const greenOnBase = other.length ? await failsOnBase(other, mergeBase()) : [];
-    const mains = other.filter(f => !greenOnBase.includes(f));
+    const mains = await redOnBase(other, mergeBase());
     if (mains.length) { console.log(`red on the base too (main's break, not this PR's; not blocking): ${mains.join(", ")}`); r.failed = r.failed.filter(f => !mains.includes(f)); r.ok = !r.failed.length; }
   }
   // The gate's flaky files, for the quarantine job ({file, why} per line).
