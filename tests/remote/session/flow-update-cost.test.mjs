@@ -8,6 +8,8 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { setFlagsFromString } from "node:v8";
+import { runInNewContext } from "node:vm";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
 import { fitRemoteSnapshot } from "../../../plugins/remote/session/fit-snapshot.ts";
 import { sessionOutputs } from "../../../plugins/remote/session/outputs.ts";
@@ -32,6 +34,18 @@ function session(t) {
 	return { sm, ids, dir };
 }
 const same = (sm, n) => { const got = outputs(sm); assert.deepEqual(got, reread(sm)); assert.equal(got.length, n); return got; };
+
+// tools 2026-12-26: a link cut out of a text keeps that whole text alive, and joining a message's parts makes a second copy of it.
+test("what is remembered of a message is small: not its text, and a repeated link once", () => {
+	setFlagsFromString("--expose-gc"); const gc = runInNewContext("gc"), heap = () => { for (let i = 0; i < 4; i++) gc(); return process.memoryUsage().heapUsed / 1e6; };
+	const text = i => `${`some words ${i} ${pr(100000 + i % 20)}\n`.repeat(400)}`;
+	const rows = JSON.parse(JSON.stringify(Array.from({ length: 1000 }, (_, i) => ({ role: "toolResult", timestamp: i, content: [{ type: "text", text: text(i) }, { type: "text", text: text(i) }] }))));
+	const size = JSON.stringify(rows).length / 1e6, before = heap();
+	assert.equal(sessionOutputs(rows, "/w").length, 20);
+	const grew = heap() - before;
+	assert.ok(size > 30 && grew < 3, `${size.toFixed(0)} MB of messages, ${grew.toFixed(1)} MB kept`);
+	assert.equal(rows.length, 1000);
+});
 
 test("an update reads the text of new messages only", () => {
 	let reads = 0;

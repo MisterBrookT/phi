@@ -45,7 +45,9 @@ function madeBy(m: Msg, cwd: string): Found["made"] {
   const had = foundIn.get(m);
   if (had && had.content === m.content && had.cwd === cwd) return had.made;
   const files = m.role === "assistant" ? writtenPaths(m).map(raw => fileOutput(raw, cwd)) : [];
-  const made = [...files, ...(textOf(m.content).match(URL_RE) ?? []).flatMap(linkOutput)];
+  // Each link once, at its last place in the message, as a copy: a string cut out of the text would keep all of it in memory.
+  const last = [...new Set((textOf(m.content).match(URL_RE) ?? []).toReversed())].reverse();
+  const made = [...files, ...last.flatMap(linkOutput).map(o => ({ ...o, url: Buffer.from(o.url!).toString() }))];
   foundIn.set(m, { content: m.content, cwd, made });
   return made;
 }
