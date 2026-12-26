@@ -3,6 +3,7 @@
 // whether an automatic (not user-tapped) launch may happen.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { uptime } from "node:os";
 import { join } from "node:path";
 import { userPhi } from "./phi-home.ts";
 
@@ -51,9 +52,8 @@ export function sessionsBeforeBoot(dir = runDir(), boot = bootTimeMs()): OpenSes
 export function bootId(): string | undefined {
   try { return execFileSync("sysctl", ["-n", "kern.bootsessionuuid"], { encoding: "utf8", timeout: 1000 }).trim() || undefined; } catch { return undefined; }
 }
-export function bootTimeMs(): number {
-  try { const m = execFileSync("sysctl", ["-n", "kern.boottime"], { encoding: "utf8", timeout: 1000 }).match(/sec = (\d+)/); return m ? Number(m[1]) * 1000 : 0; } catch { return 0; }
-}
+/** To the second, without a process (the hub asks every minute); it follows the clock when macOS sets it. 0 = not a Mac. */
+export function bootTimeMs(): number { return process.platform === "darwin" ? Date.now() - uptime() * 1000 : 0; }
 
 const readJson = (f: string) => { try { return JSON.parse(readFileSync(f, "utf8")); } catch { return undefined; } };
 
