@@ -17,8 +17,6 @@ export type { ModelRef };
 export interface AccountEntry { id: string; label: string; email?: string; provider?: "claude" | "codex"; configDir?: string; dir?: string; disabled?: boolean }
 export interface InspectorTab { name: string; icon: string; sections: string[] }
 export interface InspectorCron { running: boolean; finished: boolean }
-/** How much of each turn the chat shows (Settings > Appearance > Chat detail). */
-export type ChatDetail = 1 | 2 | 3 | 4;
 export interface PhiConfig {
 	knobs: {
 		health: { evening: { from: string; until: string }; days: Day[] };
@@ -29,7 +27,7 @@ export interface PhiConfig {
 	accounts: AccountEntry[];
 	sidebar?: { layout?: string };
 	inspector: { cron: InspectorCron; tabs: InspectorTab[] };
-	chat: { detail: ChatDetail };
+	density: "precise" | "verbose";
 	release: { packages: { name: string; repo: string }[]; comparePackage: boolean; loadPerCpu: number };
 	remote: { transports: ("cloudflare" | "tailscale")[]; cloudflare: { origin?: string }; tailscale: { socket?: string; owner?: string }; theme: { light: string; dark: string } };
 }
@@ -76,7 +74,7 @@ const uiPath = (h: string, name: typeof uiNames[number]) => name === "inspector"
 const fields = SCHEMA.t === "obj" ? SCHEMA.fields : {};
 const remote = fields.remote;
 const uiSchemas = {
-	settings: obj({ theme: remote.t === "obj" ? remote.fields.theme : obj({}), chat: fields.chat }),
+	settings: obj({ theme: remote.t === "obj" ? remote.fields.theme : obj({}), density: fields.density }),
 	inspector: fields.inspector,
 	sidebar: obj({ layout: str(/^[a-z0-9][a-z0-9_-]*$/, "layout ID", "the default sidebar layout") }),
 };
@@ -105,7 +103,7 @@ function load(h: string) {
 		for (const [i, name] of uiNames.entries()) {
 			try { check(uiSchemas[name], raw[i + 1], ""); } catch (e) { throw new Error(`${paths[i + 1]}: ${(e as Error).message.replace(/^config.json /, "")}`); }
 		}
-		config = { ...legacy, remote: { ...legacy.remote, theme: merge(legacy.remote.theme, settings.theme) as PhiConfig["remote"]["theme"] }, chat: merge(legacy.chat, settings.chat) as PhiConfig["chat"], inspector: merge(legacy.inspector, inspector) as PhiConfig["inspector"], sidebar };
+		config = { ...legacy, remote: { ...legacy.remote, theme: merge(legacy.remote.theme, settings.theme) as PhiConfig["remote"]["theme"] }, density: settings.density ?? legacy.density, inspector: merge(legacy.inspector, inspector) as PhiConfig["inspector"], sidebar };
 	} catch (e) { error = (e as Error).message; }
 	if (config) lastGood.set(p, config);
 	cache = { path: p, stamp, file, config, error };
@@ -148,25 +146,18 @@ function writeConfigFile(path: string, next: unknown) {
 	cache = undefined;
 }
 export const writeAccounts = (list: AccountEntry[], h = home()) => writeKey("accounts", list, h);
-/** brook 12-13: Settings > Inspector saves the tabs. */
-export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => {
+/** A page saves one key of a config/ file; the rest of the file stays as it was. */
+function writeUiKey(name: "settings" | "inspector", key: string, value: unknown, h: string) {
 	const problem = configProblem(h);
 	if (problem) throw new Error(problem);
-	const p = inspectorPath(h);
+	const p = uiPath(h, name);
 	let current = {};
 	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-	const next = { ...current, tabs };
-	check(uiSchemas.inspector, next, "");
+	const next = { ...current, [key]: value };
+	check(uiSchemas[name], next, "");
 	writeConfigFile(p, next);
-};
-/** The page saves the chat detail: this one value in config/settings.json, the rest of the file as it was. */
-export const writeChatDetail = (detail: unknown, h = home()) => {
-	const problem = configProblem(h);
-	if (problem) throw new Error(problem);
-	const p = uiPath(h, "settings");
-	let current: { chat?: object } = {};
-	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-	const next = { ...current, chat: { ...current.chat, detail } };
-	check(uiSchemas.settings, next, "");
-	writeConfigFile(p, next);
-};
+}
+/** brook 12-13: Settings > Inspector saves the tabs. */
+export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => writeUiKey("inspector", "tabs", tabs, h);
+/** Settings > Appearance > Density. */
+export const writeDensity = (density: unknown, h = home()) => writeUiKey("settings", "density", density, h);

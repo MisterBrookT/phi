@@ -1,51 +1,95 @@
-// Today's page, Pi's steps (its tool calls) in the inspector (brook 12-26, Phi next: "one short line in the chat, a click opens the
-// timeline"). On exactly when an inspector tab lists `steps` (Settings > Inspector); without it the chat draws every step, as before.
-// Only the open session's own chat: a helper's tab and the other half of a split keep their steps inline.
-// A run is the steps between two texts. Always in the chat, in both settings: a question, a tool's pictures, and a failure (a stopped
-// step too) that the same call did not repair later in that run.
+// Today's page, Pi's steps (its tool calls). The setting "Density" (brook 12-27: "a config that make it look like pi roam ... only show
+// the output, instead of stdout everything") alone decides what every pane draws: precise = the steps between two texts are one line
+// (Roam's Standard); verbose, the default = every step in place with its output.
+// The value is the Mac's (config/settings.json density, hub/settings-routes.ts): the event 'density' brings it to every page.
+// A click on a line opens that run in the inspector's Steps tab. Always in the chat: a question, a tool's pictures, and one red
+// line for a run with a failure (a stopped step too) that the same call did not repair later in the turn.
+//
+// Precise, a run's words (its tools in the order they were first called) and the steps view follow Pi's Roam
+// (apps/roam/plugins/transcript: rows.ts, cards.ts, rows/activity-row.tsx, steps-view.tsx), ported from React:
+// MIT License. Copyright (c) 2026 Earendil Inc. Permission is hereby granted, free of charge, to any person obtaining a copy of this
+// software and associated documentation files (the "Software"), to deal in the Software without restriction, including without
+// limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+// persons to whom the Software is furnished to do so, subject to the following conditions: The above copyright notice and this
+// permission notice shall be included in all copies or substantial portions of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
+// WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+// PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY,
+// WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+// DEALINGS IN THE SOFTWARE.
 export default String.raw`
 const stepsBox=document.createElement('div');stepsBox.className='steps';inspSection('steps','Steps','inspSteps',stepsBox);
-const stepsOn=()=>!!inspTabOf('steps');
-/* The runs of the last chat drawn, in order: id -> its steps. stepsPick is the run brook clicked; '' follows the newest. */
-let stepsRuns=new Map(),stepsPick='',stepsSid='',stepsLit='';
-const stepsOpen=new Map(),stepsFull=new Map(),stepsAsked=new Set();
+/* The runs of the open chat as last drawn, in order: id (its first step's) -> its steps; stepsElse: those of the other panes.
+   stepsPick is the run brook clicked; '' follows the newest. */
+let stepsRuns=new Map(),stepsElse=new Map(),stepsPick='',stepsSid='',stepsLit='';
+const stepsOpen=new Set(),stepsFull=new Map(),stepsAsked=new Set();
 /* No guess from the text that it was only stopped: a red "npm test" prints "cancelled 0". */const stepBad=t=>t.output!=null&&!!t.isError;
-/* The same call again: a label is cut at 120 characters (core/tool-summary.ts), so past that Pi's whole call line decides. */
-const stepSame=(a,b)=>!!a.label&&a.name===b.name&&a.label===b.label&&(a.label.length<120||a.call===b.call);
 const stepLabel=t=>String(t.skill?t.skill.name:t.label||'');
 const stepWhat=t=>!t.skill&&['read','edit','write'].includes(t.name)?stepLabel(t).replace(/^.*\/(?=.)/,''):stepLabel(t);
 const stepName=t=>t.skill?'Skill':['grep','find'].includes(t.name)?'Search':t.name.charAt(0).toUpperCase()+t.name.slice(1).replace(/_/g,' ');
-function stepNow(t){const w={read:'Reading',edit:'Editing',write:'Writing',bash:'Running',grep:'Searching',find:'Searching'}[t.name];return((w||stepName(t))+' '+stepWhat(t)).trim()}
-const stepTime=t=>t.output==null?(t.startedAt?'<span class="tool-el" data-t0="'+t.startedAt+'">'+toolDur(Math.max(0,Date.now()-t.startedAt)).replace(/\.\ds$/,'s')+'</span>':''):t.ms!=null?toolDur(t.ms):'';
-function stepsLine(ts){const run=ts.findLast(t=>t.output==null);if(run)return[esc(stepNow(run)),stepTime(run)];
-  const n=(k,one)=>{const c=ts.filter(k).length;return c?c+' '+one+(c===1?'':'s'):''},bad=ts.filter(stepBad).length,ms=ts.reduce((a,t)=>a+(t.ms||0),0);
-  const parts=[n(t=>t.name==='edit'||t.name==='write','edit'),n(t=>t.name==='bash','command'),bad?bad+' failed':''].filter(Boolean);
-  return['Ran '+ts.length+' step'+(ts.length===1?'':'s')+(parts.length?': '+parts.join(', '):''),ms?toolDur(ms):'']}
-const stepsShown=()=>stepsRuns.has(stepsPick)?stepsPick:[...stepsRuns.keys()].at(-1)||'';
-hooks.on('steps',(all,id,messages)=>{if(!stepsOn()||!current||messages!==current.messages)return;
-  const ask=all.filter(t=>t.name==='question'),ts=all.filter(t=>t.name!=='question');if(ts.length)stepsRuns.set(id,ts);
-  const stay=ts.filter((t,i)=>stepBad(t)&&!ts.slice(i+1).some(l=>stepSame(l,t)&&l.output!=null&&!l.isError)),[line,time]=ts.length?stepsLine(ts):[];
-  return(ts.length?'<button type="button" class="step-run'+(ts.some(t=>t.output==null)?' live':'')+'" data-key="g'+esc(id)+'" data-step-run="'+esc(id)+'" aria-pressed="'+(id===stepsLit)+'"><span>'+line+'</span><small>'+time+'</small></button>':'')
-    +(stay.length||ask.length?'<div class="tools" data-key="k'+esc(id)+'">'+[...stay,...ask].map(tool).join('')+'</div>':'')
+const STEP_WORDS={read:['Reading','Read'],edit:['Editing','Edited'],write:['Writing','Wrote'],bash:['Running','Ran'],grep:['Searching','Searched'],find:['Searching','Searched']};
+const stepNow=t=>(((t.skill?0:STEP_WORDS[t.name]?.[t.output==null?0:1])||stepName(t))+' '+stepWhat(t)).trim();
+const stepEl=t0=>'<span class="tool-el" data-t0="'+t0+'">'+toolDur(Math.max(0,Date.now()-t0)).replace(/\.\ds$/,'s')+'</span>';
+const stepTime=t=>t.output==null?(t.startedAt?stepEl(t.startedAt):''):t.ms!=null?toolDur(t.ms):'';
+/* A run's summary: each kind of tool in the order it was first called. */
+const stepKind=t=>t.skill?'skill':t.name==='write'?'edit':t.name==='find'?'grep':t.name;
+const STEP_SUMS={bash:n=>'ran '+n+' command'+(n===1?'':'s'),edit:n=>'made '+n+' edit'+(n===1?'':'s'),read:(n,ts)=>{const f=new Set(ts.map(stepLabel)).size;return'read '+f+' file'+(f===1?'':'s')},
+  grep:n=>'searched'+(n===1?'':' '+n+' times'),skill:n=>'loaded '+n+' skill'+(n===1?'':'s'),web_search:n=>'searched the web'+(n===1?'':' '+n+' times'),fetch_content:n=>'opened '+n+' page'+(n===1?'':'s')};
+function stepsWords(ts){const by=new Map();for(const t of ts){const k=stepKind(t);if(by.has(k))by.get(k).push(t);else by.set(k,[t])}
+  const s=[...by].map(([k,l])=>STEP_SUMS[k]?.(l.length,l)??'used '+k+(l.length===1?'':' '+l.length+' times')).join(', ');return s.charAt(0).toUpperCase()+s.slice(1)}
+/* From its first answer to what came after it: the next text, else its last call's end. Without the times, the calls' own. */
+function stepsTook(ts,messages,from,to){const t0=messages[from].timestamp,next=messages[to],end=messages[to-1];if(!(t0>0))return ts.reduce((a,t)=>a+(t.ms||0),0);
+  return Math.max(0,(next?.role==='assistant'&&next.timestamp?next.timestamp:end.timestamp+Math.max(0,...(end.tools||[]).map(t=>t.ms||0)))-t0)}
+/* Failures nothing repaired: the same call did not work later in the same turn. A label is cut at 120 characters (core/tool-summary.ts),
+   so past that Pi's whole call line decides. One pass per drawing, and only for a chat that has a failure. */
+let stepsOkOf=null,stepsOk=null;
+const stepKey=t=>t.label?t.name+'\n'+(t.label.length<120?t.label:t.call):'';
+function stepsOpenFails(ts,messages){const bad=ts.filter(stepBad);if(!bad.length)return bad;
+  if(stepsOkOf!==messages){stepsOkOf=messages;stepsOk={at:new Map(),ok:new Map()};let turn=0,n=0;for(const m of messages){if(m.role==='user')turn++;for(const t of m.tools||[]){n++;const k=turn+stepKey(t);if(stepBad(t))stepsOk.at.set(t.id,[n,k]);else if(t.output!=null&&t.label)stepsOk.ok.set(k,n)}}}
+  return bad.filter(t=>{const [n,k]=stepsOk.at.get(t.id);return !(stepsOk.ok.get(k)>n)})}
+hooks.on('steps',(all,messages,from,to,last)=>{const mine=!!current&&messages===current.messages,ts=all.filter(t=>t.name!=='question'),id=ts[0]?.id;
+  if(ts.length)(mine?stepsRuns:stepsElse).set(id,ts);if(density==='verbose')return;
+  const ask=all.filter(t=>t.name==='question');let h='';
+  if(ts.length){/* The run Pi works on now says its newest step; the text being written ends it. */
+    const run=ts.findLast(t=>t.output==null),going=!!run||mine&&last&&current.busy&&!current.question&&!current.streaming,bad=ts.filter(stepBad).length,open=going?[]:stepsOpenFails(ts,messages),t0=messages[from].timestamp||run?.startedAt,ms=going?0:stepsTook(ts,messages,from,to);
+    h='<button type="button" class="step-run'+(going?' live':'')+'" data-key="r'+esc(id)+'" data-step-run="'+esc(id)+'" aria-pressed="'+(id===stepsLit)+'">'+(going?'<i class="spin" aria-hidden="true">'+SPIN[spinK]+'</i>':'')+'<span>'+esc(going?stepNow(run||ts.at(-1)):stepsWords(ts))+'</span>'
+      +'<small>'+(going?t0?stepEl(t0):'':'<span>'+ts.length+' step'+(ts.length===1?'':'s')+'</span>'+(bad?'<span class="bad">'+bad+' failed</span>':'')+(ms?'<span>'+toolDur(ms)+'</span>':''))+'</small>'+lucideSvg('chevron-right',14,'step-go')+'</button>';
+    const f=open.at(-1);if(f)h+='<button type="button" class="step-run step-bad" data-key="f'+esc(id)+'" data-step-run="'+esc(id)+'" data-step-open="'+esc(f.id)+'"><span>'+esc(((f.name==='bash'?'':stepName(f)+' ')+stepWhat(f)).trim()||stepName(f))+'</span><small>failed'+(open.length>1?', and '+(open.length-1)+' more':'')+'</small></button>'}
+  return h+(ask.length?'<div class="tools" data-key="k'+esc(ask[0].id)+'">'+ask.map(tool).join('')+'</div>':'')
     +all.filter(t=>t.images?.length).map(t=>'<div class="tool-images">'+imagesHtml(t.images,'tool image')+'</div>').join('')});
-function stepRow(t){const bad=stepBad(t),open=stepsOpen.get(t.id)??bad,full=stepsFull.get(t.id)||t,out=t.output==null?t.live:full.output||t.preview;
-  return'<div class="step'+(bad?' bad':t.output==null?' live':'')+'" data-key="'+esc(t.id)+'"><button type="button" data-step="'+esc(t.id)+'" aria-expanded="'+open+'" title="'+esc(stepLabel(t))+'"><b>'+esc(stepName(t))+'</b><span>'+esc(stepWhat(t))+'</span><small>'+stepTime(t)+'</small></button>'
-    +(open?(stepsOpen.get(t.id)&&full.input?'<pre>'+esc(full.input)+'</pre>':'')+'<pre class="step-out">'+esc(out||(t.output==null?'No output yet':'No output'))+'</pre>':'')+'</div>'}
-function stepsPaint(){const on=stepsOn(),sid=current?.id===active?active:'';if(sid!==stepsSid){stepsSid=sid;stepsPick='';stepsOpen.clear();stepsFull.clear();stepsAsked.clear()}
-  const id=on?stepsShown():'',ts=stepsRuns.get(id)||[],box=$('inspSteps');box.hidden=stepsBox.hidden=!ts.length;
-  const seen=on&&!insp.hidden&&!box.classList.contains('insp-off');stepsLit=seen?id:'';
-  for(const b of document.querySelectorAll('#messages [data-step-run]')){const v=String(b.dataset.stepRun===stepsLit);if(b.getAttribute('aria-pressed')!==v)b.setAttribute('aria-pressed',v)}
-  if(!seen)return;/* A tab of its own already says Steps. */box.querySelector('h2').hidden=inspKeys(inspCfgTab(inspTabOf('steps'))).length===1;
+/* The Steps tab: every step closed (name, what, time); a click opens its input and output. */
+function stepRow(t){const bad=stepBad(t),open=stepsOpen.has(t.id),full=stepsFull.get(t.id)||t,out=t.output==null?t.live:full.output||t.preview;
+  return'<div class="step'+(bad?' bad':t.output==null?' live':'')+'" data-key="'+esc(t.id)+'"><button type="button" data-step="'+esc(t.id)+'" aria-expanded="'+open+'" title="'+esc(stepLabel(t))+'"><b>'+esc(stepName(t))+'</b><span>'+esc(stepWhat(t))+'</span><small>'+(bad?'<span>failed</span>':'')+stepTime(t)+'</small></button>'
+    +(open?(full.input?'<pre>'+esc(full.input)+'</pre>':'')+'<pre class="step-out">'+esc(out||(t.output==null?'No output yet':'No output'))+'</pre>':'')+'</div>'}
+const stepsShown=()=>stepsRuns.has(stepsPick)||stepsElse.has(stepsPick)?stepsPick:[...stepsRuns.keys()].at(-1)||'';
+const stepsRun=()=>{const id=stepsShown();return stepsRuns.get(id)||stepsElse.get(id)||[]};
+function stepsPaint(){const sid=current?.id===active?active:'';if(sid!==stepsSid){stepsSid=sid;stepsPick='';stepsElse=new Map();stepsOpen.clear();stepsFull.clear();stepsAsked.clear()}
+  const ts=stepsRun(),box=$('inspSteps'),tab=inspTabOf('steps');box.hidden=stepsBox.hidden=!ts.length;
+  const seen=!!tab&&!insp.hidden&&!box.classList.contains('insp-off');stepsLit=seen?stepsShown():'';
+  for(const b of document.querySelectorAll('.step-run[aria-pressed]')){const v=String(b.dataset.stepRun===stepsLit);if(b.getAttribute('aria-pressed')!==v)b.setAttribute('aria-pressed',v)}
+  if(!seen)return;/* A tab of its own already says Steps. */box.querySelector('h2').hidden=inspKeys(inspCfgTab(tab)).length===1;
   const end=insp.scrollHeight-insp.scrollTop-insp.clientHeight<4,live=ts.some(t=>t.output==null),had=new Set(stepsBox.querySelectorAll('.step-out'));
   morph(stepsBox,ts.map(stepRow).join(''));for(const p of stepsBox.querySelectorAll('.step.bad .step-out,.step.live .step-out'))if(!had.has(p))p.scrollTop=p.scrollHeight;
-  if(end&&live)insp.scrollTop=insp.scrollHeight;for(const t of ts)if(t.cut&&t.output!=null&&(stepsOpen.get(t.id)??stepBad(t))&&!stepsAsked.has(t.id))void stepLoad(t)}
+  if(end&&live)insp.scrollTop=insp.scrollHeight;for(const t of ts)if(t.cut&&t.output!=null&&stepsOpen.has(t.id)&&!stepsAsked.has(t.id))void stepLoad(t)}
 /* The chat is drawn between this and the microtask, and fills stepsRuns. */
 hooks.on('beforeRender',()=>{stepsRuns=new Map();queueMicrotask(stepsPaint)});
 /* A switch to a session with no copy here draws nothing until it answers: the last one's steps go at once. */
 hooks.on('list',()=>{if(stepsSid&&stepsSid!==active){stepsRuns=new Map();stepsPaint()}});
-let stepsHad=stepsOn();wsWatch(()=>{if(stepsHad===stepsOn())return stepsPaint();stepsHad=stepsOn();if(current)renderChat(nearBottom())});
+wsWatch(stepsPaint);
 async function stepLoad(t){stepsAsked.add(t.id);const sid=current?.id;try{const f=await api(sessionPath('read',sid)+'?tool='+encodeURIComponent(t.id));if(current?.id!==sid)return;stepsFull.set(t.id,{input:f.input,output:f.output});stepsPaint()}catch(err){composerStatus(err.message||'Could not load this step')}}
-$('messages').addEventListener('click',e=>{const b=e.target.closest('[data-step-run]');if(!b)return;const id=b.dataset.stepRun;stepsPick=id===[...stepsRuns.keys()].at(-1)?'':id;inspGo({type:'open',tab:inspTabOf('steps')});/* A live run opens at its newest step and follows from there. */insp.scrollTop=stepsRuns.get(id).some(t=>t.output==null)?insp.scrollHeight:0});
-stepsBox.addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)return;const id=b.dataset.step,on=b.getAttribute('aria-expanded')!=='true';
-  if(on&&!stepsFull.has(id))stepsAsked.delete(id);stepsOpen.set(id,on);stepsPaint();stepsBox.querySelector('[data-step="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});});
+/* After the page's own click handlers: a click in the other half of a split moves the live chat there first. */
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-step-run]');if(!b)return;const id=b.dataset.stepRun,one=b.dataset.stepOpen;stepsPick=id===[...stepsRuns.keys()].at(-1)?'':id;if(one)stepsOpen.add(one);void stepsGo(one)});
+async function stepsGo(one){try{if(typeof inspAddTab==='function')await inspAddTab('steps');else inspGo({type:'open',tab:inspTabOf('steps')})}catch(err){return composerStatus(err.message||'Could not open Steps')}
+  stepsPaint();const row=one&&stepsBox.querySelector('[data-step="'+CSS.escape(one)+'"]');if(row)row.scrollIntoView({block:'nearest'});else/* A live run opens at its newest step and follows from there. */insp.scrollTop=stepsRun().some(t=>t.output==null)?insp.scrollHeight:0}
+stepsBox.addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)return;const id=b.dataset.step,on=!stepsOpen.has(id);
+  if(on&&!stepsFull.has(id))stepsAsked.delete(id);stepsOpen[on?'add':'delete'](id);stepsPaint();stepsBox.querySelector('[data-step="'+CSS.escape(id)+'"]')?.focus({preventScroll:true})});
+/* The setting. The last value is kept here too, so a page opens right before the Mac answers. */
+const DENSITIES=[['precise','Precise'],['verbose','Verbose']];let density='verbose';try{if(localStorage.phiDensity==='precise')density='precise'}catch{}
+function applyDensity(v){if(v===density||!DENSITIES.some(x=>x[0]===v))return;const c=$('chat'),stick=nearBottom(),top=c.getBoundingClientRect().top;
+  /* The text being read stays where it is; the rows between the texts are what changes. */const at=stick?[]:[...$('messages').querySelectorAll(':scope>.msg[data-key]')].map(el=>[el.dataset.key,el.getBoundingClientRect()]).filter(x=>x[1].bottom>top+1).map(([k,r])=>[k,r.top]);
+  density=v;try{localStorage.phiDensity=v}catch{}for(const s of document.querySelectorAll('select[data-density]'))s.value=v;
+  if(current)renderChat(stick);for(const [k,y] of at){const el=$('messages').querySelector(':scope>.msg[data-key="'+CSS.escape(k)+'"]');if(el){c.scrollTop+=el.getBoundingClientRect().top-y;break}}
+  /* The other half of a split and a helper's tab draw again too. */stepsElse=new Map();wsOtherShown='';wsShown='';wsChanged()}
+async function setDensity(v){const was=density;applyDensity(v);try{applyDensity((await pageApi('postDensity',[],'',{body:JSON.stringify({density:v})})).density)}catch(err){applyDensity(was);composerStatus(err.message||'Could not save Density')}}
+hooks.on('stream',ev=>ev.addEventListener('density',e=>applyDensity(JSON.parse(e.data).density)));
+paletteMore.push(()=>DENSITIES.map(([v,l])=>({id:'density-'+v,title:'Density: '+l+(v===density?' (now)':''),section:'View',handler:()=>void setDensity(v)})));
 `;

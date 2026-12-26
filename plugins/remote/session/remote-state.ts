@@ -3,7 +3,6 @@ import { createHash } from "node:crypto";
 import { renderRemoteMarkdown } from "./remote-markdown.ts";
 import { displayOnly, ONLY_YOU } from "../../core/display-only.ts";
 import type { MentionContext } from "../files/remote-files.ts";
-import { readConfig } from "../../core/config.ts";
 import { toolSummary } from "../../core/tool-summary.ts";
 import { shownMessage, shownTool } from "../../core/shown-renderers.ts";
 const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -11,7 +10,7 @@ const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 export interface RemoteImage { id: string; mimeType: string }
 /** brook 2026-12-15 (code audit item 10): what comes in from Pi (or a helper's transcript file) is not trusted to have any
  *  shape: every field is unknown and checked where it is read. What goes out to the hub is RemoteMessage below. */
-export interface PiPart { type?: unknown; text?: unknown; thinking?: unknown; redacted?: unknown; id?: unknown; name?: unknown; arguments?: unknown; mimeType?: unknown; data?: unknown }
+export interface PiPart { type?: unknown; text?: unknown; id?: unknown; name?: unknown; arguments?: unknown; mimeType?: unknown; data?: unknown }
 export interface PiMessage {
   role?: unknown; content?: unknown; timestamp?: unknown; toolCallId?: unknown; isError?: unknown; details?: unknown;
   stopReason?: unknown; errorMessage?: unknown; customType?: unknown; display?: unknown;
@@ -103,7 +102,7 @@ interface RemoteBase { id: string; text: string; html?: string; timestamp: numbe
 /** One row the phone draws, keyed on role: a user's words (with images), the assistant's answer with its tool calls, or a
  *  system row (a background job, a custom message drawn as one block, a display-only note, a card in html). */
 interface RemoteUserMessage extends RemoteBase { role: "user"; images?: RemoteImage[] }
-interface RemoteAssistantMessage extends RemoteBase { role: "assistant"; tools?: RemoteTool[]; /** Only while chat detail is 3 (sendsThinking). */ thinking?: string }
+interface RemoteAssistantMessage extends RemoteBase { role: "assistant"; tools?: RemoteTool[] }
 interface RemoteSystemMessage extends RemoteBase {
   role: "system";
   background?: RemoteBackground;
@@ -130,12 +129,6 @@ function textOf(content: unknown): string {
     .filter(Boolean)
     .join("\n");
 }
-
-const THINKING_CHARS = 2_000;
-/** Whether the page draws thinking (chat detail 3); otherwise it is not sent. */
-export const sendsThinking = (): boolean => { try { return readConfig().chat.detail === 3; } catch { return false; } };
-/** The readable thinking of one answer; a redacted part is only an encrypted payload. */
-const thinkingOf = (parts: PiPart[]) => clip(parts.flatMap(p => p.type === "thinking" && !p.redacted && typeof p.thinking === "string" && p.thinking.trim() ? [p.thinking.trim()] : []).join("\n\n"), THINKING_CHARS);
 
 /** The row's key detail: the same core summary the Mac row shows (brook 11-09). */
 function toolLabel(name: string, args: unknown): string | undefined {
@@ -198,7 +191,7 @@ function backgroundOf(details: unknown): RemoteBackground | undefined {
 
 /** Build remote messages from Pi agent messages; tool results attach to the assistant call that produced them. */
 /** `from`: skip (not render) messages before this index; ids keep their full-branch index so they stay stable. */
-export function remoteMessages(messages: readonly (PiMessage | undefined)[], files?: MentionContext, from = 0, cwd = "", withThinking = false): RemoteMessage[] {
+export function remoteMessages(messages: readonly (PiMessage | undefined)[], files?: MentionContext, from = 0, cwd = ""): RemoteMessage[] {
   const result: RemoteMessage[] = [];
   const tools = new Map<string, RemoteTool>();
   const args = new Map<string, unknown>();
@@ -228,10 +221,10 @@ export function remoteMessages(messages: readonly (PiMessage | undefined)[], fil
         .map(part => ({ id: String(part.id), name: String(part.name), input: clip(stringify(part.arguments), 2_000), label: toolLabel(String(part.name), part.arguments) }));
       for (const call of calls) { tools.set(call.id, call); const c = shownTool(call.name, call.id, parts.find(p => p.type === "toolCall" && String(p.id) === call.id)?.arguments, undefined, cwd).call; if (c) call.call = c; }
       for (const part of parts) if (part.type === "toolCall") args.set(String(part.id), part.arguments);
-      const text = textOf(parts), thinking = withThinking ? thinkingOf(parts) : "";
+      const text = textOf(parts);
       const error = message.stopReason === "error" && message.errorMessage ? `Error: ${String(message.errorMessage)}` : "";
-      if (!calls.length && !error && !thinking && /^\s*No change\.?\s*$/i.test(text)) return;
-      if (text || calls.length || error || thinking) result.push({ id, role: "assistant", text: clip(text || error), html: renderRemoteMarkdown(clip(text || error), files, { inline: true }), tools: calls.length ? calls : undefined, ...(thinking ? { thinking } : {}), timestamp });
+      if (!calls.length && !error && /^\s*No change\.?\s*$/i.test(text)) return;
+      if (text || calls.length || error) result.push({ id, role: "assistant", text: clip(text || error), html: renderRemoteMarkdown(clip(text || error), files, { inline: true }), tools: calls.length ? calls : undefined, timestamp });
     } else if (message?.role === "toolResult") {
       const call = tools.get(String(message.toolCallId));
       if (call) {
