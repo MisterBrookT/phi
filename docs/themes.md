@@ -2,6 +2,14 @@
 
 The phone page is themed by `.ottytheme` files (TOML, the format of the Otty terminal). Three ship, written for phi (no Otty copies: those carry no license): `plugins/remote/web/themes/glass-light.ottytheme`, `glass-dark.ottytheme` and `floating-card.ottytheme`. A theme of your own: drop an `.ottytheme` file into `~/.phi/config/themes/`. To ship one with phi: put it in `plugins/remote/web/themes/` and add one import line to `themes/files.worker.ts` (the relay Worker has no file system; `tests/remote/web/flow-theme.test.mjs` fails until the two match). Settings > Appearance then lists it by `[meta].name`.
 
+| Style | In the Mac app's wide window |
+|---|---|
+| Glass Dark | dark, see-through window and side panels; no chat card, the chat is flush with the window |
+| Glass Light | light, see-through window and side panels; the chat is an opaque rounded card |
+| Floating Card | opaque white; the chat is a rounded card |
+
+The card is each theme's own section `[mac-app]` (`tests/remote/web/flow-mac-glass.test.mjs`). In all three the session name is centred in the top strip and the sidebar's buttons start after the traffic lights (`tests/remote/web/flow-mac-otty-metrics.test.mjs`). What was measured on Otty: `refer/otty/design.md`.
+
 - Parser: `smol-toml` (`themes/index.ts`). Loader: `plugins/remote/web/core/css/00-theme.ts` `themeVars()`, the only place a theme becomes CSS.
 - Missing keys fall back to `DEFAULTS` (light or dark by `[meta].mode`), so any Otty theme renders, even an empty file.
 - Picker: Auto (system light/dark -> `remote.theme.light` / `remote.theme.dark` from `~/.phi/config.json` via `GET /api/theme`, default `glass-light` / `glass-dark`), then every theme file. Per device in localStorage `phiTheme`; `<html data-theme>` holds the file name.

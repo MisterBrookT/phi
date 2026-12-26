@@ -33,7 +33,8 @@ test("privacy cover is manual only: shown from the cover toggle, never from phon
 
 test("mac controls: default off, saved, keep-awake starts and stops one caffeinate", async () => {
   const file = join(mkdtempSync(join(tmpdir(), "mac-")), "mac-controls.json");
-  assert.deepEqual({ ...readControls(file), notify: undefined, autoAwake: undefined }, { cover: false, awake: false, notify: undefined, autoAwake: undefined }, "both off by default");
+  const { cover, awake } = readControls(file);
+  assert.deepEqual({ cover, awake }, { cover: false, awake: false }, "both off by default");
   let live = 0, started = 0;
   const caffeinate = () => { live++; started++; return { kill: () => { live--; } }; };
   const inst = macControlsHub({ file, caffeinate })({});

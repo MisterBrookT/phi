@@ -72,7 +72,7 @@ export async function sessionsSnapshot(hub = hubOf(), runDir) {
 	const res = await fetch(`${hub.base}/api/sessions`, { headers: { authorization: `Bearer ${hub.token}` }, signal: AbortSignal.timeout(5_000) });
 	if (!res.ok) throw Error(`hub /api/sessions HTTP ${res.status}`);
 	const pids = sessionPids(runDir);
-	return (await res.json()).filter(s => !s.unregistered).map(s => ({ id: s.id, ...(s.name ? { name: s.name } : {}), ...(s.stale ? { stale: true } : {}), ...(pids[s.id] ? { pid: pids[s.id] } : {}) }));
+	return (await res.json()).map(s => ({ id: s.id, ...(s.name ? { name: s.name } : {}), ...(s.stale ? { stale: true } : {}), ...(pids[s.id] ? { pid: pids[s.id] } : {}) }));
 }
 
 /** Failed checks in a row before a roll back. */

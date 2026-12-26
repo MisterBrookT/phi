@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Release design step 1 (tools 2026-12-26): both Rust binaries of an unpacked release package run, not only exist.
-//   node <unpacked package>/scripts/package-binaries.mjs     (scripts/release-package.mjs calls it)
+//   node <unpacked package>/scripts/package-binaries.mjs [bin folder]   (called by scripts/release-package.mjs and release-compare.mjs)
 // As in real use: bin/phi-hub starts the package's hub, the hub answers a request and starts bin/phi-term-host, and a terminal
 // opened through it echoes. In a scratch home on a free port, with no relay; nothing of a live Phi is touched. Exit 0 = both ran.
 import { execFileSync, spawn } from "node:child_process";
@@ -40,8 +40,8 @@ async function echoes(port, token, id) {
 	} finally { ws.terminate(); }
 }
 
-async function runBoth(root, log) {
-	const bin = join(root, "bin"), names = readdirSync(bin), of = crate => { const n = names.find(f => f.startsWith(`${crate}-`)); if (!n) throw Error(`${crate} is not in the package`); return join(bin, n); };
+async function runBoth(root, bin, log) {
+	const names = readdirSync(bin), of = crate => { const n = names.find(f => f.startsWith(`${crate}-`)); if (!n) throw Error(`${crate} is not in the package`); return join(bin, n); };
 	for (const b of ["phi-hub", "phi-term-host"].map(of)) {
 		const why = wrongBuild({ archs: tool("lipo", "-archs", b), load: tool("otool", "-l", b) });
 		if (why) throw Error(`${b}: ${why}`);
@@ -52,7 +52,7 @@ async function runBoth(root, log) {
 	const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 	const api = async (path, body) => { const r = await fetch(`http://127.0.0.1:${port}${path}`, { headers, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) }); if (!r.ok) throw Error(`${path}: HTTP ${r.status}`); return r.json(); };
 	mkdirSync(join(agent, "phi-remote"), { recursive: true }); writeFileSync(join(agent, "phi-remote/token"), token, { mode: 0o600 });
-	writeFileSync(join(home, "options.json"), JSON.stringify({ transports: [], ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false }));
+	writeFileSync(join(home, "options.json"), JSON.stringify({ transports: [], reopen: false, cover: false, jobs: false, eventCap: false }));
 	// CARGO: a binary the package lacks is not built here instead.
 	const env = { PATH: process.env.PATH, HOME: home, SHELL: "/bin/bash", PI_CODING_AGENT_DIR: agent, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_TMUX_SOCKET: join(home, "s"), PHI_REMOTE_PORT: String(port), PHI_PACKAGES: "", PHI_BIN_DIR: bin, CARGO: "/usr/bin/false" };
 	const { supervisorArgs } = await import("../plugins/remote/hub/hub-service.ts");
@@ -78,6 +78,6 @@ async function runBoth(root, log) {
 
 if (import.meta.main) {
 	const log = m => console.log(`[package-binaries] ${m}`);
-	try { await runBoth(realpathSync(join(import.meta.dirname, "..")), log); process.exit(0); }
+	try { const root = realpathSync(join(import.meta.dirname, "..")); await runBoth(root, process.argv[2] ? realpathSync(process.argv[2]) : join(root, "bin"), log); process.exit(0); }
 	catch (e) { console.error(`[package-binaries] FAIL: ${e.message}`); process.exit(1); }
 }

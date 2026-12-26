@@ -1,4 +1,5 @@
 // @area health @speed commit
+// @passes-on-base 2026-12-26 only a row for the new key release.comparePackage; the base has no such key, so it asks for none
 // @passes-on-base import the Cloudflare setting reader from its owning module; schema behavior stays the same.
 // brook 2026-12-06 (handoff "routing + config" PR 2, approved): "One schema for ~/.phi/config.json: strict loading, one
 // defaults file in the repo checked against the schema, the docs table generated from the schema, a test per key that
@@ -95,6 +96,7 @@ const FLIPS = {
 	"inspector.cron.finished": [true, async () => C.readConfig().inspector.cron.finished],
 	"inspector.tabs": [[{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }], async () => C.readConfig().inspector.tabs],
 	"release.packages": [[{ name: "personal", repo: "git@example.com:p.git" }], async () => (await import("../../scripts/release.mjs")).releasePackages()],
+	"release.comparePackage": [false, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.comparePackage)],
 	"release.loadPerCpu": [4, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.loadPerCpu)],
 };
 const nest = (path, v, into = {}) => { const ks = path.split("."); let o = into; for (const k of ks.slice(0, -1)) o = o[k] ??= {}; o[ks.at(-1)] = v; return into; };

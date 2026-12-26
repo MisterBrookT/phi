@@ -35,6 +35,19 @@ test("auto keep-awake holds one caffeinate while any session works, releases whe
   } finally { inst.close(); }
 });
 
+// tools 2026-12-26: a setting "After a Mac restart": reopen the last sessions (default) or start empty, kept with the Mac controls.
+test("POST /api/mac afterRestart is saved with the Mac controls; an unknown value changes nothing", async () => {
+  const file = mkdtempSync(join(tmpdir(), "restart-"));
+  const inst = macControlsHub({ file, caffeinate: () => ({ kill() {} }) })({ liveSessions: () => [] }), post = b => inst.route("POST", "/api/mac", async () => b);
+  try {
+    assert.equal((await inst.route("GET", "/api/mac")).body.afterRestart, "reopen", "default");
+    assert.equal((await post({ afterRestart: "empty" })).body.afterRestart, "empty");
+    assert.equal((await post({ afterRestart: "maybe" })).body.afterRestart, "empty");
+    await post({ cover: true });
+    assert.equal(readControls(file).afterRestart, "empty", "another switch leaves it");
+  } finally { inst.close(); }
+});
+
 test("each notification toggle gates its own event in the hub's push path", async t => {
   const home = mkdtempSync(join(tmpdir(), "ntf-")), notes = [];
   const push = { publicKey: async () => "k", count: async () => 1, subscribe: async () => {}, notify: async m => { notes.push(m.body); } };
@@ -89,6 +102,12 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
     await auto.click();
     await page.locator('#macRows [data-mac="autoAwake"][aria-checked="true"]').waitFor();
     assert.ok(await wait(() => readControls(d).autoAwake), "auto keep-awake saved");
+    const restart = page.locator("#macRows select[data-after-restart]");
+    assert.equal(await restart.inputValue(), "reopen");
+    await restart.selectOption({ label: "Start empty" });
+    assert.ok(await wait(() => readControls(d).afterRestart === "empty"), "saved on the Mac");
+    const mb = await page.locator("#macRows").boundingBox(); assert.ok(mb.x >= 0 && mb.x + mb.width <= viewport.width + 1, "the Mac rows fit");
+    if (process.env.PHI_SHOTS === "1") await page.screenshot({ path: `/tmp/phi-scratch/restart-${layout}.png` });
     assert.deepEqual(errors, []);
   });
 }

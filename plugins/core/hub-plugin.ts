@@ -5,6 +5,8 @@
 export interface HubLiveSession { id: string; name: string; cwd: string; busy: boolean; pid?: number; parent?: string; waiting?: number; asks?: string; role?: string; run?: string; todos?: { text: string; status: string }[]; named?: boolean; helpers?: { session?: string; task: string }[] }
 export interface HubPush { title: string; body: string; session: string; tag: string; view?: string }
 
+export interface HubStoppedSession { id: string; name: string; cwd: string; parent?: string; role?: string; stopped: number; starting?: boolean; error?: string }
+
 /** What the hub lends a plugin. */
 export interface HubContext {
 	/** Send an event to every connected phone. */
@@ -12,6 +14,8 @@ export interface HubContext {
 	/** Push a notification (skipped when push is off). */
 	notify(message: HubPush): void;
 	liveSessions(): HubLiveSession[];
+	/** Sessions that ended without being closed on purpose (remote/hub/stopped.ts). Never live. */
+	stoppedSessions?(): HubStoppedSession[];
 	/** Queue a prompt into a live session (follow-up if busy). False if that session is not connected. */
 	queue(session: string, text: string): boolean;
 	/** A quiet line the session sees on its next turn; it never starts a turn. */

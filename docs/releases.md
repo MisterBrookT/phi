@@ -11,9 +11,9 @@ The Mac never runs the code you edit. It runs a checked copy.
 
 ## Is a change live?
 
-`node scripts/release.mjs --status` and `/prompt-recap` read the same local state. `--status` also prints the median time from merge until every Pi runs the release over the last 20 releases (red over 180 s, the 3-min goal). The candidate is the last pair the follower evaluated, not the running terminal. A gate time is the next opportunity while active, not a promised deployment. A flip starts the stability watch. Only a successful watch of that exact flip counts as stable. If evidence is missing, the result is unknown.
+`node scripts/release.mjs --status` and `/prompt-recap` read the same local state. `--status` also prints the median time from merge until every Pi runs the release over the last 20 releases (red over 180 s, the 3-min goal). The candidate is the last commit the follower evaluated, not the running terminal. A gate time is the next opportunity while active, not a promised deployment. A flip starts the stability watch. Only a successful watch of that exact flip counts as stable. If evidence is missing, the result is unknown.
 
-Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It compares each merge commit to the corresponding live `RELEASE` commit. A newer release counts only if it includes the merge. It knows phi and the repos in `release.packages`, so not a pi-x PR. Without PRs, the command tracks the newest main. Both forms wait for stability and do not change the release.
+Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It compares each merge commit to the corresponding live `RELEASE` commit. A newer release counts only if it includes the merge. It does not know pi-x, which has its own releases. Without PRs, the command tracks the newest main. Both forms wait for stability and do not change the release.
 
 ## One release
 
@@ -46,70 +46,49 @@ sequenceDiagram
 
 ## When live may move
 
-Every merge goes live at once: the next `--follow` tick (15 s) builds the newest main of phi and the packages. Merges during a build go together into the next release. Two things hold a release: a 1-min load average over `release.loadPerCpu` (2) x CPUs, and, when the hub supervisor changed, waiting for a quiet window (`scripts/release-gate.mjs`). Both are retried on the next tick.
+Every merge goes live at once: the next tick builds the newest main; merges during a build go together into the next release. A merge that changes only lists CI reads (`tests/quarantine.json`, `tests/file-size-baseline.json`, `tests/tiers.json`) makes no release; the next other merge takes it along. Two things hold it until a later tick: load over `release.loadPerCpu` x CPUs, and a changed hub supervisor, which waits for a quiet window (`scripts/release-gate.mjs`).
 
-A check that only runs out of time (the release check's 60 s, or a wait inside it or the upgrade check) is no verdict on the candidate: the same pair is checked again after 5, then 10 min, then every hour, once the load is under 0.4 x `loadPerCpu` x CPUs (0.8 x CPUs by default). The finished build is kept, so a retry costs a check, not a build; a newer commit replaces the pair. After the third timeout phi is told once, with the slowest step; `--status` says `waiting, next try at ...`. A step that fails for any other reason refuses at once. Both checks log each step's time.
-
-Each check that ends normally (released, waiting, refused, timed out, nothing new) writes its time and the checkout the job starts from to kv `release-checked`; a crash or a failed fetch does not. A build also writes it at the first start of a candidate. pi-x's health plugin reads it to tell phi when checks have stopped.
-
-A waiting sha is logged once (`waiting with <sha>: ...`), not every tick.
-
-## The pair (off)
-
-`release.packages` is empty: phi releases alone, and pi-x has its own live folder and its own follower. The code below stays until it is deleted. With a package listed, a release is the newest main of phi and the newest main of each package in config `release.packages` (pi-x), checked together. Its id is `<phi sha>+<package>-<sha>`. A package does not choose the phi commit.
-
-| The check says | What happens |
+| A check | What happens |
 |---|---|
-| passes | the pair goes live; the 10 min watch and the rollback apply |
-| a step failed | refused at once; the last good pair stays live; not tried again until either main moves. The refusal names the side that moved (`moved: personal 1a2b3c4d -> 5e6f7a8b`) |
-| it ran out of time, no step failed | no verdict: checked again later, from the third time every hour (see "When live may move" above) |
+| passes | the release goes live, and the 10 min watch starts |
+| fails a step | refused at once, live stays; not tried again until main moves |
+| only runs out of time | no verdict: the same build is checked again later, on a quiet machine; the third time phi is told |
+| breaks by itself (the upgrade check never got its session going) | not a verdict: the release goes live on the whole-chain check, and the health check alerts |
 
-A break should show before the merge: pi-x's CI tests against phi's main, and phi's CI runs the pi-x tests a PR's files reach (`scripts/package-tests.mjs`, jobs `pi-x n/3`).
-
-## Warm before the flip
-
-Pi loads every extension through jiti, whose transpile cache (`$TMPDIR/jiti`) is keyed by each file's full path, and every release is a new folder: the first load of a release compiled about 234 of its 584 modules, and a session reloading onto it paid that (a reload took 84 s at load 30). `scripts/jiti-warm.mjs` loads the candidate's extensions once before the checks, so the checks and every session after the flip read the cache; it then drops cache files unused for a day (the warm touches the ones its release uses).
-
-Pi's own packages come from memory: Pi hands them to files its loader runs, and `plugins/core/pi-modules.ts`, the first extension, hands the same copy to native modules (plugin parts loaded with `require`, pi-subagents).
+Before the checks, `scripts/jiti-warm.mjs` compiles the candidate's extensions once, so no session pays for it on its reload.
 
 ## Two safeguards for running sessions
 
-| When | What | Fail means |
-|---|---|---|
-| Before the flip | `scripts/upgrade-check.mjs` (it first kills the tmux server of any earlier check whose process is gone, and its own on SIGTERM): a real pi in tmux on the live release (scratch HOME and PHI_HOME, a test hub on a spare port, never 8787) starts a background job, the scratch live link flips to the candidate and `/rc reload` reloads it in place. Every tool it had must still be there and it must PUT to the test hub after the reload. | The candidate is not released (held like a failed check); the log says why. When the check itself cannot run (pi offered the model no job tool, or never reached it) it stops at once, the candidate goes live on the whole-chain check, and kv `release-upgrade-broken` {sha, why} stays set until a check passes; the health runner's `release` check alerts the phi session from it. |
-| 10 min after the flip | `scripts/release-watch.mjs` (detached, logs to the release log): every 30 s the hub answers, the page loads, and every session registered before the flip is back within 2 min: its id or its pid reports again (a reload drops it for seconds; a session with no session file gets a new id on each reload in the same pid; a session whose pid is gone exited on its own and does not count). A failure names each session in full with its name. A failure must hold 2 checks in a row. While the load is over the gate's limit a check is not judged (a hub timeout then is a hold, not a bad release) and the window grows by the skipped time, up to 30 min. | `live` flips back to the release before, the bad one is held until a newer commit, the log says why, and kv `release-rolled-back` ({release, to, why, at}) holds it until a later release has held up, for a health check to alert on. |
-| during the watch | `release-watch.mjs --merged <ms> --live <ms>` (merge = the main commit's committer time; live = the flip): every check it reads the run files (`~/.phi/run/<pid>.json`); once every alive Pi's `root` is the release, it logs `merge to all <n> sessions on it in <s> s` with the time from the newest `loadedAt`. If the watch ends first it names each Pi still elsewhere. | kv `release-merge-to-sessions` gets {sha, merged, live, allOn, n} (last 20; allOn null = not all on it). Rollback rules are unchanged. |
+- **Before the flip**, `scripts/upgrade-check.mjs`: a real Pi on the live release, with a job running, reloads in place onto the candidate. It must keep every tool and report to a test hub.
+- **For 10 min after it**, `scripts/release-watch.mjs`: the hub answers, the page loads, and every session from before the flip comes back. A failure that holds two checks in a row flips `live` back, holds the bad release until a newer commit, and alerts. While the machine is overloaded nothing is judged and the watch gets longer.
 
-Why the pid counts too: a session with no session file (in memory) gets a new id on every reload in the same process.
-Matched by id alone it never came back, which rolled back a healthy release on 12-14 (CHANGELOG). The 2 min timer was not the cause.
+The watch also logs when every Pi runs the release (`merge to all <n> sessions on it in <s> s`).
 
 ## When running sessions pick it up
 
 - A session keeps the code it loaded until it reloads. A flip does not touch it mid-turn.
 - `/reload` (or `/rc reload`) picks it up now.
-- Auto-reload (`plugins/remote/session/remote-autoreload.ts`) checks every 8 s. It reloads once the flip is 15 s
-  old (a dev checkout: once its files are quiet for 2 min) **and** the session is idle: no turn running, no open question, no draft in the input box, no background
-  job or helper running. `knobs.reload.afterDeploy` in `~/.phi/config.json`: `idle` (default), `now` (stop the turn and
-  reload), `off` (by hand only).
+- Auto-reload (`plugins/remote/session/remote-autoreload.ts`) reloads an idle session about 15 s after the flip: no turn, open question, draft, background job or helper. `knobs.reload.afterDeploy` in `~/.phi/config.json`: `idle` (default), `now` (stop the turn and reload), `off` (by hand only).
 
 Log: `~/.phi/logs/release.log`. Status: `node scripts/release.mjs --status`.
 
-## Nightly, PRs, relay deploy, personal plugins
+## GitHub's package of a release
 
-- A newer pi: the Mac's 04:00 job opens the PR `nightly/pi-<version>`; the full suite runs on that PR on GitHub (`pr.yml`, job `pi-update`), and so do pi-x's tests on the new Pi (job `package`: red files run once more on the current Pi, so the alert says whether the update broke them); it merges only when green, and only then the Mac installs it. Red, or no result in 90 min: the PR is closed, kv `nightly` `bump` says why and the health check alerts.
-- The full suite and coverage ratchet run only on GitHub: every night on main (`.github/workflows/nightly.yml`) and on that PR; anywhere else a full run is refused, no bypass. Only a new break turns the night red: a file in `tests/quarantine.json` that passes a rerun alone is known flaky (`scripts/nightly-breaks.mjs`). pi-x's health runner reads the result and hands out the breaks.
-- The Mac's 04:00 job (launchd `dev.brook.phi-nightly`, log `~/.phi/logs/nightly.log`) does what needs the Mac: the Pi update above, perf, and removing finished worktrees of phi and phi-personal (`scripts/worktree-cleanup.mjs`: branch merged or PR merged/closed or detached >24 h, untouched 2 h; dirty ones saved to `~/.phi/old-worktree-patches/`). launchd runs it from the live release (`~/.phi/live/scripts/nightly.mjs --repo <checkout>`; install `npm run nightly:install`), in a fresh worktree at origin/main, never in the checkout.
+Every PR from this repo's own branches builds and checks `phi-<git tree>.tar.gz` on a macOS runner (`pr.yml`, job `release-package`, kept 3 days); `.github/workflows/package.yml` does it for a merge whose tree no PR packaged. Nothing is released from it. After a flip, `scripts/release-compare.mjs` downloads it and compares it file by file with the live release, beside the release and unable to delay or fail it. Result: one line in the release log and kv `release-package`. Off: config `release.comparePackage: false`.
 
-- Release package: every PR from this repo's own branches builds `phi-<git tree>.tar.gz` (the committed files and the Rust binaries) on a macOS runner and runs the release check on it, then starts both binaries (`scripts/package-binaries.mjs`; `pr.yml`, job `release-package`; artifact kept 3 days). The Mac does not use it; it still builds its own releases.
-- PRs (brook 12-01, GitHub native auto-merge): open every PR with `pr` (hub/bin/pr: push + gh pr create + `gh pr merge --auto --squash`; `pr --draft` = not ready, no auto-merge until `gh pr ready` and `pr` again). Ruleset `main`: PR required, squash only, required check `test (locked)`, no bypass (admins too); GitHub merges when they are green and rejects any direct push to main. The nightly's own changes (pi bump, quarantine) also go through an auto-merge PR (`scripts/nightly.mjs` `autoMergePr`).
-- Phone transports (docs/method/remote.md): config `remote.transports` (default cloudflare then tailscale). The phone page is served by the relay Worker (`plugins/remote/transports/cloudflare/worker/`), not the Mac. While cloudflare is enabled, `scripts/release.mjs --follow` deploys the relay from the live release through the gate (`mls gate --checks phi`) when its inputs changed since the last deployed release (`RELAY_INPUTS` in `plugins/remote/transports/cloudflare/index.ts`). The gate's phi checks run there too (`PHI_DIR`, with that release's node_modules); a failed deploy is tried up to three times per release. By hand: `npm run deploy:relay`, which refuses anything but a clean checkout whose HEAD is in origin/main.
-- Personal plugins (4u, accounts, phi-anthropic, phi-codex, chat, computer, image-gen, btw, history, health, time) live in the private repo `MisterBrookT/phi-personal`, a Pi package on this base (its CI runs its tests against phi's main). Config `release.packages` names it: `release.mjs` puts its main at `~/.phi/live/personal` (release id `<base sha>+personal-<sha>`, so a new main of either releases), links it to that release's base, runs the chain check with both, and lists it in Pi's settings `packages`. The nightly runs its whole suite against tonight's base; red = the night is red. A test of 4u behaviour belongs there, not here.
+## PRs and nights
 
+- **PRs:** open every PR with `pr` (hub/bin/pr: it merges by itself when green; `pr --draft` does not until `gh pr ready` and `pr` again). Ruleset `main`: PR required, squash only (the PR's title and text become the commit message; `scripts/pr-text.mjs` checks them in `test (locked)`, and a merge by hand is `node scripts/pr-text.mjs <pr> --merge <sha>`), required check `test (locked)`, no bypass, no direct push.
+- **Full suite:** only on GitHub, every night on main (`.github/workflows/nightly.yml`) and on a Pi update's PR. Only a new break turns the night red; a file in `tests/quarantine.json` that passes alone does not.
+- **04:00 on the Mac** (launchd `dev.brook.phi-nightly`, `scripts/nightly.mjs`, log `~/.phi/logs/nightly.log`): the Pi update, perf, and removing finished worktrees. It runs from the live release; install it with `npm run nightly:install`.
+- **A newer Pi:** that job opens the PR `nightly/pi-<version>`. phi's full suite and pi-x's tests, both with their nightly and macOS files, run on it; it merges only when green, and only then the Mac installs it. Red, or no result in 90 min: the PR is closed and the health check alerts with the reason.
 
-## Pair evidence shadow
+## The phone page
 
-`node scripts/release-pair.mjs BASE_REPO OVERLAY_REPO WORKFLOW_ID RUN_ID RUN_ATTEMPT (--first | PREVIOUS_PROOF)` verifies one explicitly selected Actions attempt and prints a JSON proof. Use trusted GitHub `owner/repo` values with protected `main` branches and the numeric ID of the overlay repository’s `pair.yml` Actions workflow. Use `--first` only to start a new shadow history; for subsequent checks, pass the last accepted proof kept by the caller. A failed or missing check produces no proof and does not reset that history.
+The relay Worker serves it, not the Mac ([method/remote.md](method/remote.md)). The follower deploys the relay from the live release through the gate (`mls gate --checks phi`) when the built page differs from the live one (`bundleId` in `scripts/deploy-relay.mjs`), at most three tries per release. By hand: `npm run deploy:relay`, only from a clean checkout whose HEAD is in origin/main.
 
-The successful main push or manual run must publish `phi-release-pair-<runId>-<runAttempt>`, a ZIP containing only `pair.json` with `version: 1`, full `baseSha` and `overlaySha`, and numeric `runId` and `runAttempt`. The verifier checks the repository, workflow, attempt, overlay run head, and artifact digest. It fetches both commits into temporary Git stores at their configured origins, checks main ancestry, and rejects older attempts and regressions on either source.
+## Personal plugins
 
-This command does not build or install a release, change `live`, or write gate, rollback, or release status. It does not dispatch CI. Continue using the existing release process for production.
+They live in the private repo `MisterBrookT/phi-personal` (pi-x), which has its own live folder and its own follower. Its CI tests against phi's main, and phi's CI runs the pi-x tests a PR's files reach (`scripts/package-tests.mjs`). A test of 4u behaviour belongs there, not here.
+
+`release.packages` (phi and a package released together as one pair) and `scripts/release-pair.mjs` are off and wait to be deleted.

@@ -19,7 +19,7 @@ import { basename, dirname, join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
 import { kvGet, kvSet, logAdd } from "../../core/phidb.ts";
 import { quietly } from "../../core/stale.ts";
-import type { HubPlugin, HubLiveSession } from "../../core/hub-plugin.ts";
+import type { HubPlugin, HubLiveSession, HubStoppedSession } from "../../core/hub-plugin.ts";
 
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
@@ -32,7 +32,7 @@ export interface BoardRun {
 	id: string; name: string; goal: string; status: string; at: string; label: string; round?: number; max?: number;
 	slots: { queued: number; running: number; ok: number; failed: number }; asks: boolean; session?: string; agents: string[]; time: number;
 }
-export interface Board { sessions: BoardSession[]; labels: Record<string, string>; groups: { id: string; members: string[] }[]; runs: BoardRun[]; needs: { session?: string; run?: string; text: string }[]; spaces: { name: string; members: string[] }[] }
+export interface Board { /** Not live: drawn grey with a way back (stopped.ts). */ stopped?: HubStoppedSession[]; sessions: BoardSession[]; labels: Record<string, string>; groups: { id: string; members: string[] }[]; runs: BoardRun[]; needs: { session?: string; run?: string; text: string }[]; spaces: { name: string; members: string[] }[] }
 
 const ID = /^[\w-]{1,100}$/;
 const str = (v: unknown, n: number) => typeof v === "string" && v ? v.slice(0, n) : undefined;
@@ -263,7 +263,11 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 	// The sessions seen live (kv "session-seen", so a hub restart still knows the old ids), for relinkParents.
 	let known: Record<string, Seen> = (() => { try { return kvGet<Record<string, Seen>>("session-seen", {}, o.phiHome) ?? {}; } catch { return {}; } })(), saved = "", savedAt = 0;
 	const spaces = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-spaces", {}, o.phiHome) ?? {}; } catch { return {}; } };
-	const board = () => buildBoard(ctx.liveSessions(), runs(), parents(), id => currentId(known, id), spaces());
+	const board = (): Board => {
+		const b = buildBoard(ctx.liveSessions(), runs(), parents(), id => currentId(known, id), spaces()), p = parents();
+		const stopped = (ctx.stoppedSessions?.() ?? []).map(({ id, name, cwd, parent, role, stopped, starting, error }) => ({ id, name, cwd, parent: Object.hasOwn(p, id) ? p[id] : parent, role, stopped, starting, error }));
+		return stopped.length ? { ...b, stopped } : b;
+	};
 	const relink = () => {
 		const before = parents(), times = parentTimes();
 		const r = relinkParents(known, ctx.liveSessions(), before, Date.now(), times);

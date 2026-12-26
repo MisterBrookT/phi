@@ -1,4 +1,6 @@
 // @area relay/pins @speed commit
+// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
+// @passes-on-base the transport's list of deploy inputs is removed (2026-12-26) and only its assertions went; the built bundle decides now (tests/scripts/release.test.mjs)
 // @passes-on-base the post-commit deploy hook is deleted (2026-12-26) and only its cases went; the other cases are unchanged
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base the hub service option usage: false is renamed jobs: false; same behaviour
@@ -73,7 +75,7 @@ test("probe: /api/ping/config lists the enabled transports' paths, primary first
 test("hub service: only tailscale starts no relay agent; only cloudflare runs no serve check; both run both", async t => {
   const dir = mkdtempSync(join(tmpdir(), "rc-transports-")); writeFileSync(join(dir, "token"), token + "\n");
   writeFileSync(join(dir, "relay-key"), "k".repeat(43) + "\n");
-  const quiet = { tokenPath: join(dir, "token"), ottySync: false, reopen: false, cover: false, watchCode: false, jobs: false, eventCap: false, plugins: [] };
+  const quiet = { tokenPath: join(dir, "token"), reopen: false, cover: false, watchCode: false, jobs: false, eventCap: false, plugins: [] };
   const run = async config => {
     const lines = [], started = [];
     const list = enabledTransports(config).map(tr => ({ ...tr, start: async hub => { started.push(tr.name); return tr.start?.(hub); } }));
@@ -94,10 +96,7 @@ test("a release deploys only enabled transports: tailscale alone skips the relay
   const root = new URL("../../../", import.meta.url).pathname;
   assert.deepEqual((await transportDeploys(root, { remote: { transports: ["tailscale"] } })).map(d => d.name), []);
   assert.deepEqual((await transportDeploys(root, {})).map(d => [d.name, d.script]), [["cloudflare", "scripts/deploy-relay.mjs"]], "default: the relay deploys");
-  const [relay] = enabledDeploys({});
-  assert.match("plugins/remote/web/core/js/02-stream.ts", relay.inputs);
   assert.deepEqual(enabledDeploys({ remote: { transports: ["tailscale"] } }), []);
-  assert.doesNotMatch("plugins/some-plugin/logic.ts", relay.inputs, "a Mac-only change deploys nothing");
 });
 
 test("pairing uses the primary: its link, and the others are listed", async () => {

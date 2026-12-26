@@ -87,6 +87,8 @@ import jFileTab from "./features/file-tab/script/41-file-tab.ts";
 import jWebTab from "./features/web-tab/script/42-web-tab.ts";
 import cWebTab from "./features/web-tab/style/42-web-tab.ts";
 import cPasskey from "./features/passkey/css/38-passkey.ts";
+import jStopped from "./features/stopped-list/js/45-stopped-list.ts";
+import cStopped from "./features/stopped-list/css/45-stopped-list.ts";
 import jInbox from "./features/inbox/js/43-inbox.ts";
 import cInbox from "./features/inbox/css/43-inbox.ts";
 import jTermMid from "./features/term-middle/js/44-term-middle.ts";
@@ -120,6 +122,7 @@ export const cssPieces: [string, string, string][] = [
 	["workspace", "features/workspace/css/36-workspace.ts", cWs],
 	["passkey", "features/passkey/css/38-passkey.ts", cPasskey],
 	["inbox", "features/inbox/css/43-inbox.ts", cInbox],
+	["stopped-list", "features/stopped-list/css/45-stopped-list.ts", cStopped],
 	["term-middle", "features/term-middle/css/44-term-middle.ts", cTermMid],
 ];
 
@@ -175,6 +178,7 @@ export const jsPieces: [string, string, string][] = [
 	["passkey", "features/passkey/js/38-passkey.ts", jPasskey],
 	["page-switch", "features/page-switch/js/39-page-switch.ts", jPage],
 	["inbox", "features/inbox/js/43-inbox.ts", jInbox],
+	["stopped-list", "features/stopped-list/js/45-stopped-list.ts", jStopped],
 	["core", "core/js/33-term-engine.ts", tEngine],
 	["term-middle", "features/term-middle/js/44-term-middle.ts", jTermMid],
 	["core", "core/js/34-boot.ts", j38],

@@ -1,12 +1,24 @@
 # Changelog
 
-Newest first. `docs/` describes the current state only; history lives here.
+History up to 2026-12-26, newest first; closed. Newer changes are in the commit messages on `main` (`git log`): each is its PR's text.
 
 ## 2026-12-26
 
 - `docs/code_quality.md` maps each rule to its check; the incident column moved into the checks, one line each where it was missing.
+- A merge that changes only lists CI reads (quarantine, file sizes, test times) no longer makes a release. #355 and #357 each reloaded every session for one quarantine row. Test: `tests/scripts/flow-release-ci-lists.test.mjs`.
+- When a Pi's connection to the hub broke off after an update, the hub still took it as connected. A killed Pi stayed on the board as running, and a message sent before the Pi's next poll was lost. Now such a session is listed as stopped and the message waits. Test: `tests/remote/hub/flow-ended-poll.test.mjs`.
+- The hub keeps its own list of sessions and no longer follows Otty's tabs. A session whose Pi ended without being closed stays on the board as stopped, also after a hub restart (12-24: the tmux server died and 14 sessions left the sidebar). Resume starts it once, under its old name and lead; two taps, or a tap during the reopen after a Mac restart, never start two Pis. Starting a session no longer waits for Otty. A session you quit stays closed after a Mac restart, also one quit in its last 2 minutes. Tests: `tests/remote/hub/stopped.test.mjs`, `flow-stopped-sessions.test.mjs`, and `flow-sessions-random.test.mjs` (start, quit, crash, resume, hub and Mac restarts in random order).
+- The page can list the stopped sessions with Resume, Archive and Delete. Per device, off by default: Settings > This device > Stopped sessions. Test: `tests/remote/web/flow-stopped-list.test.mjs`.
+- The phone's list of past sessions reads each session line by line. Before, the hub read the 50 newest as whole strings: 740 MB and blocked for 0.4 s; now about 100 MB, not blocked, and 4 times as fast.
+- After a Mac restart phi opens the sessions that were open before it, or none: Settings > Mac > After a Mac restart (default: reopen). They come back in tmux with the same name, folder and lead, leads first; Otty tabs are added when Otty has a window. A session whose jobs were cut is told which. It goes on after a hub restart or a second Mac restart. Before, it noted "done" before it began and gave up when Otty did not answer (10-31: 0 of 9; 12-08: stopped at high load). By hand: `node ~/.phi/live/scripts/phi.mjs reopen`.
+- A Pi update's PR runs pi-x's nightly test files on the new Pi too, and its macOS-only files on a macOS runner. Two nightly files were red on Pi 1.12.0 and no PR showed it. Tests that skip themselves there are named in the log.
+- A release deploys the phone page only when the built page differs from the live one; a list of file names decided before, so a changed README deployed it (about a minute, and the next release waits). The deploy no longer writes into the live release's folder.
+- Folder READMEs no longer copy lists of files and routes from the code. `plugins/core` no longer claims three data files it stopped writing.
+- `docs/releases.md` is half as long: what live and stable mean, what holds or refuses a release, how to roll back. Retry times and past incidents stay in the scripts. It no longer says the personal plugins run from `~/.phi/live/personal`.
+- What was measured on Otty moved from `docs/otty-design.md` to `refer/otty/design.md`; phi's three styles are in `docs/themes.md`. `docs/page-plugins.md` lost its dates and copied sizes.
 - A closed terminal tab goes away even when its program ignores the hangup signal: it gets 3 s to finish (`PHI_TERM_KILL_MS`), then it is killed. Before, such a tab stayed open for good, which also kept the terminal host from swapping to a new release.
 - `flow-push-switch` waits for the per-event toggles, which come with their own request; `flow-term-host-swap` is out of quarantine.
+- After each release the Mac downloads GitHub's package of the same git tree and compares it file by file with its own build (`scripts/release-compare.mjs`, off with `release.comparePackage`). Nothing is released from it. A merge that no PR packaged gets its package on main (`package.yml`).
 - `docs/method/properties.md` is gone and `docs/method/invariants.md` is one short page: the tests state their own rules, limits and past bugs, so the page only says how to find them and what they do not cover.
 - A new Pi's PR also runs pi-x's tests on that Pi (`scripts/package-tests.mjs --new-pi`). Before, they ran on the Pi that pi-x pins, so a Pi that breaks pi-x passed. Red files run once more on the current Pi, and the alert says whether the new Pi broke them. Tests: `tests/scripts/package-tests.test.mjs`, `tests/scripts/nightly.test.mjs`.
 - A subagent that finishes just before phi restarts its session wakes the parent again. phi read the passed owner id first and removed it, so the subagents plugin did not know of the restart: in 3 real restarts the parent never went on, without phi's read it did in 8 of 8. Test: `tests/remote/session/remote-autoreload.test.mjs`.

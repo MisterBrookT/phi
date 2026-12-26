@@ -1,18 +1,14 @@
 # Page plugins
 
-The new phone and Mac page (brook 12-12, `plugins/remote/web/term/`) is a frame with slots. It ships behind the "New page"
-switch, off by default; today's page (`core/`, `features/`) is unchanged until switch-over.
+The new phone and Mac page (`plugins/remote/web/term/`) is a frame with slots, behind the "New page" switch, off by
+default. Today's page is `core/` and `features/`.
 
 ## Core: the frame
 
 Window, tabs (sidebar list), split, login, phone link (direct socket or the encrypted relay). It names no tab
 kind: it asks the registered kinds for their tabs at boot and gives each tab an empty pane.
 
-Look: Otty's Glass Dark, values from `glass-dark.ottytheme` and measured on Otty's own window (`docs/otty-design.md`): the tab's
-name centred in the window's top strip, plain-name sidebar rows (an icon only for a web or file tab, a spinner while busy),
-By Project / By Date groups with workers nested under their parent session (the hub's `parent`), Monaco 20 on the Mac in
-Otty's 12 x 27 cells on a transparent grid, the 188 px details panel's tab as a dropdown. Icons are Lucide
-(`plugins/remote/web/core/js/01b-lucide.ts`, shared by both pages). In Phi.app the page is see-through over the window's vibrancy.
+Look: the theme's ([themes](themes.md)), after Otty (`refer/otty/design.md`). Icons are Lucide (`plugins/remote/web/core/js/01b-lucide.ts`, shared by both pages).
 
 ## Slots
 
@@ -23,17 +19,16 @@ on reload); chat tabs are a list in the page layout (`/api/term/ui`, key `chats`
 
 ## Sidebar config
 
-Both pages draw their sidebar from one model, `sideModel(items, config, {collapsed, board})` in `core/js/07-side-model.ts`
-(brook 12-13): it returns header rows and session rows; each page only draws them. The board (`GET /api/groups`, event
+Both pages draw their sidebar from one model, `sideModel(items, config, {collapsed, board})` in `core/js/07-side-model.ts`: it returns header rows and session rows; each page only draws them. The board (`GET /api/groups`, event
 `groups`, `plugins/remote/hub/groups.ts`) is its data: parents (brook's drag included), roles, runs, needs-you. No todos on rows or the board: the todo bar and the
-inspector's Todo section show them (brook 12-14). A session that comes back under a new id (no session file, a `/reload`)
+inspector's Todo section show them. A session that comes back under a new id (no session file, a `/reload`)
 keeps its links: same pid, or the one new session with its name and cwd (`relinkParents`; phi.db kv `session-parents`,
 `session-seen`).
 
 A config's fields (`levels`, `nest`, `parts`, `sort`, `filter`, ...) are documented on `sideConfigAdd` in `plugins/remote/web/core/js/07-side-model.ts`. phi's own configs: the new page's By Project / By
 Date headers with workers nested (`SIDE_PHI`, `term/script/02-model.ts`), today's page area and repository headers with
 children nested (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). When the board has a meta session, both pages default to Groups
-(`core/js/07c-side-groups.ts`); the new page's group menu (Sidebar) switches back to phi's own list. Its rules (brook 12-14):
+(`core/js/07c-side-groups.ts`); the new page's group menu (Sidebar) switches back to phi's own list. Its rules:
 
 - A meta session is its group, drawn once: its own row is the group's header (`head: true`), its sessions indented under it,
   each session's running subagents under that session. A meta session with no sessions is one row.
@@ -89,7 +84,7 @@ menu or the settings sheet is open, since a native view always draws above the p
 
 ## Keys
 
-One keymap for both pages: `core/js/14-keymap.ts` (Otty's keys, docs/decisions.md 2026-12-13). The new page registers an
+One keymap for both pages: `core/js/14-keymap.ts` (Otty's keys). The new page registers an
 action for the global entries (`keyRun[id]`, in `term/script/07-app.ts` and `08-keys.ts`); a plugin adds a row with `keyAdd` and
 its action with `keyRun`. In a terminal tab ⌃ keys go to the terminal, except this place's ⌃⇧ fallbacks. A chat tab hands each key to the right page: an entry
 marked `at: 'frame'` pressed inside the chat runs on the new page, one marked `at: 'chat'` pressed on the new page runs in

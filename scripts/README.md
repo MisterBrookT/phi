@@ -2,17 +2,12 @@
 
 Dev and ops tools. Nothing here is loaded by Pi.
 
-| Group | Files |
-|---|---|
-| Health | `doctor.mjs` (one line per live part), `usage.mjs`, `agents.mjs`, `cache-watch.mjs` |
-| Tests and gates | `test-run.mjs` + `test-areas.json` (areas), `ratchet.mjs`, `nightly.mjs`, `bench.mjs`, `benchmark.ts` |
-| Release and deploy | `release.mjs`, `release-check.mjs`, `deploy-relay.mjs`, `deploy-gate.mjs`, `relay-served.mjs` |
-| launchd | `dev.brook.phi-release.plist` (release every 15 s), `dev.brook.phi-nightly.plist` (04:00: Pi update, perf, worktree cleanup) |
-| Git hooks | `git-hooks/` (pre-commit = `npm run check`, post-merge = session smoke) |
-| Phone UI | `sim`, `sim-dev.mjs`, `remote-drill.mjs` (manual: live relay on slow 4G, network drop and cut sockets; times to recover), `verify-*.mjs` (Playwright checks), `verify-remote-simulator.sh`, `remote-simulator-fixture.mjs`, `fixtures/` |
-| Smoke | `smoke-session.mjs` |
-| CLI | `phi.mjs skill show` (the phi skill's live text: every slash command and skill the installed Pi loads, from Pi's own `get_commands`) |
-| Other | `move-dir.mjs` (move a data dir; refuses an existing target or running inside it), `rename-check.mjs <old>` (leftovers of an old name across repos, LaunchAgents, svkit), `migrate-model-ids.mjs` (one-time rename of stored provider ids to phi-* in pi sessions and settings) |
+Most files say what they do and how to run them in their first lines; the everyday ones are `npm run` scripts in `package.json`.
+
+- Start here: `doctor.mjs` (one line per live part), `test-run.mjs`, `release.mjs --status`, `agents.mjs <name>` (where a session's time went).
+- launchd runs `release.mjs --follow` (every 15 s) and `nightly.mjs` (04:00), from their `.plist` files here.
+- `git-hooks/`: pre-commit = `npm run check`, post-merge = session smoke.
+- By hand only: `remote-drill.mjs` (the live relay on a slow, cut network), `move-dir.mjs`, `rename-check.mjs`.
 
 ## Release flow
 

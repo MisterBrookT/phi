@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 12-26 home guard: only the setup changed, so that homeRefusal answers and not phiHome's own refusal
 // 2026-12-20: "Checks never touch the real home."
 // Bug behind it: a scratch desk demoted the live desk.
 import test from "node:test";
@@ -13,7 +14,8 @@ import { kvSet, kvDel } from "../plugins/core/phidb.ts";
 test("a check cannot publish a role or parent or change real kv", t => {
 	const home = join(userInfo().homedir, ".phi");
 	const old = process.env;
-	process.env = { ...old, PHI_CHECK: "1", PHI_HOME: home + "/.", PI_SESSION_ID: "parent" };
+	// Without the test runner's mark: phiHome()'s own refusal (flow-hermetic-home) would answer first.
+	process.env = { ...old, NODE_TEST_CONTEXT: "", PHI_CHECK: "1", PHI_HOME: home + "/.", PI_SESSION_ID: "parent" };
 	t.after(() => { process.env = old; });
 	assert.equal(sessionParent(null, "child"), null);
 	assert.deepEqual(agentFields([], { role: "meta" }), {});

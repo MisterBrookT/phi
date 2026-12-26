@@ -6,10 +6,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { packageTests, piVerdict, usePi } from "../../scripts/package-tests.mjs";
+import { packageTests, piVerdict, runnable, skipLines, usePi } from "../../scripts/package-tests.mjs";
+import { runFiles } from "../../scripts/test-run.mjs";
 
 test("a phi change picks the package tests it reaches", t => {
 	const d = mkdtempSync(join(tmpdir(), "pkg-tests-")), phi = join(d, "phi"), pkg = join(d, "pkg");
@@ -56,8 +57,34 @@ test("--new-pi: the verdict says whether the new Pi broke a file or it is red on
 	assert.match(v({}), /not known whether Pi 1/);
 	assert.match(v({ failed: [] }), /did not finish/);
 });
+// tools 2026-12-26: two of pi-x's nightly files were red on Pi 1.12.0 and the update's PR could not see it.
+test("--new-pi: the package's nightly files run too, on no other PR; its macOS files only in the macOS job", t => {
+	const d = mkdtempSync(join(tmpdir(), "pkg-tier-")); t.after(() => rmSync(d, { recursive: true, force: true }));
+	mkdirSync(join(d, "tests"));
+	for (const [f, tag] of [["a", "@speed pr"], ["b", "@speed nightly @real"], ["c", "@speed pr @mac"]]) writeFileSync(join(d, `tests/${f}.test.mjs`), `// @area x ${tag}\n`);
+	execFileSync("git", ["-C", d, "init", "-q"]); execFileSync("git", ["-C", d, "add", "-A"]);
+	assert.deepEqual(runnable(d), ["tests/a.test.mjs"]);
+	assert.deepEqual(runnable(d, { newPi: true }), ["tests/a.test.mjs", "tests/b.test.mjs"]);
+	assert.deepEqual(runnable(d, { newPi: true, mac: true }), ["tests/c.test.mjs"]);
+	const y = readFileSync(new URL("../../.github/workflows/pr.yml", import.meta.url), "utf8"), job = /\n  package-mac:\n[\s\S]*?\n\n/.exec(y)[0];
+	assert.match(job, /if: .*startsWith\(github\.head_ref, 'nightly\/pi-'\)\n\s+runs-on: macos-latest/); assert.match(job, /--new-pi --mac\n/);
+	assert.match(y, /needs: \[[^\]]*\bpackage-mac\b/);
+});
+// tools 2026-12-26: "a file that skips itself on that PR must be named in the log, so green never hides a file that did not run".
+test("a test that skipped itself is named, and a file that ran nothing is said so", async t => {
+	const d = mkdtempSync(join(tmpdir(), "pkg-skip-")), list = join(d, "seen"), was = process.env.PHI_SKIPS_FILE;
+	t.after(() => { if (was === undefined) delete process.env.PHI_SKIPS_FILE; else process.env.PHI_SKIPS_FILE = was; rmSync(d, { recursive: true, force: true }); });
+	const put = (f, s) => writeFileSync(join(d, f), `import test from "node:test"; import { describe } from "node:test";\n${s}`);
+	put("none.test.mjs", 'test("n1", { skip: "needs java" }, () => {}); test("n2", { skip: true }, () => {});');
+	put("some.test.mjs", 'test("s1", t => t.skip("no login")); describe("g", () => { test("s2", () => {}); });'); put("all.test.mjs", 'test("a", () => {});');
+	process.env.PHI_SKIPS_FILE = list;
+	const r = await runFiles(["none", "some", "all"].map(f => `${f}.test.mjs`), { cwd: d, log: join(d, "log"), print: () => {}, freeMb: () => Infinity });
+	assert.equal(r.ok, true);
+	assert.deepEqual(skipLines(readFileSync(list, "utf8"), realpathSync(d)).map(l => l.replace(/^(.*? )\S*\/(?=\w+\.test)/, "$1")), ["DID NOT RUN none.test.mjs: n1 (needs java); n2", "skipped in some.test.mjs: s1 (no login)"]);
+	assert.deepEqual(skipLines(JSON.stringify({ file: "/elsewhere/tmp.test.mjs", name: "x", skip: true }), realpathSync(d)), [], "a file a test made in a temp folder is not the package's");
+});
 test("pr.yml: pi-x's tests run on the new Pi on a Pi update's PR only", () => {
 	const y = readFileSync(new URL("../../.github/workflows/pr.yml", import.meta.url), "utf8");
-	assert.equal(y.match(/--new-pi' /g)?.length, 1);
+	assert.equal(y.match(/--new-pi' /g)?.length, 2, "the count and the run pick the same files");
 	assert.match(y, /package-tests\.mjs .* --shard \S+ \S+ \}\} \$\{\{ startsWith\(github\.head_ref, 'nightly\/pi-'\) && '--new-pi' \|\| '' \}\}/);
 });

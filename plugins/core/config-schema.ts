@@ -73,6 +73,7 @@ export const SCHEMA = open({
 			name: str(/^[a-z][a-z0-9-]{0,39}$/, "folder name", "the folder in the release (~/.phi/live/<name>)"),
 			repo: str(/^\S+$/, "git url", "the package's git repo; its main is released with the base"),
 		}), "Pi packages released with the base at their main's sha, each checked in the same chain check (scripts/release.mjs)"),
+		comparePackage: bool("after each release, download GitHub's package of the same tree and compare it with the Mac's own build (scripts/release-compare.mjs)"),
 		loadPerCpu: num(0.5, 20, "no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count"),
 	}),
 	...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.fields ?? {}))),

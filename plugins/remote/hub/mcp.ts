@@ -32,13 +32,13 @@ const one = (s: unknown, n: number) => cut(String(s ?? "").replace(/\s+/g, " "),
 interface Tool { call?: string; name?: string; label?: string; preview?: string; output?: string; isError?: boolean }
 interface Msg { role?: string; text?: string; timestamp?: number; onlyYou?: boolean; tools?: Tool[]; block?: { preview?: string }; background?: { id?: string; state?: string; command?: string; output?: string } }
 interface Read { meta?: { todos?: { status?: string }[] }; changed?: [number, Msg][] }
-interface Row { id: string; name: string; busy: boolean; waiting?: number; live?: string; todo?: string; asks?: string; preview?: string; unregistered?: boolean; updatedAt?: number }
+interface Row { id: string; name: string; busy: boolean; waiting?: number; live?: string; todo?: string; asks?: string; preview?: string; updatedAt?: number }
 interface Board { sessions: { id: string; name: string; parent?: string; role?: string; kind?: string; run?: string }[]; needs: { session?: string; run?: string; text: string }[]; runs?: { id: string; label: string }[] }
 
 /** list_sessions: one block per live session. */
 async function listSessions(get: HubGet): Promise<string> {
 	const [rows, board] = await Promise.all([get("/api/sessions") as Promise<Row[]>, get("/api/groups") as Promise<Board>]);
-	const live = rows.filter(r => !r.unregistered);
+	const live = rows;
 	const byId = new Map(board.sessions.map(s => [s.id, s])), nameOf = (id?: string) => id ? live.find(r => r.id === id)?.name ?? byId.get(id)?.name ?? id.slice(0, 8) : undefined;
 	const todos = await Promise.all(live.map(r => todoCount(get, r.id)));
 	const out = live.map((r, i) => {
@@ -79,7 +79,7 @@ export function messageText(m: Msg): string {
 
 /** session_tail: the last n messages of the session named `name` (or with that id). */
 async function sessionTail(get: HubGet, name: string, n: number): Promise<string> {
-	const rows = (await get("/api/sessions") as Row[]).filter(r => !r.unregistered);
+	const rows = await get("/api/sessions") as Row[];
 	const want = name.trim().toLowerCase();
 	const hits = rows.filter(r => r.id === name.trim() || r.name.toLowerCase() === want);
 	const found = hits.length ? hits : rows.filter(r => r.name.toLowerCase().includes(want));

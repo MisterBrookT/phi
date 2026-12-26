@@ -33,6 +33,18 @@ export function shouldSkip({ sha, live, failed, follow, held }) {
   return "";
 }
 
+/** brook 2026-12-26: a quarantine row (#355, #357) went live and reloaded every session for a list only CI reads. True when all
+ *  that moved since the live release are such lists; the next real commit takes them along. */
+const CI_LISTS = ["tests/quarantine.json", "tests/file-size-baseline.json", "tests/tiers.json"];
+export const NO_RELEASE = "changes only lists that CI reads; no release";
+export function onlyCiLists(changed) { return changed.length > 0 && changed.every(f => CI_LISTS.includes(f)); }
+/** The files that differ between the live release's commit and `sha`; [] (so: release it) when git cannot tell. */
+function movedFiles(from, sha) {
+  try { return execFileSync("git", ["-C", repo, "diff", "--no-renames", "--name-only", from, sha], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); } catch { return []; }
+}
+/** Same packages on both sides: only phi's own commit moved. */
+const onlyBaseMoved = (sha, live) => sha.split("+").slice(1).join("+") === live.split("+").slice(1).join("+");
+
 /** Which sides of the pair differ from the live one: "phi 1a2b -> 3c4d, personal ...". A refusal names them, so the
  *  break is looked for in what moved. */
 export function movedSides(sha, live) {
@@ -97,9 +109,8 @@ export function fetchFailStep(prev, ok) {
  *  silence. Now a failed deploy is retried on later --follow ticks with backoff (DEPLOY_RETRY_MIN x 2^(tries-1)), at most
  *  DEPLOY_TRIES times per sha; after the last one the health runner (check release) puts it on 4u. kv <kv>-deployed = sha, <kv>-deploy-failed = {sha, tries, next}. */
 export const DEPLOY_TRIES = 3, DEPLOY_RETRY_MIN = 4;
-export function deploySkip({ sha, deployed, failed, changed, now = Date.now() }) {
+export function deploySkip({ sha, deployed, failed, now = Date.now() }) {
   if (sha === deployed) return "already deployed";
-  if (!changed) return "no change since the deployed sha";
   const f = typeof failed === "object" && failed ? failed : failed ? { sha: failed, tries: DEPLOY_TRIES, next: 0 } : null;
   if (f?.sha === sha && f.tries >= DEPLOY_TRIES) return "deploy failed for this sha; waiting for a new commit";
   if (f?.sha === sha && now < f.next) return "deploy failed; waiting to retry";
@@ -117,57 +128,28 @@ export async function transportDeploys(dir = repo, config) {
   return enabledDeploys(config);
 }
 
-/** A package's files the phone page loads: its plugins' web.ts and web/ files and what they import, within the package. */
-function pageFiles(root) {
-  const seen = new Set(), queue = [];
-  const plugins = existsSync(join(root, "plugins")) ? readdirSync(join(root, "plugins"), { withFileTypes: true }).filter(e => e.isDirectory() && !e.isSymbolicLink()).map(e => e.name) : [];
-  for (const p of plugins) {
-    if (existsSync(join(root, "plugins", p, "web.ts"))) queue.push(`plugins/${p}/web.ts`);
-    if (existsSync(join(root, "plugins", p, "web"))) for (const f of readdirSync(join(root, "plugins", p, "web"), { recursive: true })) queue.push(`plugins/${p}/web/${f}`);
-  }
-  while (queue.length) {
-    const f = queue.shift(); if (seen.has(f)) continue; seen.add(f);
-    let text = ""; try { text = readFileSync(join(root, f), "utf8"); } catch { continue; }
-    for (const m of text.matchAll(/(?:from\s*|import\s*\(\s*)["'](\.[^"']+)["']/g)) { const t = normalize(join(dirname(f), m[1])); if (!t.startsWith("..") && !seen.has(t)) queue.push(t); }
-  }
-  return seen;
-}
-/** brook 2026-12-21 (dev-loop): every phi-personal change redeployed the relay (~100 s), a phi-anthropic fix too. A package
- *  change counts only when one of its changed files is a page input (`inputs`) or a file the page loads (pageFiles in the
- *  candidate `dir`). Parts are `<name>-<sha>` joined by "+"; the diff comes from the
- *  package's mirror (~/.phi/packages/<name>.git); a diff that cannot be read counts as a change. -> page paths, else []. */
-export function packagePageChanges(oldPart, newPart, dir, inputs, { diff = (name, a, b) => execFileSync("git", ["-C", join(phiHome, "packages", `${name}.git`), "diff", "--name-only", a, b], { encoding: "utf8" }).split("\n").filter(Boolean) } = {}) {
-  const parse = part => Object.fromEntries(String(part).split("+").filter(Boolean).map(x => { const i = x.lastIndexOf("-"); return [x.slice(0, i), x.slice(i + 1)]; }));
-  const was = parse(oldPart), now = parse(newPart), out = [];
-  for (const [name, sha] of Object.entries(now)) {
-    if (was[name] === sha) continue;
-    let files; try { files = was[name] ? diff(name, was[name], sha) : undefined; } catch {}
-    if (!files) { out.push(`${name}/(diff unknown)`); continue; }
-    const page = pageFiles(join(dir, name));
-    out.push(...files.filter(f => inputs.test(f) || page.has(f)).map(f => `${name}/${f}`));
-  }
-  return out;
+/** Loaded only here, after the release is live, and never throws: the comparison cannot stop a release (tools 2026-12-26). */
+async function comparePackage(sha, dir) {
+  try { await (await import("./release-compare.mjs")).startCompare({ sha, dir, repoDir: repo, home: phiHome, log }); }
+  catch (e) { log(`package comparison did not start: ${e.message}`); }
 }
 
 async function followDeploys(sha, dir, prevSha, kv) {
   if (process.env.PHI_RELEASE_HOME) return; // a scratch release home (tests, a rehearsal) never deploys the real relay
   for (const d of await transportDeploys(dir)) await followDeploy(d, sha, dir, prevSha, kv);
 }
-async function followDeploy({ name, inputs, script, kv }, sha, dir, prevSha, { kvGet, kvSet }) {
-  // brook 11-26: the served /version hash is of the bundled page (types stripped), never equal to a hash of the source,
-  // so it redeployed every 2 min. Compare shas instead: kv <kv>-deployed = the sha whose build is live.
-  const deployed = kvGet(`${kv}-deployed`, "", phiHome);
+/** Deploys when the built bundle differs from the one that is live. An unknown bundle on either side deploys. */
+export async function followDeploy({ name, script, kv }, sha, dir, prevSha, { kvGet, kvSet, bundle = async () => { try { return await (await import(join(dir, script))).bundleId(); } catch (e) { log(`${name}: bundle not compared: ${e.message}`); return ""; } }, run = spawnSync }) {
+  const deployed = kvGet(`${kv}-deployed`, "", phiHome), failed = kvGet(`${kv}-deploy-failed`, "", phiHome);
+  if (deploySkip({ sha, deployed, failed })) return;
+  const was = kvGet(`${kv}-bundle`, "", phiHome), id = await bundle();
+  if (id && id === was) { log(`${name}: ${sha} builds the same page as ${deployed}; not deployed`); kvSet(`${kv}-deployed`, sha, phiHome); return; }
+  // The script uploads the router only when a file of it is in this list; an unreadable diff names it, so it is never missed.
+  const baseOf = release => String(release).split("+")[0];
   let changed = "";
-  // A release id is `<base sha>[+<package>-<sha>...]` (repo split 12-10): the base part is diffed; a changed package part
-  // (its web pieces are on the page too) counts as a change.
-  const baseOf = id => String(id).split("+")[0], pkgPart = id => String(id).split("+").slice(1).join("+");
-  try { changed = execFileSync("git", ["-C", repo, "diff", "--name-only", deployed ? `${baseOf(deployed)}..${baseOf(sha)}` : `${prevSha || baseOf(sha) + "~1"}..${baseOf(sha)}`], { encoding: "utf8" }); } catch { changed = deployed ? "" : "unknown"; }
-  if (deployed && pkgPart(deployed) !== pkgPart(sha)) changed += packagePageChanges(pkgPart(deployed), pkgPart(sha), dir, inputs).map(f => `\nplugins/remote/web/(package ${f})`).join("");
-  const failed = kvGet(`${kv}-deploy-failed`, "", phiHome);
-  const skip = deploySkip({ sha, deployed, failed, changed: !deployed || changed.split("\n").some(f => inputs.test(f)) });
-  if (skip) { if (skip.startsWith("no change")) kvSet(`${kv}-deployed`, sha, phiHome); return; }
+  try { changed = execFileSync("git", ["-C", repo, "diff", "--name-only", deployed ? `${baseOf(deployed)}..${baseOf(sha)}` : `${prevSha || baseOf(sha) + "~1"}..${baseOf(sha)}`], { encoding: "utf8" }); } catch { changed = "plugins/remote/transports/cloudflare/worker/router/(diff unknown)"; }
   log(`${name}: deployed ${deployed || "unknown"}, ${sha} changes it; deploying from ${dir}`);
-  const r = spawnSync(process.execPath, [join(dir, script)], { cwd: dir, stdio: "inherit", timeout: 600_000, env: { ...process.env, PHI_RELAY_CHANGED: changed } });
+  const r = run(process.execPath, [join(dir, script)], { cwd: dir, stdio: "inherit", timeout: 600_000, env: { ...process.env, PHI_RELAY_CHANGED: changed } });
   if (r.status === 0) { kvSet(`${kv}-deployed`, sha, phiHome); kvSet(`${kv}-deploy-failed`, "", phiHome); log(`${name} deployed for ${sha}`); return; }
   const step = deployFailStep(typeof failed === "object" ? failed : null, sha);
   kvSet(`${kv}-deploy-failed`, step.row, phiHome);
@@ -508,9 +490,10 @@ if (import.meta.main) {
   if (skip) {
     if (!follow) log(`${sha} ${skip}`);
     if (follow) report(skip);
-    if (follow && sha === basename(cur ?? "")) await followDeploys(sha, cur, "", { kvGet, kvSet });
+    if (follow && sha === basename(cur ?? "")) { await comparePackage(sha, cur); await followDeploys(sha, cur, "", { kvGet, kvSet }); }
     end(0);
   }
+  if (follow && cur && onlyBaseMoved(sha, basename(cur)) && onlyCiLists(movedFiles(basename(cur).split("+")[0], baseSha))) { report(NO_RELEASE); end(0); }
   const lateRow = follow && !process.env.PHI_RELEASE_NO_GATE && kvGet("release-check-late", null, phiHome);
   if (lateRow) {
     const { releaseKnobs } = await import("./release-gate.mjs"), late = lateCheckWait(lateRow, sha, { perCpu: (await releaseKnobs()).loadPerCpu });
@@ -634,6 +617,7 @@ if (import.meta.main) {
       log(`watching ${sha} for 10 min (${before.length} sessions reporting before the flip)`);
     }
   }
+  if (follow) await comparePackage(sha, dir);
   if (follow) await followDeploys(sha, dir, cur ? basename(cur).split("+")[0] : "", { kvGet, kvSet });
   if (follow) recordChecked(phiHome, repo);
 }

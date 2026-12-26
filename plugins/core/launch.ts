@@ -25,8 +25,6 @@ export interface PiArgs { session?: string; prompt?: string; sessionId?: string;
  *  (a svkit/launchd job) starts the server: it keeps it up (`ensureTmuxServer`), it creates sessions (`new-session -d`), and
  *  any other process creates with `tmux -N` (never start a server) after asking the hub to ensure it (POST /api/tmux). */
 export { PHI_TMUX };
-/** The 12-18 server on "phi" (Otty's): still listed so its pis can be found and attached until they moved. */
-export const OLD_PHI_TMUX = "phi";
 /** Where a launch runs: tmux socket (tests use their own), session name, per-session env (tmux's server env goes stale). */
 export interface TmuxPlace { socket?: string; tmuxName?: string; env?: Record<string, string> }
 
@@ -107,16 +105,6 @@ export async function ottyWindow(cli: string, run: (cmd: string, args: string[])
     return String((list.find((w: any) => w.focused) ?? list[0]).id);
   } catch { return undefined; }
 }
-/** Bring an existing Otty tab whose title contains `name` to the front. True if one was found. */
-export async function focusOttyTab(name: string, cli = ottyCli(), run: (cmd: string, args: string[]) => Promise<string> = defaultRun): Promise<boolean> {
-  try {
-    const tabs = JSON.parse(await run(cli, ["tab", "list", "--json", "--timeout", "1500"]))?.data;
-    const tab = Array.isArray(tabs) && tabs.find((t: any) => String(t.title ?? "").includes(name));
-    if (!tab) return false;
-    await run(cli, ["tab", "focus", String(tab.id)]);
-    return true;
-  } catch { return false; }
-}
 const defaultRun = (cmd: string, args: string[]) => new Promise<string>((ok, bad) => execFile(cmd, args, { timeout: 10_000 }, quietly((e, out) => (e ? bad(e) : ok(String(out))))));
 export type Run = (cmd: string, args: string[]) => Promise<string>;
 
@@ -138,11 +126,17 @@ export async function ottyBackgroundTab(args: string[], cli = ottyCli(), run: Ru
   if (moved && app && (await front()) !== app) { try { await run("open", ["-b", app]); } catch { /* the app quit */ } }
 }
 
-export async function launchPi(dir: string, mode: RemoteMode, options: { spawn?: Spawner; hasOtty?: boolean; session?: string; prompt?: string; sessionId?: string; name?: string; model?: string; focus?: boolean; skill?: string; run?: Run; window?: (cli: string) => Promise<string | undefined> } & TmuxPlace = {}): Promise<Launch> {
-  // Tests force the choice with hasOtty. Otherwise: Otty only if a window is already open (adds a tab), else tmux only.
-  const cli = options.hasOtty === false ? false : options.hasOtty === true ? "otty" : onPath("otty") ? "otty" : existsSync(ottyAppCli) ? ottyAppCli : false;
-  const win = cli && (options.hasOtty === undefined || options.window) ? await (options.window ?? ottyWindow)(cli) : undefined;
-  const useOtty = cli && (win !== undefined || options.hasOtty === true && !options.window) ? cli : false;
+/** A background Otty tab that shows the tmux session `name`; fails when Otty has no window. */
+export async function openTab(dir: string, name: string, socket?: string): Promise<void> {
+  const cli = ottyCli(), window = await ottyWindow(cli);
+  if (!window) throw new Error("Otty has no window");
+  await ottyBackgroundTab(["--window", window, "--cwd", dir, "--command", ["tmux", ...tmuxServer(socket), "attach", "-t", `=${name}`].map(shellWord).join(" ")], cli);
+}
+
+type LaunchOptions = { spawn?: Spawner; hasOtty?: boolean; session?: string; prompt?: string; sessionId?: string; name?: string; model?: string; focus?: boolean; skill?: string; run?: Run; window?: (cli: string) => Promise<string | undefined> } & TmuxPlace;
+/** Starts the Pi in tmux; that alone is the start. `tab` settles once an Otty tab shows it, or none could be opened: Otty
+ *  hanging or quitting never holds up a start or makes it look failed (a second try would start a second Pi). */
+export async function launchPi(dir: string, mode: RemoteMode, options: LaunchOptions = {}): Promise<Launch & { tab: Promise<void> }> {
   const a: PiArgs = { session: options.session, prompt: options.prompt, sessionId: options.sessionId, name: options.name, model: options.model, focus: options.focus, skill: options.skill };
   const create = createCommand(dir, mode, a, options), socket = options.socket ?? PHI_TMUX;
   // The session first, detached. A caller's own spawn (tests, a hub plugin) runs it as is; otherwise the hub ensures the
@@ -150,10 +144,15 @@ export async function launchPi(dir: string, mode: RemoteMode, options: { spawn?:
   if (options.spawn) await options.spawn(create.command, create.args);
   else if (hubProcess) { await ensureTmuxServer(socket); await detachedSpawn(create.command, create.args); }
   else { await askHubForServer(socket); await detachedSpawn(create.command, ["-N", ...create.args]); }
-  if (!useOtty) return create;
-  const tab = launchCommand(dir, mode, useOtty, a, win, options);
+  return { ...create, tab: showTab(dir, mode, a, options).catch(() => { /* no tab: the session runs in tmux and is on the page */ }) };
+}
+async function showTab(dir: string, mode: RemoteMode, a: PiArgs, options: LaunchOptions): Promise<void> {
+  // Tests force the choice with hasOtty. Otherwise: Otty only if a window is already open (adds a tab), else tmux only.
+  const cli = options.hasOtty === false ? false : options.hasOtty === true ? "otty" : onPath("otty") ? "otty" : existsSync(ottyAppCli) ? ottyAppCli : false;
+  const win = cli && (options.hasOtty === undefined || options.window) ? await (options.window ?? ottyWindow)(cli) : undefined;
+  if (!cli || (win === undefined && !(options.hasOtty === true && !options.window))) return;
+  const tab = launchCommand(dir, mode, cli, a, win, options);
   // A background Otty tab goes through the one helper that gives brook's tab back (tests that pass their own spawn see the plain command).
-  if (!options.focus && (options.run || !options.spawn)) await ottyBackgroundTab(tab.args.slice(2), useOtty, options.run);
+  if (!options.focus && (options.run || !options.spawn)) await ottyBackgroundTab(tab.args.slice(2), cli, options.run);
   else await (options.spawn ?? detachedSpawn)(tab.command, tab.args);
-  return tab;
 }

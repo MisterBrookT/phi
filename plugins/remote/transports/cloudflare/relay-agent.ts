@@ -5,8 +5,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:
 import { chmod, mkdir, rename, writeFile } from "node:fs/promises";
 import { appendFileSync, mkdirSync, renameSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { phiHome } from "../../../core/phi-home.ts";
-import { homedir } from "node:os";
+import { phiHome, userAgent } from "../../../core/phi-home.ts";
 import { createRequire } from "node:module";
 import { readRemoteToken } from "../../../core/hub-paths.ts";
 import { pluginRelayAllowed } from "../../../core/hub-plugin.ts";
@@ -18,7 +17,7 @@ import { termRelayAllowed } from "../../hub/term-proxy.ts";
 export const relayRequestLimit = 1_300_000;
 /** Cloudflare Worker frame cap in worker/src/index.ts. */
 export const relayFrameLimit = 2_000_000;
-export const relayKeyPath = join(homedir(), ".pi", "agent", "phi-remote", "relay-key");
+export const relayKeyPath = join(userAgent(), "phi-remote", "relay-key");
 /** The relay origin: config `remote.cloudflare.origin` (the env PHI_REMOTE_RELAY_URL wins, for tests), or "" when not set up.
  * No shared relay is bundled with Phi: a self-hosted origin is an explicit local choice. */
 export function relayOrigin(settings: { origin?: unknown } = {}): string {
@@ -66,7 +65,7 @@ export function writePhoneLink(body: string, file = phoneLinkPath()): number {
 
 export const relayAllowed = (url: string, method: string) => { const path = String(url).split("?")[0]; return (path === "/api/ping" && method === "GET") || (path === "/api/ping/config" && method === "GET") || (path === "/api/theme" && method === "GET") || (path === "/api/ping/log" && method === "POST") || (path === "/api/usage" && method === "POST") || (path === "/api/frame-check" && method === "GET") || (path === "/api/web-open" && method === "GET") || (path === "/api/preview" && method === "GET") || (path === "/api/pin-proxy" && method === "POST") || (path === "/api/web-map" && method === "GET") || path === "/api/push" && (method === "GET" || method === "POST") || path === "/api/here" && method === "GET" || method === "GET" && (path === "/api/sessions" || /^\/api\/sessions\/[a-zA-Z0-9_-]+$/.test(path) || /^\/api\/sessions\/[a-zA-Z0-9_-]+\/media\/[a-f0-9]{64}$/.test(path) || /^\/api\/sessions\/[a-zA-Z0-9_-]+\/(files|preview|file\/thumb|file\/source)$/.test(path) || /^\/api\/sessions\/[a-zA-Z0-9_-]+\/(helper|job)\/[a-zA-Z0-9_-]+$/.test(path)) || method === "POST" && /^\/api\/sessions\/[a-zA-Z0-9_-]+\/(prompt|command|abort|action|icon|file\/save|file\/create|file\/image|file\/upload|file\/chunk)$/.test(path)
   || pluginRelayAllowed(path, method) || termRelayAllowed(path, method)
-  || method === "GET" && (path === "/api/folders" || path === "/api/links" || path === "/api/clipboard" || path === "/api/past" || path === "/api/memory" || path === "/api/memory/file") || method === "POST" && (path === "/api/launch" || path === "/api/resume" || path === "/api/learn"); };
+  || method === "GET" && (path === "/api/folders" || path === "/api/links" || path === "/api/clipboard" || path === "/api/past" || path === "/api/memory" || path === "/api/memory/file") || method === "POST" && (path === "/api/launch" || path === "/api/resume" || path === "/api/stopped/remove" || path === "/api/learn"); };
 
 /** Which way the relay socket goes. Two failures in a row on one route switch to the other; success keeps it. */
 export function relayRouter(start: "proxy" | "direct" = process.env.https_proxy || process.env.HTTPS_PROXY ? "proxy" : "direct") {

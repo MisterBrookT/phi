@@ -42,7 +42,7 @@ export async function sessionTools(c) {
 	const part = "session tools";
 	if (!c.token) return ok(part, "skipped (no hub token)");
 	const get = async p => { const r = await fetch(`http://127.0.0.1:${c.port}${p}`, { headers: { authorization: `Bearer ${c.token}` }, signal: AbortSignal.timeout(1000) }); if (!r.ok) throw Error(String(r.status)); return r.json(); };
-	let list; try { list = (await get("/api/sessions")).filter(s => !s.unregistered); } catch { return ok(part, "skipped (hub not answering)"); }
+	let list; try { list = (await get("/api/sessions")); } catch { return ok(part, "skipped (hub not answering)"); }
 	const rows = await Promise.all(list.map(async s => { try { return { s, full: await get(`/api/sessions/${encodeURIComponent(s.id)}?after=0`).then(r => r.meta) }; } catch { return { s }; } }));
 	const stale = [], silent = [];
 	for (const { s, full } of rows) {
@@ -78,7 +78,7 @@ export async function subagentLines(c) {
 	const dir = await subagentsPlugin(c);
 	if (!dir) return ok(part, NO_SUBAGENTS);
 	const get = async p => { const r = await fetch(`http://127.0.0.1:${c.port}${p}`, { headers: { authorization: `Bearer ${c.token}` }, signal: AbortSignal.timeout(1000) }); if (!r.ok) throw Error(String(r.status)); return r.json(); };
-	let list; try { list = (await get("/api/sessions")).filter(s => !s.unregistered); } catch { return ok(part, "skipped (hub not answering)"); }
+	let list; try { list = (await get("/api/sessions")); } catch { return ok(part, "skipped (hub not answering)"); }
 	const { createJiti } = await import("jiti");
 	const { sessionJobs } = await createJiti(import.meta.url).import(join(dir, "subagent-widget.ts"));
 	const all = sessionJobs(undefined, c.runsDir);

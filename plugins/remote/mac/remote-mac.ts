@@ -1,12 +1,13 @@
 // Mac-side helpers behind the phone's folder picker, session launcher, session deletion, and
 // read-only Memory view. Every path the phone names is resolved and checked here.
 import { execFile, spawn as nodeSpawn } from "node:child_process";
-import { existsSync } from "node:fs";
+import { createReadStream, existsSync } from "node:fs";
 import { lstat, open, readdir, readFile, realpath, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, delimiter, dirname, join, relative, sep } from "node:path";
+import { userAgent } from "../../core/phi-home.ts";
 
-export const remoteSessionsDir = join(homedir(), ".pi/agent/sessions");
+export const remoteSessionsDir = join(userAgent(), "sessions");
 import { remoteMemoryRoot } from "../../core/hub-paths.ts";
 const memoryFileLimit = 256_000;
 
@@ -91,22 +92,38 @@ export async function deletableSessionFile(file: unknown, id: string, sessionsDi
 /** A saved session the phone may reopen, like an entry in `pi -r`. */
 export interface PastSession { path: string; id: string; cwd: string; name?: string; firstMessage: string; modified: number }
 
+/** The lines of a file as bytes, one at a time: a session can be larger than the hub's memory, so it is never one string. */
+async function* fileLines(file: string): AsyncGenerator<Buffer> {
+  let rest: Buffer[] = [];
+  for await (const chunk of createReadStream(file, { highWaterMark: 1 << 18 }) as AsyncIterable<Buffer>) {
+    let from = 0;
+    for (let end = chunk.indexOf(10); end >= 0; end = chunk.indexOf(10, from)) {
+      yield rest.length ? Buffer.concat([...rest, chunk.subarray(from, end)]) : chunk.subarray(from, end);
+      rest = []; from = end + 1;
+    }
+    if (from < chunk.length) rest.push(chunk.subarray(from));
+  }
+  if (rest.length) yield Buffer.concat(rest);
+}
+
 async function readPastSession(file: string, modified: number): Promise<PastSession | undefined> {
   try {
-    const lines = (await readFile(file, "utf8")).split("\n");
-    const header = JSON.parse(lines[0]);
-    if (header?.type !== "session" || typeof header.id !== "string") return undefined;
-    let name: string | undefined, firstMessage = "";
-    for (const line of lines.slice(1)) {
+    let header: { type?: string; id: string; cwd?: unknown } | undefined, name: string | undefined, firstMessage = "";
+    for await (const line of fileLines(file)) {
+      if (!header) {
+        header = JSON.parse(line.toString("utf8"));
+        if (header?.type !== "session" || typeof header.id !== "string") return undefined;
+        continue;
+      }
       if (!line.includes('"session_info"') && (firstMessage || !line.includes('"user"'))) continue;
-      let entry: any; try { entry = JSON.parse(line); } catch { continue; }
+      let entry: any; try { entry = JSON.parse(line.toString("utf8")); } catch { continue; }
       if (entry.type === "session_info") name = typeof entry.name === "string" && entry.name.trim() ? entry.name.trim() : undefined;
       else if (!firstMessage && entry.type === "message" && entry.message?.role === "user") {
         const c = entry.message.content;
         firstMessage = (typeof c === "string" ? c : Array.isArray(c) ? c.filter((p: any) => p?.type === "text").map((p: any) => p.text).join(" ") : "").replace(/\s+/g, " ").trim().slice(0, 200);
       }
     }
-    if (!name && !firstMessage) return undefined; // pi -r also skips sessions with no messages
+    if (!header || (!name && !firstMessage)) return undefined; // pi -r also skips sessions with no messages
     return { path: file, id: header.id, cwd: typeof header.cwd === "string" ? header.cwd : "", name, firstMessage, modified };
   } catch { return undefined; }
 }
