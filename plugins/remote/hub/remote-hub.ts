@@ -31,7 +31,7 @@ import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
-import { processStarts, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps } from "./stopped.ts";
+import { processStarts, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
@@ -101,6 +101,8 @@ function send(res: ServerResponse, status: number, value: unknown, type = "appli
 }
 
 export interface RemoteHub {
+  /** Sessions that ended and can be resumed (stopped.ts). */
+  stopped: () => StoppedRow[];
   server: Server;
   port: number;
   close(): Promise<void>;
@@ -684,6 +686,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   return {
     server,
     port,
+    stopped: () => stopped.list(),
     close: () => new Promise<void>((resolve) => {
       clearInterval(sweep); clearInterval(pinger);
       for (const p of hubPlugins) p.close?.();
