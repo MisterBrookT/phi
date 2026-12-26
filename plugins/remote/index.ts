@@ -24,6 +24,7 @@ import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from 
 import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { relayLog } from "./session/relay-log.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
+import { takenIds } from "./session/taken-ids.ts";
 import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
 import { AUTO_KEY, effectiveAutoModel, modelLabel } from "../core/model-auto.ts";
@@ -47,7 +48,7 @@ import { registerHubPlugin } from "../core/hub-plugin.ts"; import { agentFields,
 import { recordToolRenderers } from "../core/shown-renderers.ts";
 import { codeServerHub, codeRelayAllowed } from "./hub/code-server.ts";
 import { planFromResult, planItems } from "../core/plan-state.ts";
-import { modelKey, cycleScopedModel, modelCatalog, REMOTE_HEARTBEAT_MS } from "./session/remote-models.ts";
+import { modelKey, cycleScopedModel, modelCatalog, REMOTE_FULL_MS, REMOTE_HEARTBEAT_MS } from "./session/remote-models.ts";
 
 /** True when brook has typed something not yet sent in the Mac input box (a reload would lose it). */
 export function hasDraft(ctx: { hasUI?: boolean; ui?: { getEditorText?: () => string } } | undefined) {
@@ -225,7 +226,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const pending = streamingToolRow(streamingCalls, messages); if (pending) messages.push(pending);
     const visibleStream = streaming.slice(-12_000);
     const named = pi.getSessionName?.() || manager.getSessionName(), parent = sessionParent(manager.getSessionFile?.(), sessionId);
-    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, delivered: Object.fromEntries(delivered), got: deliveredCids.slice(-60), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), outputs: sessionOutputs(branch, ctx.cwd), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
+    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, ...taken?.snapshot(), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), outputs: sessionOutputs(branch, ctx.cwd), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
   };
 
   // The same / list Pi shows on the Mac: built-ins the phone can run, plus extension commands, prompts and skills.
@@ -286,13 +287,15 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     return leafMemo.messages;
   };
   let streamTimer: ReturnType<typeof setTimeout> | undefined, streamBusy = false, streamDirty = false;
-  let lastPut = "", lastPutAt = 0;
+  // tools 2026-12-26 (idle CPU): `changed` is set where changes arrive, schedulePush and scheduleStream; a heartbeat without it
+  // builds nothing. What nobody announces (a file behind a link, a late slash command) goes with the full PUT each minute.
+  let lastPut = "", lastPutAt = 0, changed = true;
   const push = async () => {
     if (!connected) return;
     for (let i = 0; i < 40 && streamBusy; i++) await new Promise(r => setTimeout(r, 25));
     const branch = ctx ? leafMessages(ctx) : [];
     const body = snapshot(branch);
-    if (!body) return;
+    if (!body) return; changed = false;
     const media = [...remoteMedia(branch.slice(-messageLimit * 2)), ...markdownMedia()];
     const publish = async () => {
       for (const image of media) {
@@ -304,7 +307,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       // An idle heartbeat with nothing new sends nothing: every hub PUT is a ~1 MB JSON parse in the hub, 13 sessions
       // every 8 s (brook 11-03, idle CPU). The /next long-poll keeps the session alive; a full PUT still goes out each minute.
       const json = JSON.stringify(body);
-      if (json === lastPut && Date.now() - lastPutAt < 60_000 && !media.some(m => !uploadedMedia.has(m.id))) return;
+      if (json === lastPut && Date.now() - lastPutAt < REMOTE_FULL_MS && !media.some(m => !uploadedMedia.has(m.id))) return;
       const res = await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "PUT", body: json });
       if (!res.ok) throw new Error(String(res.status));
       lastPut = json; lastPutAt = Date.now();
@@ -314,7 +317,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     try { await publish(); }
     catch {
       // The phi-hub service may have restarted: probe it again (logs once while it is down).
-      try { await ensureHub(); uploadedMedia.clear(); lastPut = ""; await publish(); } catch {}
+      lastPut = ""; try { await ensureHub(); uploadedMedia.clear(); await publish(); } catch {}
     }
   };
   // Live text goes out on its own small channel: only the growing reply, not the whole session,
@@ -329,15 +332,13 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       if (res.status === 404) schedulePush(); // the hub does not know this session yet
     } catch {} finally { streamBusy = false; if (streamDirty) scheduleStream(); }
   };
-  const scheduleStream = () => { if (!connected || streamTimer) return; streamTimer = setTimeout(quietly(() => { streamTimer = undefined; void quietAsync(sendStream); }), 80); };
+  const scheduleStream = () => { changed = true; if (!connected || streamTimer) return; streamTimer = setTimeout(quietly(() => { streamTimer = undefined; void quietAsync(sendStream); }), 80); };
   const schedulePush = (delay = 0) => {
-    if (!connected || pushTimer) return;
+    changed = true; if (!connected || pushTimer) return;
     pushTimer = setTimeout(quietly(() => { pushTimer = undefined; void quietAsync(push); }), delay);
   };
 
-  const deliveredCids: string[] = [];
-  const delivered = new Map<string, number | "">(), awaitingEcho: { cid: string; text: string }[] = [];
-  const markDelivered = (cid: string, at: number | "") => { delivered.delete(cid); delivered.set(cid, at); while (delivered.size > 60) delivered.delete(delivered.keys().next().value!); schedulePush(); };
+  let taken: ReturnType<typeof takenIds> | undefined;
   const injectKind = kindInjector(pi);
   const deliver = (prompt: string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand) => {
     if (!ctx) return;
@@ -358,13 +359,13 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     }
     // Exactly once: a phone retry whose first try did arrive (reply lost while the hub moved to a new process) is dropped here.
     const cid = typeof prompt === "object" && "cid" in prompt && typeof prompt.cid === "string" ? prompt.cid : "";
-    if (cid) { if (deliveredCids.includes(cid)) return; deliveredCids.push(cid); if (deliveredCids.length > 200) deliveredCids.shift(); schedulePush(); }
+    if (cid) { if (!taken?.take(cid)) return; schedulePush(); }
     // One row per phone message (brook 11-09: "the message i sent happened twice"): the page drops its own copy when the
     // Mac says what that cid became, never by guessing. A chat message gets its timestamp at message_end; anything else
     // (a command such as /talk, an action, a quiet note) is settled at once with "".
-    const settle = () => { if (cid) markDelivered(cid, ""); };
+    const settle = () => { if (cid) { taken?.settle(cid); schedulePush(); } };
     const chatText = typeof prompt === "object" && "text" in prompt && !("action" in prompt) && !("abort" in prompt) && !/^\/\S/.test((prompt as RemotePrompt).text ?? "") ? (prompt as RemotePrompt).text || "(photo)" : "";
-    if (cid && chatText) awaitingEcho.push({ cid, text: chatText }); else settle();
+    if (cid && chatText) taken?.wait(cid, chatText); else settle();
     // brook 11-11: a phone message is brook (online for questions in every session); a plugin's automatic inputs are not.
     if (!messageKindOf(typeof prompt === "string" ? prompt : (prompt as RemotePrompt).text ?? "")) markBrookMessage();
     // Stop is Esc: it also closes an open question picker (the tool then returns "cancelled" and the turn stops).
@@ -374,7 +375,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     // A typed phone message while a question waits is the answer (the terminal picker cannot be tapped remotely).
     if (pendingNow() && (typeof prompt === "string" || (!("action" in prompt) && !("abort" in prompt) && !prompt.images?.length))) {
       const text = typeof prompt === "string" ? prompt : (prompt as RemotePrompt).text;
-      if (answerQuestion(text)) return;
+      if (answerQuestion(text)) { settle(); return; }
     }
     if (typeof prompt === "object" && "action" in prompt && prompt.action === "model") { void quiet(() => switchModel(prompt.value ?? "")); return; }
     if (typeof prompt === "object" && "action" in prompt && prompt.action === "cycleModel") { void quiet(() => cycleModel(prompt.value === "backward" ? "backward" : "forward")); return; }
@@ -408,18 +409,19 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     // brook 11-09: Phi's own automatic inputs (a registered message kind) are injections, shown as one muted row.
     if (typeof content === "string" && messageKindOf(content)) {
       injectKind(content, ctx.isIdle() ? { triggerTurn: true } : { triggerTurn: true, deliverAs: typeof prompt === "object" && prompt.mode === "followUp" ? "followUp" : "steer" });
-      if (cid) { const i = awaitingEcho.findIndex(a => a.cid === cid); if (i >= 0) awaitingEcho.splice(i, 1); markDelivered(cid, ""); }
+      settle();
       return;
     }
     emitBrookInput(pi.events, prompt, typeof prompt === "object" && "text" in prompt ? prompt.text || "(photo)" : String(prompt)); if (ctx.isIdle()) pi.sendUserMessage(content);
     else pi.sendUserMessage(content, { deliverAs: typeof prompt === "object" && prompt.mode === "followUp" ? "followUp" : "steer" });
   };
 
+  // Each poll names the messages this Pi has taken, so the hub can tell a lost answer from a delivered one.
   const poll = async () => {
     const controller = polling = new AbortController();
     while (connected && polling === controller) {
       try {
-        const res = await request(`/agent/${encodeURIComponent(sessionId)}/next`, { signal: controller.signal });
+        const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?got=${(taken?.all() ?? []).join(",")}`, { signal: controller.signal });
         if (res.status === 404) { lastPut = ""; await push(); continue; }
         const { prompts = [] } = (await res.json()) as { prompts?: (string | RemotePrompt | RemoteAbort | RemoteAction)[] };
         for (const prompt of prompts) deliver(prompt);
@@ -450,12 +452,13 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     await signOff.settled();
     phase("token"); token ||= await readRemoteToken(options.tokenPath);
     phase("hub"); await ensureHub();
-    phase("setup"); sessionId = next.sessionManager.getSessionId();
+    phase("setup"); sessionId = next.sessionManager.getSessionId(); taken = takenIds(next, (type, data) => pi.appendEntry(type, data));
     uploadedMedia.clear(); lastPut = "";
     busy = !next.isIdle();
     connected = true;
     phase("snapshot"); await push();
-    phase("watchers"); heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(push); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
+    // The first heartbeat always builds: a plugin may register a slash command just after the start.
+    phase("watchers"); let first = true; heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(async () => { if (first || changed || !lastPut || Date.now() - lastPutAt >= REMOTE_FULL_MS || (ctx && sessionBranch(ctx) !== leafMemo?.branch)) { first = false; await push(); } }); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
     heartbeat.unref?.();
     lastLive = ""; // Sample on the safety tick, not during connection setup.
     // brook 11-14 "the filter in iPhone or iPad is not consistent with what is shown in Mac": only the live line was
@@ -485,10 +488,9 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   pi.on("message_end", (event, next) => {
     ctx = next; streaming = ""; streamingCalls = []; clearTimeout(streamTimer); streamTimer = undefined; streamDirty = false; schedulePush();
     const message = event.message;
-    if (message.role === "user" && awaitingEcho.length) {
+    if (message.role === "user" && taken) {
       const text = typeof message.content === "string" ? message.content : (message.content as PiPart[]).filter(p => p.type === "text").map(p => p.text).join("\n");
-      const i = awaitingEcho.findIndex(a => a.text === text || text.includes(a.text));
-      if (i >= 0) markDelivered(awaitingEcho.splice(i, 1)[0].cid, typeof message.timestamp === "number" ? message.timestamp : "");
+      if (taken.wrote(text, typeof message.timestamp === "number" ? message.timestamp : "")) schedulePush();
     }
     if (message.role !== "user" || !Array.isArray(message.content)) return;
     const fromPhone = message.content.filter(part => part.type === "image" && phoneImages.delete(part.data));

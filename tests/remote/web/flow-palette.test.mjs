@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 12-26: today's page is used only once its chat is shown; same behaviour checked
 // @passes-on-base flaky on base: the modal width was read mid open-animation (646px), green or red by timing
 // brook 2026-12-12: "Build a command palette component for phi's phone/Mac pages, using the mature ninja-keys web component
 // (npm ninja-keys@1.2.2, lit-based), vendored, not hand-written." paletteOpen(items) loads /term/ninja-keys.js once (with the
@@ -12,7 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { newPage, useBrowser } from "../../helpers/browser.mjs";
-import { startFakeHub } from "../../helpers/ui-net.mjs";
+import { settle, startFakeHub } from "../../helpers/ui-net.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-palette-"));
 process.env.STATE_EVENTS = join(dir, "events"); // the new page's sidebar reads this state log, not the real one
@@ -35,7 +36,9 @@ async function openOld(t, viewport) {
 	await page.route("**/term/ninja-keys.js", r => { const a = termAsset("/term/ninja-keys.js"); return r.fulfill({ status: 200, contentType: a.type, body: a.body }); });
 	await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
 	await page.goto(`${oldHub.base}/#token=${token}`);
-	await page.waitForFunction(() => document.querySelector(".msg"), null, { timeout: 20000 });
+	// tools 2026-12-26: a bare ".msg" also matches the hidden "thinking" row, so this passed on a page without any data.
+	await settle(page);
+	await page.locator("#messages").getByText("Looks good, go on").waitFor();
 	assert.equal(await page.evaluate(() => typeof paletteOpen), "function", "the page has the palette");
 	return { page, errors };
 }
