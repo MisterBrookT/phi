@@ -137,7 +137,7 @@ export interface RemoteHubOptions {
   /** Features that add their own routes, phone events and session fields (4u, …). */
   plugins?: HubPlugin[];
   /** Told the open sessions whenever they change and once a minute (kept for the reopen after a Mac restart). */
-  onRegistered?: (open: OpenSession[]) => void; termSocket?: string; // termSocket: the terminal host's unix socket (term-host.ts)
+  onRegistered?: (open: OpenSession[], quit: string[]) => void; termSocket?: string; // termSocket: the terminal host's unix socket (term-host.ts)
 }
 
 /** Pushes are sent only once Brook has left the Mac this long. */
@@ -216,7 +216,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const todo = todos?.find(t => t.status === "active")?.text.slice(0, 160);
       return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(entry.stale ? { stale: true } : {}) };
     }); };
-  const recordOpen = openSessionsRecorder(sessions, options.phiHome, options.onRegistered);
+  const recordOpen = openSessionsRecorder(sessions, options.phiHome, options.onRegistered && (open => options.onRegistered!(open, stopped.quitIds())));
   const publish = (event: string, data: unknown) => {
     if (event === "sessions") recordOpen();
     const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
@@ -307,11 +307,11 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     tracks.delete(id);
   };
   /** `closed`: brook closed it on purpose; any other end keeps it as stopped (stopped.ts). */
-  const end = (s: Registered, closed = false) => { forget(s.id); stopped.ended({ id: s.id, name: s.name, named: !!s.named, parent: s.parent, role: s.role, run: s.run, cwd: s.cwd, pid: s.pid, started: began.at(s.id), createdAt: s.createdAt }, closed); began.delete(s.id); };
-  const drop = (id: string, closed = false) => {
+  const end = (s: Registered, closed = false, quit = false) => { forget(s.id); stopped.ended({ id: s.id, name: s.name, named: !!s.named, parent: s.parent, role: s.role, run: s.run, cwd: s.cwd, pid: s.pid, started: began.at(s.id), createdAt: s.createdAt, ...(quit ? { quit } : {}) }, closed); began.delete(s.id); };
+  const drop = (id: string, closed = false, quit = false) => {
     const s = sessions.get(id);
     if (!s) { if (closed) stopped.remove(id); return; }
-    end(s, closed);
+    end(s, closed, quit);
     tree.persist();
     publish("sessions", summary());
   };
@@ -635,7 +635,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           // must upload them again; otherwise the phone shows "Image unavailable" after a reconnect.
           return send(res, 200, { ok: true, fresh: !mediaBySession.has(id) });
         }
-        if (req.method === "DELETE" && !agentMatch[2]) { drop(id, url.searchParams.get("closed") === "1"); return send(res, 200, { ok: true }); }
+        if (req.method === "DELETE" && !agentMatch[2]) { drop(id, url.searchParams.get("closed") === "1", url.searchParams.get("quit") === "1"); return send(res, 200, { ok: true }); }
         if (req.method === "GET" && agentMatch[2]) {
           const session = sessions.get(id);
           if (!session) return send(res, 404, { error: "not registered" });

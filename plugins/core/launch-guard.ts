@@ -21,8 +21,8 @@ const rowsOf = (f?: ListFile): Row[] => f?.sessions ?? (f?.ids ?? []).map(id => 
 const olderThan = (file: string, t: number) => { try { return statSync(file).mtimeMs < t; } catch { return false; } };
 
 /** The hub records its open sessions: on every change, and once a minute as a sign of life. The first write after a boot
- *  first keeps the old list as registered-at-shutdown.json. */
-export function recordRegistered(list: (string | OpenSession)[], dir = runDir(), boot = bootTimeMs(), now = Date.now()) {
+ *  first keeps the old list as registered-at-shutdown.json. `quit`: ended by brook, so a restart does not bring them back. */
+export function recordRegistered(list: (string | OpenSession)[], dir = runDir(), boot = bootTimeMs(), now = Date.now(), quit: string[] = []) {
   try {
     mkdirSync(dir, { recursive: true });
     const old = olderThan(liveFile(dir), boot);
@@ -35,7 +35,7 @@ export function recordRegistered(list: (string | OpenSession)[], dir = runDir(),
       return ended.length ? { ...s, ended } : s;
     }), open = new Set(sessions.map(s => s.id));
     const left = [...prev?.left ?? [], ...rowsOf(prev).map(session => ({ at: now, session }))]
-      .filter((l, i, all) => !open.has(l.session.id) && now - l.at < LEFT_MS && all.findIndex(x => x.session.id === l.session.id) === i);
+      .filter((l, i, all) => !open.has(l.session.id) && !quit.includes(l.session.id) && now - l.at < LEFT_MS && all.findIndex(x => x.session.id === l.session.id) === i);
     writeFileSync(liveFile(dir), JSON.stringify({ at: now, ids: sessions.map(s => s.id), sessions, left } satisfies ListFile));
   } catch {}
 }

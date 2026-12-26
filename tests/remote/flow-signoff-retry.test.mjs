@@ -30,7 +30,7 @@ const setup = async (t, retryMs = 0) => {
 		if (retryMs) await delay(retryMs);
 		return real(url, init);
 	};
-	return { run: command => h.session.prompt(command), listed, signOffs };
+	return { run: command => h.session.prompt(command), listed, signOffs, shutdown: () => h.session.extensionRunner.emit({ type: "session_shutdown", reason: "quit" }) };
 };
 
 test("/rc off with a lost sign-off still takes the session off the list", async t => {
@@ -46,4 +46,17 @@ test("/rc typed while the sign-off is being sent again keeps the session listed"
 	assert.ok(s.signOffs.length, "the sign-off has started");
 	await Promise.all([off, s.run("/rc")]);
 	assert.equal(await s.listed(), true, "the late sign-off did not remove the new row");
+});
+
+test("the sign-off says when it was a quit, and not when a signal ended Pi", async t => {
+	const counts = [];
+	for (const [signal, quit] of [[false, true], [true, false]]) {
+		const s = await setup(t), stay = () => {}, urls = [];
+		const inner = globalThis.fetch; globalThis.fetch = (url, init) => { if (init?.method === "DELETE") urls.push(String(url)); return inner(url, init); };
+		process.on("SIGHUP", stay); // Pi's own handler: without one the signal would end this process
+		try { if (signal) process.emit("SIGHUP", "SIGHUP"); await s.shutdown(); } finally { process.off("SIGHUP", stay); }
+		assert.ok(urls.length); assert.equal(urls.every(u => u.endsWith("?quit=1")), quit, urls.join());
+		counts.push(process.listeners("SIGHUP").filter(f => f.name === "note").length);
+	}
+	assert.deepEqual(counts, [1, 1], "one listener, however many sessions this process had");
 });

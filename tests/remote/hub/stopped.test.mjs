@@ -56,7 +56,7 @@ test("refused while its Pi runs outside Phi: a plain terminal, or remote off", a
 });
 test("refused while another starter (the reopen after a Mac restart) is opening it; its own start is noted for them", async () => {
 	const noted = [];
-	for (const [ago, status] of [[5_000, 409], [90_000, 202]]) {
+	for (const [ago, status] of [[0, 409], [90_000, 202]]) { // 0: it began after the session had stopped
 		const { s } = rig({ deps: { launchedAt: () => Date.now() - ago, launching: id => noted.push(id) } }); s.ended(row("A"), false);
 		assert.equal((await s.begin(row("A"), async () => {})).status, status);
 	}

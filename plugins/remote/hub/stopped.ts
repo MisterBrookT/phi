@@ -8,7 +8,7 @@ import { remoteSessionsDir, resumableSession } from "../mac/remote-mac.ts";
 import { header, runFileIds, sessionFile } from "../mac/reopen.ts";
 import { autoLaunches, pidAlive, recordLaunch, runDir, STARTING_MS } from "../../core/launch-guard.ts";
 
-export interface StoppedRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; started?: string; createdAt: number; stopped: number; error?: string }
+export interface StoppedRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; started?: string; createdAt: number; stopped: number; error?: string; /** Ended by brook: a Mac restart leaves it closed. */ quit?: boolean }
 type Ended = Omit<StoppedRow, "stopped">;
 export type Launch = (row: { id: string; name?: string; parent?: string }) => Promise<void>;
 export type Answer = { status: number; error?: string };
@@ -100,6 +100,7 @@ export function stoppedSessions(d: StoppedDeps) {
 		saved: (): StoppedRow[] => [...rows.values(), ...[...leaving.values()].map(r => ({ ...r, stopped: Date.now() }))],
 		list: () => [...rows.values()].sort((a, b) => b.createdAt - a.createdAt).map(r => ({ ...r, ...(starting.has(r.id) ? { starting: true } : {}) })),
 		has: (id: string) => rows.has(id),
+		quitIds: () => [...rows.values(), ...leaving.values()].filter(r => r.quit).map(r => r.id),
 		remove(id: string): Answer {
 			if (starting.has(id)) return { status: 409, error: "this session is starting" };
 			if (!rows.delete(id)) return { status: 404, error: "no such stopped session" };

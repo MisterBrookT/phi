@@ -141,7 +141,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	};
 	const ensureTmux = async (socket: string) => { markHubProcess(); await ensureTmuxServer(socket); };
 	// A handoff: the old worker is still closing its port; retry for up to 3 s.
-	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: phiHome(), launch, ensureTmux, plugins, transports, onRegistered: open => recordRegistered(open), push: createPushSender(join(dir, "push.json")) }); } catch (e) { if ((e as any)?.code !== "EADDRINUSE" || i >= 60) throw e; await new Promise(r => setTimeout(r, 50)); } } };
+	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: phiHome(), launch, ensureTmux, plugins, transports, onRegistered: (open, quit) => recordRegistered(open, undefined, undefined, undefined, quit), push: createPushSender(join(dir, "push.json")) }); } catch (e) { if ((e as any)?.code !== "EADDRINUSE" || i >= 60) throw e; await new Promise(r => setTimeout(r, 50)); } } };
 	await o.beforeListen?.();
 	const hub: RemoteHub = await listen();
 	log(`hub up on ${remoteHost}:${hub.port} plugins=${loaded.join(",")}`);
