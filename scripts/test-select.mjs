@@ -29,13 +29,13 @@ export const SMOKE = [
 	"tests/flow-plugins-standalone.test.mjs", "tests/flow-readmes.test.mjs", "tests/flow-repo-clutter.test.mjs", "tests/flow-tests-layout.test.mjs",
 	"tests/flow-types.test.mjs", "tests/core/flow-no-old-name.test.mjs", "tests/core/flow-no-tracked-scratch.test.mjs",
 	"tests/core/flow-no-fixed-waits.test.mjs", "tests/core/flow-knobs-registry.test.mjs", "tests/scripts/flow-baselines-only-shrink.test.mjs",
-	"tests/scripts/file-size.test.mjs", "tests/scripts/flow-launchd-no-proxy.test.mjs",
+	"tests/scripts/file-size.test.mjs", "tests/scripts/flow-launchd-no-proxy.test.mjs", "tests/scripts/flow-release-ci-lists.test.mjs",
 ];
 /** Repo-wide tests about test files only: the gate's --meta step runs them when a test file changed (test-run.mjs META). */
 export const META_ONLY = ["tests/scripts/flow-test-tags.test.mjs", "tests/scripts/ratchet.test.mjs"];
 /** Tests that name a repo-wide tool but run it only in a small temp repo of their own: a change reaches them through the
  *  import graph, so they stay out of SMOKE (12-25; together about 24 s on every PR). */
-export const TEMP_REPO = ["tests/scripts/checks.test.mjs", "tests/scripts/flow-dev-loop.test.mjs"];
+export const TEMP_REPO = ["tests/scripts/checks.test.mjs", "tests/scripts/flow-dev-loop.test.mjs", "tests/scripts/jiti-warm.test.mjs"];
 /** A test that walks the whole repo: it belongs in SMOKE. */
 export const REPO_WIDE = /git", \["ls-files|allTests\(|readdirSync\([^)]*recursive|eslint\.js|knip|tsc\b|depcruise|dependency-cruiser/;
 
