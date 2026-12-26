@@ -4,6 +4,7 @@
 // order of notifications; one event sends one push."
 // The hub runs its real question to macOS; `ioreg` is a script of ours, first on the PATH, that notes each start.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -15,7 +16,9 @@ const until = async (ok, what) => { for (const end = Date.now() + 10_000; !ok();
 /** A hub whose `ioreg` runs `script` ($N = how many times it was started). */
 async function hubWith(t, script) {
   const dir = mkdtempSync(join(tmpdir(), "mac-idle-")), starts = join(dir, "starts"), done = join(dir, "done"), path = process.env.PATH, notes = [];
-  writeFileSync(join(dir, "ioreg"), `#!/bin/sh\necho x >> "${starts}"\nN=$(grep -c x "${starts}")\nDIR="${dir}"\n${script}\n`); chmodSync(join(dir, "ioreg"), 0o755);
+  writeFileSync(join(dir, "ioreg"), `#!/bin/sh\n[ "$1" = warm ] && exit 0\necho x >> "${starts}"\nN=$(grep -c x "${starts}")\nDIR="${dir}"\n${script}\n`); chmodSync(join(dir, "ioreg"), 0o755);
+  // macOS checks a new script on its first run (0.4 s and more on a busy Mac); past the hub's 1 s that counts as "unknown".
+  execFileSync(join(dir, "ioreg"), ["warm"]);
   process.env.PATH = `${dir}${delimiter}${path}`;
   const token = "t".repeat(40), push = { publicKey: async () => "k", count: async () => 1, subscribe: async () => {}, notify: async m => { notes.push(`${m.session} ${m.body}`); } };
   const hub = await startRemoteHub({ token, port: 0, push, phiHome: dir });
