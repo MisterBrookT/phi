@@ -14,7 +14,6 @@ import type { HubJob, HubPlugin, HubPluginInstance, RelayRule } from "../../core
 import { pluginFiles } from "../../core/installed.ts";
 import { recordRegistered } from "../../core/launch-guard.ts";
 import { ensureTmuxServer, launchPi, markHubProcess, PHI_TMUX, type Spawner } from "../../core/launch.ts";
-import { defaultDeps as ottyDefaultDeps } from "../mac/otty-sync.ts";
 import { defaultReopenDeps, reopenAfterBoot } from "../mac/reopen.ts";
 import { hubCodeVersion } from "./hub-handoff.ts";
 import { codeVersion } from "../session/remote-autoreload.ts";
@@ -99,7 +98,7 @@ export interface HubServiceOptions {
 	transports?: Transport[];
 	plugins?: HubPluginSpec[];
 	/** Test seams; all on by default. */
-	ottySync?: boolean; reopen?: boolean; cover?: boolean; watchCode?: boolean; jobs?: boolean; eventCap?: boolean;
+	reopen?: boolean; cover?: boolean; watchCode?: boolean; jobs?: boolean; eventCap?: boolean;
 	spawn?: Spawner; hasOtty?: boolean;
 	/** Hub handoff: runs after every module and plugin loaded, right before the port is taken (the old worker frees it). */
 	beforeListen?: () => Promise<void>;
@@ -142,8 +141,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	};
 	const ensureTmux = async (socket: string) => { markHubProcess(); await ensureTmuxServer(socket); };
 	// A handoff: the old worker is still closing its port; retry for up to 3 s.
-	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: phiHome(), launch, ensureTmux, plugins, transports, onRegistered: open => recordRegistered(open), push: createPushSender(join(dir, "push.json")),
-		...(o.ottySync === false ? {} : { ottySync: ottyDefaultDeps }) }); } catch (e) { if ((e as any)?.code !== "EADDRINUSE" || i >= 60) throw e; await new Promise(r => setTimeout(r, 50)); } } };
+	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: phiHome(), launch, ensureTmux, plugins, transports, onRegistered: (open, quit) => recordRegistered(open, undefined, undefined, undefined, quit), push: createPushSender(join(dir, "push.json")) }); } catch (e) { if ((e as any)?.code !== "EADDRINUSE" || i >= 60) throw e; await new Promise(r => setTimeout(r, 50)); } } };
 	await o.beforeListen?.();
 	const hub: RemoteHub = await listen();
 	log(`hub up on ${remoteHost}:${hub.port} plugins=${loaded.join(",")}`);

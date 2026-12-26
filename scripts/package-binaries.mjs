@@ -52,7 +52,7 @@ async function runBoth(root, bin, log) {
 	const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 	const api = async (path, body) => { const r = await fetch(`http://127.0.0.1:${port}${path}`, { headers, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) }); if (!r.ok) throw Error(`${path}: HTTP ${r.status}`); return r.json(); };
 	mkdirSync(join(agent, "phi-remote"), { recursive: true }); writeFileSync(join(agent, "phi-remote/token"), token, { mode: 0o600 });
-	writeFileSync(join(home, "options.json"), JSON.stringify({ transports: [], ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false }));
+	writeFileSync(join(home, "options.json"), JSON.stringify({ transports: [], reopen: false, cover: false, jobs: false, eventCap: false }));
 	// CARGO: a binary the package lacks is not built here instead.
 	const env = { PATH: process.env.PATH, HOME: home, SHELL: "/bin/bash", PI_CODING_AGENT_DIR: agent, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_TMUX_SOCKET: join(home, "s"), PHI_REMOTE_PORT: String(port), PHI_PACKAGES: "", PHI_BIN_DIR: bin, CARGO: "/usr/bin/false" };
 	const { supervisorArgs } = await import("../plugins/remote/hub/hub-service.ts");

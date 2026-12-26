@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
 // @passes-on-base 12-24: the retry case uses a stand-in worker, so a slow Mac no longer fails it; the supervisor is unchanged (checked: it fails when the worker stays stuck)
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
@@ -80,7 +81,7 @@ async function hubWithPhone(t, sup0 = {}) {
 	const port = await new Promise(r => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 	const env = { ...tmuxEnv(), HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_REMOTE_PORT: String(port), PHI_REMOTE_RELAY_URL: relay.origin };
 	// Read at every worker start, so a test can make the next worker slow.
-	const options = { ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false };
+	const options = { reopen: false, cover: false, jobs: false, eventCap: false };
 	const sup = await startSupervisor({ env, options, sup: sup0 });
 	t.after(() => sup.stop());
 	const setOptions = o => sup.setOptions(Object.assign(options, o));

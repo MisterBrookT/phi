@@ -65,8 +65,8 @@ test("hub: files and folders of the session's folder, transcript text from histo
 for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
 	test(`Open Quickly scopes (${layout}): tab row, files, folders, conversations, transcript text`, async t => {
 		const f = fixture(); t.after(() => rmSync(f.dir, { recursive: true, force: true }));
-		const launched = [];
-		const hub = await startRemoteHub({ token, port: 0, home: f.home, sessionsDir: f.sessions, launch: async (d, s) => { launched.push([d, s]); }, plugins: [openQuicklyHub({ home: f.home, historyDb: f.historyDb })] });
+		const launched = []; // no Pi starts here, so a start is over at once (`stopped`): the same session is picked twice
+		const hub = await startRemoteHub({ token, port: 0, home: f.home, sessionsDir: f.sessions, launch: async (d, s) => { launched.push([d, s]); }, stopped: { registerMs: 1, launchedAt: () => 0, launching() {} }, plugins: [openQuicklyHub({ home: f.home, historyDb: f.historyDb })] });
 		const browser = await chromium.launch({ headless: true, ...(process.env.PHI_TEST_BROWSER_PATH ? { executablePath: process.env.PHI_TEST_BROWSER_PATH } : {}) });
 		t.after(async () => { await browser.close(); await hub.close(); });
 		const base = `http://127.0.0.1:${hub.port}`;

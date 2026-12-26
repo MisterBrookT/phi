@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
 // 2026-12-25 (phi and pi-x separate): an add-on updates without a phi release, and the hub kept serving the add-on's old parts
 // until the next one. Rule: `phi hub renew` makes the hub serve the parts installed now; a Pi session stays listed and an open
 // terminal keeps its shell. With no hub running it says so and is no error, so an add-on's update can always call it.
@@ -35,7 +36,7 @@ test("phi hub renew: the hub serves the add-on's new part; the session and the o
 	const port = await new Promise(r => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 	const env = { ...tmuxEnv(), HOME: home, PI_CODING_AGENT_DIR: agent, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_REMOTE_PORT: String(port), SHELL: "/bin/bash" };
 	delete env.PHI_PACKAGES;
-	const sup = await startSupervisor({ env, options: { transports: [], ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false } });
+	const sup = await startSupervisor({ env, options: { transports: [], reopen: false, cover: false, jobs: false, eventCap: false } });
 	const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 	const api = async (path, body) => (await fetch(`http://127.0.0.1:${port}${path}`, { headers, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) })).json();
 	// In this order: the hub tells the terminal host to quit through a socket in `home`.
