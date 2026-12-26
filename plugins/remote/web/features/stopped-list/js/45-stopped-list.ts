@@ -2,9 +2,9 @@
 // The rows are the board's `stopped` (hub/stopped.ts), so helpers and old files are never in it. Newest first, the first five,
 // the rest behind one button; a session of a temporary folder comes last. Resume starts it and opens it once it is live,
 // unless brook went elsewhere meanwhile. Archive takes it off the list and keeps the chat; Delete asks first.
-// Per device (localStorage phiStopped=1), off by default: Settings > This device > Stopped sessions.
+// On by default; a device can turn it off (localStorage phiStopped=0): Settings > This device > Stopped sessions.
 export default String.raw`
-const stoppedOn=()=>localStorage.phiStopped==='1';
+const stoppedOn=()=>localStorage.phiStopped!=='0';
 let stoppedAll=false,stoppedWant=null;
 const stoppedBox=document.createElement('section');stoppedBox.id='stopped';stoppedBox.setAttribute('aria-label','Stopped sessions');$('sessions').after(stoppedBox);
 const stoppedRows=()=>{const tmp=r=>/^(\/private)?\/(tmp|var\/folders)\//.test(r.cwd+'/')?1:0;return[...(stoppedOn()&&sideBoard?.stopped||[])].sort((a,b)=>tmp(a)-tmp(b)||b.stopped-a.stopped)};
@@ -28,5 +28,5 @@ hooks.on('list',renderStopped);
 /* Settings > This device. */
 function stoppedRow(){const r=document.createElement('div');r.className='set-row';r.id='stoppedRowBox';
   r.innerHTML=setLbl('stopped-l','Stopped sessions','List them under the running ones, to resume, archive or delete')+'<button type="button" class="set-tog" role="switch" aria-checked="'+stoppedOn()+'" aria-labelledby="stopped-l"></button>';
-  const b=r.querySelector('button');b.onclick=()=>{if(stoppedOn())localStorage.removeItem('phiStopped');else localStorage.phiStopped='1';b.setAttribute('aria-checked',String(stoppedOn()));renderStopped()};return r}
+  const b=r.querySelector('button');b.onclick=()=>{if(stoppedOn())localStorage.phiStopped='0';else localStorage.removeItem('phiStopped');b.setAttribute('aria-checked',String(stoppedOn()));renderStopped()};return r}
 `;

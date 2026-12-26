@@ -8,10 +8,10 @@
       "green": 2
     },
     {
-      "file": "tests/remote/push/remote-push.test.mjs",
+      "file": "tests/remote/flow-idle-builds.test.mjs",
       "at": "2026-12-26",
-      "pr": 372,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: no notification while Brook is reading Phi"
+      "pr": 370,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: 10 min idle: one build a minute, not one a heartbeat"
     }
   ]
 }

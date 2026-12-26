@@ -13,6 +13,8 @@ export function modelCatalog(ctx: Pick<ExtensionContext, "modelRegistry" | "scop
 }
 
 export const REMOTE_HEARTBEAT_MS = 8_000;
+/** The hub gets the whole snapshot this long after the last one, changed or not: with the heartbeat's step, within a minute. */
+export const REMOTE_FULL_MS = 60_000 - REMOTE_HEARTBEAT_MS;
 
 // Pi doesn't expose AgentSession.cycleModel to extensions. Follow its scope, auth filter and wraparound.
 function nextModel(ctx: ExtensionContext, direction: "forward" | "backward") {
