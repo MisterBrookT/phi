@@ -53,11 +53,12 @@ test("prune drops cache files unused for a day, keeps the rest", () => {
 
 // tools 2026-12-26: pi-x releases on its own, so a day without one left its compiled files "unused" and a phi release deleted them.
 test("a phi release keeps the compiled files of pi-x's releases, also of modules loaded later, and drops those of a gone one", async t => {
-	const home = mkdtempSync(join(tmpdir(), "jiti-pix-")), cache = join(home, "cache"), pix = join(home, ".pix/releases");
-	const saved = process.env.TMPDIR; process.env.TMPDIR = cache; mkdirSync(cache); mkdirSync(pix, { recursive: true });
+	const home = mkdtempSync(join(tmpdir(), "jiti-addon-")), cache = join(home, "cache"), addon = join(home, ".addon/releases"), agent = join(home, "agent");
+	const saved = process.env.TMPDIR; process.env.TMPDIR = cache; mkdirSync(cache); mkdirSync(addon, { recursive: true }); mkdirSync(agent);
 	t.after(() => { process.env.TMPDIR = saved; rmSync(home, { recursive: true, force: true }); });
-	const live = release(pix, "x2"), gone = release(pix, "x1"), manifest = join(live, "package.json"), plain = readFileSync(manifest, "utf8");
-	symlinkSync(live, join(home, ".pix/live"));
+	const live = release(addon, "x2"), gone = release(addon, "x1"), manifest = join(live, "package.json"), plain = readFileSync(manifest, "utf8");
+	symlinkSync(live, join(home, ".addon/live"));
+	writeFileSync(join(agent, "settings.json"), JSON.stringify({ packages: ["npm:other", { source: "../.addon/live" }] }));
 	// later.ts is compiled, but no extension imports it at load: warming the release again would not name it.
 	writeFileSync(join(live, "later.ts"), "export default function (pi: unknown): void {}\n");
 	writeFileSync(manifest, JSON.stringify({ name: "x2", pi: { extensions: ["./a.ts", "./later.ts"] } }));
@@ -66,7 +67,8 @@ test("a phi release keeps the compiled files of pi-x's releases, also of modules
 	assert.ok(kept.some(f => f.includes("later")) && dead.length >= 3);
 	const old = new Date(Date.now() - 2 * 86_400_000);
 	for (const f of [...kept, ...dead]) utimesSync(f, old, old);
-	const run = spawnSync(process.execPath, [join(repo, "scripts/jiti-warm.mjs"), release(home, "phi1")], { encoding: "utf8", env: { ...process.env, HOME: home, TMPDIR: cache } });
+	const env = { ...process.env, HOME: home, PI_CODING_AGENT_DIR: agent, TMPDIR: cache }; delete env.PHI_PACKAGES; // the runner sets it to ""
+	const run = spawnSync(process.execPath, [join(repo, "scripts/jiti-warm.mjs"), release(home, "phi1")], { encoding: "utf8", env });
 	assert.equal(run.status, 0, run.stderr);
 	const left = new Set(readdirSync(cache, { recursive: true }).map(f => f.split("/").pop())), names = l => l.map(f => f.split("/").pop());
 	assert.deepEqual(names(kept).filter(f => !left.has(f)), [], "the live pi-x release lost compiled files");

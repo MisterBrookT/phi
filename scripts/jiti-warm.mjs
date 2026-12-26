@@ -6,14 +6,15 @@
 //   node scripts/jiti-warm.mjs <release dir> [--keep <release dir>...]
 //   warm: import every extension of the release and its packages through the release's own jiti, as Pi's loader does
 //   prune: drop cache files older than PRUNE_DAYS (a release that is gone is never read again; a live one is touched),
-//          except those of pi-x's releases that still exist: pi-x releases on its own and may go days without one
+//          except those of the installed packages' releases that still exist: pi-x releases on its own and may go days without one
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { existsSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { stripVTControlCharacters } from "node:util";
+import { packageRoots } from "../plugins/core/installed.ts";
 
 export const PRUNE_DAYS = 1; // each release's warm touches what it uses; a rollback to an older one recompiles
 const LOADER = "node_modules/@earendil-works/pi-coding-agent/dist/core/extensions/loader.js";
@@ -43,8 +44,9 @@ export async function warm(rel) {
 }
 
 /** The path hashes jiti puts in the cache file names (md5 of the full path, 8 characters) for every source file of the
- *  releases in `dir`. pi-x deletes its old release folders itself, so a folder that exists is live, running or a recent one. */
-export function pathHashes(dir = join(homedir(), ".pix/releases")) {
+ *  local packages Pi loads besides phi (warm() marks phi's own). A package in a `releases` folder counts with all releases there: each package deletes its old
+ *  ones itself, so a folder that exists is live, running or a recent one. */
+export function pathHashes(packages = packageRoots().slice(1)) {
 	const out = new Set(), seen = new Set();
 	const walk = d => {
 		let real, entries; try { real = realpathSync(d); if (seen.has(real)) return; seen.add(real); entries = readdirSync(real, { withFileTypes: true }); } catch { return; }
@@ -54,7 +56,10 @@ export function pathHashes(dir = join(homedir(), ".pix/releases")) {
 			else if (/\.[mc]?[jt]sx?$/.test(e.name)) out.add(createHash("md5").update(p).digest("hex").slice(0, 8));
 		}
 	};
-	walk(dir);
+	for (const p of packages) {
+		let dir; try { dir = realpathSync(p); } catch { continue; }
+		walk(basename(dirname(dir)) === "releases" ? dirname(dir) : dir);
+	}
 	return out;
 }
 
