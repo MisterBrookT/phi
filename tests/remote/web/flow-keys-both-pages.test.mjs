@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 12-26: today's page is used only once its chat is shown; same behaviour checked
 // brook 2026-12-13: "one keymap for phi, used by both pages through the same code. The new page must not hand-roll its own
 // keys: it registers its actions into the shared keymap, so any key that works on the old page works 100% on the new page,
 // and a test proves it (iterate every global keymap entry, fire it on both pages, assert its action runs)."
@@ -18,7 +19,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
-import { startFakeHub } from "../../helpers/ui-net.mjs";
+import { settle, startFakeHub } from "../../helpers/ui-net.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-keys-"));
 process.env.STATE_EVENTS = join(dir, "events");
@@ -44,7 +45,9 @@ async function openOld(t, viewport) {
 	await page.route("**/term/ninja-keys.js", r => { const a = termAsset("/term/ninja-keys.js"); return r.fulfill({ status: 200, contentType: a.type, body: a.body }); });
 	await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
 	await page.goto(`${oldHub.base}/#token=${token}`);
-	await page.waitForFunction(() => document.querySelector(".msg"), null, { timeout: 20000 });
+	// tools 2026-12-26: a bare ".msg" also matches the hidden "thinking" row, so this passed on a page without any data.
+	await settle(page);
+	await page.locator("#messages").getByText("Looks good, go on").waitFor();
 	await page.locator("#input").blur();
 	return { page, errors };
 }
