@@ -90,7 +90,7 @@ for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.evaluate(() => { $("inspector").scrollTop = 0; });
 		if (viewport.width < 1000) {
 			assert.equal(await at(), was, "the chat did not move under the pane");
-			await page.touchscreen.tap(20, 500);
+			await page.touchscreen.tap(20, 120);
 			await page.locator("#inspector").waitFor({ state: "hidden" });
 			assert.equal(await at(), was, "nor when it closed");
 			await lines.last().tap();
