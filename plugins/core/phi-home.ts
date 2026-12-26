@@ -9,7 +9,10 @@ export function phiHome(env: NodeJS.ProcessEnv = process.env): string {
 		if (!isAbsolute(env.PHI_HOME)) throw new Error(`PHI_HOME must be an absolute path, got "${env.PHI_HOME}"`);
 		return env.PHI_HOME;
 	}
-	return join(homedir(), ".phi");
+	const home = homedir();
+	// phi 2026-12-26: `node --test <file>` without the preload started a terminal host on the live socket, twice in one day.
+	if (env.NODE_TEST_CONTEXT && home === userInfo().homedir) throw new Error("a test may not use the real ~/.phi: run it with node --import ./tests/helpers/hermetic.mjs --test <file>");
+	return join(home, ".phi");
 }
 
 function canonical(path: string): string {
