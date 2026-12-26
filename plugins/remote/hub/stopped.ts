@@ -22,10 +22,10 @@ export function startOf(pid: number | undefined): string | undefined {
 	try { return execFileSync("ps", [...PS, String(pid)], { encoding: "utf8", timeout: 2000 }).trim() || undefined; } catch { return undefined; }
 }
 /** The same, without blocking the hub. */
-export const startLater = (pid: number) => new Promise<string | undefined>(ok => execFile("ps", [...PS, String(pid)], { timeout: 5000 }, quietly((e, out) => ok(e ? undefined : String(out).trim() || undefined))));
+const startLater = (pid: number) => new Promise<string | undefined>(ok => execFile("ps", [...PS, String(pid)], { timeout: 5000 }, quietly((e, out) => ok(e ? undefined : String(out).trim() || undefined))));
 
 /** The start commands of every pane on Phi's tmux server; [] when no server runs. Throws when tmux gives no clear answer. */
-export const paneCommands = () => new Promise<string[]>((ok, bad) => execFile("tmux", ["-N", ...tmuxServer(), "list-panes", "-a", "-F", "#{pane_start_command}"], { timeout: 5000 }, quietly((e, out, err) => {
+const paneCommands = () => new Promise<string[]>((ok, bad) => execFile("tmux", ["-N", ...tmuxServer(), "list-panes", "-a", "-F", "#{pane_start_command}"], { timeout: 5000 }, quietly((e, out, err) => {
 	if ((e as NodeJS.ErrnoException | null)?.code === "ENOENT") return ok([]); // no tmux on this machine, so no server
 	if (!e) return ok(String(out).split("\n").filter(Boolean));
 	if (/no server running|No such file or directory|Connection refused/.test(String(err))) return ok([]);
@@ -49,6 +49,8 @@ export interface StoppedDeps {
 
 export function stoppedSessions(d: StoppedDeps) {
 	const rows = new Map<string, StoppedRow>(), leaving = new Map<string, Ended>(), starting = new Set<string>(), waiting = new Map<string, () => void>();
+	/** When each session last registered: a start noted before that is over, also when the session was closed since. */
+	const cameUp = new Map<string, number>();
 	const start = d.startOf ?? startOf, panes = d.panes ?? paneCommands, anywhere = d.running ?? (() => runFileIds(runDir()));
 	const launchedAt = d.launchedAt ?? (id => autoLaunches()[id] ?? 0), launching = d.launching ?? ((id, at) => recordLaunch(id, undefined, at));
 	/** Its own process still runs. An unknown start time counts as the same process: refusing is safer than a second Pi. */
@@ -59,8 +61,8 @@ export function stoppedSessions(d: StoppedDeps) {
 	const refusal = async (id: string): Promise<string | undefined> => {
 		const known = rows.get(id) ?? leaving.get(id);
 		if (d.live(id) || (known && running(known)) || anywhere().has(id)) return "this session is still running";
-		const began = launchedAt(id); // one that ended after that start did come up
-		if (Date.now() - began < STARTING_MS && !((rows.get(id)?.stopped ?? 0) > began)) return "this session is already starting";
+		const began = launchedAt(id); // one that ended or registered after that start did come up
+		if (Date.now() - began < STARTING_MS && !((rows.get(id)?.stopped ?? 0) > began || (cameUp.get(id) ?? 0) >= began)) return "this session is already starting";
 		let list: string[];
 		try { list = await panes(); } catch { return "tmux did not answer, so a second Pi cannot be ruled out"; }
 		return list.some(c => c.split(/[^\w-]+/).some(w => w === id || w.endsWith(`_${id}`))) ? "this session already runs in tmux" : undefined;
@@ -95,7 +97,7 @@ export function stoppedSessions(d: StoppedDeps) {
 		},
 		/** `id` registered from `pid`: it is not stopped, and neither is a session that process has left (/new, resume). */
 		joined(id: string, pid: number | undefined) {
-			rows.delete(id); leaving.delete(id); starting.delete(id); waiting.get(id)?.();
+			cameUp.set(id, Date.now()); rows.delete(id); leaving.delete(id); starting.delete(id); waiting.get(id)?.();
 			for (const r of leaving.values()) if (pid && r.pid === pid) leaving.delete(r.id);
 		},
 		/** True when a leaving session's process is gone, so the list changed. */

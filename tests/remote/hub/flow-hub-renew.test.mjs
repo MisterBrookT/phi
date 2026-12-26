@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
 // 2026-12-25 (phi and pi-x separate): an add-on updates without a phi release, and the hub kept serving the add-on's old parts
 // until the next one. Rule: `phi hub renew` makes the hub serve the parts installed now; a Pi session stays listed and an open
 // terminal keeps its shell. With no hub running it says so and is no error, so an add-on's update can always call it.
