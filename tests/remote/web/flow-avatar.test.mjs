@@ -1,4 +1,5 @@
 // @area ui-phone @speed commit
+// @passes-on-base 12-26 steps in the inspector: only the fixture changed, transcript() now asks the page hooks (hooks.run) who draws the steps
 import test from "node:test";
 import assert from "node:assert/strict";
 import { runInNewContext } from "node:vm";
