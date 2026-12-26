@@ -125,6 +125,23 @@ tabs of its own: it follows the page's open session. The engine and socket (`cor
 - "Open terminal" is offered where the page refuses a command that needs Pi's terminal, and while an extension's dialog is open in Pi
   (`dialog` in the session's snapshot). Without the tab neither is shown.
 
+## Steps in the inspector
+
+`features/steps/` moves Pi's steps (tool calls) of today's page out of the chat: one line per run, and a click opens that run in the
+inspector. Off by default. It is on exactly when an inspector tab lists the section `steps` (Settings > Inspector); there is no other switch.
+A run is the steps between two texts.
+
+- Always in the chat: a question, a tool's pictures, and a failed or stopped step that the same call did not repair later in that run.
+- The pane follows the newest run until a line is clicked. It shows only the open session's runs; failed steps are open.
+- A step's full text loads when it is opened.
+- A helper's tab and the other half of a split keep their steps in the chat.
+
+## The inspector on a phone
+
+Up to 760 px wide the inspector is a sheet from below, over 68% of what the keyboard leaves free. A tap above it, a drag down on its tabs
+or a swipe right closes it. From 761 px it is the side panel. A section that needs the whole height sets `--sheet-part:1` on `body`
+while it shows. A field inside the sheet lifts the sheet above the keyboard, not the chat behind it.
+
 ## The switch
 
 - Settings > This device > New page: a cookie `phiPage=v1|v2` on that device (`features/page-switch/`).
