@@ -295,7 +295,7 @@ jobs:
       - run: cargo test --locked
 
   # tools 2026-12-26: "a PR that makes Phi clearly heavier cannot merge": what phi costs against its limits (scripts/bench/README.md),
-  # the short set in two jobs side by side. The table is on the run's summary page.
+  # the short set in three jobs side by side. The table is on the run's summary page.
   bench:
     name: bench ${{ matrix.only }}
     runs-on: ubuntu-latest
@@ -303,7 +303,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        only: ["hub,page", "pi,reload,long"]
+        only: ["hub,page", "pi,reload,long", "idle"]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
