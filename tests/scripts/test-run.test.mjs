@@ -277,8 +277,8 @@ test("jobs uses the installed helper, not a checkout", async () => {
 	assert.equal(jobsBin(home), installed);
 });
 
-test("worker count from `jobs` on macOS; --tier pr and nightly are refused on the Mac outside the nightly", async () => {
-	const { jobsFor, recordPeak, refused, NIGHTLY_JOB } = await import("../../scripts/test-run.mjs");
+test("worker count from `jobs` on macOS; --tier pr and nightly are refused on the Mac", async () => {
+	const { jobsFor, recordPeak, refused } = await import("../../scripts/test-run.mjs");
 	const dir = mkdtempSync(join(tmpdir(), "jobs-")), bin = join(dir, "jobs"), log = join(dir, "log");
 	writeFileSync(bin, `#!/bin/sh\necho "$@" >> ${log}\necho 7\n`); chmodSync(bin, 0o755);
 	assert.equal(jobsFor("phi-test", { platform: "darwin", bin, cores: 10 }), 7);
@@ -293,7 +293,7 @@ test("worker count from `jobs` on macOS; --tier pr and nightly are refused on th
 	assert.equal(refused({ tier: "pr" }, { env: {}, platform: "darwin" }), true);
 	assert.equal(refused({ tier: "pr" }, { env: {}, platform: "linux" }), false, "CI");
 	assert.equal(refused({ tier: "nightly" }, { env: {}, platform: "linux" }), true);
-	assert.equal(refused({ tier: "nightly" }, { env: { XPC_SERVICE_NAME: NIGHTLY_JOB }, platform: "darwin" }), false);
+	assert.equal(refused({ tier: "nightly" }, { env: { XPC_SERVICE_NAME: "dev.brook.phi-nightly" }, platform: "darwin" }), true, "the 04:00 job too");
 	assert.equal(refused({ tier: "commit" }, { env: {}, platform: "darwin" }), false);
 });
 

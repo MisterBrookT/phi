@@ -77,13 +77,37 @@ export function openPr(entries, { root = here, workflow, run = runIn(root), log 
 	const added = addQuarantine(entries, root);
 	if (!added.length) return "";
 	const title = `tests: quarantine ${added.join(", ")} (flaky in the gate of #${entries[0].pr})`;
-	run("git", ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", title, "--", "tests/quarantine.json"]);
+	return pushPr({ branch, title, body: `Opened by the gate (scripts/quarantine.mjs): ${entries.map(e => `${e.file}: ${e.why}`).join("; ")}. Fix the test, then remove its entry.` }, { workflow, run, log });
+}
+
+/** Commit `files` on the current branch, push it, open the PR, start the gate on it and set auto-merge. -> its URL. */
+function pushPr({ branch, title, body, files = ["tests/quarantine.json"] }, { workflow, run, log }) {
+	run("git", ["-c", "user.name=github-actions[bot]", "-c", "user.email=41898282+github-actions[bot]@users.noreply.github.com", "-c", "core.hooksPath=/dev/null", "commit", "-q", "-m", title, "--", ...files]);
 	run("git", ["push", "-q", "-f", "origin", `HEAD:refs/heads/${branch}`]);
-	const url = run("gh", ["pr", "create", "--head", branch, "--base", "main", "--title", title, "--body", `Opened by the gate (scripts/quarantine.mjs): ${entries.map(e => `${e.file}: ${e.why}`).join("; ")}. Fix the test, then remove its entry.`]);
+	const url = run("gh", ["pr", "create", "--head", branch, "--base", "main", "--title", title, "--body", body]);
 	run("gh", ["workflow", "run", workflow, "--ref", branch]);
 	try { run("gh", ["pr", "merge", url, "--auto", "--squash"]); } catch (e) { log(`quarantine: could not set auto-merge on ${url}: ${firstLine(e)}`); }
 	return url;
 }
+
+/** After the night on GitHub (scripts/nightly-after.mjs): tonight's `flaky` files go in; with `count` every listed file that
+ *  did not fail gets its green night; `lowerSizes()` lowers tests/file-size-baseline.json (-> changed). One PR when anything
+ *  changed; it replaces an earlier night's that is still open. */
+export async function openNightPr({ at, flaky, failed, count }, { root = here, workflow = "pr.yml", lowerSizes = () => false, run = runIn(root), log = m => console.error(m) } = {}) {
+	const branch = "quarantine/night", open = openQuarantinePrs(run), inPr = new Set(open.filter(p => p.headRefName !== branch).flatMap(p => p.files));
+	run("git", ["fetch", "-q", "origin", "main"]);
+	run("git", ["checkout", "-q", "-B", branch, "origin/main"]);
+	const added = addQuarantine(flaky.filter(f => !inPr.has(f)).map(file => ({ file, at, why: "flaky in the nightly (failed, then passed alone)" })), root);
+	const { released, changed } = count ? nightTally([...flaky, ...failed], root) : { released: [], changed: false };
+	const files = [...(added.length || changed ? ["tests/quarantine.json"] : []), ...(await lowerSizes() ? ["tests/file-size-baseline.json"] : [])];
+	if (!files.length) return "";
+	for (const p of open.filter(p => p.headRefName === branch)) run("gh", ["pr", "close", p.url, "--comment", `Replaced by the night of ${at}.`]);
+	return pushPr({ branch, ...nightPrText(at, added, released), files }, { workflow, run, log });
+}
+const nightPrText = (at, added, released) => ({
+	title: `tests: after the night of ${at}${added.length ? `: quarantine ${added.join(", ")}` : ""}`,
+	body: `Opened by the nightly (scripts/nightly-after.mjs). Quarantined: ${added.join(", ") || "none"}. Out after ${GREEN_NIGHTS} green nights: ${released.join(", ") || "none"}. Also the counts of green nights, and lower file-size limits for files that shrank.`,
+});
 const firstLine = e => String(e?.stderr || e?.message || e).trim().split("\n").filter(Boolean).slice(-1)[0] ?? "";
 
 /** The nightly: close each open quarantine PR that is conflicted, or whose files are no longer flaky: every file either

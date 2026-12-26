@@ -7,7 +7,7 @@
 //   skips      every skipped test is on the allow-list, with a reason
 //   known_failures   every failing test is on this named list (product bugs, each with a reason); it may only shrink
 // The floors only go up (tests/scripts/ratchet.test.mjs compares with git HEAD and origin/main).
-//   npm run ratchet              run + check; writes .ratchet/last.json (doctor reads it)
+//   npm run ratchet              run + check; writes .ratchet/last.json (nightly-github.mjs reads it)
 //   npm run ratchet -- --raise   also write the measured numbers into tests/ratchet.json when higher, and drop
 //                                known failures that now pass
 //   npm run ratchet -- --out <file>   write the result there instead of .ratchet/last.json (no new env var: the
@@ -227,13 +227,6 @@ export function raised(cfg, measured, tests) {
 	next.known_failures = (cfg.known_failures ?? []).filter(e => tests.some(t => t.status === "fail" && t.name === e.test && (!e.file || e.file === t.file)));
 	next.skips = (cfg.skips ?? []).filter(e => tests.some(t => t.status === "skip" && t.name === e.test && (!e.file || e.file === t.file)));
 	return next;
-}
-
-/** One line for doctor from .ratchet/last.json (`npm run ratchet` writes it). */
-export function lastRunLine(file = RESULT_FILE) {
-	let r; try { r = JSON.parse(readFileSync(file, "utf8")); } catch { return "never run (npm run ratchet)"; }
-	const d = new Date(r.at), p = n => String(n).padStart(2, "0"), when = Number.isNaN(d.getTime()) ? String(r.at) : `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
-	return `last ratchet run ${when}, ${r.pass} pass / ${r.fail} fail${r.known_fail ? ` (${r.known_fail} known)` : ""}, coverage ${r.coverage}%${r.ok ? "" : ", RED (npm run ratchet)"}`;
 }
 
 /** The suite's env: the caller's, minus NODE_TEST_CONTEXT and every PI_SUBAGENT* (a parent session id made account

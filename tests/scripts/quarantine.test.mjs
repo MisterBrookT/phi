@@ -7,7 +7,9 @@ import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addQuarantine, closeQuarantinePrs, entriesFrom, openPr, readQuarantine } from "../../scripts/quarantine.mjs";
+import { parse } from "yaml";
+import { addQuarantine, closeQuarantinePrs, entriesFrom, openNightPr, openPr, readQuarantine } from "../../scripts/quarantine.mjs";
+import { nightRows } from "../../scripts/nightly-after.mjs";
 
 const root = () => { const d = mkdtempSync(join(tmpdir(), "q-")); mkdirSync(join(d, "tests")); for (const f of ["a", "b"]) writeFileSync(join(d, `tests/${f}.test.mjs`), ""); return d; };
 
@@ -90,4 +92,43 @@ test("pr.yml: a dispatched gate posts its result as a `test (locked)` commit sta
 	const y = readFileSync(join(import.meta.dirname, "../../.github/workflows/pr.yml"), "utf8");
 	assert.match(y, /statuses: write/);
 	assert.match(y, /github\.event_name == 'workflow_dispatch'\n\s+run: gh api "repos\/\$\{\{ github\.repository \}\}\/statuses\/\$\{\{ github\.sha \}\}" -f context="test \(locked\)"/);
+});
+
+// tools 2026-12-26: the night runs on GitHub, so its last job moves the green-night counts and the lower file-size limits.
+const listed = () => { const d = root(); addQuarantine([{ file: "tests/a.test.mjs", at: "x", why: "w", green: 2 }], d); return d; };
+const nightPr = async (d, o, { open, sizes = false } = {}) => { const g = gh(open); return { url: await openNightPr({ at: "2026-12-27", flaky: [], failed: [], count: true, ...o }, { root: d, run: g.run, log: g.log, lowerSizes: () => sizes }), ...g }; };
+const commitOf = g => g.calls.find(c => c.includes(" commit "));
+
+test("after the night: a third green night releases a file, a flaky one goes in, in one PR with the gate started on it", async () => {
+	const d = listed(), r = await nightPr(d, { flaky: ["tests/b.test.mjs"] });
+	assert.equal(r.url, "https://x/pull/8");
+	assert.deepEqual(readQuarantine(d).files.map(f => [f.file, f.at]), [["tests/b.test.mjs", "2026-12-27"]]);
+	assert.ok(r.calls.includes("gh workflow run pr.yml --ref quarantine/night"), r.calls.join("\n"));
+	assert.match(commitOf(r), /-- tests\/quarantine\.json$/);
+});
+
+test("after the night: a red or flaky file starts again at 0; a run by hand counts no green night and opens no PR", async () => {
+	for (const o of [{ failed: ["tests/a.test.mjs"] }, { flaky: ["tests/a.test.mjs"] }]) { const d = listed(); await nightPr(d, o); assert.equal(readQuarantine(d).files[0].green, 0); }
+	const d = listed(), hand = await nightPr(d, { count: false });
+	assert.deepEqual([hand.url, readQuarantine(d).files[0].green, hand.calls.some(c => c.startsWith("git push"))], ["", 2, false]);
+});
+
+test("after the night: lower file-size limits go into the same PR; an open PR of an earlier night is replaced", async () => {
+	const d = root(), r = await nightPr(d, {}, { sizes: true, open: [{ url: "u5", headRefName: "quarantine/night", title: "tests: after the night of 2026-12-26" }] });
+	assert.match(commitOf(r), /-- tests\/file-size-baseline\.json$/);
+	assert.ok(r.calls.some(c => c.startsWith("gh pr close u5")), r.calls.join("\n"));
+});
+
+test("nightly.json -> rows: known flaky files count as failed; a suite that did not end counts for nothing", () => {
+	const r = { at: "2026-12-27T19:43:00Z", files: 382, flaky: ["c"], breaks: ["a"], known: [{ file: "b", at: "x" }] };
+	assert.deepEqual(nightRows(r, true), { at: "2026-12-27", flaky: ["c"], failed: ["a", "b"], count: true });
+	assert.equal(nightRows({ ...r, files: 0 }, true).count, false);
+	assert.equal(nightRows(r, false).count, false);
+});
+
+test("nightly.yml: only the last job may write; it runs on main after a red suite too, and only the schedule counts", () => {
+	const y = parse(readFileSync(join(import.meta.dirname, "../../.github/workflows/nightly.yml"), "utf8")), a = y.jobs.after;
+	assert.deepEqual([y.permissions, y.jobs.suite.permissions, a.permissions], [{ contents: "read" }, undefined, { contents: "write", "pull-requests": "write", actions: "write" }]);
+	assert.equal(a.if, "always() && github.ref == 'refs/heads/main'");
+	assert.match(a.steps.at(-1).run, /nightly-after\.mjs .*github\.event_name == 'schedule' && '--count'/);
 });

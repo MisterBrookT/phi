@@ -69,7 +69,7 @@ test("data files: every json/jsonl parses; a broken one is named with its writer
 
 test("the whole run gives one row per part, under 3 s", async () => {
 	const t0 = Date.now(), rows = await doctor(fake());
-	assert.deepEqual(rows.map(r => r.part), ["hub", "session tools", "subagent lines", "relay", "phi db", "subagent config", "Pi version", "data files", "phone link", "tests"]);
+	assert.deepEqual(rows.map(r => r.part), ["hub", "session tools", "subagent lines", "relay", "phi db", "subagent config", "Pi version", "data files", "phone link"]);
 	assert.ok(Date.now() - t0 < 3000);
 });
 

@@ -21,3 +21,24 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/full-suite
+  # One PR with the quarantine list and the lower file-size limits, also after a red night (scripts/nightly-after.mjs). Its own
+  # job: only it may write, as pr.yml's last job.
+  after:
+    if: always() && github.ref == 'refs/heads/main'
+    needs: suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightly
+          path: ${{ runner.temp }}
+      - run: node scripts/nightly-after.mjs $RUNNER_TEMP/nightly.json ${{ github.event_name == 'schedule' && '--count' || '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -54,11 +54,6 @@
       "count": 1
     }
   },
-  "plugins/remote/hub/remote-frame.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "plugins/remote/hub/remote-hub.ts": {
     "complexity": {
       "count": 1
@@ -126,11 +121,6 @@
     }
   },
   "scripts/deploy-gate.mjs": {
-    "complexity": {
-      "count": 1
-    }
-  },
-  "scripts/nightly.mjs": {
     "complexity": {
       "count": 1
     }
