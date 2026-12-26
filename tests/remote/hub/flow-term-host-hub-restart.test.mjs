@@ -13,16 +13,16 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { newPage, useBrowser, ensureTab } from "../../helpers/browser.mjs";
+import { newPage, useBrowser } from "../../helpers/browser.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-hubrestart-")), sock = join(dir, "term.sock"), token = "r".repeat(32);
 const auth = { authorization: `Bearer ${token}` }, browser = useBrowser();
-const hubFile = new URL("../../../plugins/remote/hub/remote-hub.ts", import.meta.url).pathname;
+const file = p => JSON.stringify(new URL(`../../../plugins/remote/hub/${p}`, import.meta.url).pathname);
 let child, port = 0;
 // A hub in its own process, so the test can kill it like a crash and start a new one on the same port.
 function startHub() {
-	const code = `const { startRemoteHub } = await import(${JSON.stringify(hubFile)});
-const hub = await startRemoteHub({ token: ${JSON.stringify(token)}, port: ${port}, transports: [], termSocket: ${JSON.stringify(sock)} });
+	const code = `const { startRemoteHub } = await import(${file("remote-hub.ts")}), { inspectorHub } = await import(${file("inspector-routes.ts")});
+const hub = await startRemoteHub({ token: ${JSON.stringify(token)}, port: ${port}, transports: [], termSocket: ${JSON.stringify(sock)}, home: ${JSON.stringify(dir)}, phiHome: ${JSON.stringify(join(dir, "p"))}, plugins: [inspectorHub()] });
 console.log("up " + hub.port);`;
 	return new Promise((ok, bad) => {
 		child = spawn(process.execPath, ["--input-type=module", "-e", code], { stdio: ["ignore", "pipe", "inherit"], env: { ...process.env, SHELL: "/bin/bash", PHI_TERM_ORPHAN_MS: "50", PHI_TERM_ORPHAN_GRACE_MS: "60000", STATE_EVENTS: join(dir, "events") } });
@@ -32,21 +32,28 @@ console.log("up " + hub.port);`;
 }
 const killHub = () => new Promise(ok => { child.once("exit", ok); child.kill("SIGKILL"); });
 const base = () => `http://127.0.0.1:${port}`;
-test.before(startHub, { timeout: 70_000 });
-test.after(async () => { await fetch(`${base()}/api/term/quit`, { method: "POST", headers: auth }).catch(() => {}); child?.kill("SIGKILL"); });
+const json = { ...auth, "content-type": "application/json" };
+// The terminal is a session's shell in the inspector's Terminal tab.
+const put = () => fetch(`${base()}/agent/A`, { method: "PUT", headers: json, body: JSON.stringify({ name: "alpha", named: true, cwd: dir, busy: false, messages: [] }) }).catch(() => {});
+let beat;
+test.before(async () => {
+	await startHub(); await put(); beat = setInterval(put, 1000);
+	await fetch(`${base()}/api/inspector`, { method: "POST", headers: json, body: JSON.stringify({ tabs: [{ name: "Info", icon: "info", sections: ["info"] }, { name: "Terminal", icon: "terminal", sections: ["terminal"] }] }) });
+}, { timeout: 70_000 });
+test.after(async () => { clearInterval(beat); await fetch(`${base()}/api/term/quit`, { method: "POST", headers: auth }).catch(() => {}); child?.kill("SIGKILL"); });
 
-const screen = page => page.evaluate(() => { const t = tabs.get(active)?.t; if (!t) return ""; const b = t.buffer.active, o = []; for (let y = 0; y < b.length; y++) o.push(b.getLine(y)?.translateToString(true) ?? ""); return o.join("\n"); });
+const screen = page => page.evaluate(() => { const t = termViews.get("sh:A")?.t; if (!t) return ""; const b = t.buffer.active, o = []; for (let y = 0; y < b.length; y++) o.push(b.getLine(y)?.translateToString(true) ?? ""); return o.join("\n"); });
 async function waitText(page, re, ms = 30_000) { const end = Date.now() + ms; while (Date.now() < end) { if (re.test(await screen(page))) return; await page.waitForTimeout(150); } assert.match(await screen(page), re); }
 
 test("iPad 1180: a hub killed and started again: same tabs, the page reconnects and types into the same shell", { timeout: 180_000 }, async t => {
 	const page = await newPage(t, { viewport: { width: 1180, height: 820 }, hasTouch: true }), errors = [];
 	page.on("pageerror", e => errors.push(e.message));
-	await page.goto(`${base()}/v2/#token=${token}`);
-	await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30_000 });
-	await ensureTab(page);
-	// brook 12-20: /v2/ spawns no shell on a visit with no tab; this test opens its own.
-	await ensureTab(page);
-	await page.evaluate(() => tabs.get(active).focus());
+	await page.addInitScript(() => { localStorage.phiRemoteSession = "A"; localStorage.phiTermPick = "shell"; });
+	await page.goto(`${base()}/#token=${token}`);
+	await page.waitForFunction(() => INSP_TABS.includes("terminal") && current?.id === "A", null, { timeout: 30000 });
+	await page.evaluate(() => inspGo({ type: "open", tab: "terminal" }));
+	await page.waitForFunction(() => termViews.get("sh:A")?.up, null, { timeout: 30000 });
+	await page.evaluate(() => termViews.get("sh:A").t.focus());
 	await page.keyboard.type("X=kept-shell; echo before-$((1+1))\n");
 	await waitText(page, /^before-2$/m);
 	const ids = async () => (await (await fetch(`${base()}/api/term/tabs`, { headers: auth })).json()).map(x => x.id);
@@ -55,9 +62,9 @@ test("iPad 1180: a hub killed and started again: same tabs, the page reconnects 
 	await new Promise(r => setTimeout(r, 1500));
 	await startHub();
 	assert.deepEqual(await ids(), before, "the new hub finds every tab");
-	await page.evaluate(() => tabs.get(active).focus());
+	await page.evaluate(() => termViews.get("sh:A").t.focus());
 	await page.keyboard.type("echo $X-$((2+3))\n");
 	await waitText(page, /^kept-shell-5$/m);
-	assert.deepEqual(await page.evaluate(() => [...window.__tabs.keys()]), before, "the page kept its tabs");
+	assert.deepEqual(await ids(), before, "no second shell");
 	assert.deepEqual(errors, []);
 });

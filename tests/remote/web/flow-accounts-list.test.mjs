@@ -18,13 +18,13 @@ let hub, base;
 test.before(async () => { hub = await startRemoteHub({ token, port: 0, transports: [], plugins: [accountsHub({ answerMs: 100, freshMs: 0 })], termSocket: join(dir, "term.sock") }); base = `http://127.0.0.1:${hub.port}`; });
 test.after(async () => { await hub.close(); rmSync(dir, { recursive: true, force: true }); });
 
-for (const [layout, width, height, pg] of [["iPhone", 402, 874, "v1"], ["iPad", 1180, 820, "v2"], ["monitor", 1920, 1080, "v2"]]) test(`${layout} ${width}: the accounts list, a slow answer, and Remove`, async t => {
+for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820], ["monitor", 1920, 1080]]) test(`${layout} ${width}: the accounts list, a slow answer, and Remove`, async t => {
 	fake.reset(); fake.mode({ listMs: 400 });
 	const page = await newPage(t, { viewport: { width, height }, colorScheme: "dark", hasTouch: width < 1900 }), errors = [], asked = [];
 	page.on("pageerror", e => errors.push(e.message)); page.on("dialog", d => { asked.push(d.message()); void d.accept(); });
-	await page.goto(`${base}/${pg}/#token=${token}`);
-	if (pg === "v2") { await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 20000 }); await page.click("#btn-settings"); await page.click('[data-set-nav="accounts"]'); }
-	else { await page.waitForFunction(() => typeof showSettings === "function" && !!token, null, { timeout: 20000 }); await page.evaluate(() => showSettings()); }
+	await page.goto(`${base}/#token=${token}`);
+	await page.waitForFunction(() => typeof showSettings === "function" && !!token, null, { timeout: 20000 }); await page.evaluate(() => showSettings());
+	if (width > 760) await page.click('[data-set-nav="accounts"]');
 	const row = name => page.locator("#accountsRows .acct-row", { hasText: name });
 	await row("claude one").waitFor({ timeout: 15000 });
 	assert.equal(await row("claude two").locator("[data-signin-account]").count(), 0, "a login that could not be read offers no Sign in");

@@ -23,9 +23,6 @@
         "health"
       ]
     },
-    "page": {
-      "v2": false
-    },
     "reload": {
       "afterDeploy": "idle"
     }

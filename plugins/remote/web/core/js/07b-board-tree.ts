@@ -1,8 +1,7 @@
-// brook 12-13 (phi-personal docs/agents.md step 6): the inspector's Board tab, the same on both pages: the selected
+// brook 12-13 (phi-personal docs/agents.md step 6): the inspector's Board tab: the selected
 // session's group as a tree (the meta session at the top, its sessions under it, each session's runs and their running
 // subagents under the session), with roles, run states, and what waits on brook first. No todos (brook 12-14: the todo
-// bar and the inspector's Todo section show them). No session selected (a plain
-// terminal tab) = every group. Data: the board (GET /api/groups, event 'groups', plugins/remote/hub/groups.ts).
+// bar and the inspector's Todo section show them). No session selected = every group. Data: the board (GET /api/groups, event 'groups', plugins/remote/hub/groups.ts).
 // brook 12-19 (hub-stability): a stale session (its Pi alive but quiet) keeps its place and children, drawn dim.
 // boardTree is pure (tests/remote/web/core/js/07b-board-tree.test.mjs); boardTreeHtml draws it with the page's esc.
 export default String.raw`

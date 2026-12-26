@@ -7,7 +7,7 @@
 // parent, group and order unchanged, and clears on its next PUT. The tree (id, name, parent, role, cwd, pid, order) lives in
 // phi.db kv `hub-sessions`, so a restarted hub starts with it (stale until each Pi PUTs). A /reload (same id, or a new id in
 // the same pid) never orphans a child. Only a dead pid (or an explicit DELETE) drops a session; only then do its children
-// leave its group. The sidebar draws a stale parent dim with its children still indented under it (v2, 1920).
+// leave its group. The sidebar keeps a stale parent's row with its children indented under it (1920).
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -111,22 +111,20 @@ test("(c) hub restart: the new hub has the tree at once (stale), live again afte
 	noOrphans("restart");
 });
 
-test("v2 1920: a stale parent's row is dim and its children stay indented under it", { timeout: 120000 }, async t => {
+test("1920: a stale parent keeps its row and its children stay indented under it", { timeout: 120000 }, async t => {
 	emit("session", ids.P, "started", { fields: { pid: pid.P, name: "P", cwd: "/w" } });
 	emit("session", "P-1", "ended", {});
 	for (const k of ["A", "B"]) emit("session", ids[k], "started", { fields: { pid: pid[k], name: k, cwd: "/w", parent: ids.P } });
 	const page = await newPage(t, { viewport: { width: 1920, height: 1080 }, colorScheme: "dark" }), errors = [];
 	page.on("pageerror", e => errors.push(e.message));
 	pBeats = false;
-	await page.goto(`${base}/v2/#token=${token}`);
-	await page.waitForFunction(id => document.querySelector(`#rows .row[data-session="${id}"].stale`), ids.P, { timeout: 30000 });
-	const look = await page.evaluate(([p, a, b]) => {
-		const r = id => document.querySelector(`#rows .row[data-session="${id}"]`);
-		return { dim: Number(getComputedStyle(r(p)).opacity), depth: [p, a, b].map(id => Number(r(id).style.getPropertyValue("--depth"))), aStale: r(a).classList.contains("stale") };
+	await page.goto(`${base}/#token=${token}`);
+	await page.waitForFunction(id => sideBoard?.sessions.find(s => s.id === id)?.stale && document.querySelector(`#sessions .row[data-id="${id}"]`), ids.P, { timeout: 30000 });
+	const depth = await page.evaluate(([p, a, b]) => {
+		const r = id => document.querySelector(`#sessions .row[data-id="${id}"]`);
+		return [p, a, b].map(id => Number(r(id).closest('[style*="--depth"]')?.style.getPropertyValue("--depth") || 0));
 	}, [ids.P, ids.A, ids.B]);
-	assert.ok(look.dim < 1, `the stale parent is dim (opacity ${look.dim})`);
-	assert.deepEqual(look.depth, [0, 1, 1], "A and B indent under P");
-	assert.equal(look.aStale, false, "a live child is not dim");
+	assert.deepEqual(depth, [0, 1, 1], "A and B indent under P");
 	assert.deepEqual(errors, []);
 	pBeats = true;
 	noOrphans("browser");

@@ -2,10 +2,10 @@
 // brook 12-19 (perf-bench): "a small phi performance benchmark, run nightly, numbers tracked over time, red when one
 // regresses (+20% over its 7-day median)". The hub, today's page and a Pi with phi alone are in scripts/bench.mjs. Each part on its own stack, median of RUNS runs, headless only (no window):
 //   mac   phi-mac `--run /usr/bin/true` start + max RSS (proxy: the Tauri window start is not measured, it would open a window)
-//   page  /v2/ first paint and first contentful paint (headless Chromium)
+//   page  first paint and first contentful paint (headless Chromium)
 //   phone a heavy fixed session on an iPhone-sized page, CPU slowed 4x: page load to first message, longest freeze
 //   pi    `pi --version` and `pi --list-models` (with phi's extensions) wall time, like `npm run bench`
-//   term  v2 terminal tab on a real pty running `cat`: key to echoed char in the buffer, painted (next frame)
+//   term  the page's terminal on a real pty running `cat`: key to echoed char in the buffer, painted (next frame)
 // Usage: node scripts/perf.mjs [--json] [--append] [--mac <phi-mac binary>]. --append adds tonight's row to ~/.phi/perf.jsonl
 // (trimmed to 60 days) and prints the verdict lines (scripts/perf-rule.mjs). The nightly runs it with --append.
 import { spawn, spawnSync } from "node:child_process";
@@ -57,12 +57,12 @@ async function pagePart(browser, base) {
 	const fp = [], fcp = [];
 	for (let i = 0; i < RUNS; i++) {
 		const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
-		await page.goto(`${base}/v2/#token=${token}`, { waitUntil: "load" });
+		await page.goto(`${base}/#token=${token}`, { waitUntil: "load" });
 		const paints = await page.evaluate(() => new Promise(r => setTimeout(() => r(Object.fromEntries(performance.getEntriesByType("paint").map(e => [e.name, e.startTime]))), 300)));
 		fp.push(paints["first-paint"]); fcp.push(paints["first-contentful-paint"]);
 		await page.close();
 	}
-	return { "page.v2.firstPaintMs": r1(median(fp)), "page.v2.fcpMs": r1(median(fcp)) };
+	return { "page.firstPaintMs": r1(median(fp)), "page.fcpMs": r1(median(fcp)) };
 }
 
 async function phonePart(browser, base) {
@@ -77,20 +77,23 @@ async function termPart(browser) {
 	const hub = await startRemoteHub({ token, port: 0, transports: [], termSocket: join(home, "term.sock") }), base = `http://127.0.0.1:${hub.port}`;
 	try {
 		const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
-		await page.goto(`${base}/v2/#token=${token}`);
-		await page.waitForFunction(() => document.body.dataset.ready === "1", null, { timeout: 30000 });
-		await page.evaluate(() => window.__newTab({ cwd: "/tmp" }));
-		const zs = () => page.evaluate(() => { const tab = [...window.__tabs.values()].find(x => x.el.classList.contains("on")), b = tab?.t?.buffer?.active; let n = 0; for (let y = 0; b && y < b.length; y++) n += (b.getLine(y)?.translateToString(true).match(/z/g) || []).length; return n; });
-		await page.waitForFunction(() => [...window.__tabs.values()].some(x => x.t?.buffer), null, { timeout: 15000 });
-		await page.waitForTimeout(1500); // the shell's first prompt
-		await page.keyboard.type("stty raw -echo; cat\n"); // only cat echoes: one z typed = one z shown
-		await page.waitForTimeout(1000);
+		await page.goto(`${base}/#token=${token}`);
+		// Only cat echoes: one z typed = one z shown.
+		const tab = await (await fetch(`${base}/api/term/tabs`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ cwd: "/tmp", cmd: "stty raw -echo; echo up; cat" }) })).json();
+		await page.evaluate(async id => {
+			const el = document.createElement("div"); el.onkeydown = e => e.stopPropagation(); el.style.cssText = "position:fixed;inset:0;z-index:9999"; document.body.append(el);
+			const { t, fit } = await makeTerm(); t.open(el);
+			const tab = window.__tab = { id, el, t, fit }; t.onData(d => sendInput(tab, d)); connectTab(tab); t.focus();
+			window.__count = re => { const b = t.buffer.active; let n = 0; for (let y = 0; y < b.length; y++) n += (b.getLine(y)?.translateToString(true).match(re) || []).length; return n; };
+		}, tab.id);
+		await page.waitForFunction(() => window.__count(/up/g) > 0, null, { timeout: 15000 });
+		const zs = () => page.evaluate(() => window.__count(/z/g));
 		await page.evaluate(KEY_PROBE);
 		const key = [];
 		for (let i = 0; i < RUNS + 2; i++) {
 			const before = await zs();
 			await page.evaluate(n => { window.__want = n; }, before + 1);
-			key.push(await timeKey(page, () => { const tab = [...window.__tabs.values()].find(x => x.el.classList.contains("on")), b = tab.t.buffer.active; let n = 0; for (let y = 0; y < b.length; y++) n += (b.getLine(y)?.translateToString(true).match(/z/g) || []).length; return n >= window.__want; }));
+			key.push(await timeKey(page, () => window.__count(/z/g) >= window.__want));
 		}
 		await page.close();
 		return { "term.keyEchoMs": r1(median(key.slice(1))) };
@@ -158,7 +161,7 @@ export async function measure({ mac } = {}) {
 	try {
 		const { startRemoteHub } = await import("../plugins/remote/hub/remote-hub.ts");
 		const hub = await startRemoteHub({ token, port: 0, transports: [] });
-		if (want("page")) await part("page", ["page.v2.firstPaintMs", "page.v2.fcpMs"], () => pagePart(browser, `http://127.0.0.1:${hub.port}`));
+		if (want("page")) await part("page", ["page.firstPaintMs", "page.fcpMs"], () => pagePart(browser, `http://127.0.0.1:${hub.port}`));
 		if (want("phone")) await part("phone", ["phone.firstMessageMs", "phone.longestTaskMs"], () => phonePart(browser, `http://127.0.0.1:${hub.port}`));
 		await hub.close();
 		if (want("term")) await part("term", ["term.keyEchoMs"], () => termPart(browser));

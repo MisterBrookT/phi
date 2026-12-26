@@ -1,6 +1,6 @@
 // Lucide icons (https://lucide.dev, ISC license; Otty uses Lucide, ~/.phi/otty-ref/CREDITS.md), vendored from lucide-static
 // v1.91.0: each entry is the inner markup of icons/<name>.svg (24x24, stroke currentColor, width 2). To add one:
-// npm pack lucide-static, then copy the inner markup of package/icons/<name>.svg here. Drawn by lucideSvg() on both pages.
+// npm pack lucide-static, then copy the inner markup of package/icons/<name>.svg here. Drawn by lucideSvg().
 const lucide: Record<string, string> = {
 	"info": "<circle cx=\"12\" cy=\"12\" r=\"10\" /><path d=\"M12 16v-4\" /><path d=\"M12 8h.01\" />",
 	"git-branch": "<path d=\"M15 6a9 9 0 0 0-9 9V3\" /><circle cx=\"18\" cy=\"6\" r=\"3\" /><circle cx=\"6\" cy=\"18\" r=\"3\" />",
@@ -34,7 +34,7 @@ const lucide: Record<string, string> = {
 	"app-window": "<rect x=\"2\" y=\"4\" width=\"20\" height=\"16\" rx=\"2\" /><path d=\"M14 4v4\" /><path d=\"M18 4v4\" /><path d=\"M2 8h20\" />",
 };
 
-/** Page script (both pages, one copy): lucideSvg(name, size) draws a vendored icon. */
+/** Page script: lucideSvg(name, size) draws a vendored icon. */
 export default String.raw`const LUCIDE=${JSON.stringify(lucide)};
 function lucideSvg(n,size=16,cls='ic'){return '<svg class="'+cls+'" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+(LUCIDE[n]||'')+'</svg>'}
 `;

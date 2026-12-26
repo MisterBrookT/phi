@@ -1,14 +1,14 @@
-// Settings, both pages (features/settings/js/20-settings.ts draws it). Otty's own settings window, measured headless from
+// Settings (features/settings/js/20-settings.ts draws it). Otty's own settings window, measured headless from
 // ~/.phi/otty-ref/otty-settings.html (otty-settings-values.md): 212 px section column (padding 48 10 10, 28 px search pill,
 // 34 px nav buttons, radius 9, gap 10, 20 px icons), content padding 44.25 28 28, breadcrumb at top 14, 22/28 section title,
 // 12 px cards with 44 px rows (padding 10 16, gap 16), 12/15 labels, 11/15 descriptions, 1 px hairlines inset 16, 28 px
 // select pills with chevrons-up-down, 38x22 toggles. Colours come from the theme's variables (text mixed into the surface),
 // Otty's numbers where phi has none. The dialog box is the page's own (#sheet on the old page, #settings>.sheet on the new).
 export default String.raw`:root{--set-fs:var(--otty-font);--set-fs-h1:calc(var(--otty-font)*22/13);--set-fs-lbl:calc(var(--otty-font)*12/13);--set-fs-desc:calc(var(--otty-font)*11/13);--set-bg:var(--bg);--set-side:var(--window-surface);--set-card:color-mix(in srgb,var(--text) 4.5%,var(--set-bg));--set-sep:color-mix(in srgb,var(--text) 7.5%,transparent);--set-ctl:color-mix(in srgb,var(--text) 10%,transparent);--set-ctl-hover:color-mix(in srgb,var(--text) 15%,transparent);--set-2nd:color-mix(in srgb,var(--text) 55%,var(--set-bg));--set-on:var(--palette-live);--set-off:color-mix(in srgb,var(--text) 17%,transparent)}
-/* Accounts rows, both pages (moved from the old page's 15-split-moved, brook 12-18). Sign in: the accent text button. */
+/* Accounts rows (moved from the old page's 15-split-moved, brook 12-18). Sign in: the accent text button. */
 .acct-ring{width:18px;height:18px;flex:none;color:var(--text)}.acct-row{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 14px;border-top:1px solid var(--line)}.acct-row>svg{flex-shrink:0}.acct-row .acct-tx{flex:1;min-width:0}.acct-row button[data-remove-account]{flex:0 0 auto;width:auto;min-height:40px;padding:0 6px;border:0;background:none;color:var(--muted);font:inherit;font-size:var(--size)}.acct-row:first-child{border-top:0}.acct-tx{display:flex;flex-direction:column;min-width:0}.acct-tx small{color:var(--muted);font-size:var(--size)}.acct-reset{font-style:normal;font-size:var(--size);opacity:.8;margin-left:4px}.acct-row button[data-signin-account]{flex:0 0 auto;width:auto;min-height:40px;padding:0 6px;border:0;background:none;color:var(--accent);font:inherit;font-size:var(--size);font-weight:600}
 /* In-row sign-in (brook 12-19, sign in from the iPhone): the steps wrap under the row; green once the check passes. */
-.acct-row button[data-signin-close],.acct-row button[data-signin-terminal]{flex:0 0 auto;width:auto;min-height:40px;padding:0 6px;border:0;background:none;color:var(--muted);font:inherit;font-size:var(--size)}
+.acct-row button[data-signin-close]{flex:0 0 auto;width:auto;min-height:40px;padding:0 6px;border:0;background:none;color:var(--muted);font:inherit;font-size:var(--size)}
 .acct-problem{font-style:normal;font-size:var(--set-fs-desc);line-height:15px;color:var(--palette-warn)}
 .acct-row.acct-open{flex-wrap:wrap}.acct-row.acct-ok{box-shadow:inset 3px 0 0 var(--palette-ok)}.acct-row.acct-ok .acct-ring,.acct-flow-ok{color:var(--palette-ok)}
 .acct-flow{flex-basis:100%;display:flex;flex-direction:column;gap:8px;min-width:0;padding:2px 0 4px}.acct-flow p{display:flex;align-items:center;gap:10px;min-width:0;margin:0}

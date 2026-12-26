@@ -1,6 +1,5 @@
-// Open Quickly scopes on both pages (brook 12-18, Otty's Open Quickly; 12-19 v2 audit: one copy for both pages). The scopes,
-// their data (hub/open-quickly.ts, GET /api/past, POST /api/resume) and ranking live here; each page only draws the list:
-// today's page in its switcher (features/switcher), the new page in the palette (term/script/08-keys.ts).
+// Open Quickly scopes (brook 12-18, Otty's Open Quickly). The scopes,
+// their data (hub/open-quickly.ts, GET /api/past, POST /api/resume) and ranking live here; the switcher (features/switcher) draws the list.
 // API: oqScopes() -> [[id, label, placeholder]], without Text when the Mac has no conversation index; oqReset(changed) at each
 // open asks for that index and calls changed() when the list of scopes is another one; oqQuery(scope, q, ctx, again) -> {items, note} where an
 // item is {id, icon, title, sub, run} and again() is called when data that was loading arrives. ctx: {files (the URL that

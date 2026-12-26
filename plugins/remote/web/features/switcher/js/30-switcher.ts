@@ -9,7 +9,7 @@ if(x.s.id!==active)void open(x.s.id).then(()=>{/* a switch that finishes after t
 /* brook 12-18 (Otty's Open Quickly): scopes in a tab row, Tab / ⇧Tab to cycle, every open starts on Sessions.
    Files and Folders: the session's folder (hub/open-quickly.ts, the Files panel's path rules); Conversations: live sessions and
    saved ones (/api/past, a pick resumes like the New session menu); Text: conversation text from history.db. */
-/* The scopes, their data and ranking: core/js/16b-open-quickly.ts (one copy for both pages); this draws them in the switcher. */
+/* The scopes, their data and ranking: core/js/16b-open-quickly.ts; this draws them in the switcher. */
 const switchScopes=()=>[['sessions','Sessions','Go to session…'],...oqScopes()];
 let switcherScope='sessions',switcherNote='';
 const switcherTabs=(()=>{const row=document.createElement('div');row.className='switch-tabs';row.setAttribute('role','tablist');row.setAttribute('aria-label','Search in');

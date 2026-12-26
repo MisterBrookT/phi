@@ -8,10 +8,10 @@ Why phi is the way it is. New entries go at the bottom: date, the decision, why,
 - **Why:** the footer line and strips are the summary; the inspector is where brook goes to see everything at a glance. On iPad it showed items 1–5 of 9, and 4u was missing.
 - **Cost:** a long list scrolls inside the inspector.
 
-## 2026-12-13: one keymap for both pages, Otty's keys
+## 2026-12-13: one keymap, Otty's keys
 
-- **Decision:** one table (`plugins/remote/web/core/js/14-keymap.ts`) for today's page and the new page. Its keys are Otty's defaults plus brook's Otty config: ⌘⇧P palette, ⌘⇧O open quickly, ⌘T/⌘W/⌘⇧T tabs, ⌘⇧[ ⌘⇧] and ⌘1-9, ⌘⇧L tabs panel, ⌘⇧I details, ⌘D/⌘⇧D split, ⌘F/⌘G find, ⌘⇧F search everywhere, ⌘K clear. Files moved to ⌘E, the switcher to ⌘⇧O. Keys a desktop browser keeps have a ⌃⇧ fallback (⌃⇧T, ⌃⇧W), keys iPadOS keeps a ⌃ fallback (⌃W). In a terminal tab ⌃ keys go to the terminal. Settings > Keyboard lists and rebinds every action; ⌘⇧P lists them with their keys.
-- **Why:** each page had its own keys (the new page hand-rolled ⌘T/⌘W/⌘F/⌘1-9), and Phi.app should feel like Otty. Phi.app's menu leaves these keys to the page (apps/phi-mac).
+- **Decision:** one table (`plugins/remote/web/core/js/14-keymap.ts`) for the page. Its keys are Otty's defaults plus brook's Otty config: ⌘⇧P palette, ⌘⇧O open quickly, ⌘T/⌘W/⌘⇧T tabs, ⌘⇧[ ⌘⇧] and ⌘1-9, ⌘⇧L tabs panel, ⌘⇧I details, ⌘D/⌘⇧D split, ⌘F/⌘G find, ⌘⇧F search everywhere, ⌘K clear. Files moved to ⌘E, the switcher to ⌘⇧O. Keys a desktop browser keeps have a ⌃⇧ fallback (⌃⇧T, ⌃⇧W), keys iPadOS keeps a ⌃ fallback (⌃W). In a terminal ⌃ keys go to the terminal. Settings > Keyboard lists and rebinds every action; ⌘⇧P lists them with their keys.
+- **Why:** the page's keys were spread over its code, and Phi.app should feel like Otty. Phi.app's menu leaves these keys to the page (apps/phi-mac).
 - **Cost:** in a browser and on iPad a few tab keys need ⌃ (shown in Settings and the palette). This replaces 2026-12-08's "never bind ⌘W/⌘T": they are bound, with fallbacks.
 
 ## 2026-12-08: a link opens as a tab beside the chat

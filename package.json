@@ -156,8 +156,8 @@
     },
     "#installed-web": "./plugins/remote/web/installed-web.ts",
     "#term-assets": {
-      "workerd": "./plugins/remote/web/term/assets.worker.ts",
-      "default": "./plugins/remote/web/term/assets.node.ts"
+      "workerd": "./plugins/remote/web/assets/term-assets.worker.ts",
+      "default": "./plugins/remote/web/assets/term-assets.node.ts"
     }
   }
 }

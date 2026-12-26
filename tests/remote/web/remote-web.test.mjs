@@ -1,5 +1,6 @@
 // brook 11-10: "can we add tests. so that migrating guarantee, ui behavior not changed?" (plan ~/Desktop/phi-remote-layout.md, step B).
 // @area ui-phone @speed commit
+// @passes-on-base tools 2026-12-27: only drops the test of v1Pieces, deleted with /v2/
 // Replaces the byte-hash test (pieces moved into core/ and features/<name>/, so bytes stop being the guard; tests/ui-net-* are).
 // build must use every piece under plugins/remote/web exactly once, and features.json must list every feature, all on by default.
 import test from "node:test";
@@ -49,10 +50,3 @@ test("a plugin piece goes right after the base piece it names; an unknown one is
 	assert.throws(() => withPlugins([["core", "a", "A"]], [{ feature: "x", file: "x1", after: "nope", text: "" }]), /no base piece nope/);
 });
 
-// brook 2026-12-12: "board is a plugin" (phi-personal plugins/board). A piece placed after a term/script/* file joins the
-// new page only; today's page leaves it out instead of failing its build.
-test("a plugin piece naming a new-page piece stays off today's page", async () => {
-	const { v1Pieces } = await import("../../../plugins/remote/web/build.ts");
-	const extra = [{ feature: "x", file: "x1", after: "a", text: "" }, { feature: "x", file: "x2", after: "t", text: "" }, { feature: "x", file: "x3", after: "nope", text: "" }];
-	assert.deepEqual(v1Pieces(extra, [["core", "a", "A"]], [["core", "t", "T"]]).map(p => p.file), ["x1", "x3"]);
-});

@@ -50,7 +50,7 @@ test("Settings: the drawer's top icon opens it; Appearance has Theme, Light or d
   assert.equal(await sheet.getByRole("combobox", { name: "Font size" }).count(), 1, "12-13: a select pill like Otty's");
   assert.equal(await sheet.getByRole("radio", { name: "Aurora" }).count(), 0, "no palette choice");
   for (const r of await sheet.getByRole("radio").all()) assert.ok((await r.boundingBox()).height >= 44);
-  // 12-19: this device's push switch is a row of Settings > Notifications, on both pages (flow-push-switch.test.mjs).
+  // 12-19: this device's push switch is a row of Settings > Notifications (flow-push-switch.test.mjs).
   assert.equal(await sheet.locator("#notifyRows #pushRow").count(), 1, "notifications switch is in Settings");
   await page.keyboard.press("Escape"); await sheet.waitFor({ state: "hidden" });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "dock fits narrow screens");
@@ -205,7 +205,7 @@ test("⌘, opens and closes Settings, laid out as Otty-style cards", async (t) =
   await page.keyboard.press("Meta+Comma");
   await page.waitForSelector("#sheet.appearance-sheet:not([hidden])");
   assert.ok(await page.locator("#sheet .set-card .set-row").count() >= 4);
-  // Otty layout on wide screens (12-13, shared with the new page): a section sidebar, 44px rows (48 with a 28px control), 22px section title.
+  // Otty layout on wide screens (12-13): a section sidebar, 44px rows (48 with a 28px control), 22px section title.
   assert.ok(await page.locator("#sheet .set-nav button").count() >= 3);
   assert.ok(await page.locator("#sheet .set-nav").isVisible());
   assert.equal(await page.evaluate(() => getComputedStyle(document.querySelector("#sheet .set-row")).minHeight), "44px", "a row with a description grows, like Otty's");

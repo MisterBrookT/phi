@@ -19,12 +19,12 @@ const moving = () => {
 	return [...out];
 };
 
-for (const which of ["remoteAppHtml", "remoteV2Html"]) test(`reduced motion: ${which} has no transition or animation left`, async () => {
-	const build = await import("../../../plugins/remote/web/build.ts");
+test("reduced motion: the page has no transition or animation left", async () => {
+	const { remoteAppHtml } = await import("../../../plugins/remote/web/build.ts");
 	// Every CSS rule, also those for elements not in the fixture, gets a probe element via its class names.
-	const css = [...build[which].matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join("\n");
+	const css = [...remoteAppHtml.matchAll(/<style>([\s\S]*?)<\/style>/g)].map(m => m[1]).join("\n");
 	const classes = [...new Set([...css.replace(/\{[^{}]*\}/g, "{}").matchAll(/\.([A-Za-z_][\w-]*)/g)].map(m => m[1]))];
-	const hub = await startFakeHub(build[which]);
+	const hub = await startFakeHub(remoteAppHtml);
 	const browser = await chromium.launch();
 	try {
 		const page = await browser.newPage({ viewport: { width: 1920, height: 1080 }, reducedMotion: "reduce" });

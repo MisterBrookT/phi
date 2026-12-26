@@ -2,7 +2,7 @@
 //! One pty shell per tab, one WebSocket per attached page, a 4 MB ring per tab so a reloaded page gets what it missed.
 //! Its own process (like a tmux server), so tabs outlive hub handoffs. It listens only on a unix socket (mode 0600); the
 //! hub (plugins/remote/hub/term-proxy.ts) is the one door. Same protocol as the Node host it replaced:
-//! HTTP `/tabs`, `/open-session`, `/history`, `/meta`, `/home`, `/ui`, `/open`, `/quit`, `/tabs/<id>[/info|git|files|close]`, `/hello`
+//! HTTP `/tabs`, `/tabs/<id>/close`, `/open-session`, `/history`, `/quit`, `/hello`
 //! (optionally under `/api/term`), headers `x-phi-hub` and `x-phi-host-code`; WebSocket `/ws/<tab>?from=n` whose first
 //! text frame is `{"start","reset","seen"}`, then output (what comes before `seen` is a replay: answer nothing in it); page frames `{"t":"i","d"}` input and
 //! `{"t":"r",cols,rows}` resize.
@@ -11,9 +11,7 @@
 //! terminal view (`/open-session` with `device`) closes with no page connected: a shell after PHI_TERM_VIEW_MS, a view attached
 //! to a Pi after 10 s at most; the Pi lives on.
 //! A session's shell (`shell`) does too, but only when nothing runs in it.
-mod kv;
 mod procs;
-mod sessions;
 
 use futures_util::{SinkExt, StreamExt};
 use http_body_util::{BodyExt, Full};
@@ -21,13 +19,11 @@ use hyper::body::{Bytes, Incoming};
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use portable_pty::{ChildKiller, CommandBuilder, MasterPty, PtySize};
-use procs::Proc;
 use serde_json::{json, Value};
-use sessions::{PiSession, Sessions};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Write};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant};
 use tokio::net::UnixListener;
 use tokio::sync::mpsc::{unbounded_channel, UnboundedSender};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
@@ -41,15 +37,6 @@ use tokio_tungstenite::WebSocketStream;
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
-const SHELLS: [&str; 7] = ["zsh", "bash", "fish", "sh", "-zsh", "-bash", "login"];
-const UI_KEY: &str = "term-ui";
-
-fn now_ms() -> f64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as f64)
-        .unwrap_or(0.0)
-}
 fn env_num(k: &str, d: u64) -> u64 {
     std::env::var(k)
         .ok()
@@ -79,12 +66,6 @@ struct Tab {
     seen: usize,
     clients: HashMap<u64, UnboundedSender<Out>>,
     cwd: String,
-    created: f64,
-    last_out: f64,
-    view: bool,
-    osc: Option<String>,
-    was_running: bool,
-    done_at: f64,
     cmd: Option<String>,
     /// The device whose terminal view opened it (`/open-session` with `device`): its next open gets this tab back.
     device: Option<String>,
@@ -101,9 +82,6 @@ struct Host {
     last_use: Instant,
     hubs: HashSet<i64>,
     wanted: String,
-    sessions: Sessions,
-    roots: HashMap<String, Option<String>>,
-    meta: Option<(Instant, Value)>,
 }
 type Shared = Arc<Mutex<Host>>;
 
@@ -127,35 +105,11 @@ fn strip_da1(d: &str) -> (usize, String) {
     (n, d.replace("\x1b[0c", "").replace("\x1b[c", ""))
 }
 
-/// OSC 0/1/2 titles in a chunk (pi sets "π - name - cwd"): the last one.
-fn osc_title(d: &str) -> Option<String> {
-    let mut last = None;
-    let mut rest = d;
-    while let Some(i) = rest.find("\x1b]") {
-        let after = &rest[i + 2..];
-        let b = after.as_bytes();
-        if b.len() >= 2 && matches!(b[0], b'0' | b'1' | b'2') && b[1] == b';' {
-            let body = &after[2..];
-            let end = body.find(['\x07', '\x1b']);
-            if let Some(e) = end {
-                let term_ok = body.as_bytes()[e] == 0x07 || body[e..].starts_with("\x1b\\");
-                if term_ok {
-                    last = Some(body[..e].to_string());
-                }
-            }
-        }
-        rest = after;
-    }
-    last
-}
-
 fn create_tab(
     host: &Shared,
     o: &Arc<Opts>,
     cwd: Option<String>,
     cmd: Option<String>,
-    view: bool,
-    typed: Option<String>,
 ) -> Result<(String, String), String> {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/".into());
     let cwd = cwd
@@ -183,15 +137,11 @@ fn create_tab(
     let pid = child.process_id().map(i64::from).unwrap_or(0);
     let killer = child.clone_killer();
     let mut reader = pair.master.try_clone_reader().map_err(|e| e.to_string())?;
-    let mut writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    if let Some(t) = typed {
-        let _ = writer.write_all(t.as_bytes());
-    }
+    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
     let id = {
         let mut h = host.lock().unwrap();
         let id = h.next_id.to_string();
         h.next_id += 1;
-        let now = now_ms();
         h.tabs.insert(
             id.clone(),
             Tab {
@@ -206,12 +156,6 @@ fn create_tab(
                 seen: 0,
                 clients: HashMap::new(),
                 cwd: cwd.clone(),
-                created: now,
-                last_out: now,
-                view,
-                osc: None,
-                was_running: false,
-                done_at: 0.0,
                 cmd,
                 device: None,
                 left: Instant::now(),
@@ -254,10 +198,6 @@ fn create_tab(
             let len = u16len(&d);
             t.size += len;
             t.total += len;
-            t.last_out = now_ms();
-            if let Some(title) = osc_title(&d) {
-                t.osc = Some(title);
-            }
             t.chunks.push_back(d.clone());
             while t.size > ring && t.chunks.len() > 1 {
                 let gone = t.chunks.pop_front().unwrap();
@@ -281,83 +221,6 @@ fn create_tab(
         }
     });
     Ok((id, cwd))
-}
-
-fn is_pi(p: &Proc) -> bool {
-    if p.comm == "pi" {
-        return true;
-    }
-    let two: Vec<&str> = p.args.split_whitespace().take(2).collect();
-    two.iter().any(|w| *w == "pi" || w.ends_with("/pi"))
-}
-fn fg_of(procs: &[Proc]) -> Option<&Proc> {
-    procs
-        .iter()
-        .rev()
-        .find(|p| !SHELLS.contains(&p.comm.as_str()) && !p.args.starts_with('('))
-        .or(procs.first())
-}
-fn program_of(fg: Option<&Proc>, pi: Option<&Proc>) -> Value {
-    if pi.is_some() {
-        return json!("pi");
-    }
-    match fg {
-        Some(f) if !SHELLS.contains(&f.comm.as_str()) => json!(f.comm),
-        _ => Value::Null,
-    }
-}
-fn session_of(all: &[PiSession], procs: &[Proc]) -> Option<Value> {
-    let by: HashMap<i64, &PiSession> = all
-        .iter()
-        .filter(|s| !s.ended)
-        .filter_map(|s| s.pid.map(|p| (p, s)))
-        .collect();
-    let s = procs.iter().find_map(|p| by.get(&p.pid))?;
-    let parent_name = s
-        .parent
-        .as_ref()
-        .and_then(|p| all.iter().find(|x| &x.id == p))
-        .and_then(|x| x.name.clone());
-    Some(
-        json!({ "id": s.id, "name": s.name, "parent": s.parent, "parentName": parent_name, "busy": s.busy }),
-    )
-}
-
-/// One tab's row for the sidebar and details panel (term-host.ts describe()).
-fn describe(
-    t: &mut Tab,
-    procs: &[Proc],
-    where_: &HashMap<i64, String>,
-    roots: &HashMap<String, Option<String>>,
-    all: &[PiSession],
-) -> Value {
-    let fg = fg_of(procs);
-    let pi = procs.iter().find(|p| is_pi(p));
-    let sess = session_of(all, procs);
-    let key = pi.or(fg).map(|p| p.pid).unwrap_or(t.pid);
-    let cwd = where_.get(&key).cloned().unwrap_or_else(|| t.cwd.clone());
-    let running = match &sess {
-        Some(s) => s["busy"].as_bool().unwrap_or(false),
-        None => {
-            pi.is_none()
-                && fg.is_some_and(|f| !SHELLS.contains(&f.comm.as_str()))
-                && now_ms() - t.last_out < 1500.0
-        }
-    };
-    if t.was_running && !running {
-        t.done_at = now_ms();
-    }
-    t.was_running = running;
-    let folder = std::path::Path::new(&cwd)
-        .file_name()
-        .map(|f| f.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let session = sess.map(|s| json!({ "id": s["id"], "name": s["name"], "parent": s["parent"], "parentName": s["parentName"] }));
-    json!({
-        "id": t.id, "created": t.created, "updated": t.last_out, "cwd": cwd, "root": roots.get(&cwd).cloned().flatten(), "folder": folder,
-        "program": program_of(fg, pi), "osc": t.osc, "running": running, "doneAt": t.done_at, "session": session,
-        "procs": procs.iter().map(|p| json!({ "pid": p.pid, "comm": p.comm, "etime": p.etime })).collect::<Vec<_>>(),
-    })
 }
 
 /// The tmux servers a session may live on, as the arguments that pick each (plugins/core/tmux-server.ts has the same rule):
@@ -415,128 +278,26 @@ async fn history(cmd: &str) -> Option<String> {
     let at = format!("={name}:");
     let mut args: Vec<&str> = server.iter().map(String::as_str).collect();
     args.extend(["capture-pane", "-e", "-N", "-p", "-S", "-5000", "-t", &at]);
-    Some(procs::run("tmux", &args, None).await).filter(|s| !s.is_empty())
+    Some(procs::run("tmux", &args).await).filter(|s| !s.is_empty())
 }
 
-/// A tab attached to a tmux session shows processes of tmux's server: those of the session's panes.
-async fn attached_panes(cmd: Option<&str>, all: &HashMap<i64, Proc>) -> Vec<Proc> {
-    let Some((server, name)) = cmd.and_then(attach_target) else {
-        return vec![];
-    };
-    let mut args: Vec<&str> = server.iter().map(String::as_str).collect();
-    args.extend(["list-panes", "-s", "-t", &name, "-F", "#{pane_pid}"]);
-    let out = procs::run("tmux", &args, None).await;
-    out.lines()
-        .filter_map(|l| l.trim().parse::<i64>().ok())
-        .flat_map(|p| procs::tree(p, all))
-        .collect()
-}
-
-async fn meta_now(host: &Shared) -> Value {
-    let all = procs::proc_table().await;
-    let list: Vec<(String, i64)> = {
-        host.lock()
-            .unwrap()
-            .tabs
-            .values()
-            .filter(|t| !t.view)
-            .map(|t| (t.id.clone(), t.pid))
-            .collect()
-    };
-    let mut list = list;
-    list.sort_by_key(|(id, _)| id.parse::<u64>().unwrap_or(0));
-    let trees: Vec<Vec<Proc>> = list
-        .iter()
-        .map(|(_, pid)| procs::tree(*pid, &all))
-        .collect();
-    let pids: Vec<i64> = trees
-        .iter()
-        .filter_map(|p| p.iter().find(|x| is_pi(x)).or(fg_of(p)).map(|x| x.pid))
-        .collect();
-    let where_ = procs::cwds(&pids).await;
-    let need: Vec<String> = {
-        let h = host.lock().unwrap();
-        where_
-            .values()
-            .filter(|c| !h.roots.contains_key(*c))
-            .cloned()
-            .collect::<HashSet<_>>()
-            .into_iter()
-            .collect()
-    };
-    for c in need {
-        let r = procs::git_root(&c).await;
-        host.lock().unwrap().roots.insert(c, r);
-    }
-    let mut h = host.lock().unwrap();
-    let sess = h.sessions.list();
-    let roots = h.roots.clone();
-    let mut tabs_out = vec![];
-    for ((id, _), tree) in list.iter().zip(trees.iter()) {
-        if let Some(t) = h.tabs.get_mut(id) {
-            tabs_out.push(describe(t, tree, &where_, &roots, &sess));
-        }
-    }
-    let in_tabs: HashSet<String> = tabs_out
-        .iter()
-        .filter_map(|t| t["session"]["id"].as_str().map(String::from))
-        .collect();
-    let outside: Vec<Value> = h
-        .sessions
-        .live()
-        .into_iter()
-        .filter(|s| !in_tabs.contains(&s.id))
-        .map(|s| json!({ "id": s.id, "name": s.name, "cwd": s.cwd, "parent": s.parent, "busy": s.busy, "started": s.last_ts * 1000.0, "pid": s.pid }))
-        .collect();
-    json!({ "tabs": tabs_out, "sessions": outside })
-}
-
-async fn meta(host: &Shared) -> Value {
-    if let Some((at, v)) = &host.lock().unwrap().meta {
-        if at.elapsed() < Duration::from_secs(1) {
-            return v.clone();
-        }
-    }
-    let v = meta_now(host).await;
-    host.lock().unwrap().meta = Some((Instant::now(), v.clone()));
-    v
-}
-
-/// The terminal view's session: which page window asks, and the Pi's pid and cwd, filled in by the hub (term-proxy.ts).
-struct View {
-    device: String,
-    pid: i64,
-    cwd: Option<String>,
-}
-
-/// Open an outside session here: attach when it runs in tmux, else a shell in its cwd with `pi --session <id>` typed.
-/// With `view` (the terminal view in the middle of the page): one tab per device and session, reused on every open and
-/// kept off the tab list; a session outside tmux is refused, so no second Pi can start on it.
+/// The terminal view of a session: attach to the tmux it runs in. `device` is the page window that asks; the Pi's pid and cwd
+/// come from the hub (term-proxy.ts). One tab per device and session, reused on every open; a session outside tmux is
+/// refused, so no second Pi can start on it.
 async fn open_session(
     host: &Shared,
     o: &Arc<Opts>,
-    id: &str,
-    view: Option<View>,
+    device: String,
+    pid: i64,
+    cwd: Option<String>,
 ) -> Result<((String, String), Value), (u16, &'static str)> {
-    const FAILED: (u16, &str) = (500, "could not open a terminal");
     // One view opens at a time: two opens at once would both miss the tab to reuse.
     static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    let _one = match &view {
-        Some(_) => Some(OPENING.lock().await),
-        None => None,
-    };
-    let (pid, cwd) = match &view {
-        Some(v) => (Some(v.pid), v.cwd.clone()),
-        None => {
-            let mut h = host.lock().unwrap();
-            let s = h.sessions.list().into_iter().find(|x| x.id == id);
-            s.map(|s| (s.pid, s.cwd)).ok_or((404, "no such session"))?
-        }
-    };
-    let device = view.map(|v| v.device);
+    let _one = OPENING.lock().await;
+    let device = Some(device);
     let all = procs::proc_table().await;
     let mut chain = vec![];
-    let mut p = pid.and_then(|x| all.get(&x));
+    let mut p = all.get(&pid);
     while let Some(x) = p {
         if chain.len() >= 30 {
             break;
@@ -560,7 +321,7 @@ async fn open_session(
                 "-F",
                 "#{pane_pid} #{status} #{status-position} #{session_name}",
             ]);
-            for line in procs::run("tmux", &args, None).await.lines() {
+            for line in procs::run("tmux", &args).await.lines() {
                 let mut it = line.splitn(4, ' ');
                 let (Some(pid), Some(status), Some(position), Some(name)) =
                     (it.next(), it.next(), it.next(), it.next())
@@ -573,20 +334,18 @@ async fn open_session(
                         "tmux {sockarg}attach -t {}",
                         serde_json::to_string(name).unwrap_or_default()
                     );
-                    if device.is_some() {
-                        if let Some(t) = host
-                            .lock()
-                            .unwrap()
-                            .tabs
-                            .values_mut()
-                            .find(|t| t.device == device && t.cmd.as_ref() == Some(&cmd))
-                        {
-                            t.left = Instant::now();
-                            return Ok(((t.id.clone(), t.cwd.clone()), bar(status, position)));
-                        }
+                    if let Some(t) = host
+                        .lock()
+                        .unwrap()
+                        .tabs
+                        .values_mut()
+                        .find(|t| t.device == device && t.cmd.as_ref() == Some(&cmd))
+                    {
+                        t.left = Instant::now();
+                        return Ok(((t.id.clone(), t.cwd.clone()), bar(status, position)));
                     }
-                    let made = create_tab(host, o, cwd.clone(), Some(cmd), device.is_some(), None)
-                        .map_err(|_| FAILED)?;
+                    let made = create_tab(host, o, cwd, Some(cmd))
+                        .map_err(|_| (500, "could not open a terminal"))?;
                     if let Some(t) = host.lock().unwrap().tabs.get_mut(&made.0) {
                         t.device = device;
                     }
@@ -595,19 +354,7 @@ async fn open_session(
             }
         }
     }
-    if device.is_some() {
-        return Err((409, "not in tmux"));
-    }
-    create_tab(
-        host,
-        o,
-        cwd,
-        None,
-        false,
-        Some(format!("pi --session {id}")),
-    )
-    .map(|made| (made, Value::Null))
-    .map_err(|_| FAILED)
+    Err((409, "not in tmux"))
 }
 
 /// The shell of a session (`/open-session` with `shell`): one per session in its folder, the same one for every page and
@@ -631,8 +378,7 @@ fn open_shell(
         t.left = Instant::now();
         return Ok((t.id.clone(), t.cwd.clone()));
     }
-    let made = create_tab(host, o, cwd, None, true, None)
-        .map_err(|_| (500, "could not open a terminal"))?;
+    let made = create_tab(host, o, cwd, None).map_err(|_| (500, "could not open a terminal"))?;
     if let Some(t) = host.lock().unwrap().tabs.get_mut(&made.0) {
         t.device = device;
     }
@@ -645,94 +391,6 @@ fn reply(code: u16, v: Value) -> Response<Full<Bytes>> {
         .header("content-type", "application/json")
         .body(Full::new(Bytes::from(v.to_string())))
         .unwrap()
-}
-
-async fn tab_route(host: &Shared, path: &str, q: &HashMap<String, String>) -> (u16, Value) {
-    let parts: Vec<&str> = path.trim_start_matches('/').split('/').collect();
-    let ok_shape = parts.first() == Some(&"tabs")
-        && parts
-            .get(1)
-            .is_some_and(|x| !x.is_empty() && x.chars().all(|c| c.is_ascii_digit()))
-        && (parts.len() == 2
-            || (parts.len() == 3 && ["info", "git", "files", "close"].contains(&parts[2])));
-    if !ok_shape {
-        return (404, json!({ "error": "not found" }));
-    }
-    let (id, sub) = (parts[1], parts.get(2).copied());
-    if sub == Some("close") {
-        if let Some(t) = host.lock().unwrap().tabs.get_mut(id) {
-            close_tab(host, t);
-        }
-        return (200, json!({ "ok": true }));
-    }
-    let Some((pid, cmd)) = host
-        .lock()
-        .unwrap()
-        .tabs
-        .get(id)
-        .map(|t| (t.pid, t.cmd.clone()))
-    else {
-        return (404, json!({ "error": "not found" }));
-    };
-    let all = procs::proc_table().await;
-    let own = procs::tree(pid, &all);
-    let sess = { host.lock().unwrap().sessions.list() };
-    let procs_ = if session_of(&sess, &own).is_some() {
-        own
-    } else {
-        [own, attached_panes(cmd.as_deref(), &all).await].concat()
-    };
-    let key = procs_
-        .iter()
-        .find(|p| is_pi(p))
-        .or(fg_of(&procs_))
-        .map(|p| p.pid)
-        .unwrap_or(pid);
-    let where_ = procs::cwds(&[key]).await;
-    let d = {
-        let mut h = host.lock().unwrap();
-        let roots = h.roots.clone();
-        match h.tabs.get_mut(id) {
-            Some(t) => describe(t, &procs_, &where_, &roots, &sess),
-            None => return (404, json!({ "error": "not found" })),
-        }
-    };
-    let cwd = d["cwd"].as_str().unwrap_or("").to_string();
-    match sub {
-        None => (200, json!({ "id": id, "cwd": cwd })),
-        Some("info") => {
-            let mut d = d;
-            d["ports"] =
-                json!(procs::ports(&procs_.iter().map(|p| p.pid).collect::<Vec<_>>()).await);
-            (200, d)
-        }
-        Some("git") => (200, procs::git(&cwd).await),
-        _ => {
-            let dir = std::path::Path::new(&cwd).join(
-                q.get("dir")
-                    .map(String::as_str)
-                    .filter(|d| !d.is_empty())
-                    .unwrap_or("."),
-            );
-            let dir = normalize(&dir);
-            (200, json!({ "dir": dir, "entries": procs::files(&dir) }))
-        }
-    }
-}
-
-/// path.resolve: absolute, with . and .. folded.
-fn normalize(p: &std::path::Path) -> String {
-    let mut out: Vec<String> = vec![];
-    for c in p.components() {
-        match c {
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            std::path::Component::Normal(x) => out.push(x.to_string_lossy().into_owned()),
-            _ => {}
-        }
-    }
-    format!("/{}", out.join("/"))
 }
 
 fn query(q: Option<&str>) -> HashMap<String, String> {
@@ -807,7 +465,6 @@ async fn handle(
     if hyper_tungstenite_like::is_upgrade(&req) {
         return Ok(ws_upgrade(host, req, &path));
     }
-    let q = query(req.uri().query());
     let method = req.method().as_str().to_string();
     let body = req
         .into_body()
@@ -829,7 +486,6 @@ async fn handle(
                 let mut v: Vec<(u64, Value)> = h
                     .tabs
                     .values()
-                    .filter(|t| !t.view)
                     .map(|t| {
                         (
                             t.id.parse().unwrap_or(0),
@@ -842,23 +498,11 @@ async fn handle(
             }
             ("POST", "/tabs") => {
                 let a = parse()?;
-                let from = a["from"]
-                    .as_str()
-                    .map(String::from)
-                    .or_else(|| a["from"].as_i64().map(|n| n.to_string()));
-                let from_pid = from.and_then(|f| host.lock().unwrap().tabs.get(&f).map(|t| t.pid));
-                let cwd = match (a["cwd"].as_str(), from_pid) {
-                    (Some(c), _) => Some(c.to_string()),
-                    (None, Some(p)) => procs::cwds(&[p]).await.remove(&p),
-                    _ => None,
-                };
                 let (id, cwd) = create_tab(
                     &host,
                     &o,
-                    cwd,
+                    a["cwd"].as_str().map(String::from),
                     a["cmd"].as_str().map(String::from),
-                    a["view"].as_bool().unwrap_or(false),
-                    None,
                 )?;
                 (200, json!({ "id": id, "cwd": cwd }))
             }
@@ -878,16 +522,11 @@ async fn handle(
                         Err((code, e)) => (code, json!({ "error": e })),
                     });
                 }
-                let view = match (a["device"].as_str(), a["pid"].as_i64()) {
-                    (Some(d), Some(pid)) => Some(View {
-                        device: d.into(),
-                        pid,
-                        cwd: a["cwd"].as_str().map(String::from),
-                    }),
-                    (Some(_), None) => return Ok((404, json!({ "error": "no such session" }))),
-                    _ => None,
+                let (Some(device), Some(pid)) = (a["device"].as_str(), a["pid"].as_i64()) else {
+                    return Ok((404, json!({ "error": "no such session" })));
                 };
-                match open_session(&host, &o, &id, view).await {
+                let cwd = a["cwd"].as_str().map(String::from);
+                match open_session(&host, &o, device.into(), pid, cwd).await {
                     Ok(((id, cwd), bar)) => (200, json!({ "id": id, "cwd": cwd, "bar": bar })),
                     Err((code, e)) => (code, json!({ "error": e })),
                 }
@@ -905,43 +544,22 @@ async fn handle(
                     None => (404, json!({ "error": "no history" })),
                 }
             }
-            ("GET", "/meta") => (200, meta(&host).await),
-            ("GET", "/home") => (
-                200,
-                json!({ "home": std::env::var("HOME").unwrap_or_default() }),
-            ),
-            ("GET", "/ui") => (200, kv::get(UI_KEY)),
-            ("POST", "/ui") => {
-                let a = parse()?;
-                let mut cur = kv::get(UI_KEY);
-                if let (Some(c), Some(n)) = (cur.as_object_mut(), a.as_object()) {
-                    for (k, v) in n {
-                        c.insert(k.clone(), v.clone());
-                    }
-                }
-                kv::set(UI_KEY, &cur);
-                (200, json!({ "ok": true }))
-            }
-            ("POST", "/open") => {
-                let a = parse()?;
-                match a["path"].as_str().filter(|p| p.starts_with('/')) {
-                    None => (400, json!({ "error": "absolute path needed" })),
-                    Some(p) => {
-                        let args: Vec<String> = match a["app"].as_str() {
-                            Some("finder") => vec!["-R".into(), p.into()],
-                            Some(app) if !app.is_empty() => vec!["-a".into(), app.into(), p.into()],
-                            _ => vec![p.into()],
-                        };
-                        let _ = tokio::process::Command::new("open").args(args).spawn();
-                        (200, json!({ "ok": true }))
-                    }
-                }
-            }
             ("POST", "/quit") => {
                 let _ = stop.send(());
                 (200, json!({ "ok": true }))
             }
-            _ => tab_route(&host, &path, &q).await,
+            _ => match path
+                .strip_prefix("/tabs/")
+                .and_then(|p| p.strip_suffix("/close"))
+            {
+                Some(id) => {
+                    if let Some(t) = host.lock().unwrap().tabs.get_mut(id) {
+                        close_tab(&host, t);
+                    }
+                    (200, json!({ "ok": true }))
+                }
+                None => (404, json!({ "error": "not found" })),
+            },
         })
     }
     .await;
@@ -1099,6 +717,13 @@ async fn serve_ws<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send
     writer.abort();
 }
 
+fn phi_home() -> std::path::PathBuf {
+    match std::env::var("PHI_HOME") {
+        Ok(h) if !h.is_empty() => h.into(),
+        _ => std::path::PathBuf::from(std::env::var("HOME").unwrap_or_default()).join(".phi"),
+    }
+}
+
 fn args() -> Opts {
     let a: Vec<String> = std::env::args().collect();
     let arg = |k: &str| {
@@ -1108,12 +733,8 @@ fn args() -> Opts {
             .cloned()
     };
     Opts {
-        socket: arg("--socket").unwrap_or_else(|| {
-            kv::phi_home()
-                .join("term.sock")
-                .to_string_lossy()
-                .into_owned()
-        }),
+        socket: arg("--socket")
+            .unwrap_or_else(|| phi_home().join("term.sock").to_string_lossy().into_owned()),
         parent: arg("--parent")
             .and_then(|p| p.parse().ok())
             .filter(|p| *p > 0),
@@ -1173,9 +794,6 @@ async fn main() {
         last_use: Instant::now(),
         hubs: o.parent.into_iter().collect(),
         wanted: String::new(),
-        sessions: Sessions::default(),
-        roots: HashMap::new(),
-        meta: None,
     }));
     if let Some(d) = std::path::Path::new(&o.socket).parent() {
         let _ = std::fs::create_dir_all(d);
@@ -1276,12 +894,7 @@ async fn main() {
 mod tests {
     use super::*;
     #[test]
-    fn osc_titles_and_utf16_lengths() {
-        assert_eq!(
-            osc_title("a\x1b]0;π - phi - ~/w\x07b\x1b]2;x\x1b\\"),
-            Some("x".into())
-        );
-        assert_eq!(osc_title("\x1b]7;file://x\x07"), None);
+    fn utf16_lengths() {
         assert_eq!(u16len("aπ😀"), 4);
     }
     #[test]
@@ -1312,9 +925,8 @@ mod tests {
         assert_eq!(tmux_servers(None, false)[0], ["-L", "phi-hub"]);
     }
     #[test]
-    fn query_and_paths() {
+    fn query_parts() {
         let q = query(Some("dir=a%20b&from=3"));
         assert_eq!((q["dir"].as_str(), q["from"].as_str()), ("a b", "3"));
-        assert_eq!(normalize(std::path::Path::new("/w/x/../y/./z")), "/w/y/z");
     }
 }

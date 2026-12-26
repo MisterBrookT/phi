@@ -6,7 +6,7 @@ import type { Transport } from "../transports/types.ts";
 import { recordProbes } from "./path-probe.ts"; import { countUse } from "../../core/usage.ts";
 import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteQuestion, RemoteSnapshot } from "./types/remote.ts";
 const ACTIONS: readonly RemoteAction["action"][] = ["reload", "new", "compact", "close", "delete", "model", "cycleModel", "thinking", "answer", "rewind"];
-import { matchPageRoute, matchSessionRoute } from "../api/session-routes.ts"; import { pageRoutes } from "./page-routes.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
+import { matchPageRoute, matchSessionRoute } from "../api/session-routes.ts"; import { frameCheck } from "../preview/remote-frame.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
 import { pinProxy, sessionPorts } from "./pin-proxy.ts"; import { termProxy } from "./term-proxy.ts"; import { parentField } from "../../core/session-parent.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -25,7 +25,7 @@ import { clampWidth } from "../preview/shared.ts";
 import { webFrameHtml, webFrameHeaders } from "../web/web-frame.ts";
 import { mediaThumbnail, remoteThumbnail } from "../files/remote-thumb.ts";
 import { remoteIconPng, remoteIconSvg, remoteManifest } from "../web/remote-web.ts";
-import { pageHtml, localBuild } from "./page-pick.ts"; import { autoThemes, uiAppearance } from "../web/themes/theme-hub.ts";
+import { pageHtml, localBuild, oldPagePath, oldPageHeaders } from "./page-pick.ts"; import { autoThemes, uiAppearance } from "../web/themes/theme-hub.ts";
 import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietAsync, quietly, quietlyVoid } from "../../core/stale.ts";
 import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
@@ -169,7 +169,7 @@ function agentEvents(old: Registered, next: Registered, on: NotifyEvents) {
 }
 
 export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteHub> {
-  const { token, push } = options; const links = pageRoutes(); // frame check, web tabs, file tabs (page-routes.ts)
+  const { token, push } = options;
   // Notify the phone when a session finishes a turn, i.e. Pi is waiting for Brook. Background jobs
   // alone do not notify; when one ends Pi resumes, and that turn's end notifies. Only the session
   // name and outcome are sent, never message text: the push service can read the title.
@@ -361,7 +361,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const path = url.pathname; const page = (key: Parameters<typeof matchPageRoute>[0]) => matchPageRoute(key, req.method, path); const route = (key: Parameters<typeof matchSessionRoute>[0]) => matchSessionRoute(key, req.method, path);
       // One auth check for every route (page, API, event stream, push): the token, or a transport that vouches for the request.
       const trusted = !!await trustedBy(transports, req);
-      if (req.method === "GET" && /^\/(index\.html|v[12]\/?)?$/.test(path)) return send(res, 200, pageHtml(path, trusted), "text/html");
+      if (req.method === "GET" && oldPagePath.test(path)) { res.writeHead(302, oldPageHeaders); return res.end(); }
+      if (req.method === "GET" && /^\/(index\.html|v1\/?)?$/.test(path)) return send(res, 200, pageHtml(trusted), "text/html");
       if (req.method === "GET" && path === "/version") return send(res, 200, { build: localBuild }); // no token, like the relay's; only the build id
       if (req.method === "GET" && path === "/manifest.webmanifest") return send(res, 200, remoteManifest, "application/manifest+json");
       if (req.method === "GET" && path === "/sw.js") return send(res, 200, remoteServiceWorker, "text/javascript");
@@ -400,7 +401,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         req.on("close", quietly(() => phones.delete(res)));
         return;
       }
-      if (route("list")) return send(res, 200, summary()); // An image pasted into a terminal tab (the new page): saved like the chat page's large files; the page pastes its path.
+      if (route("list")) return send(res, 200, summary()); // An image pasted into the terminal: saved like the chat page's large files; the page pastes its path.
       if (page("postTermUpload")) { const { status, ...result } = saveUploadChunk(await body(req), options.uploadsDir ?? remoteUploadsDir); return send(res, status, result); }
       if (path.startsWith("/api/term/")) return await term.route(req, res, path);
       if (page("getExtras")) return send(res, 200, extras()); if (page("getTheme")) return send(res, 200, url.searchParams.has("ui") ? uiAppearance() : autoThemes());
@@ -499,8 +500,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (page("getTransports")) return send(res, 200, await Promise.all(transports.map(async t => ({ name: t.name, label: t.label, ...await t.status().catch(e => ({ state: "down", detail: String(e?.message ?? e) })) }))));
       if (page("getPingConfig")) return send(res, 200, { paths: await probePaths(transports) });
       if (page("postUsage")) return send(res, 200, { ok: countUse((await body(req))?.name, Date.now(), options.phiHome) }); if (page("postPingLog")) return send(res, 200, { ok: true, n: recordProbes(await body(req), options.phiHome) });
-      if (page("postPinProxy")) { const r = await pinProxy(await body(req), { autoPorts: () => new Set([...sessionPorts([...sessions.values()].flatMap(x => x.messages), Date.now(), [Number((server.address() as AddressInfo | null)?.port)]), ...links.ports()]), blocked: [Number((server.address() as AddressInfo | null)?.port)] }); return send(res, r.status, r.body); }
-      { const r = await links.route(req.method ?? "", path, url.searchParams, { hubPort: Number((server.address() as AddressInfo | null)?.port), home: options.home, memoryRoot: options.memoryRoot }); if (r) return send(res, r.status, r.body); } // page-routes.ts
+      if (page("postPinProxy")) { const r = await pinProxy(await body(req), { autoPorts: () => new Set([...sessionPorts([...sessions.values()].flatMap(x => x.messages), Date.now(), [Number((server.address() as AddressInfo | null)?.port)])]), blocked: [Number((server.address() as AddressInfo | null)?.port)] }); return send(res, r.status, r.body); }
+      if (page("getFrameCheck")) return send(res, 200, await frameCheck(url.searchParams.get("url") ?? "")); // the web pane: may this link show in a frame
       // Mac files and links on the phone: the folder list, album thumbnails, and every preview through preview/core.ts.
       const fileKey = (["files", "thumb", "preview"] as const).find(k => route(k)); const fileMatch = fileKey && route(fileKey);
       if (fileMatch) {
@@ -538,8 +539,6 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (away) { const r = queue.add({ id: decodeURIComponent(sessionMatch[1]), prompts: away.prompts }, await body(req), false); if (r[0] < 300) away.at = Date.now(); return send(res, ...r); }
         if (!session) return send(res, 404, { error: "session is no longer connected" });
         if (sessionKey === "read") {
-          // Field selector: ?outputs=1 is only what the session made (v2's Info, brook 12-20).
-          if (url.searchParams.get("outputs") === "1") return send(res, 200, { outputs: session.outputs ?? [] });
           // Field selector: ?tool=<id> is one tool row's full input and output (the read shows Pi's short preview).
           const toolId = url.searchParams.get("tool");
           if (toolId) {

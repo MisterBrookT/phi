@@ -14,8 +14,6 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::ShortcutState;
 
-mod web;
-
 #[cfg(target_os = "macos")]
 use tauri::TitleBarStyle;
 
@@ -330,12 +328,6 @@ fn main() {
         .plugin(keys)
         // Remembers the window's size and position across launches, like Otty (brook 12-11).
         .plugin(tauri_plugin_window_state::Builder::default().build())
-        // Web tabs of the new page: child browser views over the tab's pane (src/web.rs).
-        .invoke_handler(tauri::generate_handler![
-            web::web_show,
-            web::web_hide,
-            web::web_close
-        ])
         .setup(move |app| {
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::External(url))
                 .title("Phi")

@@ -1,4 +1,4 @@
-// Both pages: the Inbox panel (features/inbox/js/43-inbox.ts), laid out like the session switcher.
+// The Inbox panel (features/inbox/js/43-inbox.ts), laid out like the session switcher.
 export default String.raw`.inbox-shade{position:fixed;inset:0;z-index:30;background:var(--palette-scrim)}
 .inbox{position:fixed;z-index:31;left:12px;right:12px;top:calc(var(--safe-top) + 56px);max-width:560px;max-height:calc(100dvh - var(--safe-top) - 80px);margin:auto;background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:20px;box-shadow:0 18px 50px color-mix(in srgb,var(--palette-shadow) 22%,transparent);overflow:hidden;display:flex;flex-direction:column}
 .inbox[hidden],.inbox-shade[hidden]{display:none}

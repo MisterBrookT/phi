@@ -81,7 +81,7 @@ export function runningHelpers(sessionFile: string | undefined, dir = subagentRu
  * (core/subagent-line.ts, the rows the Mac widget draws), plus where pi-subagents keeps its transcript
  * (plugins/subagents/backend shared/artifacts.ts: <session dir>/subagent-artifacts/<runId>_<agent>_transcript.jsonl). */
 export interface InspectorHelper { id: string; agent: string; task: string; line: string; running: boolean; state?: string; startedAt?: number; endedAt?: number; transcript?: string; session?: string }
-/** brook 12-20 (/v2/ sidebar: two workers both read "phi-personal"): the pi session id a helper run is, from the first
+/** brook 12-20 (the sidebar: two workers both read "phi-personal"): the pi session id a helper run is, from the first
  * line of its session file (<parent session file minus .jsonl>/<runId>/run-0/session.jsonl, pi-subagents' layout), so the
  * sidebar can show the helper's task as that session's name. Cached per run; undefined when the file is not there yet. */
 const runSessions = new Map<string, string>();

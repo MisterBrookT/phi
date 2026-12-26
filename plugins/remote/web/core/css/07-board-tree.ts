@@ -1,5 +1,4 @@
-// brook 12-13 (phi-personal docs/agents.md step 6): the Board tab's tree (core/js/07b-board-tree.ts), one stylesheet for both
-// pages: today's inspector section 'board' and the new page's details view.
+// brook 12-13 (phi-personal docs/agents.md step 6): the Board tab's tree (core/js/07b-board-tree.ts): the inspector's Board tab.
 export default String.raw`.board-tree{display:flex;flex-direction:column;gap:1px;font-size:var(--size-sm)}
 .bt-row{display:flex;align-items:baseline;gap:6px;min-width:0;padding:3px 6px 3px calc(6px + var(--depth,0) * 14px);border-radius:6px;color:var(--text);white-space:nowrap}
 .bt-row b{font-weight:500;flex:none;max-width:70%;overflow:hidden;text-overflow:ellipsis}.bt-row>span{min-width:0;overflow:hidden;text-overflow:ellipsis}.bt-row[data-session]{cursor:pointer}.bt-row[data-session]:hover{background:var(--tab-hover-background)}

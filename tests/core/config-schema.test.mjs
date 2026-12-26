@@ -63,6 +63,26 @@ test("a config that still holds a removed release wait loads, and the release kn
 	put({});
 });
 
+// 2026-12-26 (tools: "/v2/ goes"; brook's config.json has knobs.page.v2: true): the key is gone from the schema. Rule: a file
+// that still has it loads without a problem and without the "no installed plugin knows" line, keeps its other values, is not
+// rewritten by a load, and a later save of another key leaves it as it is.
+test("a config that still holds the removed knobs.page loads in silence and stays as written", () => {
+	assert.ok(!S.leaves().some(l => l.path.startsWith("knobs.page")), "not a key any more");
+	for (const v2 of [true, false]) {
+		const raw = { knobs: { page: { v2 }, reload: { afterDeploy: "now" } }, accounts: [{ id: "a", label: "A" }] };
+		put(raw); const text = readFileSync(join(H, "config.json"), "utf8");
+		assert.equal(C.configProblem(), undefined);
+		assert.deepEqual(C.configUnknown(), []);
+		assert.equal(C.readConfig().knobs.reload.afterDeploy, "now");
+		assert.deepEqual(C.readConfig().accounts, raw.accounts);
+		assert.equal(readFileSync(join(H, "config.json"), "utf8"), text, "a load writes nothing");
+		C.writeAccounts([{ id: "z", label: "Z" }]);
+		assert.deepEqual(JSON.parse(readFileSync(join(H, "config.json"), "utf8")), { ...raw, accounts: [{ id: "z", label: "Z" }] });
+	}
+	put({ knobs: { page: { v2: true }, someknob: 1 } }); assert.deepEqual(C.configUnknown(), ["knobs.someknob"], "another unknown key is still named");
+	put({});
+});
+
 test("strict: an unknown key inside a known one and wrong values are refused with the path named; a missing key takes the default", () => {
 	const bad = (raw, re) => assert.throws(() => C.parseConfig(raw), re);
 	bad({ knobs: { reload: { extra: 1 } } }, /config\.json knobs\.reload\.extra: unknown key/);
@@ -82,7 +102,6 @@ const FLIPS = {
 	"knobs.health.days": [["Sat"], async () => C.readConfig().knobs.health.days],
 	"knobs.ui.aboveInput": [["waits", "jobs", "health"], async () => (await import("../../plugins/core/screen-state.ts")).PLACE().health, "aboveInput", { "knobs.ui.footer": ["talk"] }],
 	"knobs.ui.footer": [["talk", "health", "jobs"], async () => (await import("../../plugins/core/screen-state.ts")).PLACE().jobs, "footer", { "knobs.ui.aboveInput": ["waits"] }],
-	"knobs.page.v2": [true, async () => C.readConfig().knobs.page.v2],
 	"knobs.reload.afterDeploy": ["off", async () => C.readConfig().knobs.reload.afterDeploy],
 	...Object.fromEntries(S.ROLES.map(r => [`models.${r}`, [{ provider: "x-prov", family: "zeta", version: "zeta-9" }, async () => C.readConfig().models[r]]])),
 	"accounts": [[{ id: "z", label: "Z" }], async () => C.readConfig().accounts.map(a => a.id), ["z"]],
