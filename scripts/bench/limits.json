@@ -5,7 +5,7 @@
 		"hub.idleCpu": { "limit": 2730, "unit": "ms CPU per min" },
 		"hub.putCpu": { "limit": 13.4, "unit": "ms CPU each" },
 		"hub.streamCpu": { "limit": null, "unit": "ms CPU each" },
-		"hub.putProcesses": { "limit": 1, "unit": "processes each" },
+		"hub.putProcesses": { "limit": 0, "unit": "processes each" },
 		"hub.heap": { "limit": 89.2, "unit": "MB" },
 		"hub.memory": { "limit": 128, "unit": "MB" },
 		"hub.busyGrowth": { "limit": 7.43, "unit": "MB" },
