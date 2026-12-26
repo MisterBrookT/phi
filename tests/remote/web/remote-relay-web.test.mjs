@@ -6,7 +6,7 @@ import { runInNewContext } from "node:vm";
 import { remoteRelayWebScript } from "../../../plugins/remote/web/remote-relay-web.ts";
 
 // A fake browser: sockets record what they send; the test controls pongs, visibility and time.
-// brook 2026-12-26 ("fix two flaky page tests ... Fix the cause"): every hello is encrypted off-thread first, and a fixed
+// tools 2026-12-26: every hello is encrypted off-thread first, and a fixed
 // 30 ms sleep lost to that on a busy runner. So the clock is the test's own (it moves only in pass()), and sealed() waits
 // for the encryption itself: "at once" now means with no time passed at all.
 function phone(t) {

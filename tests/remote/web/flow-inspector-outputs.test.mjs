@@ -33,7 +33,7 @@ test("v1 iphone 402: Info lists Outputs; a file row opens the preview, a link ro
 	await page.clock.setFixedTime(new Date(STATE.now));
 	await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
 	await page.goto(`${hub.base}/#token=${"t".repeat(32)}`);
-	// brook 2026-12-26 ("fix two flaky page tests ... Fix the cause"): settle() is fonts and frames, not data. The inspector
+	// tools 2026-12-26: settle() is fonts and frames, not data. The inspector
 	// stays closed until the session's own answer (GET /api/sessions/work) is in, which on a busy runner came after it.
 	await page.waitForFunction(() => current?.id === "work");
 	await page.evaluate(() => ws.toggleInspector(true)); await settle(page);
