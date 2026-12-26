@@ -4,10 +4,11 @@
 //   node scripts/bench.mjs [--full] [--only hub,page,pi,long] [--json <file>] [--plant slow|leak]
 // Exit 1 when a number is over its limit. The limits are the GitHub Linux runner's; elsewhere the numbers are only printed
 // unless --check is given. Everything runs in scratch homes on free ports (scripts/bench/rig.mjs).
+import { execFileSync } from "node:child_process";
 import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus } from "node:os";
 import { median, overLimit, scaleCpu, summarize } from "./bench/rule.mjs";
-import { snapshot } from "./bench/data.mjs";
+import { root } from "./bench/rig.mjs";
 
 const flag = n => process.argv.includes(n), arg = n => flag(n) ? process.argv[process.argv.indexOf(n) + 1] : undefined;
 const { referenceMs, metrics: limits } = JSON.parse(readFileSync(new URL("bench/limits.json", import.meta.url), "utf8"));
@@ -19,16 +20,11 @@ const parts = {
 	long: { runs: [2, 5], load: async () => (await import("./bench/pi.mjs")).longPart },
 };
 
-/** CPU ms of a fixed piece of work like the hub's own (JSON and text): runners differ by up to a third, this takes it out. */
+/** CPU ms of a fixed piece of work, a fresh Node that loads TypeScript: GitHub's runners differ by up to two thirds in what a
+ *  Pi start costs, and by 8 % after dividing by this. */
 function reference() {
-	const text = JSON.stringify(snapshot(0, 1)), times = [];
-	for (let k = 0; k < 7; k++) {
-		const c = process.cpuUsage();
-		for (let i = 0; i < 20; i++) JSON.stringify(JSON.parse(text)).replace(/[a-z]+ [a-z]+/g, "x").split("\n");
-		const d = process.cpuUsage(c);
-		times.push((d.user + d.system) / 1000);
-	}
-	return median(times);
+	const code = `import("typescript").then(() => { const c = process.cpuUsage(); console.log((c.user + c.system) / 1000); })`;
+	return median(Array.from({ length: 3 }, () => Number(execFileSync(process.execPath, ["-e", code], { cwd: root, encoding: "utf8" }))));
 }
 
 const only = arg("--only")?.split(","), plant = arg("--plant"), result = {}, t0 = performance.now(), refs = [];

@@ -4,6 +4,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PI_NODE_FLAGS } from "../../plugins/core/launch.ts";
 import { writeSessionFile } from "./data.mjs";
+import { median } from "./rule.mjs";
 import { ask, probe, root, scratch, sleep, startHub, until } from "./rig.mjs";
 
 // A pty without a tmux server: python3 is on every Mac with Xcode and on the GitHub runners. The size is set before Pi starts.
@@ -53,7 +54,8 @@ const cpuOver = async (socks, ms) => {
 	return Promise.all(socks.map(async (x, i) => ((await ask(x, "cpu")).cpuMs - before[i].cpuMs) * 60_000 / ms));
 };
 
-/** Idle cost next to plain Pi, then growth over 10 reloads. The first two reloads warm caches and do not count. */
+/** Idle cost next to plain Pi, then growth over 10 reloads. The first two reloads warm caches and do not count.
+ *  Growth is the median change per reload: a leak adds to every one, V8 frees old code in a few big steps. */
 export async function piPart({ nodeArgs } = {}) {
 	const s = scratch();
 	try {
@@ -66,15 +68,18 @@ export async function piPart({ nodeArgs } = {}) {
 		await sleep(3000);
 		const [plainIdle, phiIdle] = await cpuOver([plain.sock, phi.sock], 16_000); // two of phi's 8 s heartbeats
 		const p = await ask(plain.sock), f = await ask(phi.sock);
-		await phi.reload(2); await phi.reload(3); await sleep(500);
-		const warm = await ask(phi.sock);
-		for (let n = 4; n <= 13; n++) await phi.reload(n);
-		await sleep(500);
-		const after = await ask(phi.sock);
+		await phi.reload(2); await phi.reload(3);
+		const growth = [], cpu = [];
+		for (let n = 4, last = (await ask(phi.sock)).heapMb; n <= 13; n++) {
+			const before = await ask(phi.sock, "cpu");
+			await phi.reload(n);
+			const now = await ask(phi.sock);
+			growth.push(now.heapMb - last); cpu.push(now.cpuMs - before.cpuMs); last = now.heapMb;
+		}
 		return {
 			"pi.plain.startCpu": start[0].cpuMs, "pi.phi.startCpu": start[1].cpuMs, "pi.plain.idleCpu": plainIdle, "pi.phi.idleCpu": phiIdle,
 			"pi.plain.heap": p.heapMb, "pi.phi.heap": f.heapMb, "pi.plain.memory": p.ownMb, "pi.phi.memory": f.ownMb,
-			"pi.reload.heapGrowth": (after.heapMb - warm.heapMb) / 10, "pi.reload.cpu": (after.cpuMs - warm.cpuMs) / 10,
+			"pi.reload.heapGrowth": median(growth), "pi.reload.cpu": median(cpu),
 		};
 	} finally { await s.stop(); }
 }

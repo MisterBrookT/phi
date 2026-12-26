@@ -1,129 +1,36 @@
 {
- "referenceMs": 100,
- "metrics": {
-  "hub.startCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU"
-  },
-  "hub.idleCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU per min"
-  },
-  "hub.putCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU each"
-  },
-  "hub.streamCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU each"
-  },
-  "hub.putProcesses": {
-   "limit": 1000000000.0,
-   "unit": "processes each"
-  },
-  "hub.heap": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "hub.memory": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "hub.busyGrowth": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "hub.peak": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "page.open": {
-   "limit": 1000000000.0,
-   "unit": "ms"
-  },
-  "page.switch": {
-   "limit": 1000000000.0,
-   "unit": "ms"
-  },
-  "page.key": {
-   "limit": 1000000000.0,
-   "unit": "ms"
-  },
-  "page.openCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU"
-  },
-  "page.switchCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU each"
-  },
-  "page.keyCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU each"
-  },
-  "page.heap": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "page.nodes": {
-   "limit": 1000000000.0,
-   "unit": "nodes"
-  },
-  "pi.plain.startCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU"
-  },
-  "pi.phi.startCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU"
-  },
-  "pi.plain.idleCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU per min"
-  },
-  "pi.phi.idleCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU per min"
-  },
-  "pi.plain.heap": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "pi.phi.heap": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "pi.plain.memory": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "pi.phi.memory": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "pi.reload.heapGrowth": {
-   "limit": 1000000000.0,
-   "unit": "MB per reload"
-  },
-  "pi.reload.cpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU each"
-  },
-  "long.open": {
-   "limit": 1000000000.0,
-   "unit": "ms"
-  },
-  "long.openCpu": {
-   "limit": 1000000000.0,
-   "unit": "ms CPU"
-  },
-  "long.peak": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  },
-  "long.heap": {
-   "limit": 1000000000.0,
-   "unit": "MB"
-  }
- }
+	"referenceMs": 200,
+	"metrics": {
+		"hub.startCpu": { "limit": 1360, "unit": "ms CPU" },
+		"hub.idleCpu": { "limit": 2160, "unit": "ms CPU per min" },
+		"hub.putCpu": { "limit": 10.2, "unit": "ms CPU each" },
+		"hub.streamCpu": { "limit": 0.41, "unit": "ms CPU each" },
+		"hub.putProcesses": { "limit": 1, "unit": "processes each" },
+		"hub.heap": { "limit": 89.2, "unit": "MB" },
+		"hub.memory": { "limit": 128, "unit": "MB" },
+		"hub.busyGrowth": { "limit": 7.43, "unit": "MB" },
+		"hub.peak": { "limit": 289, "unit": "MB" },
+		"page.open": { "limit": 222, "unit": "ms" },
+		"page.switch": { "limit": 63.5, "unit": "ms" },
+		"page.key": { "limit": 62.7, "unit": "ms" },
+		"page.openCpu": { "limit": 129, "unit": "ms CPU" },
+		"page.switchCpu": { "limit": 18.1, "unit": "ms CPU each" },
+		"page.keyCpu": { "limit": 5.71, "unit": "ms CPU each" },
+		"page.heap": { "limit": 3.23, "unit": "MB" },
+		"page.nodes": { "limit": 2010, "unit": "nodes" },
+		"pi.plain.startCpu": { "limit": 1470, "unit": "ms CPU" },
+		"pi.phi.startCpu": { "limit": 1680, "unit": "ms CPU" },
+		"pi.plain.idleCpu": { "limit": 673, "unit": "ms CPU per min" },
+		"pi.phi.idleCpu": { "limit": 1940, "unit": "ms CPU per min" },
+		"pi.plain.heap": { "limit": 52.8, "unit": "MB" },
+		"pi.phi.heap": { "limit": 59.7, "unit": "MB" },
+		"pi.plain.memory": { "limit": 85.4, "unit": "MB" },
+		"pi.phi.memory": { "limit": 110, "unit": "MB" },
+		"pi.reload.heapGrowth": { "limit": 0.8, "unit": "MB per reload" },
+		"pi.reload.cpu": { "limit": 1880, "unit": "ms CPU each" },
+		"long.open": { "limit": 1980, "unit": "ms" },
+		"long.openCpu": { "limit": 1890, "unit": "ms CPU" },
+		"long.peak": { "limit": 376, "unit": "MB" },
+		"long.heap": { "limit": 200, "unit": "MB" }
+	}
 }

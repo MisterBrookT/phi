@@ -3,9 +3,9 @@ import { chromium } from "playwright";
 import { KEY_PROBE, timeKey } from "../perf.mjs";
 import { snapshot } from "./data.mjs";
 import { pids, scratch, startHub, TOKEN } from "./rig.mjs";
+import { median } from "./rule.mjs";
 
 const SWITCHES = 10, KEYS = 20;
-const median = xs => [...xs].sort((a, b) => a - b)[xs.length >> 1];
 
 export async function pagePart({ nodeArgs } = {}) {
 	const s = scratch();
