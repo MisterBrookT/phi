@@ -142,7 +142,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	};
 	const ensureTmux = async (socket: string) => { markHubProcess(); await ensureTmuxServer(socket); };
 	// A handoff: the old worker is still closing its port; retry for up to 3 s.
-	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: phiHome(), launch, ensureTmux, plugins, transports, onRegistered: ids => recordRegistered(ids), push: createPushSender(join(dir, "push.json")),
+	const listen = async () => { for (let i = 0; ; i++) { try { return await startRemoteHub({ token, port, phiHome: phiHome(), launch, ensureTmux, plugins, transports, onRegistered: open => recordRegistered(open), push: createPushSender(join(dir, "push.json")),
 		...(o.ottySync === false ? {} : { ottySync: ottyDefaultDeps }) }); } catch (e) { if ((e as any)?.code !== "EADDRINUSE" || i >= 60) throw e; await new Promise(r => setTimeout(r, 50)); } } };
 	await o.beforeListen?.();
 	const hub: RemoteHub = await listen();
@@ -160,7 +160,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	if (o.tmuxSocket) { const sock = o.tmuxSocket, t = setInterval(quietly(() => void ensureTmuxServer(sock).catch(() => {})), 60_000); t.unref?.(); stops.push(() => clearInterval(t)); }
 	if (o.eventCap !== false) stops.push(startEventCap(log));
 	if (o.cover !== false) stops.push(startPrivacyCover(log));
-	if (o.reopen !== false) { const t = setTimeout(quietly(() => void reopenAfterBoot(defaultReopenDeps()).catch(() => {})), 20_000); t.unref?.(); stops.push(() => clearTimeout(t)); }
+	if (o.reopen !== false) { const t = setTimeout(quietly(() => void reopenAfterBoot(defaultReopenDeps({ socket: o.tmuxSocket, env: net.sessionEnv })).catch(e => log(`reopen: ${(e as Error)?.message ?? e}`))), 20_000); t.unref?.(); stops.push(() => clearTimeout(t)); }
 	// Run without the supervisor (hub-handoff.ts): new hub code on disk exits, and svkit (keep_alive) starts the new code.
 	if (o.watchCode !== false) {
 		const hash = () => hubCodeVersion(phiRoot);

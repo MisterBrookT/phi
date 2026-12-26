@@ -3,6 +3,7 @@
 // installed Pi loads (its slash commands and skills), so the skill file is a stub that can't drift from the install.
 //   node ~/.phi/live/scripts/phi.mjs skill show
 //   node ~/.phi/live/scripts/phi.mjs hub renew
+//   node ~/.phi/live/scripts/phi.mjs reopen
 // `hub renew`: the hub swaps its worker for a new one, which loads the add-on parts installed now. An add-on's update calls it.
 // skill show asks a headless Pi (`--mode rpc`, no session) for get_commands, with the user's own settings and agent dir.
 import { spawn, spawnSync } from "node:child_process";
@@ -86,12 +87,19 @@ export async function renewHub({ pidFile = process.env.PHI_HUB_PIDFILE || join(h
 	return { ok: false, text: `no answer from the hub supervisor in ${Math.round(timeoutMs / 1000)} s; see ${logFile}` };
 }
 
-const usage = "usage: phi skill show | phi hub renew";
+/** `reopen`: opens again what was open before the last Mac restart, whatever the setting says; a running one is left alone. */
+async function reopen() {
+	const { defaultReopenDeps, reopenAfterBoot } = await import("../plugins/remote/mac/reopen.ts"), d = defaultReopenDeps();
+	await reopenAfterBoot({ ...d, byHand: true, log: line => { d.log(line); console.log(line); } });
+}
+
+const usage = "usage: phi skill show | phi hub renew | phi reopen";
 if (import.meta.main) {
 	const command = process.argv.slice(2).join(" ");
 	try {
 		if (command === "skill show") process.stdout.write(skillText(await installedCommands()) + "\n");
 		else if (command === "hub renew") { const r = await renewHub(); if (!r.ok) throw Error(r.text); console.log(r.text); }
+		else if (command === "reopen") await reopen();
 		else { console.error(usage); process.exit(2); }
 		process.exit(0);
 	} catch (e) { console.error(`phi ${command}: ${e.message}`); process.exit(1); }

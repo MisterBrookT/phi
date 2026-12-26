@@ -30,7 +30,7 @@ import { liveActivity } from "../../core/live-line.ts"; import { quiet, quietly,
 import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
-import { pidAlive, sessionTree } from "./session-tree.ts";
+import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
 import { ottySyncTick, type OttySyncDeps } from "../mac/otty-sync.ts";
 import type { OttyPiPane, PaneState } from "../mac/otty-reconcile.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
@@ -138,8 +138,8 @@ export interface RemoteHubOptions {
   plugins?: HubPlugin[];
   /** Reconcile against Otty every 30 s (live panes are the truth for alive); it never stops a Pi. Off unless given. */
   ottySync?: () => OttySyncDeps;
-  /** Told the registered session ids whenever the list changes (kept for the post-boot launch guard). */
-  onRegistered?: (ids: string[]) => void; termSocket?: string; // termSocket: the terminal host's unix socket (term-host.ts)
+  /** Told the open sessions whenever they change and once a minute (kept for the reopen after a Mac restart). */
+  onRegistered?: (open: OpenSession[]) => void; termSocket?: string; // termSocket: the terminal host's unix socket (term-host.ts)
 }
 
 /** Pushes are sent only once Brook has left the Mac this long. */
@@ -220,9 +220,9 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const todo = todos?.find(t => t.status === "active")?.text.slice(0, 160);
       return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}), ...(entry.stale ? { stale: true } : {}) };
     }).concat(unregistered.map(p => ({ id: p.sessionId, name: p.name || "Pi session", named: true, cwd: p.cwd, busy: p.state === "processing", waiting: 0, nextLook: undefined, updatedAt: 0, preview: "", pane: p.state, unregistered: true } as any))); };
-  let lastIds = "";
+  const recordOpen = openSessionsRecorder(sessions, options.phiHome, options.onRegistered);
   const publish = (event: string, data: unknown) => {
-    if (event === "sessions" && options.onRegistered) { const ids = [...sessions.keys()].sort(), key = ids.join(","); if (key !== lastIds) { lastIds = key; options.onRegistered(ids); } }
+    if (event === "sessions") recordOpen();
     const frame = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const phone of phones) phone.write(frame);
   };
@@ -330,7 +330,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       changed ||= !!r;
     }
     if (changed) { tree.persist(); publish("sessions", summary()); }
-    queue.sweep();
+    queue.sweep(); recordOpen();
   }), timing.sweepMs);
   sweep.unref();
   // GuardWatchdog (brook 11-27, spec/PhoneSync.tla): a data-only "ping" block every 5 s. EventSource drops ": comments", so the page's
