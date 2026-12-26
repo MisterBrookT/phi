@@ -218,6 +218,22 @@ test("Resume lists saved sessions newest first like pi -r, skipping live and emp
   assert.deepEqual(list.map(s => [s.id, s.name, s.firstMessage, s.cwd, s.path]), [["named", "Release", "hi", cwd, named], ["old", undefined, "fix the build", cwd, older]], "abc has no messages and live is connected");
 });
 
+// The hub reads the 50 newest sessions each time the phone opens the list; one can be over 100 MB. Read as whole strings they
+// took 740 MB and blocked the hub for 0.4 s (12-26). Here: a 64 MB session listed by a Pi with a 32 MB heap.
+test("Resume lists a session larger than the memory it may use, with the last name and text split between reads", async t => {
+  const f = await fixture(t), dir = join(f.sessions, "--code--"), row = o => JSON.stringify(o) + "\n";
+  const reply = row({ type: "message", message: { role: "assistant", content: "x".repeat(1 << 20) } });
+  const text = "你好".repeat(60_000); // longer than one read, so characters fall on the edge
+  await writeFile(join(dir, "9_big.jsonl"), row({ type: "session", id: "big", cwd: join(f.home, "code") }) + row({ type: "message", message: { role: "user", content: text } })
+    + row({ type: "session_info", name: "First" }) + reply.repeat(64) + JSON.stringify({ type: "session_info", name: "Last" })); // no newline at the end
+  const url = new URL("../../../plugins/remote/mac/remote-mac.ts", import.meta.url).href;
+  const code = `const { pastSessions } = await import(${JSON.stringify(url)}); console.log(JSON.stringify(await pastSessions(${JSON.stringify(f.sessions)})));`;
+  const { execFile } = await import("node:child_process"), { promisify } = await import("node:util");
+  const { stdout } = await promisify(execFile)(process.execPath, ["--max-old-space-size=32", "--input-type=module", "-e", code]);
+  const big = JSON.parse(stdout).find(s => s.id === "big");
+  assert.deepEqual([big?.name, big?.firstMessage], ["Last", text.slice(0, 200)]);
+});
+
 test("Resume accepts only a real session file under the sessions folder", async t => {
   const { resumableSession } = await import("../../../plugins/remote/mac/remote-mac.ts");
   const f = await fixture(t);

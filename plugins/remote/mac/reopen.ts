@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { autoLaunches, bootTimeMs, recordLaunch, registeredAtShutdown, runDir } from "../../core/launch-guard.ts";
 import { launchPi, ottyCli } from "../../core/launch.ts";
 import { parseOttyPanes } from "./otty-reconcile.ts";
+import { sessionCwd } from "./remote-mac.ts";
 
 export interface ReopenDeps {
   dir: string;
@@ -44,8 +45,7 @@ export async function reopenAfterBoot(d: ReopenDeps): Promise<string[]> {
     const l = autoLaunches(d.dir);
     if (d.now() - (l[id] ?? 0) < (d.cooldownMs ?? 15 * 60_000)) { stamp(`skip ${id}: started in the last 15 min`); continue; }
     const jsonl = d.findSession(id);
-    let cwd: string | undefined;
-    try { cwd = jsonl ? JSON.parse(readFileSync(jsonl, "utf8").split("\n")[0])?.cwd : undefined; } catch {}
+    const cwd = jsonl && await sessionCwd(jsonl);
     if (!jsonl || !cwd) { stamp(`skip ${id}: no session file or cwd`); continue; }
     for (let w = 0; d.load() > (d.maxLoad ?? 20) && w < 60; w++) { if (!w) stamp(`load ${d.load().toFixed(1)}; waiting`); await d.sleep(10_000); }
     if (opened.length) await d.sleep(d.gapMs ?? 10_000);
