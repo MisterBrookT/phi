@@ -270,8 +270,9 @@ test("does not open: the Mac never answers; its late answer leaves one terminal"
 		block: p => p.evaluate(() => { const own = window.fetch; window.fetch = (u, o) => String(u).includes("/api/term/open-session") ? new Promise(ok => { window.late = () => own(u, o).then(ok); }) : own(u, o); window.fetchAgain = () => { window.fetch = own; }; }),
 		free: p => p.evaluate(() => window.fetchAgain()),
 	});
-	const count = heights("alpha")[0].length; await page.evaluate(() => window.late()); await new Promise(r => setTimeout(r, 1000));
-	await one(page); assert.equal(heights("alpha")[0].length, count, "no second client"); assert.deepEqual(errors, []);
+	const clients = () => heights("alpha")[0].length; await until(() => clients() === 1, "the closed pages of earlier tests are gone (PHI_TERM_VIEW_MS)");
+	await page.evaluate(() => window.late()); await new Promise(r => setTimeout(r, 1000));
+	await one(page); assert.equal(clients(), 1, "no second client"); assert.deepEqual(errors, []);
 });
 test("does not open: the request fails", { skip }, async t => {
 	const { page } = await stuck(t, /Failed to fetch/, {
