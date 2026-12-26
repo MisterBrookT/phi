@@ -33,6 +33,18 @@ export function shouldSkip({ sha, live, failed, follow, held }) {
   return "";
 }
 
+/** brook 2026-12-26: a quarantine row (#355, #357) went live and reloaded every session for a list only CI reads. True when all
+ *  that moved since the live release are such lists; the next real commit takes them along. */
+const CI_LISTS = ["tests/quarantine.json", "tests/file-size-baseline.json", "tests/tiers.json"];
+export const NO_RELEASE = "changes only lists that CI reads; no release";
+export function onlyCiLists(changed) { return changed.length > 0 && changed.every(f => CI_LISTS.includes(f)); }
+/** The files that differ between the live release's commit and `sha`; [] (so: release it) when git cannot tell. */
+function movedFiles(from, sha) {
+  try { return execFileSync("git", ["-C", repo, "diff", "--no-renames", "--name-only", from, sha], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean); } catch { return []; }
+}
+/** Same packages on both sides: only phi's own commit moved. */
+const onlyBaseMoved = (sha, live) => sha.split("+").slice(1).join("+") === live.split("+").slice(1).join("+");
+
 /** Which sides of the pair differ from the live one: "phi 1a2b -> 3c4d, personal ...". A refusal names them, so the
  *  break is looked for in what moved. */
 export function movedSides(sha, live) {
@@ -481,6 +493,7 @@ if (import.meta.main) {
     if (follow && sha === basename(cur ?? "")) { await comparePackage(sha, cur); await followDeploys(sha, cur, "", { kvGet, kvSet }); }
     end(0);
   }
+  if (follow && cur && onlyBaseMoved(sha, basename(cur)) && onlyCiLists(movedFiles(basename(cur).split("+")[0], baseSha))) { report(NO_RELEASE); end(0); }
   const lateRow = follow && !process.env.PHI_RELEASE_NO_GATE && kvGet("release-check-late", null, phiHome);
   if (lateRow) {
     const { releaseKnobs } = await import("./release-gate.mjs"), late = lateCheckWait(lateRow, sha, { perCpu: (await releaseKnobs()).loadPerCpu });
