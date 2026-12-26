@@ -21,6 +21,22 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
       - uses: ./.github/actions/full-suite
+  # What phi costs, the full set (scripts/bench/README.md): more runs of each part than a PR does. Over a limit = a red run.
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          chromium: "true"
+      - run: node scripts/bench.mjs --full --json ${{ runner.temp }}/bench.json
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench
+          path: ${{ runner.temp }}/bench.json
+          if-no-files-found: ignore
   # One PR with the quarantine list and the lower file-size limits, also after a red night (scripts/nightly-after.mjs). Its own
   # job: only it may write, as pr.yml's last job.
   after:
