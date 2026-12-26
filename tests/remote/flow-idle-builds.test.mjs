@@ -60,6 +60,19 @@ test("heartbeats of an idle session build nothing, but once a minute all of it",
 	assert.ok(await s.beats(75) <= 11, "10 min idle: one build a minute, not one a heartbeat");
 });
 
+// tools 2026-12-26: "a slash command that a plugin registers just after the start would be missing on the page for a minute
+// after every reload. So the first heartbeat after connecting always builds, once."
+test("the first heartbeat after connecting builds, once: a command registered just after a start or a reload", async t => {
+	const s = await start(t), late = name => s.pi.registerCommand(name, { description: name, handler: async () => {} });
+	late("after-start"); assert.equal(await s.beats(1), 1, "the first heartbeat");
+	await s.sees("the command", x => x.commands?.some(c => c.name === "after-start"));
+	assert.equal(await s.beats(4), 0, "only the first one");
+	await s.h.session.reload(); await s.quiet();
+	late("after-reload"); assert.equal(await s.beats(1), 1, "the first heartbeat after the reload");
+	await s.sees("the command after the reload", x => x.commands?.some(c => c.name === "after-reload"));
+	assert.equal(await s.beats(4), 0, "only the first one after the reload");
+});
+
 test("a missed mark heals within a minute", async t => {
 	const s = await start(t);
 	s.later += 60_000; s.beat(); await s.quiet(); // a fresh minute

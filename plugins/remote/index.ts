@@ -457,7 +457,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     busy = !next.isIdle();
     connected = true;
     phase("snapshot"); await push();
-    phase("watchers"); heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(async () => { if (changed || !lastPut || Date.now() - lastPutAt >= REMOTE_FULL_MS || (ctx && sessionBranch(ctx) !== leafMemo?.branch)) await push(); }); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
+    // The first heartbeat always builds: a plugin may register a slash command just after the start.
+    phase("watchers"); let first = true; heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(async () => { if (first || changed || !lastPut || Date.now() - lastPutAt >= REMOTE_FULL_MS || (ctx && sessionBranch(ctx) !== leafMemo?.branch)) { first = false; await push(); } }); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
     heartbeat.unref?.();
     lastLive = ""; // Sample on the safety tick, not during connection setup.
     // brook 11-14 "the filter in iPhone or iPad is not consistent with what is shown in Mac": only the live line was
