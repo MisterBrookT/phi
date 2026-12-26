@@ -31,7 +31,7 @@ import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
-import { processStarts, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts";
+import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
@@ -436,8 +436,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         return send(res, r.status, r.body);
       }
       if (page("postStoppedRemove")) {
-        const r = stopped.remove(String((await body(req))?.id ?? ""));
-        return send(res, r.status, r.error ? { error: r.error } : { ok: true });
+        const r = await removeRequest(await body(req), stopped, options.sessionsDir);
+        return send(res, r.status, r.body);
       }
       // Callers outside the hub (a pi in Otty, a Settings tab) never start Phi's tmux server: they ask here, then run `tmux -N`.
       if (page("postTmux")) {

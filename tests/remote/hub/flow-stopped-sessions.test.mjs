@@ -5,7 +5,7 @@
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -60,4 +60,16 @@ test("one that never registers says why, and can be removed", async () => {
 	await until("the reason shows", async () => (await stopped())[0]?.error && !(await stopped())[0].starting);
 	assert.equal((await post("/api/stopped/remove", { id: "P-1" })).status, 200);
 	assert.deepEqual(await stopped(), []);
+});
+
+test("delete removes the chat file only when asked, only for a stopped session, and never one named after another id", async () => {
+	const file = id => join(sessionsDir, "w", `2026-12-24T00-00-00-000Z_${id}.jsonl`), pid = sleeper();
+	await put("B-1", pid);
+	assert.equal((await post("/api/stopped/remove", { id: "B-1", file: true })).status, 404, "a live session is not on the list");
+	assert.ok(existsSync(file("B-1")));
+	kill(pid);
+	await until("B is stopped", async () => (await stopped()).some(r => r.id === "B-1"));
+	assert.equal((await post("/api/stopped/remove", { id: "B-1", file: true })).status, 200);
+	assert.ok(!existsSync(file("B-1")) && existsSync(file("A-1")));
+	assert.ok(!(await stopped()).some(r => r.id === "B-1"));
 });

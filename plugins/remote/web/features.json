@@ -20,5 +20,6 @@
   "file-tab": true,
   "web-tab": true,
   "inbox": true,
-  "term-middle": true
+  "term-middle": true,
+  "stopped-list": false
 }

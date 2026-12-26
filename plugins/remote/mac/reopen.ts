@@ -128,11 +128,14 @@ export function header(file: string): { id?: string; cwd?: string } {
 }
 const list = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
 const changed = (file: string) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
-/** The session's file and folder. A file keeps its name when its session gets a new id, so the id inside counts. */
-export function sessionFile(id: string, sessionsDir: string) {
+/** The session's file. A file keeps its name when its session gets a new id, so the id inside counts. */
+export function savedFile(id: string, sessionsDir: string): string | undefined {
 	const files = list(sessionsDir).flatMap(sub => list(join(sessionsDir, sub)).filter(f => f.endsWith(".jsonl")).map(f => join(sessionsDir, sub, f)));
-	const file = files.find(f => f.endsWith(`_${id}.jsonl`) && header(f).id === id) ?? files.filter(f => header(f).id === id).sort((a, b) => changed(b) - changed(a))[0];
-	const cwd = file && header(file).cwd;
+	return files.find(f => f.endsWith(`_${id}.jsonl`) && header(f).id === id) ?? files.filter(f => header(f).id === id).sort((a, b) => changed(b) - changed(a))[0];
+}
+/** The same with its folder; none when that folder is gone. */
+export function sessionFile(id: string, sessionsDir: string) {
+	const file = savedFile(id, sessionsDir), cwd = file && header(file).cwd;
 	return file && typeof cwd === "string" && existsSync(cwd) ? { file, cwd } : undefined;
 }
 

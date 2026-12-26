@@ -2,10 +2,11 @@
 // unregisters just like one brook closes. Rule: only a close marked as on purpose removes a row; any other end keeps it here,
 // as `stopped`, until it is brought back or removed. The hub owns this list and the one way to bring a session back.
 import { execFile, execFileSync } from "node:child_process";
+import { unlink } from "node:fs/promises";
 import { quiet, quietly } from "../../core/stale.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
-import { remoteSessionsDir, resumableSession } from "../mac/remote-mac.ts";
-import { header, runFileIds, sessionFile } from "../mac/reopen.ts";
+import { deletableSessionFile, remoteSessionsDir, resumableSession } from "../mac/remote-mac.ts";
+import { header, runFileIds, savedFile, sessionFile } from "../mac/reopen.ts";
 import { autoLaunches, pidAlive, recordLaunch, runDir, STARTING_MS } from "../../core/launch-guard.ts";
 
 export interface StoppedRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; started?: string; createdAt: number; stopped: number; error?: string; /** Ended by brook: a Mac restart leaves it closed. */ quit?: boolean }
@@ -110,6 +111,19 @@ export function stoppedSessions(d: StoppedDeps) {
 			if (!rows.delete(id)) return { status: 404, error: "no such stopped session" };
 			d.changed(); return { status: 200 };
 		},
+		/** Delete a stopped session's chat file for good, under the same claim as a start: never while a Pi has it or is opening it. */
+		async erase(id: string, unlinkFile: (id: string) => Promise<boolean>): Promise<Answer> {
+			if (starting.has(id)) return { status: 409, error: "this session is starting" };
+			if (!rows.has(id)) return { status: 404, error: "no such stopped session" };
+			starting.add(id);
+			try {
+				const no = await refusal(id);
+				if (no) return { status: 409, error: no };
+				if (!await unlinkFile(id)) return { status: 409, error: "its chat file was not found, so nothing was deleted" };
+				rows.delete(id);
+				return { status: 200 };
+			} catch (e) { return { status: 500, error: `Could not delete: ${(e as Error)?.message ?? e}` }; } finally { starting.delete(id); d.changed(); }
+		},
 		begin,
 		/** Every stopped session, one at a time; a failed one is named and the rest go on. */
 		async all(): Promise<{ back: string[]; failed: { id: string; name: string; error: string }[] }> {
@@ -147,6 +161,17 @@ export const resumer = (o: { sessionsDir?: string; launch?: LaunchPi }) => async
 	const kept = { ...(row.name ? { tmuxName: row.name.replace(/[.:]/g, "_") } : {}), ...(row.parent !== undefined ? { env: { PI_SESSION_ID: row.parent } } : {}) };
 	await (Object.keys(kept).length ? o.launch!(target.cwd, target.file, kept) : o.launch!(target.cwd, target.file));
 };
+
+/** POST /api/stopped/remove: { id } takes it off the list and keeps the chat; with { file: true } the chat file is deleted too. */
+export async function removeRequest(b: Record<string, unknown> | undefined, stopped: ReturnType<typeof stoppedSessions>, sessionsDir = remoteSessionsDir): Promise<{ status: number; body: unknown }> {
+	const id = String(b?.id ?? "");
+	const r = b?.file !== true ? stopped.remove(id) : await stopped.erase(id, async id => {
+		const file = await deletableSessionFile(savedFile(id, sessionsDir), id, sessionsDir);
+		if (file) await unlink(file);
+		return !!file;
+	});
+	return { status: r.status, body: r.error ? { error: r.error } : { ok: true } };
+}
 
 const text = (v: unknown, ok: RegExp) => typeof v === "string" && ok.test(v) ? v : undefined;
 function resumeTarget(b: Record<string, unknown> | undefined): { id: string; path?: string } | undefined {

@@ -82,3 +82,17 @@ test("bring back all: oldest first, goes on past failures and names them", async
 	assert.deepEqual(r.failed.map(f => [f.name, f.error]), [["b", "Could not start Pi: boom"], ["c", "it did not come up in time"]]);
 	assert.deepEqual(ids().sort(), ["B", "C"], "the failed ones stay");
 });
+
+test("delete and resume never overlap: the second is refused, and a running or missing chat stays listed", async () => {
+	const { s, live, ids } = rig();
+	for (const id of ["A", "B", "C"]) s.ended(row(id), false);
+	let done; const slow = new Promise(ok => { done = ok; });
+	const del = s.erase("A", () => slow);
+	assert.equal((await s.begin(row("A"), async () => {})).status, 409);
+	done(true);
+	assert.equal((await del).status, 200);
+	live.add("B");
+	assert.equal((await s.erase("B", async () => assert.fail("deleted under a running Pi"))).status, 409);
+	assert.equal((await s.erase("C", async () => false)).status, 409);
+	assert.deepEqual(ids().sort(), ["B", "C"]);
+});
