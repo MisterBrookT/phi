@@ -15,8 +15,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir, userInfo } from "node:os";
 import { basename, join } from "node:path";
-import { check, coverageFromV8, errorHead, coverageOf, isSource, isTestPath, lastRunLine, lowered, measure, parseJunit, pathMatches, raised, sourceLines, TEST_GLOBS } from "../../scripts/ratchet.mjs";
-import { tests as doctorTests } from "../../scripts/doctor.mjs";
+import { check, coverageFromV8, errorHead, coverageOf, isSource, isTestPath, lowered, measure, parseJunit, pathMatches, raised, sourceLines, TEST_GLOBS } from "../../scripts/ratchet.mjs";
 
 const root = new URL("../..", import.meta.url).pathname;
 const cfg = JSON.parse(readFileSync(join(root, "tests/ratchet.json"), "utf8"));
@@ -181,20 +180,6 @@ trace with <testcase name="fake"/> inside
 		{ name: "group > inner", file: "tests/b.test.mjs", status: "pass" },
 		{ name: "after", file: "tests/b.test.mjs", status: "pass" },
 	]);
-});
-
-// Doctor stays runtime health; it gains one line read from the last ratchet result.
-test("doctor: one `tests` line from the last ratchet run: when, pass/fail, coverage; 'never run' without a result", () => {
-	const d = mkdtempSync(join(tmpdir(), "phi-ratchet-")), f = join(d, "last.json");
-	assert.equal(lastRunLine(f), "never run (npm run ratchet)");
-	assert.deepEqual(doctorTests({ ratchetFile: f }), { part: "tests", ok: true, msg: "never run (npm run ratchet)" });
-	const at = new Date(2026, 10, 13, 14, 5).toISOString();
-	writeFileSync(f, JSON.stringify({ at, ok: true, pass: 2075, fail: 3, known_fail: 3, coverage: 81.6 }));
-	assert.equal(lastRunLine(f), "last ratchet run 2026-11-13 14:05, 2075 pass / 3 fail (3 known), coverage 81.6%");
-	writeFileSync(f, JSON.stringify({ at, ok: false, pass: 10, fail: 1, known_fail: 0, coverage: 50 }));
-	const red = doctorTests({ ratchetFile: f });
-	assert.match(red.msg, /10 pass \/ 1 fail, coverage 50%, RED/);
-	assert.equal(red.ok, true, "doctor reports; the ratchet is what fails");
 });
 
 test("wiring: npm run ratchet exists, is not in a git hook, writes to a git-ignored path; its globs cover every test file", () => {

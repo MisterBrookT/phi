@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // `npm run doctor` (brook 11-10: "make our whole repo easy to diagnose and fix; each part clear"). One line per part:
 // OK, or what is wrong and where to look. Local only (localhost, files, launchctl, git), under 3 s.
-// brook 11-13: plus one `tests` line (the last `npm run ratchet`: when, pass/fail, coverage) and the top 5 hotspots.
+// brook 11-13: plus the top 5 hotspots.
 // Paths come from env so tests can point it at fake dirs: PHI_HOME (~/.phi), PI_CODING_AGENT_DIR (~/.pi/agent),
 // PHI_REMOTE_PORT (8787); tests pass piVersion to skip running pi.
 import { execFileSync } from "node:child_process";
@@ -10,7 +10,6 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { lastRunLine } from "./ratchet.mjs";
 
 const root = join(import.meta.dirname, "..");
 const read = f => { try { return readFileSync(f, "utf8"); } catch { return undefined; } };
@@ -24,7 +23,6 @@ export function env(e = process.env, fake = {}) {
 	const home = e.PHI_HOME ?? join(homedir(), ".phi"), agent = e.PI_CODING_AGENT_DIR ?? join(homedir(), ".pi/agent");
 	return { home, agent, port: Number(e.PHI_REMOTE_PORT || 8787),
 		token: fake.token ?? read(join(agent, "phi-remote/token"))?.trim(),
-		ratchetFile: fake.ratchetFile ?? join(root, ".ratchet/last.json"),
 		piVersion: fake.piVersion, now: Date.now() };
 }
 
@@ -174,14 +172,10 @@ export function phoneLink(c) {
 	return ok("phone link", `last outage ${last.dev} ${t(last.from)} to ${t(last.to)} (${Math.round(last.ms / 1000)} s, began with ${last.why}${last.slot ? ` on ${last.slot}` : ""}); log ${c.home}/phone-link.log`);
 }
 
-/** brook 11-13: the test numbers next to the runtime health. Read from the last `npm run ratchet` result; a line to
- * read, never a problem here (the ratchet itself is what fails). */
-export const tests = c => ok("tests", lastRunLine(c.ratchetFile));
-
 export async function doctor(c = env()) {
 	const sync = [phidb, subagentConfig, piVersion, dataFiles, phoneLink].map(f => { try { return f(c); } catch (e) { return bad(f.name || "check", `check crashed: ${e.message}`); } });
 	const [h, t, l, r] = await Promise.all([hub(c), sessionTools(c), subagentLines(c).catch(e => bad("subagent lines", `check crashed: ${e.message}`)), relay(c).catch(e => bad("relay", `check crashed: ${e.message}`))]);
-	return [h, t, l, r, ...sync, tests(c)];
+	return [h, t, l, r, ...sync];
 }
 
 /** Top n files by baselined ESLint findings (eslint-suppressions.json) x commits touching them. */

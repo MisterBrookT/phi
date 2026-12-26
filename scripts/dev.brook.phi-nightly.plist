@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Source copy of ~/Library/LaunchAgents/dev.brook.phi-nightly.plist (brook 11-20, option A): the full test run
-     at 04:00 daily; red adds a 4u item. Install: cp here, then launchctl bootstrap gui/$(id -u) <that file>. -->
+<!-- Source copy of ~/Library/LaunchAgents/dev.brook.phi-nightly.plist : the Pi update, perf and the
+     worktree cleanup at 04:00 daily (scripts/nightly.mjs). Install: cp here, then launchctl bootstrap gui/$(id -u) <that file>. -->
 <plist version="1.0">
 <dict>
 	<key>Label</key>

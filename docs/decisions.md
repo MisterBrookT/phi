@@ -40,7 +40,7 @@ Why phi is the way it is. New entries go at the bottom: date, the decision, why,
 
 ## 2026-12-09: a test file always ends; the night brings its own browsers
 
-- **Decision:** every `node --test` a script spawns takes `TEST_FLAGS` from `scripts/test-run.mjs` (`--test-force-exit` and a per-test timeout); `tests/scripts/flow-suite-exit.test.mjs` fails on any spawn without them. The nightly runs `npx playwright install chromium webkit` in its worktree after `npm ci`.
+- **Decision:** every `node --test` a script spawns takes `TEST_FLAGS` from `scripts/test-run.mjs` (`--test-force-exit` and a per-test timeout); `tests/scripts/flow-suite-exit.test.mjs` fails on any spawn without them. The Mac's 04:00 job installs the Chromium that perf drives in its worktree after `npm ci`.
 - **Why:** the 12-08 night hung on four WebKit files that pass alone. The shared cause was not CPU load or ports (every hub listens on port 0). WebKit was missing from the shared Playwright cache, which any `playwright install` elsewhere prunes. So every WebKit test failed at launch, its `t.after` threw on the missing browser before `hub.close()`, the open hub socket kept node alive, and `node --test` waited on that file forever at 0% CPU. Earlier "hangs under load" (flow-survives-reload, flow-composer-actions) are the same kind of file: a failure whose leftover handle blocks exit. Force-exit makes a red test end as red instead of as a stall, whatever handle a test leaks.
 - **Cost:** a test that leaks a handle no longer shows up as a hang; it passes or fails on its own assertions. The night downloads browsers once when the cache lacks them (~1 min).
 

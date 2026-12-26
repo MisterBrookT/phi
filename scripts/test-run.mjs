@@ -74,13 +74,11 @@ export function filesFor({ tier, deploy, areas, ci, withQuarantined } = {}) {
   const q = withQuarantined ? [] : quarantined(), upto = tier ? TIERS.slice(0, TIERS.indexOf(tier) + 1) : TIERS;
   return allTests().filter(f => { const t = tagsOf(f); return t && (tier === "nightly" || !t.nightly) && !q.includes(f) && upto.includes(t.speed) && (!deploy || t.deploy) && (!areas || areas.includes(t.area)) && !(ci && t.mac); });
 }
-// brook 2026-12-03 (dev loop): the full suite runs only in the nightly job, which launchd starts with XPC_SERVICE_NAME =
-// its label (nobody types it; no env bypass). Everyone else runs the tests their change touches (`npm test`).
-export const NIGHTLY_JOB = "dev.brook.phi-nightly";
+// brook 2026-12-03 (dev loop): the full suite runs only on GitHub: in the workflow `nightly` and on a Pi update's PR (pr.yml,
+// job pi-update). GitHub sets these names; no env bypass. Everyone else runs the tests their change touches (`npm test`).
 export const FULL_RUN_REFUSED = "full run is nightly only; npm test runs the tests your change touches";
-/** Also on GitHub: in the workflow `nightly` (nightly.yml) and on a Pi update's PR (pr.yml, job pi-update). GitHub sets these names. */
-export const fullRunAllowed = (env = process.env) => env.XPC_SERVICE_NAME === NIGHTLY_JOB || (env.GITHUB_ACTIONS === "true" && (env.GITHUB_WORKFLOW === "nightly" || (env.GITHUB_WORKFLOW === "pr" && env.GITHUB_JOB === "pi-update")));
-/** Is this run refused here? --tier nightly: outside the nightly; an unfiltered --tier pr: on the Mac outside the nightly
+export const fullRunAllowed = (env = process.env) => env.GITHUB_ACTIONS === "true" && (env.GITHUB_WORKFLOW === "nightly" || (env.GITHUB_WORKFLOW === "pr" && env.GITHUB_JOB === "pi-update"));
+/** Is this run refused here? --tier nightly: outside the nightly; an unfiltered --tier pr: on the Mac
  *  (CI is Linux). brook 2026-12-21 (dev-loop): `--tier pr --affected` (npm test) runs on the Mac: the files the branch can
  *  affect. --list only prints, so it is never refused. */
 export const refused = (o, { env = process.env, platform = process.platform } = {}) =>
@@ -449,7 +447,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     : await runFiles(files, ci ? { ...gatePolicy(o.affected ? changed : o.base ? changedPaths() : []), jobs } : { rerun: true, jobs });
   // brook 12-14: the gate no longer runs every file on every PR, so main can carry a red file no PR touched. A non-touched
   // file red twice here is run on the base too: red there as well = main's break, not this PR's (named, not blocking;
-  // the nightly reports it with its culprit). Green there = this PR broke it: red.
+  // the nightly reports it). Green there = this PR broke it: red.
   if (ci && o.base && r.failed?.length) {
     const own = new Set(changed.filter(p => TEST.test(p))), other = r.failed.filter(f => !own.has(f));
     const greenOnBase = other.length ? await failsOnBase(other, mergeBase()) : [];

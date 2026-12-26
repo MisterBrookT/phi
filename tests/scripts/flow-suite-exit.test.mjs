@@ -35,10 +35,10 @@ test("every `node --test` a script spawns passes TEST_FLAGS", () => {
 	assert.deepEqual(bad, [], "spawn node --test with ...TEST_FLAGS");
 });
 
-test("the night installs its worktree's Playwright browsers after npm ci", async () => {
+test("the 04:00 job installs the browser perf drives after npm ci", async () => {
 	const { nightlyPlan } = await import("../../scripts/nightly.mjs");
 	const calls = [];
 	nightlyPlan({ run: (cmd, a, o) => { calls.push([cmd, ...a].join(" ") + (o?.cwd ? ` @${o.cwd}` : "")); return a[0] === "rev-parse" ? "a".repeat(40) : ""; }, tmp: () => "/tmp/wt1" });
-	const ci = calls.findIndex(c => c.startsWith("npm ci")), pw = calls.findIndex(c => /^npx playwright install chromium webkit @\/tmp\/wt1$/.test(c));
+	const ci = calls.findIndex(c => c.startsWith("npm ci")), pw = calls.findIndex(c => /^npx playwright install chromium @\/tmp\/wt1$/.test(c));
 	assert.ok(ci >= 0 && pw > ci, calls.join("\n"));
 });
