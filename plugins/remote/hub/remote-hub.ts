@@ -45,6 +45,8 @@ interface Registered extends RemoteSnapshot {
   /** brook 12-19 (hub-stability, session-tree.ts): first registered (the list's order); quiet with its pid alive; restored from phi.db. */
   createdAt: number; stale?: boolean; restored?: boolean;
   prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[];
+  /** Handed out, not confirmed by the Pi yet (send-queue.ts). */
+  handed?: Registered["prompts"];
   waiter?: (prompts: (string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand)[]) => void;
   /** Phone-sent message ids already queued (idempotent send); they outlive snapshots. */
   cids?: string[];
@@ -291,19 +293,19 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     t.at.forEach((c, i) => { if (c > after) changed.push([i, messages[i]]); });
     return { cursor: t.cursor, n: messages.length, ...(t.metaAt > after ? { meta } : {}), changed: lightSession({ messages: changed.map(x => x[1]) as RemoteMessage[] }).messages.map((m, k) => [changed[k][0], m]) };
   };
-  const publicSession = ({ prompts: _p, waiter: _w, seenAt: _s, cids: _c, restored: _r, createdAt: _ca, ...s }: Registered) => ({ ...s, queued: queuedCids(_p), helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
+  const publicSession = ({ prompts: _p, handed: _h, waiter: _w, seenAt: _s, cids: _c, restored: _r, createdAt: _ca, ...s }: Registered) => ({ ...s, queued: queuedCids([..._h ?? [], ..._p]), helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
   // brook 12-19 (v2 audit, lost sends): a phone message waits in its session's queue until the session's poll takes it;
   // the queue outlives a stale drop (Pi reconnecting) and the hub process (send-queue.ts).
   type Prompt = string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand;
   const queue = sendQueue<Prompt>(options.phiHome);
   const wake = (session: Registered) => {
-    if (session.waiter && session.prompts.length) { const w = session.waiter; session.waiter = undefined; w(session.prompts.splice(0)); }
-    queue.save(session.id, session.prompts);
+    if (session.waiter && session.prompts.length) { const w = session.waiter; session.waiter = undefined; w(queue.next(session)); }
+    queue.save(session);
   };
   const forget = (id: string, session = sessions.get(id)) => {
     if (!session) return;
     session.waiter?.([]);
-    queue.hold(id, session.prompts);
+    queue.hold(session);
     sessions.delete(id);
     mediaBySession.delete(id);
     tracks.delete(id);
@@ -607,7 +609,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (req.method === "PUT" && !agentMatch[2]) {
           const snapshot = (await body(req)) as Partial<RemoteSnapshot> & Body;
           const old = sessions.get(id);
-          const { prompts: _p, waiter: _w, seenAt: _s, updatedAt: _u, cids: _c, stale: _st, restored: _re, createdAt: _ca, ...extra } = snapshot as typeof snapshot & Partial<Registered>;
+          const { prompts: _p, handed: _h, waiter: _w, seenAt: _s, updatedAt: _u, cids: _c, stale: _st, restored: _re, createdAt: _ca, ...extra } = snapshot as typeof snapshot & Partial<Registered>;
           const was = tree.reloadOf(id, snapshot.pid); // a /reload under a new id in the same pid takes the old row's place
           const next: Registered = {
             ...extra,
@@ -616,7 +618,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
             rewinds: Array.isArray(snapshot.rewinds) ? (snapshot.rewinds as { id?: unknown; text?: unknown }[]).slice(-40).map(r => ({ id: String(r?.id ?? "").slice(0, 100), text: String(r?.text ?? "").slice(0, 300) })) : undefined,
             messages: remoteMessagesIn(snapshot.messages), streaming: snapshot.streaming || undefined, streamingHtml: snapshot.streamingHtml || undefined,
             helpers: cleanHelpers(snapshot.helpers), jobList: cleanJobs(snapshot.jobList),
-            seenAt: Date.now(), updatedAt: Date.now(), createdAt: old?.createdAt ?? was?.createdAt ?? Date.now(), prompts: queue.restore(id, old?.prompts), waiter: old?.waiter,
+            seenAt: Date.now(), updatedAt: Date.now(), createdAt: old?.createdAt ?? was?.createdAt ?? Date.now(), prompts: queue.restore(id, old?.prompts), handed: old?.handed, waiter: old?.waiter,
             // Sent-message ids outlive snapshots, or a phone retry after any update is queued twice.
             ...(old?.cids ? { cids: old.cids } : {}),
           };
@@ -643,7 +645,9 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           if (!session) return send(res, 404, { error: "not registered" });
           if (session.restored) return send(res, 404, { error: "not registered" }); // restored (hub restart): its Pi must PUT first
           seen(session);
-          if (session.prompts.length) { const prompts = session.prompts.splice(0); queue.save(id, []); return send(res, 200, { prompts }); }
+          const got = url.searchParams.get("got")?.split(",").filter(Boolean), confirms = got !== undefined;
+          queue.confirm(session, got);
+          if (session.prompts.length) { const prompts = queue.next(session); send(res, 200, { prompts }); queue.handedOut(session, prompts, confirms); return; }
           if (url.searchParams.get("wait") === "0") return send(res, 200, { prompts: [] }); // a peek: answer now (tests)
           session.waiter?.([]);
           let finished = false;
@@ -655,8 +659,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
             const now = sessions.get(id); // each PUT makes a new row, which took this poll along; none = archived or deleted meanwhile
             if (now?.waiter === finish) now.waiter = undefined;
             // The Mac's poll went away (sleep, network change): keep its prompts for the next poll instead of dropping them.
-            if (!res.destroyed && !res.writableEnded) send(res, 200, { prompts });
-            else if (now && prompts.length) { now.prompts.unshift(...prompts); queue.save(id, now.prompts); }
+            if (!res.destroyed && !res.writableEnded) { send(res, 200, { prompts }); if (now && prompts.length) queue.handedOut(now, prompts, confirms); }
+            else if (now && prompts.length) { now.prompts.unshift(...prompts); queue.save(now); }
           };
           timer = setTimeout(quietly(() => finish([])), pollMs);
           session.waiter = finish;
