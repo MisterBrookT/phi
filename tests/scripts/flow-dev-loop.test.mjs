@@ -68,12 +68,17 @@ test("base check: a hanging test on the base is killed by the per-file timeout a
 
 // phi 2026-12-27: #400 broke four test files and its gate was green: on the base they were killed at the limit (they had to compile
 // main's terminal host first), and killed counted as "red on the base too, not this PR's". Rule: only a file that really
-// failed on the base is main's break; one that was killed there, or passes there, stays the PR's failure.
-test("the gate: a file killed on the base is no excuse for the PR", async () => {
+// failed on the base is main's break; one that was killed there, or passes there, stays the PR's failure. So does a test the
+// PR itself adds or changes: it is red on the base by design (#402's own browser test was excused that way).
+test("the gate: killed on the base, or the PR's own test, is no excuse", async () => {
 	const { redOnBase } = await import("../../scripts/test-run.mjs");
 	const d = commitRepo("exit 0"); mkdirSync(join(d, "tests"));
-	const files = Object.entries({ hang: "() => new Promise(() => setInterval(() => {}, 1000))", red: "() => { throw Error('red') }", green: "() => {}" })
+	const files = Object.entries({ hang: "() => new Promise(() => setInterval(() => {}, 1000))", red: "() => { throw Error('red') }", changed: "() => { throw Error('red') }", green: "() => {}" })
 		.map(([name, body]) => { writeFileSync(join(d, `tests/${name}.test.mjs`), `import test from 'node:test'; test('t', ${body});\n`); return `tests/${name}.test.mjs`; });
+	const git = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", ...a], { cwd: d, stdio: "ignore" });
+	git("add", "-A"); git("commit", "-qm", "tests");
+	for (const f of ["tests/changed.test.mjs", "tests/added.test.mjs"]) writeFileSync(join(d, f), "throw Error('needs the new code');\n");
+	files.push("tests/added.test.mjs");
 	const err = console.error, lines = []; console.error = s => lines.push(s);
 	try { assert.deepEqual(await redOnBase(files, "HEAD", d, { fileMs: 3000, totalMs: 60_000 }), ["tests/red.test.mjs"]); } finally { console.error = err; }
 	assert.match(lines.join("\n"), /tests\/hang\.test\.mjs still ran after 3 s on the base, killed \(no verdict/);
