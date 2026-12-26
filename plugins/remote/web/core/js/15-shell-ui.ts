@@ -16,10 +16,13 @@ if(document.body.classList.contains('open')){setDrawer(false);readHere();return}
 /* Nothing open: Esc stops Pi, like the terminal. */if(current?.busy){e.preventDefault();$('stop').onclick()}});
 /* Wide screens (iPad, Mac): drag a panel's edge to resize it (remembered); ⌘B hides/shows sessions, ⌘E files. */
 const wide=()=>matchMedia('(min-width:761px)').matches;
-for(const [k,v] of [['side',localStorage.phiSideW],['files',localStorage.phiFilesW],['insp',localStorage.phiInspW]])if(v)document.documentElement.style.setProperty('--'+k+'-w',v+'px');
+for(const [k,v] of [['side',localStorage.phiSideW],['files',localStorage.phiFilesW],['insp',localStorage.phiInspW],['term',localStorage.phiTermW]])if(v)document.documentElement.style.setProperty('--'+k+'-w',v+'px');
+/* One rule for the pointer and the keys. The inspector's Terminal tab has a width of its own, up to what leaves the chat 360 px. */
+function panelWidth(k,x){const term=k==='insp'&&document.body.classList.contains('insp-term'),max=term?Math.max(560,innerWidth/(+document.documentElement.style.zoom||1)-580):560,w=Math.round(Math.max(220,Math.min(max,x)));if(term)k='term';
+  document.documentElement.style.setProperty('--'+k+'-w',w+'px');try{localStorage[{side:'phiSideW',files:'phiFilesW',insp:'phiInspW',term:'phiTermW'}[k]]=w}catch{}}
 if(localStorage.phiSideHidden==='1')document.body.classList.add('side-hidden');
 document.addEventListener('pointerdown',e=>{const g=e.target.closest?.('[data-grip]');if(!g||!wide())return;e.preventDefault();const k=g.dataset.grip;g.classList.add('drag');g.setPointerCapture?.(e.pointerId);
-const move=ev=>{const z=+document.documentElement.style.zoom||1,x=(k==='side'?ev.clientX:innerWidth-ev.clientX)/z,w=Math.round(Math.max(220,Math.min(560,x)));document.documentElement.style.setProperty('--'+k+'-w',w+'px');localStorage[{side:'phiSideW',files:'phiFilesW',insp:'phiInspW'}[k]]=w};
+const move=ev=>panelWidth(k,(k==='side'?ev.clientX:innerWidth-ev.clientX)/(+document.documentElement.style.zoom||1));
 const up=()=>{g.classList.remove('drag');removeEventListener('pointermove',move);removeEventListener('pointerup',up)};addEventListener('pointermove',move);addEventListener('pointerup',up)});
 function toggleSide(){if(!wide()){setDrawer(!document.body.classList.contains('open'));return}const h=document.body.classList.toggle('side-hidden');localStorage.phiSideHidden=h?'1':'0'}
 /* Keys in KEYMAP (14-keymap): the tabs panel ⌘⇧L / ⌘B is the sessions list. */keyRun.tabsPanel=()=>toggleSide();

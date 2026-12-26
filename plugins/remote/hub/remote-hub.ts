@@ -216,14 +216,14 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const summary = () => { return [...sessions.values()]
     .sort((a, b) => b.createdAt - a.createdAt) // newest first, fixed: a stall or a heartbeat never moves a row
     .map((entry) => {
-      const { id, name, named, cwd, busy, waiting, nextLook, progress, updatedAt, messages, todos, question } = entry;
+      const { id, name, named, cwd, busy, waiting, nextLook, progress, updatedAt, messages, todos, question, dialog } = entry;
       // The same text as this session's spinner row (core/live-line.ts), for every session list (brook 11-09).
       const live = liveActivity(entry);
       const last = messages.at(-1);
       const preview = previewOf(last);
       // The step it is on now: 4u uses this to see what brook is working on.
       const todo = todos?.find(t => t.status === "active")?.text.slice(0, 160);
-      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(entry.stale ? { stale: true } : {}) };
+      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(dialog !== undefined ? { dialog } : {}), ...(entry.stale ? { stale: true } : {}) };
     }); };
   const recordOpen = openSessionsRecorder(sessions, options.phiHome, options.onRegistered && (open => options.onRegistered!(open, stopped.quitIds())));
   const publish = (event: string, data: unknown) => {
@@ -614,7 +614,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           const was = tree.reloadOf(id, snapshot.pid); // a /reload under a new id in the same pid takes the old row's place
           const next: Registered = {
             ...extra,
-            id, name: String(snapshot.name || "Pi session"), named: snapshot.named === true, cwd: String(snapshot.cwd || ""), busy: Boolean(snapshot.busy), question: validQuestion(snapshot.question), waiting: Math.max(validQuestion(snapshot.question) ? 1 : 0, Number(snapshot.waiting) || 0) /* an open question is something waiting for brook (brook 11-17) */, nextLook: Number.isFinite(Number(snapshot.nextLook)) && Number(snapshot.nextLook) > 0 ? Number(snapshot.nextLook) : undefined, progress: typeof snapshot.progress === "string" && snapshot.progress ? snapshot.progress.slice(0, 40) : undefined,
+            id, name: String(snapshot.name || "Pi session"), named: snapshot.named === true, cwd: String(snapshot.cwd || ""), busy: Boolean(snapshot.busy), question: validQuestion(snapshot.question), dialog: typeof snapshot.dialog === "string" ? snapshot.dialog.slice(0, 160) : undefined, waiting: Math.max(validQuestion(snapshot.question) ? 1 : 0, Number(snapshot.waiting) || 0) /* an open question is something waiting for brook (brook 11-17) */, nextLook: Number.isFinite(Number(snapshot.nextLook)) && Number(snapshot.nextLook) > 0 ? Number(snapshot.nextLook) : undefined, progress: typeof snapshot.progress === "string" && snapshot.progress ? snapshot.progress.slice(0, 40) : undefined,
             model: snapshot.model, thinking: snapshot.thinking, models: Array.isArray(snapshot.models) ? snapshot.models : undefined, thinkingLevels: Array.isArray(snapshot.thinkingLevels) ? snapshot.thinkingLevels.slice(0, 10) : undefined, modelLabel: typeof snapshot.modelLabel === "string" ? snapshot.modelLabel.slice(0, 120) : undefined,
             rewinds: Array.isArray(snapshot.rewinds) ? (snapshot.rewinds as { id?: unknown; text?: unknown }[]).slice(-40).map(r => ({ id: String(r?.id ?? "").slice(0, 100), text: String(r?.text ?? "").slice(0, 300) })) : undefined,
             messages: remoteMessagesIn(snapshot.messages), streaming: snapshot.streaming || undefined, streamingHtml: snapshot.streamingHtml || undefined,
