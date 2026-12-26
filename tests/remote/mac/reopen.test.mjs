@@ -2,10 +2,10 @@
 // @passes-on-base tools 2026-12-26 (Mac restart): the old rules "Otty down = nothing" and "never twice per boot" were the fault; replaced below
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { reopenAfterBoot } from "../../../plugins/remote/mac/reopen.ts";
+import { defaultReopenDeps, reopenAfterBoot } from "../../../plugins/remote/mac/reopen.ts";
 
 const BOOT = 1_000_000_000;
 /** A Mac that booted at BOOT with `rows` open before it. `alive` = the Pis running now; every wait moves the clock. */
@@ -133,4 +133,15 @@ test("a hub killed before the Otty tabs were made: the next one makes the missin
   await reopenAfterBoot(m.deps);
   await reopenAfterBoot(m.deps);
   assert.deepEqual([ids(m), m.tabs], [["a", "b", "c"], ["a", "b", "c"]]);
+});
+
+test("a session whose file is named after another id is found by the id in its first line, the newest file first", t => {
+  // Seen at the restart of 12-26 13:58: the files of `tools` and `hub` carry the id of the session they were forked from.
+  const dir = mkdtempSync(join(tmpdir(), "reopen-files-")); t.after(() => rmSync(dir, { recursive: true, force: true }));
+  mkdirSync(join(dir, "--w--")); mkdirSync(join(dir, "--x--"));
+  const put = (sub, name, id, at) => { const f = join(dir, sub, name); writeFileSync(f, JSON.stringify({ type: "session", id, cwd: dir }) + "\n"); utimesSync(f, at, at); return f; };
+  const plain = put("--w--", "2026_plain.jsonl", "plain", 10), forked = put("--w--", "2026_first.jsonl", "tools", 30);
+  put("--x--", "2025_older.jsonl", "tools", 20); writeFileSync(join(dir, "--x--", "broken.jsonl"), "");
+  const { file } = defaultReopenDeps({ boot: 1, dir, sessionsDir: dir });
+  assert.deepEqual([file("plain")?.file, file("tools")?.file, file("gone")], [plain, forked, undefined]);
 });

@@ -4,7 +4,7 @@
 // be slow or closed. Leads start before the sessions they lead. A session with a running Pi is never started again.
 import { quietly } from "../../core/stale.ts";
 import { execFile } from "node:child_process";
-import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, writeFileSync } from "node:fs";
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
 import { autoLaunches, bootId, bootTimeMs, pidAlive, recordLaunch, runDir, sessionsBeforeBoot, type OpenSession } from "../../core/launch-guard.ts";
@@ -111,18 +111,24 @@ async function liveIds(dir: string, socket?: string): Promise<Set<string>> {
 		if (!/^\d+\.json$/.test(n)) continue;
 		try { const j = JSON.parse(readFileSync(join(dir, n), "utf8")) as { sessionId?: string; loadedAt?: number }; if (j.sessionId && (j.loadedAt ?? 0) >= boot && pidAlive(Number(n.slice(0, -5)))) ids.add(j.sessionId); } catch { /* half written */ }
 	}
-	for (const m of (await out("tmux", ["-N", ...tmuxServer(socket), "list-panes", "-a", "-F", "#{pane_start_command}"])).matchAll(/--session(?:-id)? ['"\\]*([^'"\\\s]+)/g)) ids.add(m[1].replace(/^.*_/, "").replace(/\.jsonl$/, ""));
+	for (const m of (await out("tmux", ["-N", ...tmuxServer(socket), "list-panes", "-a", "-F", "#{pane_start_command}"])).matchAll(/--session(?:-id)? ['"\\]*([^'"\\\s]+)/g)) ids.add((m[1].endsWith(".jsonl") && header(m[1]).id) || m[1].replace(/^.*_/, "").replace(/\.jsonl$/, ""));
 	return ids;
 }
-/** The session's file and the folder in its first line. */
+/** The first line of a session file: its id and folder. */
+function header(file: string): { id?: string; cwd?: string } {
+	try {
+		const fd = openSync(file, "r"), head = Buffer.alloc(8192);
+		try { return JSON.parse(head.subarray(0, readSync(fd, head, 0, head.length, 0)).toString("utf8").split("\n")[0]) ?? {}; } finally { closeSync(fd); }
+	} catch { return {}; } // empty, broken or gone
+}
+const list = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
+const changed = (file: string) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
+/** The session's file and folder. A file keeps its name when its session gets a new id, so the id inside counts. */
 function sessionFile(id: string, sessionsDir: string) {
-	for (const sub of existsSync(sessionsDir) ? readdirSync(sessionsDir) : []) try {
-		const name = readdirSync(join(sessionsDir, sub)).find(f => f.endsWith(`_${id}.jsonl`));
-		if (!name) continue;
-		const file = join(sessionsDir, sub, name), fd = openSync(file, "r"), head = Buffer.alloc(8192);
-		try { const cwd = JSON.parse(head.subarray(0, readSync(fd, head, 0, head.length, 0)).toString("utf8").split("\n")[0])?.cwd; return typeof cwd === "string" && existsSync(cwd) ? { file, cwd } : undefined; } finally { closeSync(fd); }
-	} catch { /* not a folder, or a broken file */ }
-	return undefined;
+	const files = list(sessionsDir).flatMap(sub => list(join(sessionsDir, sub)).filter(f => f.endsWith(".jsonl")).map(f => join(sessionsDir, sub, f)));
+	const file = files.find(f => f.endsWith(`_${id}.jsonl`) && header(f).id === id) ?? files.filter(f => header(f).id === id).sort((a, b) => changed(b) - changed(a))[0];
+	const cwd = file && header(file).cwd;
+	return file && typeof cwd === "string" && existsSync(cwd) ? { file, cwd } : undefined;
 }
 
 /** `env`: what the hub gives every session it starts (the proxy). By hand it is the shell's own. */
