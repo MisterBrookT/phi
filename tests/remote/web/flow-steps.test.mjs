@@ -8,11 +8,12 @@
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtempSync, realpathSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { setInspTabs } from "../../helpers/insp-tabs.mjs";
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "s-")));
 process.env.PHI_HOME = join(dir, "p"); process.env.STATE_EVENTS = join(dir, "events");
@@ -39,7 +40,8 @@ const chats = { A: [...first, ...second], B: [{ id: "x1", role: "user", text: "c
 // The hub keeps one session per pid, so each fake session is a process of its own.
 const pis = Object.fromEntries(["A", "B"].map(id => [id, spawn("sleep", ["600"], { stdio: "ignore" })]));
 const send = id => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name: id === "A" ? "alpha" : "beta", pid: pis[id].pid, named: true, cwd: dir, busy: false, messages: chats[id] }) });
-const tabs = extra => fetch(`${base}/api/inspector`, { method: "POST", headers, body: JSON.stringify({ tabs: [{ name: "Info", icon: "info", sections: ["info"] }, ...extra] }) });
+const tabs = extra => setInspTabs(extra);
+const savedTabs = () => JSON.parse(readFileSync(join(process.env.PHI_HOME, "config", "inspector.json"), "utf8")).tabs;
 const setDensity = density => fetch(`${base}/api/density`, { method: "POST", headers, body: JSON.stringify({ density }) }).then(r => assert.equal(r.status, 200));
 const STEPS = [{ name: "Steps", icon: "list", sections: ["steps"] }];
 
@@ -66,7 +68,7 @@ const shape = page => page.evaluate(() => [...$("messages").children].flatMap(el
 const noOutput = async page => assert.doesNotMatch(await page.locator("#messages").innerText(), /out of t[1-5]|red once|no rights/, "no step's output is in the chat");
 
 test("verbose, the default: every step is in the chat, no line", async t => {
-	await tabs(STEPS); await setDensity("verbose");
+	tabs(STEPS); await setDensity("verbose");
 	const { page, errors } = await open(t, MONITOR);
 	assert.equal(await page.locator("#messages details.tool").count(), 6, "also with a Steps tab: the setting alone decides");
 	assert.equal(await page.locator("#messages [data-step-run]").count(), 0);
@@ -74,7 +76,7 @@ test("verbose, the default: every step is in the chat, no line", async t => {
 });
 
 test("precise: what stays in the chat", async t => {
-	await tabs(STEPS);
+	tabs(STEPS);
 	const { page, errors } = await open(t, MONITOR);
 	await page.locator("[data-step-run]").first().waitFor();
 	assert.deepEqual(await shape(page), ["first ask", "line", "picture", "a note on the way", "line", "first answer", "second ask", "line", "red", "tool t6", "second answer"], "the failed npm test was repaired by a later one; npm publish was not");
@@ -117,7 +119,7 @@ test("the command palette has both densities", async t => {
 
 for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", MONITOR]]) {
 	test(`${device}: a click opens that run; its steps are closed, a click shows input and output`, async t => {
-		await tabs(STEPS);
+		tabs(STEPS);
 		const { page, errors } = await open(t, viewport), lines = page.locator("#messages [data-step-run]:not(.step-bad)");
 		await lines.nth(2).waitFor();
 		assert.ok((await lines.first().boundingBox()).height < 60, "one line");
@@ -149,27 +151,70 @@ for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 }
 
 test("the red line opens the failed step itself", async t => {
-	await tabs(STEPS);
+	tabs(STEPS);
 	const { page } = await open(t, MONITOR);
 	await page.locator(".step-bad").click();
 	await page.locator("#inspSteps pre", { hasText: "no rights" }).waitFor();
 	assert.equal(await page.locator('#inspSteps [data-step="t5"]').getAttribute("aria-expanded"), "true");
 });
 
-test("a click adds the Steps tab when it is missing (inspAddTab), and says so when that fails", async t => {
-	await tabs([]);
-	const { page } = await open(t, MONITOR);
-	await page.evaluate(tab => { window.asked = []; window.inspAddTab = async key => { asked.push(key); inspApply([...inspCfg, tab]); inspGo({ type: "open", tab: inspTabOf("steps") }); }; }, STEPS[0]);
-	await page.locator("[data-step-run]").first().click();
-	await page.locator('#inspSteps [data-step="t1"]').waitFor();
-	assert.deepEqual(await page.evaluate(() => asked), ["steps"]);
-	await page.evaluate(() => { window.inspAddTab = () => Promise.reject(Error("no tab today")); });
+for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", MONITOR]]) {
+	for (const [where, info] of [["no tab lists steps", ["info"]], ["Info lists steps", ["info", "steps"]]]) test(`${device}, ${where}: a click on a line makes the Steps tab and shows that run; the red line opens its failed step`, async t => {
+		const all = [{ name: "Info", icon: "info", sections: info }], pressed = page => page.locator('#messages [aria-pressed="true"]').evaluateAll(bs => bs.map(b => [b.dataset.stepRun, b.dataset.stepOpen]));
+		setInspTabs([], all);
+		const { page, errors } = await open(t, viewport), lines = page.locator("#messages [data-step-run]:not(.step-bad)");
+		await lines.nth(2).waitFor();
+		await lines.first().click(); // an older run
+		await page.locator('#inspSteps [data-step="t1"]').waitFor();
+		assert.deepEqual(await labels(page), ["t1", "t2", "t3"]);
+		assert.deepEqual(savedTabs(), [...all, { name: "Steps", icon: "list-tree", sections: ["steps"] }], "one tab more, Info as it was");
+		assert.equal(await page.evaluate(() => wsState.inspTab), "steps");
+		assert.deepEqual(await pressed(page), [["t1", undefined]]);
+		setInspTabs([], all); await page.reload(); await page.getByText("second answer").waitFor();
+		if (viewport.width < 1000) await page.evaluate(() => ws.toggleInspector(false));
+		await page.locator(".step-bad").click();
+		await page.locator("#inspSteps pre", { hasText: "no rights" }).waitFor();
+		assert.deepEqual(await labels(page), ["t5"]);
+		assert.equal(savedTabs().length, 2);
+		assert.deepEqual(errors, []);
+	});
+}
+
+test("a tab that cannot be added says why, and the pane is not opened", async t => {
+	tabs([]);
+	const { page, errors } = await open(t, MONITOR);
+	await page.evaluate(() => ws.toggleInspector(false));
+	await page.route("**/api/inspector", r => r.request().method() === "POST" ? r.fulfill({ status: 400, json: { error: "no tab today" } }) : r.continue());
 	await page.locator("[data-step-run]").first().click();
 	await page.getByText("no tab today").waitFor();
+	assert.ok(await page.locator("#inspector").isHidden());
+	assert.deepEqual(errors, []);
+});
+
+for (const [name, viewport] of [["402", { width: 402, height: 874 }], ["1920", MONITOR]]) test(`${name}: a page without a saved density does not jump when the Mac says precise`, async t => {
+	tabs([]);
+	const { page, errors } = await open(t, viewport); // leaves a copy of the chat, which the next load draws at once
+	await page.evaluate(() => { localStorage.removeItem("phiDensity"); });
+	await page.addInitScript(() => { window.seen = []; const look = () => { const m = document.getElementById("messages"), a = m?.querySelector('[data-key="a3"]'); if (a && getComputedStyle(a).visibility === "visible") seen.push([m.querySelectorAll("details.tool").length, Math.round(a.getBoundingClientRect().top)].join()); requestAnimationFrame(look); }; look(); });
+	await page.reload();
+	await page.locator("[data-step-run]").first().waitFor(); await page.waitForTimeout(300);
+	const seen = await page.evaluate(() => [...new Set(window.seen)]);
+	assert.equal(seen.length, 1, `every shown frame is the same: ${seen.join(" | ")}`);
+	assert.equal(seen[0].split(",")[0], "1", "only the question");
+	assert.equal(await page.evaluate(() => localStorage.phiDensity), "precise");
+	assert.deepEqual(errors, []);
+});
+
+test("a Mac that never says the density still shows the chat", async t => {
+	const { page } = await open(t, MONITOR);
+	await page.addInitScript(() => { const E = window.EventSource; window.EventSource = class extends E { addEventListener(n, ...a) { if (n !== "density") super.addEventListener(n, ...a); } }; });
+	await page.evaluate(() => { localStorage.removeItem("phiDensity"); });
+	await page.reload();
+	await page.locator('#messages details.tool[data-tool="t1"]').waitFor();
 });
 
 test("the other half of a split and a helper's tab follow the setting, and their lines open too", async t => {
-	await tabs(STEPS);
+	tabs(STEPS);
 	const { page } = await open(t, MONITOR);
 	await page.evaluate(() => wsSplit());
 	await page.locator("#wsOtherPane [data-step-run]").first().waitFor();
@@ -200,7 +245,7 @@ test("several failures nothing repaired are one red line with the count", async 
 });
 
 test("while it works the line says what it does now, then sums up; the open pane follows; another session shows only its own", async t => {
-	await tabs([]); await fetch(`${base}/api/inspector`, { method: "POST", headers, body: JSON.stringify({ tabs: STEPS }) });
+	setInspTabs(STEPS, []);
 	const { page, errors } = await open(t, MONITOR);
 	await page.locator('#inspSteps [data-step="t5"]').waitFor();
 	const was = chats.A, busy = on => fetch(`${base}/agent/A`, { method: "PUT", headers, body: JSON.stringify({ name: "alpha", pid: pis.A.pid, named: true, cwd: dir, busy: on, messages: chats.A }) });

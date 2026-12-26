@@ -146,25 +146,25 @@ function writeConfigFile(path: string, next: unknown) {
 	cache = undefined;
 }
 export const writeAccounts = (list: AccountEntry[], h = home()) => writeKey("accounts", list, h);
-/** brook 12-13: Settings > Inspector saves the tabs. */
-export const writeInspectorTabs = (tabs: InspectorTab[], h = home()) => {
+/** One key of config/settings.json or config/inspector.json, the rest of the file as it was. `value` is asked only once the config is
+ * known to be good; undefined = nothing to write. Reading and writing go in one go (no await between), so two changes at the same
+ * moment are both kept. True when the file was written. */
+function writeUiKey(name: "settings" | "inspector", key: string, value: () => unknown, h: string): boolean {
 	const problem = configProblem(h);
 	if (problem) throw new Error(problem);
-	const p = inspectorPath(h);
+	const v = value();
+	if (v === undefined) return false;
+	const p = uiPath(h, name);
 	let current = {};
 	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-	const next = { ...current, tabs };
-	check(uiSchemas.inspector, next, "");
+	const next = { ...current, [key]: v };
+	check(uiSchemas[name], next, "");
 	writeConfigFile(p, next);
-};
-/** Settings > Appearance > Density: this one value in config/settings.json, the rest of the file as it was. */
-export const writeDensity = (density: unknown, h = home()) => {
-	const problem = configProblem(h);
-	if (problem) throw new Error(problem);
-	const p = uiPath(h, "settings");
-	let current = {};
-	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
-	const next = { ...current, density };
-	check(uiSchemas.settings, next, "");
-	writeConfigFile(p, next);
-};
+	return true;
+}
+/** brook 12-27: one change to the saved inspector tabs, so nobody can save an old list. `change` gives back the list it got when
+ * nothing changes. */
+export const writeInspectorTabs = (change: (tabs: InspectorTab[]) => InspectorTab[], h = home()): boolean =>
+	writeUiKey("inspector", "tabs", () => { const had = readConfig(h).inspector.tabs, tabs = change(had); return tabs === had ? undefined : tabs; }, h);
+/** Settings > Appearance > Density; the check refuses anything but a known value. */
+export const writeDensity = (density: unknown, h = home()) => writeUiKey("settings", "density", () => density ?? null, h);

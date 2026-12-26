@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 2026-12-27 the Settings test moved to flow-inspector-tabs with a real hub; the other cases are unchanged
 // @passes-on-base flake fix: the old test failed only when the save request arrived late; the rule is unchanged
 // brook 2026-12-13 (inspector PR 3, Otty-like): "Config inspector.tabs: a list of {name, icon, sections}. Default Info
 // (info, helpers, cron, todo; 4u adds foryou, 12-18) and Files (files). Unknown section keys are ignored on the page. A new base section
@@ -60,32 +61,6 @@ test("Reveal and Open are hidden on the phone (iphone 402)", async t => {
 	assert.equal(await page.isVisible('[data-info="copy"]'), true);
 	assert.equal(await page.isVisible('[data-info="finder"]'), false);
 	assert.equal(await page.isVisible('[data-info="code"]'), false);
-	assert.deepEqual(errors, []);
-});
-
-// brook 2026-12-13: "Settings page: an 'Inspector' block listing tabs; per tab the known sections with checkboxes and up/down,
-// add/rename/remove tab; saves via the existing settings save path."
-test("Settings > Inspector edits the tabs and saves them (monitor 1920)", async t => {
-	const { page, errors, hub } = await rig(t, 1920);
-	await page.evaluate(() => showAppearance()); await settle(page);
-	await page.click('[data-set-nav="insp"]');
-	assert.deepEqual(await page.$$eval("#inspSetRows [data-is=name]", i => i.map(x => x.value)), ["Info", "Board", "Files"]);
-	// Each edit is one save request; wait for it to arrive (flaky in the gate of #269: the test read it before it came).
-	const posts = () => hub.calls.filter(c => c.path === "/api/inspector" && c.method === "POST");
-	const saves = async edit => {
-		const n = posts().length, end = Date.now() + 10_000;
-		await edit();
-		while (posts().length === n) { assert.ok(Date.now() < end, "the edit was never saved"); await new Promise(r => setTimeout(r, 20)); }
-		await settle(page);
-		return JSON.parse(posts().at(-1).body).tabs;
-	};
-	assert.deepEqual((await saves(() => page.click('#inspSetRows [data-ti="0"][data-k="cron"] [data-is=up]')))[0].sections.slice(0, 3), ["info", "cron", "helpers"], "up moves a section");
-	assert.equal((await saves(() => page.click('#inspSetRows [data-ti="0"][data-k="todo"] [data-is=on]')))[0].sections.includes("todo"), false, "a checkbox drops a section");
-	await saves(() => page.click("#inspSetRows [data-is=add]"));
-	const renamed = await saves(async () => { await page.fill('#inspSetRows [data-ti="3"] [data-is=name]', "Run"); await page.press('#inspSetRows [data-ti="3"] [data-is=name]', "Tab"); });
-	assert.deepEqual(renamed.map(x => x.name), ["Info", "Board", "Files", "Run"], "add and rename");
-	assert.deepEqual((await saves(() => page.click('#inspSetRows .insp-set-tab[data-ti="2"] [data-is=del]'))).map(x => x.name), ["Info", "Board", "Run"], "remove");
-	assert.deepEqual(await page.locator("#inspector [data-insp-tab]").allTextContents(), ["Info", "Board", "Run"], "the inspector follows");
 	assert.deepEqual(errors, []);
 });
 

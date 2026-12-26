@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base only the selector: a tab now has an x beside it, which is not a tab
 // @passes-on-base test repair (12-09): the code changed on purpose or the test's setup was stale (CHANGELOG 2026-12-09)
 // brook 2026-12-09 (iPad 1180, Home Screen app, iOS 26, light): "the pane title 'phi' at the top of the chat, and the inactive
 // inspector tabs 'Files' and 'Feed', look blurred and washed out, as if behind frosted glass. 'Work' (active) is clear."
@@ -41,7 +42,7 @@ for (const vp of Object.keys(LAYOUTS)) test(`top bar (${vp}): title and inspecto
 		const rgb = c => c.match(/[\d.]+/g).slice(0, 3).map(Number);
 		const lum = c => { const [r, g, b] = rgb(c).map(x => { x /= 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 		const bg = el => { for (let e = el; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; const a = c.match(/(?:,|\/)\s*([\d.]+)\)$/); if (!/transparent/.test(c) && !(a && +a[1] < 0.5)) return c; /* a faint fill (the picker's 4% tint) shows the colour under it */ } return "rgb(255,255,255)"; };
-		/* brook 12-10 (Otty look): wide + mouse shows the inspector tabs as one popup picker button. */const pick = document.querySelector(".insp-pick"), els = [document.getElementById("title"), ...(pick && getComputedStyle(pick).display !== "none" ? [pick] : document.querySelectorAll(".insp-tabs button"))];
+		/* brook 12-10 (Otty look): wide + mouse shows the inspector tabs as one popup picker button. */const pick = document.querySelector(".insp-pick"), els = [document.getElementById("title"), ...(pick && getComputedStyle(pick).display !== "none" ? [pick] : document.querySelectorAll(".insp-tabs [data-insp-tab]"))];
 		return { safe: parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--safe-inset")), items: els.map(el => {
 			const b = el.getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
 			const [a, c] = [lum(getComputedStyle(el).color), lum(bg(el))];

@@ -18,7 +18,7 @@ test('UI overrides inherit legacy keys, reload safely, and save through the insp
 	const target = join(h, 'linked.json'), inspector = join(dir, 'inspector.json');
 	writeFileSync(target, '{"cron":{"finished":true}}');
 	symlinkSync('../linked.json', inspector);
-	writeInspectorTabs([{ name: 'Info', icon: 'info', sections: ['cwd'] }], h);
+	writeInspectorTabs(tabs => tabs.slice(0, 1), h);
 	assert.ok(lstatSync(inspector).isSymbolicLink());
 	assert.equal(JSON.parse(readFileSync(target, 'utf8')).cron.finished, true);
 	assert.equal(readFileSync(join(h, 'config.json'), 'utf8'), legacy);

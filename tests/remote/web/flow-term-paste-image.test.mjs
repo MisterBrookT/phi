@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 2026-12-27 only the setup: the tabs come from the config file, a whole list can no longer be posted
 // @passes-on-base a flake fix: on an idle Mac the stale line rarely wins the race, so the base passes here too
 // brook 2026-12-19 (v2 audit, before switching to the New page): "images and pasting: paste an image and text into the
 // composer/terminal". A terminal ignored a pasted image (ghostty-web reads only text/plain).
@@ -13,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { setInspTabs } from "../../helpers/insp-tabs.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "phi-paste-"));
 process.env.SHELL = "/bin/bash";
@@ -26,7 +28,7 @@ let hub, base, beat;
 // One session with the inspector's Terminal tab: its shell is the terminal pasted into.
 const put = () => fetch(`${base}/agent/A`, { method: "PUT", headers, body: JSON.stringify({ name: "alpha", named: true, cwd: dir, busy: false, messages: [] }) });
 test.before(async () => { hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: join(dir, "p"), plugins: [inspectorHub()], uploadsDir: uploads, termSocket: join(dir, "term.sock") }); base = `http://127.0.0.1:${hub.port}`;
-	await fetch(`${base}/api/inspector`, { method: "POST", headers, body: JSON.stringify({ tabs: [{ name: "Info", icon: "info", sections: ["info"] }, { name: "Terminal", icon: "terminal", sections: ["terminal"] }] }) });
+	setInspTabs([["Terminal", "terminal"]]);
 	await put(); beat = setInterval(() => void put().catch(() => {}), 3000); });
 test.after(async () => { clearInterval(beat); await fetch(`${base}/api/term/quit`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => {}); await hub.close(); });
 
