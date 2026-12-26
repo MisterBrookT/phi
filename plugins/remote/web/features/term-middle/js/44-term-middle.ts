@@ -38,33 +38,43 @@ function termLayout(){for(const [k,v] of termViews){const on=termSeen(k);v.el.hi
   if(on)v.t?.startRenderLoop?.();else v.t?.cancelRenderLoop?.()/* ghostty draws a hidden terminal too */}}
 /* The inspector is narrow: the page's own text size there, 60 columns and more. */
 const termSizeIn=stage=>stage===termTabStage?14:termFontSize();
-function termPlace(v,stage){const s=termSizeIn(stage);if(v.t&&v.t.options.fontSize!==s)v.t.options.fontSize=s;for(const el of [v.el,v.hist?.el])if(el&&el.parentNode!==stage)stage.append(el)}
-function termSize(v){if(!v?.t||!v.el.offsetHeight)return;sendSize(v);v.hist?.t?.resize(v.t.cols,v.t.rows)}
+function termPlace(v,stage){const s=termSizeIn(stage);if(v.t&&v.t.options.fontSize!==s)v.t.options.fontSize=s;for(const el of [v.el,v.hist?.el])if(el&&el.parentNode!==stage)stage.append(el);termBar(v)}
+/* The inspector's tab hides tmux's bar (12-26). Only here: switched off in tmux it would go in Otty too. The terminal gets the bar's
+   rows more than fit (v.bar, from the host: {rows, top}), out of sight; a bar the host does not know, and xterm's, stays in view. */
+function termBar(v){const stage=v.el.parentNode,b=stage===termTabStage&&v.bar,h=b&&v.t?.renderer?.getMetrics?.().height||0,px=b?b.rows*h:0;
+  for(const el of [v.el,v.hist?.el])if(el){el.style.top=px&&b.top?-px+'px':'';el.style.bottom=px&&!b.top?-px+'px':'';el.style.clipPath=px&&!b.top?'inset(0px 0px '+(stage.clientHeight%h+px)+'px)':''}}
+function termSize(v){if(!v?.t||!v.el.offsetHeight)return;termBar(v);sendSize(v);v.hist?.t?.resize(v.t.cols,v.t.rows)}
 const termChatButton='<button type="button" data-term-chat>Open as chat</button>',termAgainButton='<button type="button" data-term-again>Try again</button>';
 const termBack=document.createElement('button');termBack.type='button';termBack.id='termBack';termBack.className='term-back';termBack.textContent='Show terminal';termBack.hidden=true;$('card').append(termBack);
 termBack.onclick=()=>{termChat.delete(active);termFollow()};
 function termFollow(){termBack.hidden=!(termOn()&&!newChat&&termChat.has(active));const id=active&&!newChat&&termOn()&&!termChat.has(active)?active:'';
   document.body.classList.toggle('term-middle',!!id);termBox.hidden=!id;
-  const side=termSideWant(),moved=id!==termShown;if(!moved&&side===termSide)return;termShown=id;termSide=side;
+  const side=termSideWant(),moved=id!==termShown;if(!moved&&side===termSide)return;termShown=id;termSide=side;termTabFollow();
   wsOther.classList.toggle('term-on',!!side);if(side)wsOther.append(termSideBox);else termSideBox.remove();
   termLayout();
   /* One session has one size, so it is never shown twice. The two shown are opened last: TERM_KEEP never drops them. */
   if(side&&side===id)termSay(termSideNote,'Pick a session for this pane');else if(side)void termOpen(side);
   if(id)void termOpen(id)}
 async function termOpen(id){let v=termViews.get(id);const shell=id.startsWith('sh:');
-  if(v){termViews.delete(id);termViews.set(id,v);termNote(id,v.t?'':'Opening the terminal…');if(v.t){termSize(v);if(termShown===id)termFocus(v)}return}
+  if(v){termViews.delete(id);termViews.set(id,v);termNote(id,v.ready?'':'Opening the terminal…');if(v.t){termSize(v);if(termShown===id)termFocus(v)}return}
   v={el:document.createElement('div')};v.el.className='term-one';termPlace(v,termStageOf(id));termViews.set(id,v);termNote(id,'Opening the terminal…');
   v.live=()=>termViews.get(id)===v;v.exit=()=>{termDrop(id);termNote(id,'This terminal closed.',termAgainButton+termChatButton)};
   const ask=()=>api('/api/term/open-session',{method:'POST',body:JSON.stringify(shell?{id:id.slice(3),shell:true}:{id,device:termDevice()})});
+  /* Never an empty screen: past the limit the page says how far it got. Pi's terminal is open once it has drawn, a shell (whose
+     prompt may be empty) once the host answered on its socket. */
+  let at='the Mac did not answer';const ready=()=>{if(v.ready||!v.live())return;v.ready=true;clearTimeout(v.limit);termNote(id,'')};v.wrote=ready;
+  const fail=(why,log=why,again=true)=>{if(!v.live())return;console.warn('terminal:',log);if(typeof phiLink==='function')phiLink('terminal',{m:log});termDrop(id);termNote(id,why,(again?termAgainButton:'')+termChatButton)};
+  v.limit=setTimeout(()=>{if(shell&&v.pos>=0)return ready();if(at===noEngine)engineReady=null;fail('Could not open the terminal: '+at)},window.__phiTermMs||15000);
   /* The host may have restarted: ask again, which gives the same tab or a new one. */
-  v.again=async()=>{const r=await ask();if(r.id!==v.id){v.id=r.id;v.pos=-1}};
-  try{const r=await ask(),m=await makeTerm(termSizeIn(termStageOf(id)));if(!v.live())return;Object.assign(v,{id:r.id},m);termOpenIn(v);if(ENGINE==='ghostty')ottyCells(v.t);termLayout();termLinks(v.t);if(!shell){termKeys(v,v.t);termWheel(v)}/* a shell scrolls in its own terminal */
+  v.again=async()=>{const r=await ask();v.bar=r.bar;termBar(v);if(r.id!==v.id){v.id=r.id;v.pos=-1}};
+  const noEngine='its files did not load';
+  try{const r=await ask();if(!v.live())return;at=noEngine;const m=await makeTerm(termSizeIn(termStageOf(id)));if(!v.live())return;at='it did not connect';Object.assign(v,{id:r.id,bar:r.bar},m);termOpenIn(v);if(ENGINE==='ghostty')ottyCells(v.t);termLayout();termLinks(v.t);if(!shell){termKeys(v,v.t);termWheel(v)}/* a shell scrolls in its own terminal */
     v.t.onData(d=>termSend(v,d));v.el.addEventListener('paste',e=>termPasteImage(e,v),true);
     if(ENGINE==='ghostty')v.t.onSelectionChange?.(()=>{const s=v.t.getSelection();if(s)navigator.clipboard?.writeText(s).catch(()=>{})});
-    connectTab(v);termNote(id,'');if(termShown===id)termFocus(v);
+    connectTab(v);if(termShown===id)termFocus(v);
     for(const k of [...termViews.keys()].slice(0,-TERM_KEEP))if(!termSeen(k))termDrop(k);/* the host closes a terminal no page watches */
-  }catch(e){if(!v.live())return;termDrop(id);termNote(id,e?.status===409?'This session runs outside tmux, so its screen cannot be shown here.':'Could not open the terminal: '+(e?.message||e),(e?.status===409?'':termAgainButton)+termChatButton)}}
-function termDrop(id){const v=termViews.get(id);if(!v)return;termViews.delete(id);clearTimeout(v.retry);v.sock?.close();histClose(v);termEnd(v.t);v.el.remove()}
+  }catch(e){const m=e?.message||e;if(e?.status===409)fail('This session runs outside tmux, so its screen cannot be shown here.',m,false);else fail('Could not open the terminal: '+(at===noEngine?at:m),at+': '+m)}}
+function termDrop(id){const v=termViews.get(id);if(!v)return;termViews.delete(id);clearTimeout(v.retry);clearTimeout(v.limit);v.sock?.close();histClose(v);termEnd(v.t);v.el.remove()}
 /* A touch screen keeps its keyboard down until the terminal itself is tapped; a field being typed in keeps the focus. */
 const termTyping=()=>{const a=document.activeElement;return !!a?.closest?.('input,textarea,select,[contenteditable],ninja-keys')&&!termBox.contains(a)&&!termSideBox.contains(a)&&!termTabBox.contains(a)};
 const termFocus=v=>{if(matchMedia('(pointer:fine)').matches&&!termTyping())v.t.focus()};
@@ -82,8 +92,9 @@ function termWheel(v){let left=0;v.t.attachCustomWheelEventHandler(e=>{left=Math
   const n=Math.trunc(left);if(n){left-=n;if(v.hist)v.hist.n+=n;else void histOpen(v,n)}return ENGINE==='ghostty'})}
 async function histOpen(v,n){const h=v.hist={n};try{const r=await api('/api/term/history',{method:'POST',body:JSON.stringify({id:v.id})}),m=await makeTerm(v.t.options.fontSize);if(v.hist!==h)return;
     Object.assign(h,m,{el:document.createElement('div')});h.el.className='term-one term-hist';termPlace(v,v.el.parentNode);termOpenIn(h);if(ENGINE==='ghostty')ottyCells(h.t);h.t.resize(v.t.cols,v.t.rows);
-    /* One more row than the pane, for tmux's bar: the end of the history lies exactly over the live screen. */
-    h.t.write('\x1b[?25l'+r.text.replace(/\n$/,'').replace(/\n/g,'\r\n')+'\r\n');h.t.scrollLines(h.n);if(ENGINE==='ghostty'&&!h.t.getViewportY())return histClose(v);
+    /* As many rows more than the pane as tmux's bar has under it (one when not known): the end of the history lies exactly over
+       the live screen. */
+    h.t.write('\x1b[?25l'+r.text.replace(/\n$/,'').replace(/\n/g,'\r\n')+'\r\n'.repeat(v.bar?v.bar.top?0:v.bar.rows:1));h.t.scrollLines(h.n);if(ENGINE==='ghostty'&&!h.t.getViewportY())return histClose(v);
     termLinks(h.t);termKeys(v,h.t);h.t.onData(d=>termSend(v,d));histInput(v,h.el);h.t.onScroll(y=>{if(ENGINE==='ghostty'&&y<=0)histClose(v)});v.el.style.opacity=0;
   }catch{if(v.hist===h)histClose(v)}}
 /* Only the live terminal knows the modes Pi asked for (bracketed paste, cursor keys): a paste or a key here closes the history and

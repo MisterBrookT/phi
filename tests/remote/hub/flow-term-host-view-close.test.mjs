@@ -33,6 +33,11 @@ test("a view's terminal closes once no page is connected; a watched one stays", 
 	assert.equal(new Set(two).size, 1, "opens at the same moment get one terminal");
 	const open = async id => { const r = await post({ id, device: "d1" }), b = await r.json(); assert.equal(r.status, 200, JSON.stringify(b)); return b.id; };
 	const connect = async id => { const ws = new WebSocket(`ws://127.0.0.1:${hub.port}/api/term/ws/${id}?token=${token}`); await new Promise((ok, bad) => { ws.onopen = ok; ws.onerror = bad; }); return ws; };
+	// 2026-12-26 (Phi next, the terminal in the inspector hides tmux's bar): the answer says which rows the bar takes, by the effective option.
+	const bar = async () => (await (await post({ id: "seen", device: "d1" })).json()).bar;
+	assert.deepEqual(await bar(), { rows: 1, top: false }, "tmux's default");
+	tmux("set-option", "-g", "status", "off"); assert.deepEqual(await bar(), { rows: 0, top: false }, "inherited from the global option");
+	tmux("set-option", "-t", "=seen:", "status", "3"); tmux("set-option", "-t", "=seen:", "status-position", "top"); assert.deepEqual(await bar(), { rows: 3, top: true }, "the session's own");
 	const seen = await connect(await open("seen")), left = await connect(await open("left"));
 	await until(() => clients("seen") === 1 && clients("left") === 1, "both attached");
 	left.close();

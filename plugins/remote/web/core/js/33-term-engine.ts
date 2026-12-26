@@ -38,7 +38,7 @@ let engineReady;
 function engine(){return engineReady||=(async()=>{
   try{const f=new FontFace('JetBrains Mono','url(/term/mono.woff2)'),b=new FontFace('JetBrains Mono','url(/term/mono-bold.woff2)',{weight:'700'});document.fonts.add(f);document.fonts.add(b);await Promise.all([f.load(),b.load()])}catch{}
   if(ENGINE==='xterm'){const l=document.createElement('link');l.rel='stylesheet';l.href='/term/xterm.css';document.head.append(l);for(const s of ['xterm','xterm-fit','xterm-links','xterm-image'])await loadScript('/term/'+s+'.js')}
-  else{await loadScript('/term/ghostty.js');await GhosttyWeb.init()}})()}
+  else{await loadScript('/term/ghostty.js');await GhosttyWeb.init()}})().catch(e=>{engineReady=null;throw e})/* the next open loads it again */}
 async function makeTerm(size){await engine();
   const opts={fontSize:size||(typeof ui!=='undefined'&&ui.font)||termFontSize(),fontFamily:termFont,theme:termTheme(),cursorStyle:'bar',cursorBlink:true,scrollback:100000,allowProposedApi:true,allowTransparency:true,lineHeight:TERM_LINE};
   if(ENGINE==='xterm'){const t=new Terminal({...opts,linkHandler:{activate:(e,uri)=>termLink(uri,e)}}),fit=new FitAddon.FitAddon();t.loadAddon(fit);t.loadAddon(new WebLinksAddon.WebLinksAddon((e,uri)=>termLink(uri,e)));t.loadAddon(new ImageAddon.ImageAddon());return{t,fit}}
@@ -72,7 +72,7 @@ function termSocket(id,from,h){
     ws.onmessage=e=>h.msg(e.data);ws.onclose=e=>h.close(e.code);ws.onopen=()=>h.open?.();
     return{send:d=>{if(ws.readyState===1)ws.send(d)},close:()=>{ws.onclose=null;ws.close()}}}
   const sid=crypto.randomUUID();relayTerms.set(sid,h);
-  (async()=>{if(!await relayWaitOnline(12000)){relayTerms.delete(sid);return h.close(1006)}relaySendQ({kind:'term-open',sid,path});h.open?.()})();
+  (async()=>{const up=await relayWaitOnline(12000);if(!relayTerms.has(sid))return;/* closed or dropped meanwhile: opened now, nobody would close it */if(!up){relayTerms.delete(sid);return h.close(1006)}relaySendQ({kind:'term-open',sid,path});h.open?.()})();
   return{send:d=>relaySendQ({kind:'term-in',sid,data:d}),close:()=>{relayTerms.delete(sid);relaySendQ({kind:'term-close',sid})}}}
 /* Called by the relay script: a frame for a stream, or every stream dropped with its socket. */
 window.relayTermFrame=msg=>{const h=relayTerms.get(msg.sid);if(!h)return;if(msg.kind==='term')h.msg(msg.data);else{relayTerms.delete(msg.sid);h.close(msg.code)}};

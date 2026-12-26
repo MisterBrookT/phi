@@ -394,6 +394,20 @@ fn attach_target(cmd: &str) -> Option<(Vec<String>, String)> {
     Some((server.iter().map(|s| s.to_string()).collect(), name))
 }
 
+/// The rows tmux's bar takes and where (options `status` and `status-position`), or null when tmux did not say: the page
+/// then hides nothing.
+fn bar(status: &str, position: &str) -> Value {
+    let rows = match status {
+        "off" => 0,
+        "on" => 1,
+        n => match n.parse() {
+            Ok(n @ 2..=5) => n,
+            _ => return Value::Null,
+        },
+    };
+    json!({ "rows": rows, "top": position == "top" })
+}
+
 /// What a session's pane shows and its history, with colours: read only, the session and its other clients do not notice.
 async fn history(cmd: &str) -> Option<String> {
     let (server, name) = attach_target(cmd)?;
@@ -502,7 +516,7 @@ async fn open_session(
     o: &Arc<Opts>,
     id: &str,
     view: Option<View>,
-) -> Result<(String, String), (u16, &'static str)> {
+) -> Result<((String, String), Value), (u16, &'static str)> {
     const FAILED: (u16, &str) = (500, "could not open a terminal");
     // One view opens at a time: two opens at once would both miss the tab to reuse.
     static OPENING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -538,10 +552,18 @@ async fn open_session(
             std::env::var_os("PHI_HERMETIC").is_some(),
         ) {
             let mut args: Vec<&str> = server.iter().map(String::as_str).collect();
-            args.extend(["list-panes", "-a", "-F", "#{pane_pid} #{session_name}"]);
+            // In a format an option has its effective value: the session's own, or the global one it inherits.
+            args.extend([
+                "list-panes",
+                "-a",
+                "-F",
+                "#{pane_pid} #{status} #{status-position} #{session_name}",
+            ]);
             for line in procs::run("tmux", &args, None).await.lines() {
-                let mut it = line.splitn(2, ' ');
-                let (Some(pid), Some(name)) = (it.next(), it.next()) else {
+                let mut it = line.splitn(4, ' ');
+                let (Some(pid), Some(status), Some(position), Some(name)) =
+                    (it.next(), it.next(), it.next(), it.next())
+                else {
                     continue;
                 };
                 if !name.is_empty() && chain.contains(&pid.parse::<i64>().unwrap_or(-1)) {
@@ -559,7 +581,7 @@ async fn open_session(
                             .find(|t| t.device == device && t.cmd.as_ref() == Some(&cmd))
                         {
                             t.left = Instant::now();
-                            return Ok((t.id.clone(), t.cwd.clone()));
+                            return Ok(((t.id.clone(), t.cwd.clone()), bar(status, position)));
                         }
                     }
                     let made = create_tab(host, o, cwd.clone(), Some(cmd), device.is_some(), None)
@@ -567,7 +589,7 @@ async fn open_session(
                     if let Some(t) = host.lock().unwrap().tabs.get_mut(&made.0) {
                         t.device = device;
                     }
-                    return Ok(made);
+                    return Ok((made, bar(status, position)));
                 }
             }
         }
@@ -583,6 +605,7 @@ async fn open_session(
         false,
         Some(format!("pi --session {id}")),
     )
+    .map(|made| (made, Value::Null))
     .map_err(|_| FAILED)
 }
 
@@ -864,7 +887,7 @@ async fn handle(
                     _ => None,
                 };
                 match open_session(&host, &o, &id, view).await {
-                    Ok((id, cwd)) => (200, json!({ "id": id, "cwd": cwd })),
+                    Ok(((id, cwd), bar)) => (200, json!({ "id": id, "cwd": cwd, "bar": bar })),
                     Err((code, e)) => (code, json!({ "error": e })),
                 }
             }
@@ -1262,6 +1285,16 @@ mod tests {
             (0, "\x1b[?62;22c\x1b[>c".into())
         );
     }
+    #[test]
+    fn the_bar_is_what_tmux_says_or_unknown() {
+        assert_eq!(bar("off", "bottom"), json!({ "rows": 0, "top": false }));
+        assert_eq!(bar("on", "top"), json!({ "rows": 1, "top": true }));
+        assert_eq!(bar("5", "bottom"), json!({ "rows": 5, "top": false }));
+        for unknown in ["", "1", "6", "#{status}"] {
+            assert_eq!(bar(unknown, "bottom"), Value::Null);
+        }
+    }
+
     #[test]
     fn a_test_process_never_looks_at_a_live_tmux_server() {
         assert_eq!(

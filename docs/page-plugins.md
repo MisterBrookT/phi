@@ -119,6 +119,11 @@ tabs of its own: it follows the page's open session. The engine and socket (`cor
 
 - It shows this session's Pi, or a shell in the session's folder. The choice is kept per device (`localStorage.phiTermPick`).
 - A session has one shell, the same on every page and device. Unwatched for 10 minutes it closes, unless something runs in it.
+- It hides tmux's status bar, in this tab only. The host reads the bar's rows and place with each open; when they are not known the bar
+  stays. tmux's own prompts and messages use that row, so they are hidden too.
+- With the keyboard open on a phone, the keys sit on the keyboard and the terminal takes the smaller height.
+- A terminal that does not open within 15 s says why, with "Try again" (also in the middle of the page). The reason goes to the
+  console and, over the relay, to the phone's link log (`~/.phi/phone-link.log`).
 - While the middle of the page shows this session's Pi, the tab says so and does not open it a second time.
 - It has its own width (`localStorage.phiTermW`) and can be dragged wider than the other tabs. Phones get a row of keys (Esc, Tab, Ctrl, arrows).
 - Its text is 14 px on every screen: the starting width, 600 px, holds 66 columns. A terminal that is not shown does not draw.
