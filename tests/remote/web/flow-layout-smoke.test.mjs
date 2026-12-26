@@ -32,6 +32,7 @@ for (const [name, v] of Object.entries(LAYOUTS)) test(`${name} ${v.width}: regio
 	page.on("pageerror", e => errors.push(e.message));
 	await page.addInitScript(css => { localStorage.phiRemoteSession = "work"; if (css) document.addEventListener("DOMContentLoaded", () => { const s = document.createElement("style"); s.textContent = css; document.head.append(s); }); }, process.env.LAYOUT_BREAK ? BREAK : "");
 	await page.goto(`${hub.base}/#token=${"t".repeat(32)}`);
+	await page.waitForFunction(() => !!current); // the inspector stays hidden until the session is there (36b-inspector.ts)
 	await settle(page);
 	if (v.width > 760) { await page.evaluate(() => ws.toggleInspector(true)); await settle(page); }
 	const b = await boxes(page);
@@ -41,7 +42,7 @@ for (const [name, v] of Object.entries(LAYOUTS)) test(`${name} ${v.width}: regio
 	for (const [k, r] of Object.entries(b)) if (r) assert.ok(r.x >= -1 && r.y >= -1 && r.r <= v.width + 1 && r.b <= v.height + 1, `${k} is cut off: ${JSON.stringify(r)}`);
 	for (const [a, c] of [["sidebar", "chat"], ["sidebar", "inspector"], ["chat", "inspector"], ["tabs", "sidebar"], ["tabs", "inspector"]]) if (b[a] && b[c]) assert.ok(!overlap(b[a], b[c]), `${a} overlaps ${c}: ${JSON.stringify([b[a], b[c]])}`);
 	if (v.mobile && v.width < 500) {
-		await page.evaluate(() => document.body.classList.add("open")); await settle(page, 300);
+		await page.evaluate(() => document.body.classList.add("open")); await page.waitForSelector("#sessions .row"); await settle(page, 300);
 		const rows = await page.evaluate(() => [...document.querySelectorAll("#sessions .row")].filter(e => e.getClientRects().length).map(e => e.getBoundingClientRect().height));
 		assert.ok(rows.length > 0, "the opened sidebar lists sessions");
 		assert.deepEqual(rows.filter(h => h < 44), [], "session rows are 44px touch targets");
