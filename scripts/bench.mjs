@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // tools 2026-12-26: "Every PR shows what it costs in memory, CPU and time, and a PR that makes Phi clearly heavier cannot
 // merge." What phi costs, each number against a limit (scripts/bench/limits.json); what each one means: scripts/bench/README.md.
-//   node scripts/bench.mjs [--full] [--only hub,page,pi,long] [--json <file>] [--plant slow|leak]
+//   node scripts/bench.mjs [--full] [--only hub,page,pi,reload,long] [--json <file>] [--plant slow|leak]
 // Exit 1 when a number is over its limit. The limits are the GitHub Linux runner's; elsewhere the numbers are only printed
 // unless --check is given. Everything runs in scratch homes on free ports (scripts/bench/rig.mjs).
 import { execFileSync } from "node:child_process";
@@ -16,7 +16,8 @@ const units = Object.fromEntries(Object.entries(limits).map(([k, v]) => [k, v.un
 const parts = {
 	hub: { runs: [3, 5], load: async () => (await import("./bench/hub.mjs")).hubPart },
 	page: { runs: [3, 5], load: async () => (await import("./bench/page.mjs")).pagePart },
-	pi: { runs: [1, 5], load: async () => (await import("./bench/pi.mjs")).piPart },
+	pi: { runs: [3, 5], load: async () => (await import("./bench/pi.mjs")).piPart },
+	reload: { runs: [1, 3], load: async () => (await import("./bench/pi.mjs")).reloadPart },
 	long: { runs: [2, 5], load: async () => (await import("./bench/pi.mjs")).longPart },
 };
 

@@ -54,35 +54,44 @@ const cpuOver = async (socks, ms) => {
 	return Promise.all(socks.map(async (x, i) => ((await ask(x, "cpu")).cpuMs - before[i].cpuMs) * 60_000 / ms));
 };
 
-/** Idle cost next to plain Pi, then growth over 10 reloads. The first two reloads warm caches and do not count.
- *  Growth is the median change per reload: a leak adds to every one, V8 frees old code in a few big steps. */
+/** Starts phi's Pi once before, not counted: a first start on a machine compiles phi's TypeScript into jiti's cache. */
+async function warm(s, hub, file) { await (await openPi(s, hub, file, true)).quit(); }
+
+/** Idle cost next to plain Pi. */
 export async function piPart({ nodeArgs } = {}) {
 	const s = scratch();
 	try {
 		const hub = await startHub(s), file = join(s.home, "s.jsonl"), file2 = join(s.home, "p.jsonl");
 		for (const f of [file, file2]) writeSessionFile(f, s.home, 2);
-		// Once before, not counted: a first start on a machine compiles phi's TypeScript into jiti's cache.
-		const warmUp = await openPi(s, hub, file, true); await warmUp.quit();
+		await warm(s, hub, file);
 		const plain = await openPi(s, hub, file2, false), phi = await openPi(s, hub, file, true, { nodeArgs });
 		const start = await Promise.all([plain, phi].map(p => ask(p.sock, "cpu")));
 		await sleep(3000);
 		const [plainIdle, phiIdle] = await cpuOver([plain.sock, phi.sock], 16_000); // two of phi's 8 s heartbeats
 		const p = await ask(plain.sock), f = await ask(phi.sock);
-		if (process.env.TMP_DEBUG) { const o = []; for (let i = 0; i < 4; i++) { const x = await ask(phi.sock); o.push([+x.ownMb.toFixed(1), +x.heapMb.toFixed(1)]); await sleep(1500); } console.log("MEM first " + f.ownMb.toFixed(1) + "/" + f.heapMb.toFixed(1) + " again " + JSON.stringify(o)); }
-		await phi.reload(2); await phi.reload(3);
-		const growth = [], cpu = [];
-		for (let n = 4, last = (await ask(phi.sock)).heapMb; n <= 13; n++) {
-			const before = await ask(phi.sock, "cpu");
-			await phi.reload(n);
-			const now = await ask(phi.sock);
-			growth.push(now.heapMb - last); cpu.push(now.cpuMs - before.cpuMs); last = now.heapMb;
-		}
-		if (process.env.TMP_DEBUG) console.log("GROWTH " + growth.map(x => x.toFixed(1)).join(" "));
 		return {
 			"pi.plain.startCpu": start[0].cpuMs, "pi.phi.startCpu": start[1].cpuMs, "pi.plain.idleCpu": plainIdle, "pi.phi.idleCpu": phiIdle,
 			"pi.plain.heap": p.heapMb, "pi.phi.heap": f.heapMb, "pi.plain.memory": p.ownMb, "pi.phi.memory": f.ownMb,
-			"pi.reload.heapGrowth": median(growth), "pi.reload.cpu": median(cpu),
 		};
+	} finally { await s.stop(); }
+}
+
+/** Growth over reloads. Each of the first 3 to 8 keeps about 5 MB, then it stops (2026-12-26, 30 runs, cause not known). So
+ *  two numbers: what the first reloads left in all, and the median of the last five, which only a leak without end raises. */
+export async function reloadPart({ nodeArgs } = {}) {
+	const s = scratch();
+	try {
+		const hub = await startHub(s), file = join(s.home, "s.jsonl");
+		writeSessionFile(file, s.home, 2);
+		await warm(s, hub, file);
+		const phi = await openPi(s, hub, file, true, { nodeArgs }), heap = [(await ask(phi.sock)).heapMb], cpu = [];
+		for (let n = 2; n <= 13; n++) {
+			const before = await ask(phi.sock, "cpu");
+			await phi.reload(n);
+			const now = await ask(phi.sock);
+			heap.push(now.heapMb); cpu.push(now.cpuMs - before.cpuMs);
+		}
+		return { "reload.kept": heap.at(-1) - heap[0], "reload.growth": median(heap.slice(-5).map((h, i) => h - heap.at(i - 6))), "reload.cpu": median(cpu) };
 	} finally { await s.stop(); }
 }
 
