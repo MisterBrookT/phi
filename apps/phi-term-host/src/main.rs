@@ -88,6 +88,8 @@ struct Tab {
     device: Option<String>,
     /// When its last page left (or it was made): a device's tab nobody watches for PHI_TERM_VIEW_MS closes.
     left: Instant,
+    /// Asked to close: SIGHUP is sent, SIGKILL follows.
+    closing: bool,
 }
 
 struct Host {
@@ -211,6 +213,7 @@ fn create_tab(
                 cmd,
                 device: None,
                 left: Instant::now(),
+                closing: false,
             },
         );
         id
@@ -604,7 +607,7 @@ async fn tab_route(host: &Shared, path: &str, q: &HashMap<String, String>) -> (u
     let (id, sub) = (parts[1], parts.get(2).copied());
     if sub == Some("close") {
         if let Some(t) = host.lock().unwrap().tabs.get_mut(id) {
-            let _ = t.killer.kill();
+            close_tab(host, t);
         }
         return (200, json!({ "ok": true }));
     }
@@ -1055,11 +1058,41 @@ fn args() -> Opts {
     }
 }
 
+/// How long a closed tab's program has to end on SIGHUP before it gets SIGKILL.
+fn kill_after() -> Duration {
+    Duration::from_millis(env_num("PHI_TERM_KILL_MS", 3_000))
+}
+
+/// SIGHUP now; SIGKILL for a program that ignores it, or its tab would stay open and hold back the swap to a new release.
+/// The exit thread drops the tab, so a tab still listed has not been reaped and its pid is still its own.
+fn close_tab(host: &Shared, t: &mut Tab) {
+    if t.closing {
+        return;
+    }
+    t.closing = true;
+    let _ = t.killer.kill();
+    let (h, id) = (host.clone(), t.id.clone());
+    std::thread::spawn(move || {
+        std::thread::sleep(kill_after());
+        if let Some(t) = h.lock().unwrap().tabs.get(&id) {
+            procs::kill_group(t.pid);
+        }
+    });
+}
+
+/// The socket goes first, so a hub can start the next host while the last programs end.
 fn stop_all(host: &Shared, socket: &str) -> ! {
+    let _ = std::fs::remove_file(socket);
     for t in host.lock().unwrap().tabs.values_mut() {
         let _ = t.killer.kill();
     }
-    let _ = std::fs::remove_file(socket);
+    let end = Instant::now() + kill_after();
+    while Instant::now() < end && !host.lock().unwrap().tabs.is_empty() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    for t in host.lock().unwrap().tabs.values() {
+        procs::kill_group(t.pid);
+    }
     std::process::exit(0)
 }
 
@@ -1124,7 +1157,7 @@ async fn main() {
             let mut h = h2.lock().unwrap();
             for t in h.tabs.values_mut() {
                 if t.device.is_some() && t.clients.is_empty() && t.left.elapsed() > view {
-                    let _ = t.killer.kill();
+                    close_tab(&h2, t);
                 }
             }
             if !h.tabs.is_empty() {

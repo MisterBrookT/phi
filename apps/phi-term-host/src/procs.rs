@@ -214,6 +214,13 @@ pub fn alive(pid: i64) -> bool {
     let r = unsafe { libc_kill(pid as i32, 0) };
     r == 0 || std::io::Error::last_os_error().raw_os_error() == Some(1) // EPERM: alive, not ours
 }
+/// SIGKILL to a tab's shell and what runs in its process group (the shell leads its own session, so its pid is the group's).
+pub fn kill_group(pid: i64) {
+    if pid > 1 {
+        // SAFETY: a plain kill(2); a group that is already gone is an error we ignore.
+        unsafe { libc_kill(-(pid as i32), 9) };
+    }
+}
 extern "C" {
     #[link_name = "kill"]
     fn libc_kill(pid: i32, sig: i32) -> i32;
