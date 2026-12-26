@@ -16,10 +16,10 @@ const userTexts = h => h.sm.getEntries().filter(e => e.type === "message" && e.m
 async function rig(t) {
 	const dir = await mkdtemp(join(tmpdir(), "phi-taken-")); t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
 	const tokenPath = join(dir, "token"); await writeFile(tokenPath, "t".repeat(32), { mode: 0o600 });
-	const queue = []; let waiter, last = {};
+	const queue = [], polls = []; let waiter, last = {};
 	const answer = res => { res.setHeader("content-type", "application/json"); res.end(JSON.stringify({ prompts: queue.splice(0) })); };
 	const server = createServer((req, res) => {
-		if (req.url.includes("/next")) { if (queue.length) return answer(res); waiter = res; res.on("close", () => { if (waiter === res) waiter = undefined; }); return; }
+		if (req.url.includes("/next")) { polls.push((new URL(req.url, "http://hub").searchParams.get("got") ?? "none").split(",").filter(Boolean)); if (queue.length) return answer(res); waiter = res; res.on("close", () => { if (waiter === res) waiter = undefined; }); return; }
 		let body = ""; req.on("data", d => { body += d; }); req.on("end", () => {
 			if (req.method === "PUT" && /^\/agent\/[^/]+$/.test(req.url)) last = JSON.parse(body);
 			res.setHeader("content-type", "application/json"); res.end("{}");
@@ -29,7 +29,7 @@ async function rig(t) {
 	t.after(() => { server.closeAllConnections(); server.close(); });
 	const port = server.address().port;
 	return {
-		dir, last: () => last,
+		dir, polls, last: () => last,
 		extension: pi => registerRemote(pi, { port, tokenPath, transports: [] }),
 		hand: (...prompts) => { queue.push(...prompts.map(([cid, text]) => ({ cid, text, images: [], brook: true }))); if (waiter) { const w = waiter; waiter = undefined; answer(w); } },
 	};
@@ -44,7 +44,12 @@ test("a message handed out again after a reload is not taken twice, and its id i
 	r.hand(["cid-one-0001", "one"]);
 	await until("one is settled", () => r.last().delivered?.["cid-one-0001"]);
 	await h.until(() => h.settledCount() >= 1);
+	assert.deepEqual(r.polls[0], [], "the first poll has nothing to report");
+	assert.deepEqual(r.polls.at(-1), ["cid-one-0001"], "the very next poll reports it");
+	const before = r.polls.length;
 	await h.session.reload();
+	await until("a poll after the reload", () => r.polls.length > before);
+	assert.deepEqual(r.polls[before], ["cid-one-0001"], "and so does the first poll after a reload");
 	await until("reported after the reload", () => r.last().got?.includes("cid-one-0001"));
 	r.hand(["cid-one-0001", "one"], ["cid-two-0002", "two"]);
 	await until("two is settled", () => r.last().delivered?.["cid-two-0002"]);
