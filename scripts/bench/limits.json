@@ -3,7 +3,7 @@
 	"metrics": {
 		"hub.startCpu": { "limit": 1840, "unit": "ms CPU" },
 		"hub.idleCpu": { "limit": 2730, "unit": "ms CPU per min" },
-		"hub.putCpu": { "limit": 13.4, "unit": "ms CPU each" },
+		"hub.putCpu": { "limit": 8.84, "unit": "ms CPU each" },
 		"hub.streamCpu": { "limit": null, "unit": "ms CPU each" },
 		"hub.putProcesses": { "limit": 0, "unit": "processes each" },
 		"hub.heap": { "limit": 89.2, "unit": "MB" },
