@@ -31,6 +31,7 @@ import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
+import { processStarts, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps } from "./stopped.ts";
 import { ottySyncTick, type OttySyncDeps } from "../mac/otty-sync.ts";
 import type { OttyPiPane, PaneState } from "../mac/otty-reconcile.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
@@ -133,6 +134,7 @@ export interface RemoteHubOptions {
   presenceMs?: number;
   /** Event-stream ping period (default 5 s); injectable for tests. */
   eventPingMs?: number;
+  stopped?: Partial<StoppedDeps>; // tests: stand-ins for tmux and the wait
   timing?: { staleMs?: number; sweepMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s
   /** Features that add their own routes, phone events and session fields (4u, …). */
   plugins?: HubPlugin[];
@@ -231,6 +233,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     publish: (event, data) => publish(event, data),
     notify: message => { if (push) notifyPhones(message); },
     liveSessions: () => [...sessions.values()].map(({ id, name, named, cwd, busy, pid, parent, waiting, question, todos, role, run, stale, helpers }) => ({ id, name, named, cwd, busy, helpers: helpers?.map(h => ({ session: h.session, task: h.task })), ...(Number.isInteger(pid) && pid! > 0 ? { pid } : {}), parent, waiting, todos, asks: question?.question, role, run, ...(stale ? { stale } : {}) })),
+    stoppedSessions: () => stopped.list(),
     queue: (sid, text) => {
       const live = sessions.get(sid);
       if (!live) return false;
@@ -309,26 +312,34 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     mediaBySession.delete(id);
     tracks.delete(id);
   };
-  const drop = (id: string) => {
-    if (!sessions.has(id)) return;
-    forget(id);
+  /** `closed`: brook closed it on purpose; any other end keeps it as stopped (stopped.ts). */
+  const end = (s: Registered, closed = false) => { forget(s.id); stopped.ended({ id: s.id, name: s.name, named: !!s.named, parent: s.parent, role: s.role, run: s.run, cwd: s.cwd, pid: s.pid, started: began.at(s.id), createdAt: s.createdAt }, closed); began.delete(s.id); };
+  const drop = (id: string, closed = false) => {
+    const s = sessions.get(id);
+    if (!s) { if (closed) stopped.remove(id); return; }
+    end(s, closed);
     tree.persist();
     publish("sessions", summary());
   };
   /** A PUT or poll: the session is live again. */
   const seen = (session: Registered) => { session.seenAt = Date.now(); if (session.stale) { session.stale = false; if (advance(session.id)) publish("sessions", summary()); } return undefined; };
   // brook 12-19 (hub-stability, session-tree.ts): a restarted hub starts with the last tree, stale until each Pi PUTs.
-  const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, tree = sessionTree(sessions, options.phiHome, timing.staleMs);
-  tree.restore((r, now) => ({ ...r, named: !!r.named, busy: false, messages: [], seenAt: now, updatedAt: r.createdAt, prompts: queue.restore(r.id) }));
-  [...sessions.keys()].forEach(advance);
+  const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, began = processStarts(() => tree.persist());
+  const resume = resumer(options);
+  const stopped = stoppedSessions({ live: id => sessions.has(id), launch: r => resume({ ...r, parent: r.parent ?? "" }), changed: () => { tree.persist(); publish("sessions", summary()); }, ...options.stopped });
+  const tree = sessionTree(sessions, options.phiHome, timing.staleMs, { stopped: stopped.saved, started: began.at, startOf });
+  const gone = tree.restore((r, now) => ({ ...r, named: !!r.named, busy: false, messages: [], seenAt: now, updatedAt: r.createdAt, prompts: queue.restore(r.id) }));
+  stopped.restore(gone);
+  for (const [id, s] of sessions) { began.note(id, s.pid); advance(id); }
   const sweep = setInterval(quietly(() => {
     // Dropped only when its Pi is gone; a quiet live one stays, stale. An open /next poll counts as alive (idle sessions skip identical PUTs).
     let changed = false;
     for (const [id, session] of sessions) {
       const r = session.waiter ? seen(session) : tree.check(session);
-      if (r === "drop") forget(id); else if (r === "stale") advance(id);
+      if (r === "drop") end(session); else if (r === "stale") advance(id);
       changed ||= !!r;
     }
+    changed = stopped.sweep() || changed;
     if (changed) { tree.persist(); publish("sessions", summary()); }
     queue.sweep(); recordOpen();
   }), timing.sweepMs);
@@ -425,11 +436,12 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (page("postResume")) {
         if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
         const b = await body(req);
-        const target = await resumableSession(typeof b?.id === "string" && /^[\w-]{1,100}$/.test(b.id) ? await sessionFileById(b.id, options.sessionsDir) : b?.path, options.sessionsDir);
-        if (!target) return send(res, 400, { error: "choose a saved session" });
-        const name = typeof b?.name === "string" && /^[^\0\n]{1,80}$/.test(b.name) ? b.name : undefined, parent = typeof b?.parent === "string" && /^[\w-]{1,100}$/.test(b.parent) ? b.parent : undefined;
-        try { await (name || parent ? options.launch(target.cwd, target.file, { ...(name ? { tmuxName: name.replace(/[.:]/g, "_") } : {}), ...(parent ? { env: { PI_SESSION_ID: parent } } : {}) }) : options.launch(target.cwd, target.file)); } catch (error) { return send(res, 500, { error: `Could not start Pi: ${error instanceof Error ? error.message : String(error)}` }); }
-        return send(res, 202, { started: true, path: target.cwd });
+        const r = await resumeRequest(b, stopped, resume);
+        return send(res, r.status, r.body);
+      }
+      if (page("postStoppedRemove")) {
+        const r = stopped.remove(String((await body(req))?.id ?? ""));
+        return send(res, r.status, r.error ? { error: r.error } : { ok: true });
       }
       // Callers outside the hub (a pi in Otty, a Settings tab) never start Phi's tmux server: they ask here, then run `tmux -N`.
       if (page("postTmux")) {
@@ -617,6 +629,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           const screen = Array.isArray(next.screen) ? next.screen : [];
           if (!screen.some(r => r?.kind === "working")) next.screen = withWorking(screen, workingPart(next));
           if (was) { tree.replace(was.id, next); forget(was.id, was); } else sessions.set(id, next);
+          began.note(id, next.pid); stopped.joined(id, next.pid);
           tree.persist();
           const joined = !old || old.restored;
           notifyChanges(joined ? undefined : old, next);
@@ -628,7 +641,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           // must upload them again; otherwise the phone shows "Image unavailable" after a reconnect.
           return send(res, 200, { ok: true, fresh: !mediaBySession.has(id) });
         }
-        if (req.method === "DELETE" && !agentMatch[2]) { drop(id); return send(res, 200, { ok: true }); }
+        if (req.method === "DELETE" && !agentMatch[2]) { drop(id, url.searchParams.get("closed") === "1"); return send(res, 200, { ok: true }); }
         if (req.method === "GET" && agentMatch[2]) {
           const session = sessions.get(id);
           if (!session) return send(res, 404, { error: "not registered" });

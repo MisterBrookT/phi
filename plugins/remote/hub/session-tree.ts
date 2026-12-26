@@ -9,30 +9,38 @@
 import { kvGet, kvSet } from "../../core/phidb.ts";
 import { quiet } from "../../core/stale.ts";
 import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
+import type { StoppedRow } from "./stopped.ts";
 
 /** What the tree needs of a hub row. */
 export interface TreeRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; createdAt: number; seenAt: number; stale?: boolean; restored?: boolean; waiter?: unknown }
-type Saved = { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid: number; createdAt: number };
+type Saved = { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid: number; createdAt: number; started?: string; stopped?: number };
 const KEY = "hub-sessions";
 /** A restored row whose Pi never PUTs again within this long is dropped (after a reboot its pid may be another process). */
 const RESTORE_GRACE_MS = 10 * 60_000;
 
 const savedRow = (s: TreeRow): Saved => ({ id: s.id, name: s.name, ...(s.named ? { named: true } : {}), ...(s.parent ? { parent: s.parent } : {}), ...(s.role ? { role: s.role } : {}), ...(s.run ? { run: s.run } : {}), cwd: s.cwd, pid: s.pid!, createdAt: s.createdAt });
 
-export function sessionTree<R extends TreeRow>(sessions: Map<string, R>, phiHome: string | undefined, staleMs: number) {
+/** `stopped`: the hub's stopped sessions, saved with the tree; `started`: when a live row's process began (stopped.ts). */
+export function sessionTree<R extends TreeRow>(sessions: Map<string, R>, phiHome: string | undefined, staleMs: number, more: { stopped?: () => StoppedRow[]; started?: (id: string) => string | undefined; startOf?: (pid: number) => string | undefined } = {}) {
 	let saved = "";
 	return {
 		/** Save the tree when it changed (no phiHome: a test hub, memory only). */
 		persist() {
 			if (!phiHome) return;
-			const rows = [...sessions.values()].filter(s => pidAlive(s.pid)).map(savedRow), json = JSON.stringify(rows);
+			const rows = [...[...sessions.values()].filter(s => pidAlive(s.pid)).map(s => ({ ...savedRow(s), started: more.started?.(s.id) })), ...more.stopped?.() ?? []], json = JSON.stringify(rows);
 			if (json !== saved) { saved = json; quiet(() => kvSet(KEY, rows, phiHome)); }
 		},
-		/** The rows an earlier hub saved whose pid still lives, made into hub rows by `make`. */
-		restore(make: (r: Saved, now: number) => R) {
+		/** The rows an earlier hub saved whose process still lives, made into hub rows by `make`; -> the rest, which stopped. */
+		restore(make: (r: Saved, now: number) => R): StoppedRow[] {
 			const rows = phiHome ? quiet(() => kvGet<Saved[]>(KEY, [], phiHome)) ?? [] : [];
-			const now = Date.now();
-			for (const r of Array.isArray(rows) ? rows : []) if (r && typeof r.id === "string" && !sessions.has(r.id) && pidAlive(r.pid)) sessions.set(r.id, { ...make(r, now), stale: true, restored: true });
+			const now = Date.now(), gone: StoppedRow[] = [];
+			for (const r of Array.isArray(rows) ? rows : []) {
+				if (!r || typeof r.id !== "string" || sessions.has(r.id)) continue;
+				// A pid alone is not proof: after a Mac restart it can be another process.
+				const same = !r.stopped && pidAlive(r.pid) && (!r.started || !more.startOf || more.startOf(r.pid) === r.started);
+				if (same) sessions.set(r.id, { ...make(r, now), stale: true, restored: true }); else if (!r.run) gone.push({ ...r, stopped: r.stopped ?? now });
+			}
+			return gone;
 		},
 		/** One sweep: "drop" a gone session, "stale" a quiet live one (newly), else nothing. */
 		check(s: R, now = Date.now()): "drop" | "stale" | undefined {

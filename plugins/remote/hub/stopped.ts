@@ -1,0 +1,152 @@
+// Stopped sessions (tools 2026-12-24): the tmux server died and 14 sessions left the sidebar, because a Pi ended by a signal
+// unregisters just like one brook closes. Rule: only a close marked as on purpose removes a row; any other end keeps it here,
+// as `stopped`, until it is brought back or removed. The hub owns this list and the one way to bring a session back.
+import { execFile, execFileSync } from "node:child_process";
+import { quiet, quietly } from "../../core/stale.ts";
+import { tmuxServer } from "../../core/tmux-server.ts";
+import { resumableSession, sessionFileById } from "../mac/remote-mac.ts";
+import { pidAlive } from "../../core/launch-guard.ts";
+
+export interface StoppedRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; started?: string; createdAt: number; stopped: number; error?: string }
+type Ended = Omit<StoppedRow, "stopped">;
+export type Launch = (row: { id: string; name?: string; parent?: string }) => Promise<void>;
+export type Answer = { status: number; error?: string };
+
+const LATE = "it did not come up in time";
+const PS = ["-o", "lstart=", "-p"];
+/** When a pid's process started, or undefined when it is gone. With the pid it names one process: pids are reused. */
+export function startOf(pid: number | undefined): string | undefined {
+	if (!pidAlive(pid)) return undefined;
+	try { return execFileSync("ps", [...PS, String(pid)], { encoding: "utf8", timeout: 2000 }).trim() || undefined; } catch { return undefined; }
+}
+/** The same, without blocking the hub. */
+export const startLater = (pid: number) => new Promise<string | undefined>(ok => execFile("ps", [...PS, String(pid)], { timeout: 5000 }, quietly((e, out) => ok(e ? undefined : String(out).trim() || undefined))));
+
+/** The start commands of every pane on Phi's tmux server; [] when no server runs. Throws when tmux gives no clear answer. */
+export const paneCommands = () => new Promise<string[]>((ok, bad) => execFile("tmux", ["-N", ...tmuxServer(), "list-panes", "-a", "-F", "#{pane_start_command}"], { timeout: 5000 }, quietly((e, out, err) => {
+	if ((e as NodeJS.ErrnoException | null)?.code === "ENOENT") return ok([]); // no tmux on this machine, so no server
+	if (!e) return ok(String(out).split("\n").filter(Boolean));
+	if (/no server running|No such file or directory|Connection refused/.test(String(err))) return ok([]);
+	bad(new Error("tmux did not answer"));
+})));
+
+export interface StoppedDeps {
+	/** Is this id registered now? */
+	live: (id: string) => boolean;
+	launch: Launch;
+	changed: () => void;
+	panes?: () => Promise<string[]>;
+	startOf?: (pid: number | undefined) => string | undefined;
+	/** How long a started session may take to register. */
+	registerMs?: number; pollMs?: number;
+}
+
+export function stoppedSessions(d: StoppedDeps) {
+	const rows = new Map<string, StoppedRow>(), leaving = new Map<string, Ended>(), starting = new Set<string>();
+	const start = d.startOf ?? startOf, panes = d.panes ?? paneCommands;
+	/** Its own process still runs. An unknown start time counts as the same process: refusing is safer than a second Pi. */
+	const running = (r: Ended) => { const now = start(r.pid); return now !== undefined && (!r.started || r.started === now); };
+	const add = (r: Ended) => { leaving.delete(r.id); rows.set(r.id, { ...r, stopped: Date.now() }); };
+
+	/** Why `id` may not start now, or undefined. */
+	const refusal = async (id: string): Promise<string | undefined> => {
+		const known = rows.get(id) ?? leaving.get(id);
+		if (d.live(id) || (known && running(known))) return "this session is still running";
+		let list: string[];
+		try { list = await panes(); } catch { return "tmux did not answer, so a second Pi cannot be ruled out"; }
+		return list.some(c => c.split(/[^\w-]+/).some(w => w === id || w.endsWith(`_${id}`))) ? "this session already runs in tmux" : undefined;
+	};
+	const registered = async (id: string) => {
+		for (const end = Date.now() + (d.registerMs ?? 60_000); Date.now() < end; await new Promise(r => setTimeout(r, d.pollMs ?? 250))) if (d.live(id)) return true;
+		return d.live(id);
+	};
+	/** Start `id` once. The claim is taken before anything slow, and held until the session registers or runs out of time. */
+	const begin = async (row: { id: string; name?: string; parent?: string }, launch: Launch): Promise<Answer & { up?: Promise<boolean> }> => {
+		if (starting.has(row.id)) return { status: 409, error: "this session is already starting" };
+		starting.add(row.id);
+		const release = (error?: string) => { starting.delete(row.id); const r = rows.get(row.id); if (r && error) r.error = error; d.changed(); };
+		try {
+			const no = await refusal(row.id);
+			if (no) { release(no); return { status: 409, error: no }; }
+			d.changed();
+			await launch(row);
+		} catch (e) { const error = `Could not start Pi: ${(e as Error)?.message ?? e}`; release(error); return { status: (e as { status?: number })?.status ?? 500, error }; }
+		return { status: 202, up: registered(row.id).then(up => { release(up ? undefined : LATE); return up; }) };
+	};
+	return {
+		/** A row left the live list. A run's helper is done when it ends; a close on purpose is gone. A process still alive (it is
+		 *  exiting, or moved on to another session) is decided by the next sweep. */
+		ended(r: Ended, closed: boolean) {
+			if (closed || r.run) { rows.delete(r.id); leaving.delete(r.id); return; }
+			if (running(r)) leaving.set(r.id, r); else add(r);
+		},
+		/** `id` registered from `pid`: it is not stopped, and neither is a session that process has left (/new, resume). */
+		joined(id: string, pid: number | undefined) {
+			rows.delete(id); leaving.delete(id);
+			for (const r of leaving.values()) if (pid && r.pid === pid) leaving.delete(r.id);
+		},
+		/** True when a leaving session's process is gone, so the list changed. */
+		sweep() { let n = 0; for (const r of [...leaving.values()]) if (!running(r)) { add(r); n++; } return n > 0; },
+		restore(saved: StoppedRow[]) { for (const r of saved) if (!d.live(r.id)) rows.set(r.id, r); },
+		/** What to save: a leaving session too, or a hub that restarts right now would forget it. */
+		saved: (): StoppedRow[] => [...rows.values(), ...[...leaving.values()].map(r => ({ ...r, stopped: Date.now() }))],
+		list: () => [...rows.values()].sort((a, b) => b.createdAt - a.createdAt).map(r => ({ ...r, ...(starting.has(r.id) ? { starting: true } : {}) })),
+		has: (id: string) => rows.has(id),
+		remove(id: string): Answer {
+			if (starting.has(id)) return { status: 409, error: "this session is starting" };
+			if (!rows.delete(id)) return { status: 404, error: "no such stopped session" };
+			d.changed(); return { status: 200 };
+		},
+		begin,
+		/** Every stopped session, one at a time; a failed one is named and the rest go on. */
+		async all(): Promise<{ back: string[]; failed: { id: string; name: string; error: string }[] }> {
+			const back: string[] = [], failed: { id: string; name: string; error: string }[] = [];
+			for (const r of [...rows.values()].sort((a, b) => a.createdAt - b.createdAt)) {
+				if (!rows.has(r.id)) continue; // removed or brought back meanwhile
+				const a = await begin(r, d.launch), up = a.up && await a.up;
+				if (up) back.push(r.id); else failed.push({ id: r.id, name: r.name, error: a.error ?? LATE });
+			}
+			return { back, failed };
+		},
+	};
+}
+
+/** When each live session's process began, so its pid still names it after a Mac restart. */
+export function processStarts(changed: () => void) {
+	const began = new Map<string, { pid: number; at?: string }>();
+	return {
+		at: (id: string) => began.get(id)?.at,
+		delete: (id: string) => began.delete(id),
+		note(id: string, pid: unknown) {
+			if (!Number.isInteger(pid) || began.get(id)?.pid === pid) return;
+			const b: { pid: number; at?: string } = { pid: pid as number };
+			began.set(id, b);
+			void quiet(async () => { b.at = await startLater(b.pid); if (began.get(id) === b) changed(); });
+		},
+	};
+}
+
+type LaunchPi = (cwd: string, file: string, kept?: { tmuxName?: string; env?: Record<string, string> }) => unknown;
+/** Start Pi on a saved session, under its old name and parent when they are known. */
+export const resumer = (o: { sessionsDir?: string; launch?: LaunchPi }) => async (row: { id: string; name?: string; parent?: string }, path?: string): Promise<void> => {
+	const target = await resumableSession(path ?? await sessionFileById(row.id, o.sessionsDir), o.sessionsDir);
+	if (!target) throw Object.assign(new Error("choose a saved session"), { status: 400 });
+	const kept = { ...(row.name ? { tmuxName: row.name.replace(/[.:]/g, "_") } : {}), ...(row.parent !== undefined ? { env: { PI_SESSION_ID: row.parent } } : {}) };
+	await (Object.keys(kept).length ? o.launch!(target.cwd, target.file, kept) : o.launch!(target.cwd, target.file));
+};
+
+const text = (v: unknown, ok: RegExp) => typeof v === "string" && ok.test(v) ? v : undefined;
+/** POST /api/resume: { all: true }, or one session by { id, name?, parent? } or { path }. */
+export async function resumeRequest(b: Record<string, unknown> | undefined, stopped: ReturnType<typeof stoppedSessions>, resume: ReturnType<typeof resumer>): Promise<{ status: number; body: unknown }> {
+	if (b?.all === true) {
+		const ids = stopped.list().map(r => r.id);
+		void quiet(() => stopped.all());
+		return { status: 202, body: { started: true, ids } };
+	}
+	const path = text(b?.path, /./), byId = text(b?.id, /^[\w-]{1,100}$/), id = byId ?? /_([\w-]+)\.jsonl$/.exec(path ?? "")?.[1];
+	if (!id) return { status: 400, body: { error: "choose a saved session" } };
+	const was = stopped.list().find(r => r.id === id);
+	const row = { id, name: text(b?.name, /^[^\0\n]{1,80}$/) ?? was?.name, parent: text(b?.parent, /^[\w-]{1,100}$/) ?? (was && (was.parent ?? "")) };
+	const a = await stopped.begin(row, r => resume(r, byId ? undefined : path));
+	return a.error ? { status: a.status, body: { error: a.error } } : { status: 202, body: { started: true, id } };
+}
