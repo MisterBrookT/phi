@@ -126,7 +126,7 @@ function keyEvent(k){const p=keyExpand(k)[0].split('+'),code=p.pop(),key=code.re
 /* Command palette (⌘⇧P, core/js/16-palette.ts): every global action this page has, with its key here. */
 function keyPaletteItems(){return keyEntries().filter(x=>x.scope==='global'&&x.id!=='palette'&&x.id!=='tabN'&&keyRun[x.id])
   .map(x=>({id:x.id,title:x.label,section:x.g,hotkey:keyText(keyShown(x)),handler:()=>keyDispatch(x.id,keyEvent(x.keys[0]))}))}
-keyRun.palette=()=>{if(typeof paletteOpen!=='function')return false;if(typeof paletteOpenNow==='function'&&paletteOpenNow())return void paletteClose();void paletteOpen(keyPaletteItems())};
+keyRun.palette=()=>{if(typeof paletteOpen!=='function')return false;if(typeof paletteOpenNow==='function'&&paletteOpenNow())return void paletteClose();void paletteOpen([...keyPaletteItems(),...paletteMore.flatMap(f=>f())])};
 /* Inside a terminal (ghostty's or xterm's input). */
 const keyInTerminal=()=>!!document.activeElement?.closest?.('.xterm,.vterm');
 if(typeof addEventListener==='function')addEventListener('keydown',e=>{if(e.isComposing||e.keyCode===229)return;const box=document.getElementById('input'),typing=document.activeElement?.closest?.('textarea,input');

@@ -26,6 +26,7 @@ export async function startFakeHub(html) {
 		if (p === "/api/events") {
 			res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store" });
 			res.write(`event: sessions\ndata: ${JSON.stringify(state.sessions)}\n\n`);
+			res.write(`event: density\ndata: {"density":"verbose"}\n\n`); // as the real hub: a page shows the chat once it knows it
 			res.write(`event: foryou\ndata: ${JSON.stringify(state.foryou)}\n\n`);
 			streams.add(res); req.on("close", () => streams.delete(res)); return;
 		}

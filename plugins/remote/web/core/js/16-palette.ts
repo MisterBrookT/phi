@@ -8,6 +8,7 @@
 // after the page's listeners (Esc closes the top layer, arrows scroll the chat, keys type into the composer), so while it is
 // open every key stops at the palette and Enter, Esc, ↑↓ and Tab are handled here.
 export default String.raw`const paletteNonce=document.currentScript?.nonce||'';
+/* Commands without a key: a feature adds a function that gives its items. */const paletteMore=[];
 let paletteLoading=null,paletteEl=null,paletteBefore=null;
 function paletteLoad(){return paletteLoading||(paletteLoading=new Promise((ok,bad)=>{const s=document.createElement('script');s.nonce=paletteNonce;s.src='/term/ninja-keys.js';
   s.onload=ok;s.onerror=()=>{paletteLoading=null;s.remove();bad(Error('cannot load the command palette'))};document.head.append(s)}).then(()=>customElements.whenDefined('ninja-keys')))}

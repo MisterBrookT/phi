@@ -46,6 +46,7 @@
       "dark": "glass-dark"
     }
   },
+  "density": "verbose",
   "release": {
     "packages": [],
     "comparePackage": true,

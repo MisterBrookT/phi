@@ -65,6 +65,7 @@ export const pageRoutes = {
   postGroupsParent: ["POST", "/api/groups/parent"],
   postGroupsSpace: ["POST", "/api/groups/space"],
   postInspector: ["POST", "/api/inspector"],
+  postDensity: ["POST", "/api/density"],
   postModelRolesId: ["POST", "/api/model-roles/:id"],
   postAccountsRemove: ["POST", "/api/accounts/remove"],
   postReveal: ["POST", "/api/reveal"],
