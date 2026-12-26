@@ -1,9 +1,8 @@
 #!/usr/bin/env node
 // brook 12-19 (perf-bench): "a small phi performance benchmark, run nightly, numbers tracked over time, red when one
-// regresses (+20% over its 7-day median)". Each part on its own stack, median of RUNS runs, headless only (no window):
+// regresses (+20% over its 7-day median)". The hub, today's page and a Pi with phi alone are in scripts/bench.mjs. Each part on its own stack, median of RUNS runs, headless only (no window):
 //   mac   phi-mac `--run /usr/bin/true` start + max RSS (proxy: the Tauri window start is not measured, it would open a window)
-//   hub   startHubService start, p50/p95 of GET /api/sessions and /api/groups with 20 fake sessions, RSS after 200 requests
-//   page  /v1/ and /v2/ first paint, first contentful paint, composer key-to-painted (headless Chromium)
+//   page  /v2/ first paint and first contentful paint (headless Chromium)
 //   phone a heavy fixed session on an iPhone-sized page, CPU slowed 4x: page load to first message, longest freeze
 //   pi    `pi --version` and `pi --list-models` (with phi's extensions) wall time, like `npm run bench`
 //   term  v2 terminal tab on a real pty running `cat`: key to echoed char in the buffer, painted (next frame)
@@ -20,7 +19,6 @@ const root = fileURLToPath(new URL("..", import.meta.url));
 export const PERF_FILE = process.env.PHI_PERF ?? join(homedir(), ".phi/perf.jsonl");
 const RUNS = Number(process.env.PHI_PERF_RUNS ?? 3);
 const arg = n => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
-const p95 = xs => { const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.ceil(0.95 * s.length) - 1)]; };
 const r1 = x => x == null ? null : Math.round(x * 10) / 10;
 const ms = t0 => performance.now() - t0;
 const token = "p".repeat(32);
@@ -42,28 +40,8 @@ function macPart(bin) {
 	return { "mac.runStartMs": r1(median(start)), "mac.runRssMb": r1(median(rss)) };
 }
 
-async function hubPart() {
-	const { startHubService } = await import("../plugins/remote/hub/hub-service.ts");
-	const tokenPath = join(home, "token"); writeFileSync(tokenPath, token);
-	const startMs = [], sess = [], groups = [], rss = [];
-	for (let run = 0; run < RUNS; run++) {
-		const t0 = performance.now();
-		const svc = await startHubService({ port: 0, tokenPath, transports: [], ottySync: false, reopen: false, cover: false, watchCode: false, jobs: false, eventCap: false, mcpPort: false, net: { script: false, watchMs: false }, log: () => {} });
-		startMs.push(ms(t0));
-		const base = `http://127.0.0.1:${svc.port}`, headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
-		for (let i = 0; i < 20; i++) await fetch(`${base}/agent/s${i}`, { method: "PUT", headers, body: JSON.stringify({ name: `session ${i}`, cwd: "/tmp", busy: i % 3 === 0, messages: [{ id: "u", role: "user", text: "hi" }] }) });
-		const time = async path => { const t = performance.now(), r = await fetch(base + path, { headers }); await r.text(); if (!r.ok) throw new Error(`${path} ${r.status}`); return ms(t); };
-		const s = [], g = [];
-		for (let i = 0; i < 100; i++) { s.push(await time("/api/sessions")); g.push(await time("/api/groups")); }
-		sess.push(s); groups.push(g); rss.push(process.memoryUsage().rss / 1048576);
-		await svc.close();
-	}
-	const mid = a => median(a.map(median)), mid95 = a => median(a.map(p95));
-	return { "hub.coldStartMs": r1(startMs[0]), "hub.startMs": r1(median(startMs)), "hub.sessionsP50Ms": r1(mid(sess)), "hub.sessionsP95Ms": r1(mid95(sess)), "hub.groupsP50Ms": r1(mid(groups)), "hub.groupsP95Ms": r1(mid95(groups)), "hub.rssAfter200Mb": r1(median(rss)) };
-}
-
 // In the page: key event time, then the first frame after the change shows (double rAF: the frame that paints it).
-const KEY_PROBE = `window.__keyProbe=(check)=>new Promise((res,rej)=>{let t0;setTimeout(()=>rej(new Error("no echo in 5 s")),5000);addEventListener('keydown',()=>{t0=performance.now()},{capture:true,once:true});
+export const KEY_PROBE = `window.__keyProbe=(check)=>new Promise((res,rej)=>{let t0;setTimeout(()=>rej(new Error("no echo in 5 s")),5000);addEventListener('keydown',()=>{t0=performance.now()},{capture:true,once:true});
   const tick=()=>{if(t0!=null&&check())requestAnimationFrame(()=>requestAnimationFrame(()=>res(performance.now()-t0)));else requestAnimationFrame(tick)};requestAnimationFrame(tick)})`;
 
 /** Press z and time it. The page listens before the key goes out: sent together, the key could arrive first and the probe
@@ -75,26 +53,16 @@ export async function timeKey(page, check) {
 	return shown;
 }
 
-async function pagePart(browser, base, termOnly = false) {
-	const out = {};
-	for (const v of termOnly ? [] : ["v1", "v2"]) {
-		const fp = [], fcp = [], key = [];
-		for (let i = 0; i < RUNS; i++) {
-			const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
-			await page.goto(`${base}/${v}/#token=${token}`, { waitUntil: "load" });
-			const paints = await page.evaluate(() => new Promise(r => setTimeout(() => r(Object.fromEntries(performance.getEntriesByType("paint").map(e => [e.name, e.startTime]))), 300)));
-			fp.push(paints["first-paint"]); fcp.push(paints["first-contentful-paint"]);
-			if (v === "v1") {
-				await page.locator("#input").waitFor({ state: "attached" });
-				await page.evaluate(() => { const i = document.querySelector("#input"); i.hidden = false; i.focus(); });
-				await page.evaluate(KEY_PROBE);
-				key.push(await timeKey(page, () => document.querySelector("#input").value.endsWith("z")));
-			}
-			await page.close();
-		}
-		Object.assign(out, { [`page.${v}.firstPaintMs`]: r1(median(fp)), [`page.${v}.fcpMs`]: r1(median(fcp)) }, key.length ? { [`page.${v}.keyToPaintMs`]: r1(median(key)) } : {});
+async function pagePart(browser, base) {
+	const fp = [], fcp = [];
+	for (let i = 0; i < RUNS; i++) {
+		const page = await browser.newPage({ viewport: { width: 1180, height: 820 } });
+		await page.goto(`${base}/v2/#token=${token}`, { waitUntil: "load" });
+		const paints = await page.evaluate(() => new Promise(r => setTimeout(() => r(Object.fromEntries(performance.getEntriesByType("paint").map(e => [e.name, e.startTime]))), 300)));
+		fp.push(paints["first-paint"]); fcp.push(paints["first-contentful-paint"]);
+		await page.close();
 	}
-	return out;
+	return { "page.v2.firstPaintMs": r1(median(fp)), "page.v2.fcpMs": r1(median(fcp)) };
 }
 
 async function phonePart(browser, base) {
@@ -186,12 +154,11 @@ export async function measure({ mac } = {}) {
 	if (want("pi")) await part("pi", ["pi.versionMs", "pi.naiveStartMs", "pi.phiStartMs"], () => piPart(piSamples));
 	if (want("mac")) await part("mac", ["mac.runStartMs", "mac.runRssMb"], () => macPart(mac));
 	isolate();
-	if (want("hub")) await part("hub", ["hub.coldStartMs", "hub.startMs", "hub.sessionsP50Ms", "hub.sessionsP95Ms", "hub.groupsP50Ms", "hub.groupsP95Ms", "hub.rssAfter200Mb"], hubPart);
 	const { chromium } = await import("playwright"), browser = await chromium.launch();
 	try {
 		const { startRemoteHub } = await import("../plugins/remote/hub/remote-hub.ts");
 		const hub = await startRemoteHub({ token, port: 0, transports: [] });
-		if (want("page")) await part("page", ["page.v1.firstPaintMs", "page.v1.fcpMs", "page.v1.keyToPaintMs", "page.v2.firstPaintMs", "page.v2.fcpMs"], () => pagePart(browser, `http://127.0.0.1:${hub.port}`));
+		if (want("page")) await part("page", ["page.v2.firstPaintMs", "page.v2.fcpMs"], () => pagePart(browser, `http://127.0.0.1:${hub.port}`));
 		if (want("phone")) await part("phone", ["phone.firstMessageMs", "phone.longestTaskMs"], () => phonePart(browser, `http://127.0.0.1:${hub.port}`));
 		await hub.close();
 		if (want("term")) await part("term", ["term.keyEchoMs"], () => termPart(browser));

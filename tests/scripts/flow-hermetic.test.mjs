@@ -2,6 +2,7 @@
 // @passes-on-base rename follow-up (`@nightly` -> `@group nightly @real`)
 // brook 2026-11-30: "a test setup that blocks non-loopback network connects in tests (except files tagged @nightly), 12-02: `@real` (with `@group nightly`),
 // with a test proving it" (testing.md rule 3: tests are hermetic). test-run.mjs preloads tests/helpers/hermetic.mjs.
+// Bug behind it: a test read the real Claude keychain (#60).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync } from "node:fs";
