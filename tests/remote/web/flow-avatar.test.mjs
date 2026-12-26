@@ -13,7 +13,7 @@ const app = runInNewContext([
   pick("const esc="),
   pick("function imagesHtml"), pick("function blockBody("), pick("function tool("), pick("function block("), pick("function skillRow("), pick("function background("), pick("function activity("), pick("function transcript("), pick("let transcriptRun"),
   "({ transcript, run: () => transcriptRun })",
-].join("\n"), { current: { id: "s" }, loadedImages: new Map(), expandAll: false });
+].join("\n"), { current: { id: "s" }, loadedImages: new Map(), expandAll: false, hooks: { run() {} } });
 
 // brook 11-09 "like bushi in reply could removed": replies carry no avatar, as on the Mac (tests/remote/hub/flow-mac-parity.test.mjs).
 test("assistant runs render without an avatar; a streaming row after a run continues it", () => {
