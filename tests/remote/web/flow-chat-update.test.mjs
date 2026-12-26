@@ -2,8 +2,8 @@
 // brook 12-26 (Phi next): "the main page is easy to read, beautiful, very fast, easy to maintain". An update used to draw the whole
 // chat again. Rules: an update builds only the rows that changed, however long the chat is; a row that did not change keeps its
 // node, its selection and its Copy button; the reader's place and an open question's typed text stay; a reply being written
-// keeps its finished blocks; what is drawn equals a fresh drawing. Reading: a line of text is at most about 100 characters, in
-// one column with the message box, and nothing makes the page scroll sideways.
+// keeps its finished blocks; what is drawn equals a fresh drawing. Reading: the chat and the message box share a
+// middle and nothing scrolls sideways; on the phone Copy never covers the code. The wider look is flow-mac-chat-look's.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { launch, settle, startFakeHub } from "../../helpers/ui-net.mjs";
@@ -94,7 +94,7 @@ for (const [layout, width, height] of LAYOUTS) {
 		assert.deepEqual(typed, ["half an ans", true, 2, 4]); assert.deepEqual(errors, []);
 	});
 
-	test(`${layout} ${width}: text is readable: line length, one column with the message box, nothing sideways, Copy never over code`, async t => {
+	test(`${layout} ${width}: text is readable: in line with the message box, nothing sideways, on the phone Copy never over code`, async t => {
 		const { page } = await rig(t, { width, height, n: 9 });
 		const r = await page.evaluate(() => {
 			const p = [...document.querySelectorAll("#messages .rich p")].at(-1), range = document.createRange(); range.selectNodeContents(p);
@@ -102,8 +102,8 @@ for (const [layout, width, height] of LAYOUTS) {
 			const col = box($("messages")), form = box(document.querySelector("#form .box")), code = document.createRange(); code.selectNodeContents(pre.querySelector("code"));
 			return { perLine: p.textContent.length / lines, off: Math.abs(col.left + col.right - form.left - form.right) / 2, sideways: chat.scrollWidth - chat.clientWidth, page: document.documentElement.scrollWidth - innerWidth, hidden: getComputedStyle(b).opacity === "0", under: box(b).bottom <= code.getBoundingClientRect().top + 1 };
 		});
-		assert.ok(r.perLine >= 30 && r.perLine <= 105, `${r.perLine} characters a line`);
+		assert.ok(r.perLine >= 30, `${r.perLine} characters a line`);
 		assert.ok(r.off <= 1, `messages and box share a middle (${r.off})`); assert.ok(r.sideways <= 0 && r.page <= 0, "no sideways scroll");
-		assert.ok(r.hidden || r.under, "Copy is hidden until hover, or above the code");
+		if (width <= 760) assert.ok(r.hidden || r.under, "Copy is hidden until hover, or above the code");
 	});
 }
