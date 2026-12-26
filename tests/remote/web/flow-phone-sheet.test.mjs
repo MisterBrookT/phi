@@ -126,7 +126,8 @@ for (const [name, width, height] of [["iPad portrait", 820, 1180], ["iPad", 1180
 });
 
 // brook 2026-12-26 (Phi next, phones.png, via phi): the swipe that opens the session list cannot be seen, so the iPhone's title bar
-// has a visible button "‹ Sessions" at the top left. Up to 760 px only; the name stays centred and is cut before the button.
+// has a visible button "‹ Sessions" at the top left. Up to 760 px only. The name is centred while it fits; a long one takes the room up
+// to the right edge, then it is cut (tools 12-26).
 const back = page => page.getByRole("button", { name: "Sessions", exact: true });
 const bar = page => page.evaluate(() => {
 	const r = e => { const b = e.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, mid: b.left + b.width / 2 }; }, t = $("title");
@@ -134,7 +135,7 @@ const bar = page => page.evaluate(() => {
 });
 const drawer = page => page.evaluate(() => document.body.classList.contains("open"));
 
-test("iPhone 402: the Sessions button opens the drawer; a long name is cut before it and stays centred", async t => {
+test("iPhone 402: the Sessions button opens the drawer; a long name takes the room beside it", async t => {
 	const { page, errors } = await open(t, 402, H);
 	await back(page).waitFor(); await shot(page, "back-402");
 	const b = await bar(page);
@@ -150,9 +151,10 @@ test("iPhone 402: the Sessions button opens the drawer; a long name is cut befor
 		await page.evaluate(v => setFontSize(v), size);
 		const l = await bar(page);
 		assert.ok(l.cut, `${size} px: the long name is cut`);
-		assert.ok(l.title.left >= l.button.right, `${size} px: name from ${l.title.left}, button to ${l.button.right}`);
-		assert.ok(Math.abs(l.title.mid - 201) <= 1); assert.ok(l.wide <= l.inner, "no sideways scroll");
+		assert.ok(l.title.left >= l.button.right - .5 && l.title.left <= l.button.right + 1, `${size} px: name from ${l.title.left}, button to ${l.button.right}`);
+		assert.ok(l.title.right >= 402 - 24 && l.title.right <= 402 - 12, `${size} px: the name goes to ${l.title.right}`); assert.ok(l.wide <= l.inner, "no sideways scroll");
 		assert.ok(await page.evaluate(() => $("openSessions").scrollWidth <= $("openSessions").clientWidth), `${size} px: the label fits its button`);
+		await page.waitForFunction(() => document.querySelector("aside.list").getBoundingClientRect().right <= 0 && getComputedStyle($("shade")).opacity === "0"); // the drawer has slid out
 		await shot(page, `back-402-long-${size}`);
 	}
 	await page.addStyleTag({ content: ":root{--safe-inset:47px!important}" });
