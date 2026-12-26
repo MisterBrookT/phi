@@ -36,7 +36,7 @@ async function run(t, seed, steps) {
 	const startHub = async () => {
 		hub = await startRemoteHub({ token, port: 0, transports: [], plugins: [], phiHome: dir, sessionsDir, termSocket: join(dir, "t.sock"), timing: { staleMs: 5_000, sweepMs: 20 },
 			launch: (_cwd, path) => { void startPi(basename(path, ".jsonl").split("_")[1]); return Promise.resolve(); }, onRegistered: (open, quit) => recordRegistered(open, runDir, boot, Date.now(), quit),
-			stopped: { panes: async () => [], running: () => new Set(alive().map(p => p.id)), launchedAt: id => autoLaunches(runDir)[id] ?? 0, launching: (id, at) => recordLaunch(id, runDir, at), registerMs: 3_000, pollMs: 5 } });
+			stopped: { panes: async () => [], running: () => new Set(alive().map(p => p.id)), launchedAt: id => autoLaunches(runDir)[id] ?? 0, launching: (id, at) => recordLaunch(id, runDir, at), registerMs: 3_000 } });
 		base = `http://127.0.0.1:${hub.port}`;
 		for (const p of alive()) await register(p);
 	};

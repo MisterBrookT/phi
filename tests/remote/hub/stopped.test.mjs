@@ -8,7 +8,7 @@ import { startOf, stoppedSessions } from "../../../plugins/remote/hub/stopped.ts
 const row = (id, o = {}) => ({ id, name: id.toLowerCase(), cwd: "/w", pid: 10, started: "Mon", createdAt: 1, ...o });
 function rig(o = {}) {
 	const procs = new Map(), live = new Set(), launched = [];
-	const s = stoppedSessions({ live: id => live.has(id), changed() {}, startOf: pid => procs.get(pid), panes: async () => [], running: () => new Set(), launchedAt: () => 0, launching() {}, registerMs: 60, pollMs: 2,
+	const s = stoppedSessions({ live: id => live.has(id), changed() {}, startOf: pid => procs.get(pid), panes: async () => [], running: () => new Set(), launchedAt: () => 0, launching() {}, registerMs: 60,
 		launch: async r => { launched.push(r.id); if (o.fails?.includes(r.id)) throw new Error("boom"); if (!o.silent?.includes(r.id)) { live.add(r.id); s.joined(r.id, 99); } }, ...o.deps });
 	return { s, procs, live, launched, ids: () => s.list().map(r => r.id) };
 }
@@ -40,6 +40,13 @@ test("two bring-backs at once start one Pi", async () => {
 	const go = () => s.begin(row("A"), async () => { n++; live.add("A"); });
 	const r = await Promise.all([go(), go()]);
 	assert.deepEqual(r.map(x => x.status).sort(), [202, 409]); assert.equal(n, 1);
+});
+test("one that came up and ended again at once can be resumed at once", async () => {
+	const { s, live } = rig({ silent: ["A"], deps: { registerMs: 5_000 } }); s.ended(row("A"), false);
+	const a = await s.begin(row("A"), async () => {});
+	live.add("A"); s.joined("A", 99); live.delete("A"); s.ended(row("A"), false);
+	assert.equal(await a.up, true);
+	assert.equal((await s.begin(row("A"), async () => {})).status, 202); assert.equal(s.list()[0].error, undefined);
 });
 test("refused while a pane runs that session, or when tmux gives no answer", async () => {
 	for (const panes of [async () => ["env X=1 node pi --session '/s/2026_A.jsonl'"], async () => ["node pi --session-id 'A'"], async () => { throw new Error("timeout"); }]) {

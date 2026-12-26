@@ -43,11 +43,11 @@ export interface StoppedDeps {
 	launchedAt?: (id: string) => number; launching?: (id: string, at?: number) => void;
 	startOf?: (pid: number | undefined) => string | undefined;
 	/** How long a started session may take to register. */
-	registerMs?: number; pollMs?: number;
+	registerMs?: number;
 }
 
 export function stoppedSessions(d: StoppedDeps) {
-	const rows = new Map<string, StoppedRow>(), leaving = new Map<string, Ended>(), starting = new Set<string>();
+	const rows = new Map<string, StoppedRow>(), leaving = new Map<string, Ended>(), starting = new Set<string>(), waiting = new Map<string, () => void>();
 	const start = d.startOf ?? startOf, panes = d.panes ?? paneCommands, anywhere = d.running ?? (() => runFileIds(runDir()));
 	const launchedAt = d.launchedAt ?? (id => autoLaunches()[id] ?? 0), launching = d.launching ?? ((id, at) => recordLaunch(id, undefined, at));
 	/** Its own process still runs. An unknown start time counts as the same process: refusing is safer than a second Pi. */
@@ -64,22 +64,26 @@ export function stoppedSessions(d: StoppedDeps) {
 		try { list = await panes(); } catch { return "tmux did not answer, so a second Pi cannot be ruled out"; }
 		return list.some(c => c.split(/[^\w-]+/).some(w => w === id || w.endsWith(`_${id}`))) ? "this session already runs in tmux" : undefined;
 	};
-	const registered = async (id: string) => {
-		for (const end = Date.now() + (d.registerMs ?? 60_000); Date.now() < end; await new Promise(r => setTimeout(r, d.pollMs ?? 250))) if (d.live(id)) return true;
-		return d.live(id);
-	};
+	/** True once `id` registers, told by joined(): it may be gone again a moment later. False when its time is over. */
+	const registered = (id: string) => new Promise<boolean>(ok => {
+		const t = setTimeout(quietly(() => { waiting.delete(id); ok(d.live(id)); }), d.registerMs ?? 60_000);
+		t.unref?.();
+		waiting.set(id, () => { waiting.delete(id); clearTimeout(t); ok(true); });
+	});
 	/** Start `id` once. The claim is taken before anything slow, and held until the session registers or runs out of time. */
 	const begin = async (row: { id: string; name?: string; parent?: string }, launch: Launch): Promise<Answer & { up?: Promise<boolean> }> => {
 		if (starting.has(row.id)) return { status: 409, error: "this session is already starting" };
 		starting.add(row.id);
+		let up: Promise<boolean>;
 		const release = (error?: string) => { starting.delete(row.id); const r = rows.get(row.id); if (r && error) r.error = error; d.changed(); };
 		try {
 			const no = await refusal(row.id);
 			if (no) { release(no); return { status: 409, error: no }; }
 			d.changed(); launching(row.id);
+			up = registered(row.id); // before the start: it can register before launch() returns
 			await launch(row);
-		} catch (e) { const error = `Could not start Pi: ${(e as Error)?.message ?? e}`; release(error); launching(row.id, 0); return { status: (e as { status?: number })?.status ?? 500, error }; }
-		return { status: 202, up: registered(row.id).then(up => { release(up ? undefined : LATE); return up; }) };
+		} catch (e) { const error = `Could not start Pi: ${(e as Error)?.message ?? e}`; waiting.get(row.id)?.(); release(error); launching(row.id, 0); return { status: (e as { status?: number })?.status ?? 500, error }; }
+		return { status: 202, up: up.then(ok => { if (starting.has(row.id)) release(ok ? undefined : LATE); return ok; }) };
 	};
 	return {
 		/** A row left the live list. A run's helper is done when it ends; a close on purpose is gone. A process still alive (it is
@@ -90,7 +94,7 @@ export function stoppedSessions(d: StoppedDeps) {
 		},
 		/** `id` registered from `pid`: it is not stopped, and neither is a session that process has left (/new, resume). */
 		joined(id: string, pid: number | undefined) {
-			rows.delete(id); leaving.delete(id);
+			rows.delete(id); leaving.delete(id); starting.delete(id); waiting.get(id)?.();
 			for (const r of leaving.values()) if (pid && r.pid === pid) leaving.delete(r.id);
 		},
 		/** True when a leaving session's process is gone, so the list changed. */
