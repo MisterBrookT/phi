@@ -4,9 +4,9 @@ What phi costs in memory, CPU and time. `scripts/bench.mjs` runs the parts, comp
 
 | Run | What |
 |---|---|
-| `npm run bench` | the short set, about 3.5 min in one go; a PR runs it as two jobs side by side (about 1.3 and 2.3 min) |
+| `npm run bench` | the short set, about 5 min in one go; a PR runs it as three jobs side by side (up to 2.4 min) |
 | `npm run bench -- --full` | 5 runs of each part (nightly) |
-| `-- --only hub,page,pi,reload,long` | some parts |
+| `-- --only hub,page,pi,reload,idle,long` | some parts |
 | `-- --plant slow` or `leak` | a planted fault, to see it go red |
 
 - The limits are for GitHub's Linux runners. On a Mac the numbers are printed, not judged (`--check` judges them).
@@ -22,7 +22,7 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 | Number | What | Middle | Lowest to highest | Spread | Limit | Unit |
 |---|---|---|---|---|---|---|
 | `hub.startCpu` | hub worker start | 1177 | 1094 to 1226 | 11 % | 1840 | ms CPU |
-| `hub.idleCpu` | 20 sessions connected, nothing happens | 1655 | 1415 to 1821 | 25 % | 2730 | ms CPU per min |
+| `hub.idleCpu` | 20 sessions connected, nothing happens | 66.4 | 61.4 to 77.2 | 24 % | 116 | ms CPU per min |
 | `hub.putCpu` | one session snapshot (567 KB) arrives | 7.37 | 6.93 to 8.90 | 27 % | 13.4 | ms CPU each |
 | `hub.streamCpu` | one piece of a streamed answer | 0.33 | 0.32 to 0.35 | 9 % | not judged | ms CPU each |
 | `hub.putProcesses` | processes started per snapshot | 1.00 | 1.00 to 1.00 | 0 % | 1 | processes each |
@@ -40,8 +40,8 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 | `page.nodes` | after 10 switches | 1907 | 1907 to 1907 | 0 % | 2010 | nodes |
 | `pi.plain.startCpu` | plain Pi, 2 MB session | 1290 | 1279 to 1319 | 3 % | not judged | ms CPU |
 | `pi.phi.startCpu` | the same with phi | 1473 | 1460 to 1502 | 3 % | 2250 | ms CPU |
-| `pi.plain.idleCpu` | nothing happens | 482 | 466 to 533 | 14 % | not judged | ms CPU per min |
-| `pi.phi.idleCpu` | nothing happens, hub connected | 1470 | 1442 to 1520 | 5 % | 2280 | ms CPU per min |
+| `pi.plain.idleCpu` | nothing happens | 0.49 | 0.45 to 0.59 | 29 % | not judged | ms CPU per min |
+| `pi.phi.idleCpu` | nothing happens, hub connected | 101 | 94.2 to 107 | 13 % | 161 | ms CPU per min |
 | `pi.plain.heap` |  | 50.3 | 50.2 to 50.3 | 0 % | not judged | MB |
 | `pi.phi.heap` |  | 56.5 | 56.5 to 56.5 | 0 % | 59.7 | MB |
 | `pi.plain.memory` |  | 76.0 | 74.9 to 76.7 | 2 % | not judged | MB |
@@ -56,11 +56,11 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 
 Not judged: `hub.streamCpu` (the planted slowdown gave 0.33 to 0.46 and normal runs 0.32 to 0.35, too close to noise), `reload.kept` (moves in steps of 5 MB) and plain Pi (not ours, shown to compare).
 
-`hub.idleCpu` and `pi.phi.idleCpu` are too high as a picture of real idle, use them only to compare runs. Both windows start seconds after the load, and V8 cleans up its heap once some seconds after that: 100 to 200 ms, multiplied by 6 for the hub and by 3.75 for Pi. Later the hub used about 60 ms per minute, and Pi about 510 with phi and close to 0 plain (GitHub, not divided by the reference work). To do: measure both after that cleanup, and set their limits again.
+The three idle rows are from five later runs (GitHub run 51930493403). V8 cleans up its heap once, some seconds after a load (100 to 200 ms), so the window starts 30 s after it. It is a minute long, because phi's Pi builds a whole snapshot once a minute. The hub's row does not contain what the processes it starts use.
 
 ### These are first limits
 
 - Time and CPU: 1.5 times the highest of the five runs. Five runs are too few for a tight limit on a required check. So a number that gets up to about 1.5 times slower can pass; read the table too. Counts, heap and memory have their own, tighter limits.
-- After 20 CI runs, set them from the real spread. Where to read the runs: each run of the `pr` workflow has the table on its summary page and at the end of its two `bench` jobs' logs (`gh run list --workflow pr.yml --limit 20`, then `gh run view <id> --log | grep "| hub.putCpu |"`). The nightly's five runs of each part are in its artifact `bench`.
+- After 20 CI runs, set them from the real spread. Where to read the runs: each run of the `pr` workflow has the table on its summary page and at the end of its three `bench` jobs' logs (`gh run list --workflow pr.yml --limit 20`, then `gh run view <id> --log | grep "| hub.putCpu |"`). The nightly's five runs of each part are in its artifact `bench`.
 - What the planted slowdown shows with these limits (two runs, GitHub run 51924803664): `hub.putCpu`, `pi.phi.startCpu`, `reload.cpu`, `long.open` and `long.openCpu` go red.
 - Not shown to go red by it: `hub.startCpu`, `hub.idleCpu`, `pi.phi.idleCpu` and every `page` time. It slows only the reading of large JSON, which these hardly do or not at all; it did not turn them red under the tighter limits either.
