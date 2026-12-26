@@ -1,4 +1,4 @@
-// @area relay/pins @speed nightly @real (12-02: needs real pi, keychain, ffmpeg or live runtime; fails without them on the DGX runner)
+// @area relay/pins @speed nightly (12-02: needs real pi, keychain, ffmpeg or live runtime; fails without them on the DGX runner)
 // brook 2026-11-23 (approved redesign of file preview, "no more patches on top"): every file used to download whole
 // through the relay in 512 KB pieces before showing; video could not play until done, could not jump ahead, and over
 // 50 MB was refused; nothing was cached. Now: "A tap shows a small Mac-made quick preview at once … Then the full content
