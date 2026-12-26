@@ -110,7 +110,8 @@ test("@mac files are found by tag (skipped in CI)", () => {
 
 // brook 11-20: "7 tests fail in --area models after commit 970fe046" — run from inside a subagent, the runner leaked
 // PI_SUBAGENT_CHILD / PI_SUBAGENT_PARENT_SESSION into test files, so the tests saw a helper child (parent's account,
-// no model sync). Test files never inherit the caller's subagent identity.
+// no model sync). Test files never inherit the caller's subagent identity
+// (3b9c7156; a830a14f: routing counted every test request as that helper's seat).
 test("test files do not inherit the caller's subagent identity", async () => {
 	const { childEnv } = await import("../../scripts/test-run.mjs");
 	const saved = { ...process.env };
@@ -353,7 +354,8 @@ test("the page run keeps BROWSER_JOBS workers; other runs take jobsFor", () => {
 // regex), so `--no-browser` dropped it and only the nightly went red. `--meta` runs META whenever a test file changed.
 test("--meta: a changed test file runs the meta tests, browser-looking or not; no test change runs none", async () => {
 	const { metaSelection, META } = await import("../../scripts/test-run.mjs");
-	for (const f of ["tests/scripts/flow-test-tags.test.mjs", "tests/scripts/file-size.test.mjs", "tests/scripts/tiers.test.mjs", "tests/scripts/flow-tier-names.test.mjs"]) assert.ok(META.includes(f), f);
+	for (const f of ["tests/scripts/flow-test-tags.test.mjs", "tests/scripts/file-size.test.mjs", "tests/scripts/tiers.test.mjs", "tests/scripts/flow-tier-names.test.mjs",
+		"tests/scripts/test-select.test.mjs" /* 2026-12-26: #380 added a repo-wide test that SMOKE did not list; its gate was green, main was red */]) assert.ok(META.includes(f), f);
 	assert.deepEqual(metaSelection(["tests/core/usage.test.mjs", "plugins/x.ts"]), META);
 	assert.deepEqual(metaSelection(["plugins/x.ts", "docs/a.md"]), []);
 });

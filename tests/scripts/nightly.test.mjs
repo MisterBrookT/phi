@@ -3,6 +3,7 @@
 // @passes-on-base no-pin (2026-12-24): only the cases of the removed pin bump went; the other cases are unchanged
 // @passes-on-base 12-24: the PI_PKGS[1] line guards the list's order, which main already has right; adding pi-agent-core at the front would have made the nightly install another package as Pi
 // @passes-on-base only the gh mock changed (it answers `gh api user`); flow-nightly-noreply.test.mjs checks the new rule
+// Bug behind it: workers spent 34% of 20 h on full suites run locally, and waited 25 to 30 min for the run lock (2026-12-02).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";

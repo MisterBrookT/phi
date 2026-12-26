@@ -6,18 +6,6 @@
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 2
-    },
-    {
-      "file": "tests/remote/web/flow-inspector-outputs.test.mjs",
-      "at": "2026-12-26",
-      "pr": 354,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Outputs shows in Info"
-    },
-    {
-      "file": "tests/remote/web/remote-relay-web.test.mjs",
-      "at": "2026-12-26",
-      "pr": 353,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: a hello goes out immediately so the shown session is re-sent"
     }
   ]
 }

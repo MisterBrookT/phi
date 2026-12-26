@@ -2,6 +2,7 @@
 // Each plugin can be switched off in `pi config`: every listed extension must load on its own.
 // @passes-on-base only adds the preload test-run already gives; a bare node --test now matches CI
 // brook 2026-12-14 (a local run matches CI): load the hermetic env here too, so a bare `node --test` never sees this Mac's ~/.phi.
+// Bug behind it: a plugin switched off in `pi config` broke another (158ec69a).
 import './helpers/hermetic.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
