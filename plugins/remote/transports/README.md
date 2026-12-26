@@ -4,10 +4,7 @@ How the phone reaches the hub (phi-rc). One interface (`index.ts` `Transport`), 
 
 ## How it is built
 
-- `index.ts`: the interface, the registry (`registerTransport`), `remoteConfig` / `enabledTransports` / `enabledDeploys`, and the hub helpers (`startTransports`, `trustedBy`, `probeCors`, `probePaths`).
-- `pair.ts`: the pairing QR for any transport's link.
-- `cloudflare/`: `index.ts` (transport, `RELAY_INPUTS`), `relay-agent.ts` (sealed frames, blue/green slot sockets), `share-links.ts`, `worker/` (the Worker: `src/`, `router/`, `slot/`; deployed by `scripts/deploy-relay.mjs`).
-- `tailscale/`: `index.ts` (transport, tailnet-owner auth), `cli.ts` (the `tailscale` CLI and the Serve check), `web.ts` (Mac-local dev pages at the tailnet name).
+`index.ts` holds the interface, the registry and what the hub calls; `pair.ts` the pairing QR for any transport's link. `cloudflare/` and `tailscale/` have their own README.
 
 ## Ownership
 
