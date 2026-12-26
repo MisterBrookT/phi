@@ -80,7 +80,7 @@ async function hubWithPhone(t, sup0 = {}) {
 	const port = await new Promise(r => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 	const env = { ...tmuxEnv(), HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_REMOTE_PORT: String(port), PHI_REMOTE_RELAY_URL: relay.origin };
 	// Read at every worker start, so a test can make the next worker slow.
-	const options = { ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false };
+	const options = { reopen: false, cover: false, jobs: false, eventCap: false };
 	const sup = await startSupervisor({ env, options, sup: sup0 });
 	t.after(() => sup.stop());
 	const setOptions = o => sup.setOptions(Object.assign(options, o));

@@ -8,7 +8,7 @@ import { startOf, stoppedSessions } from "../../../plugins/remote/hub/stopped.ts
 const row = (id, o = {}) => ({ id, name: id.toLowerCase(), cwd: "/w", pid: 10, started: "Mon", createdAt: 1, ...o });
 function rig(o = {}) {
 	const procs = new Map(), live = new Set(), launched = [];
-	const s = stoppedSessions({ live: id => live.has(id), changed() {}, startOf: pid => procs.get(pid), panes: async () => [], running: () => new Set(), registerMs: 60, pollMs: 2,
+	const s = stoppedSessions({ live: id => live.has(id), changed() {}, startOf: pid => procs.get(pid), panes: async () => [], running: () => new Set(), launchedAt: () => 0, launching() {}, registerMs: 60, pollMs: 2,
 		launch: async r => { launched.push(r.id); if (o.fails?.includes(r.id)) throw new Error("boom"); if (!o.silent?.includes(r.id)) { live.add(r.id); s.joined(r.id, 99); } }, ...o.deps });
 	return { s, procs, live, launched, ids: () => s.list().map(r => r.id) };
 }
@@ -53,6 +53,19 @@ test("refused while a pane runs that session, or when tmux gives no answer", asy
 test("refused while its Pi runs outside Phi: a plain terminal, or remote off", async () => {
 	const { s } = rig({ deps: { running: () => new Set(["A"]) } }); s.ended(row("A"), false);
 	assert.equal((await s.begin(row("A"), async () => assert.fail("a second Pi"))).status, 409);
+});
+test("refused while another starter (the reopen after a Mac restart) is opening it; its own start is noted for them", async () => {
+	const noted = [];
+	for (const [ago, status] of [[5_000, 409], [90_000, 202]]) {
+		const { s } = rig({ deps: { launchedAt: () => Date.now() - ago, launching: id => noted.push(id) } }); s.ended(row("A"), false);
+		assert.equal((await s.begin(row("A"), async () => {})).status, status);
+	}
+	assert.deepEqual(noted, ["A"]);
+	const at = new Map(), { s } = rig({ fails: ["B"], deps: { launchedAt: id => at.get(id) ?? 0, launching: (id, t = Date.now()) => at.set(id, t) } });
+	s.ended(row("B"), false); await s.all();
+	assert.equal((await s.begin(row("B"), async () => {})).status, 202, "a failed start may be tried again at once");
+	at.set("C", Date.now() - 50); s.ended(row("C"), false);
+	assert.equal((await s.begin(row("C"), async () => {})).status, 202, "it came up and ended since, so it is not starting");
 });
 test("bring back all: oldest first, goes on past failures and names them", async () => {
 	const { s, launched, ids } = rig({ fails: ["B"], silent: ["C"] });

@@ -21,7 +21,7 @@ const hasTmux = spawnSync("tmux", ["-V"]).status === 0;
 const freePort = async () => { const p = await startRemoteHub({ token, port: 0 }); const port = p.port; await p.close(); return port; };
 const tmp = async () => realpathSync(await mkdtemp(join(tmpdir(), "phi-hubsvc-")));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-const quiet = { transports: [], ottySync: false, reopen: false, cover: false, watchCode: false, jobs: false };
+const quiet = { transports: [], reopen: false, cover: false, watchCode: false, jobs: false };
 
 test("the service gives phone-launched sessions a full PATH with otty and pi, whatever thin PATH launchd started it with", async t => {
 	const dir = await tmp(); t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
@@ -113,7 +113,7 @@ test("the real service entry loads every plugins/*/hub.ts (an installed package'
 	await mkdir(join(home, ".pi/agent"), { recursive: true }); await writeFile(join(home, ".pi/agent/settings.json"), JSON.stringify({ packages: ["../../pkg"] }));
 	const env = { ...tmuxEnv(), PATH: "/usr/bin:/bin", HOME: home, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_REMOTE_PORT: String(port) };
 	const script = `import { startHubService } from ${JSON.stringify(new URL("../../../plugins/remote/hub/hub-service.ts", import.meta.url).pathname)};
-const s = await startHubService({ port: Number(process.env.PHI_REMOTE_PORT), transports: [], ottySync: false, reopen: false, cover: false, watchCode: false });
+const s = await startHubService({ port: Number(process.env.PHI_REMOTE_PORT), transports: [], reopen: false, cover: false, watchCode: false });
 console.log("LOADED " + s.loaded.join(","));`;
 	const child = spawn(process.execPath, ["--input-type=module", "-e", script], { env, stdio: ["ignore", "pipe", "pipe"] });
 	t.after(() => child.kill("SIGKILL"));

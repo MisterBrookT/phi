@@ -7,7 +7,7 @@ import { execFile } from "node:child_process";
 import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, statSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
-import { autoLaunches, bootId, bootTimeMs, pidAlive, recordLaunch, runDir, sessionsBeforeBoot, type OpenSession } from "../../core/launch-guard.ts";
+import { autoLaunches, bootId, bootTimeMs, pidAlive, recordLaunch, runDir, sessionsBeforeBoot, STARTING_MS, type OpenSession } from "../../core/launch-guard.ts";
 import { launchPi, openTab } from "../../core/launch.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
 import { readControls } from "./mac-controls.ts";
@@ -29,7 +29,7 @@ export interface ReopenDeps {
 	/** `phi.mjs reopen`: whatever the setting and the notes of this boot say. */
 	byHand?: boolean;
 }
-const SAME_BOOT_MS = 60_000, GAP_MS = 5_000, MAX_LOAD = 20, LOAD_WAIT_MS = 5 * 60_000, STARTING_MS = 60_000, TRIES = 3, TAB_TRIES = 20, TAB_WAIT_MS = 15_000;
+const SAME_BOOT_MS = 60_000, GAP_MS = 5_000, MAX_LOAD = 20, LOAD_WAIT_MS = 5 * 60_000, TRIES = 3, TAB_TRIES = 20, TAB_WAIT_MS = 15_000;
 
 /** Leads before the sessions they lead, else the order they had. */
 function leadsFirst(rows: OpenSession[]): OpenSession[] {

@@ -21,7 +21,7 @@ process.on("exit", () => pids.forEach(kill));
 for (const id of ["P-1", "A-1", "B-1"]) writeFileSync(join(sessionsDir, "w", `2026-12-24T00-00-00-000Z_${id}.jsonl`), JSON.stringify({ type: "session", version: 3, id, timestamp: "2026-12-24T00:00:00.000Z", cwd: dir }) + "\n");
 const token = "c".repeat(32), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" }, launched = [];
 let hub, base;
-const start = async () => { hub = await startRemoteHub({ token, port: 0, transports: [], phiHome: dir, sessionsDir, termSocket: join(dir, "term.sock"), timing: { staleMs: 300, sweepMs: 50 }, stopped: { panes: async () => [], running: () => new Set(), registerMs: 1500, pollMs: 20 }, launch: async (...a) => { launched.push(a); }, plugins: [groupsHub({ runsDir, phiHome: dir, tickMs: 50 })] }); base = `http://127.0.0.1:${hub.port}`; };
+const start = async () => { hub = await startRemoteHub({ token, port: 0, transports: [], phiHome: dir, sessionsDir, termSocket: join(dir, "term.sock"), timing: { staleMs: 300, sweepMs: 50 }, stopped: { panes: async () => [], running: () => new Set(), launchedAt: () => 0, launching() {}, registerMs: 1500, pollMs: 20 }, launch: async (...a) => { launched.push(a); }, plugins: [groupsHub({ runsDir, phiHome: dir, tickMs: 50 })] }); base = `http://127.0.0.1:${hub.port}`; };
 const put = (id, pid, parent) => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name: id[0], named: true, cwd: dir, busy: false, messages: [], pid, ...(parent ? { parent } : {}) }) });
 const get = async path => (await fetch(base + path, { headers })).json();
 const post = (path, body) => fetch(base + path, { method: "POST", headers, body: JSON.stringify(body) });

@@ -74,7 +74,7 @@ test("probe: /api/ping/config lists the enabled transports' paths, primary first
 test("hub service: only tailscale starts no relay agent; only cloudflare runs no serve check; both run both", async t => {
   const dir = mkdtempSync(join(tmpdir(), "rc-transports-")); writeFileSync(join(dir, "token"), token + "\n");
   writeFileSync(join(dir, "relay-key"), "k".repeat(43) + "\n");
-  const quiet = { tokenPath: join(dir, "token"), ottySync: false, reopen: false, cover: false, watchCode: false, jobs: false, eventCap: false, plugins: [] };
+  const quiet = { tokenPath: join(dir, "token"), reopen: false, cover: false, watchCode: false, jobs: false, eventCap: false, plugins: [] };
   const run = async config => {
     const lines = [], started = [];
     const list = enabledTransports(config).map(tr => ({ ...tr, start: async hub => { started.push(tr.name); return tr.start?.(hub); } }));

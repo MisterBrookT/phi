@@ -78,6 +78,8 @@ export function autoLaunchAllowed(id: string, opts: { dir?: string; now?: number
 
 /** Last automatic launch time per session id (auto-launches.json; this file is its one writer). */
 export const autoLaunches = (dir = runDir()): Record<string, number> => readJson(launchesFile(dir)) ?? {};
+/** How long a started Pi may take before another starter may try the same session. */
+export const STARTING_MS = 60_000;
 /** Note that session `id` was started automatically at `now`. */
 export function recordLaunch(id: string, dir = runDir(), now = Date.now()) {
   try { mkdirSync(dir, { recursive: true }); writeFileSync(launchesFile(dir), JSON.stringify({ ...autoLaunches(dir), [id]: now })); } catch {}

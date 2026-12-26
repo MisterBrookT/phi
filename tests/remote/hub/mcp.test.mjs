@@ -16,7 +16,7 @@ import { startHubService } from "../../../plugins/remote/hub/hub-service.ts";
 import { messageText } from "../../../plugins/remote/hub/mcp.ts";
 
 const hubToken = "h".repeat(40), mcpToken = "pm_" + "m".repeat(40);
-const quiet = { transports: [], ottySync: false, reopen: false, cover: false, watchCode: false, jobs: false, eventCap: false };
+const quiet = { transports: [], reopen: false, cover: false, watchCode: false, jobs: false, eventCap: false };
 const big = "x".repeat(5000);
 
 async function hub(t) {

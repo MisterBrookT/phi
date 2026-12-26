@@ -35,7 +35,7 @@ test("phi hub renew: the hub serves the add-on's new part; the session and the o
 	const port = await new Promise(r => { const s = createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => r(p)); }); });
 	const env = { ...tmuxEnv(), HOME: home, PI_CODING_AGENT_DIR: agent, PHI_HOME: join(home, ".phi"), PHI_PROACTIVE_DIR: join(home, "proactive"), PHI_MAC_CONTROLS: join(home, "mac.json"), PHI_SHARES_PATH: join(home, "shares.json"), PHI_REMOTE_PORT: String(port), SHELL: "/bin/bash" };
 	delete env.PHI_PACKAGES;
-	const sup = await startSupervisor({ env, options: { transports: [], ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false } });
+	const sup = await startSupervisor({ env, options: { transports: [], reopen: false, cover: false, jobs: false, eventCap: false } });
 	const headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 	const api = async (path, body) => (await fetch(`http://127.0.0.1:${port}${path}`, { headers, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) })).json();
 	// In this order: the hub tells the terminal host to quit through a socket in `home`.

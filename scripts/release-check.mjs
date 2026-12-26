@@ -87,7 +87,7 @@ const symlinkCheck = step("hub-service stays up when started through a symlink",
 	if (exited) throw Error(`hub-service ${exited} right away`);
 });
 const { startHubService } = await import(join(root, "plugins/remote/hub/hub-service.ts"));
-const hubSvc = await step("candidate hub starts", () => startHubService({ port: 0, tokenPath, transports: [], ottySync: false, reopen: false, cover: false, jobs: false, eventCap: false, watchCode: false, log: () => {} }));
+const hubSvc = await step("candidate hub starts", () => startHubService({ port: 0, tokenPath, transports: [], reopen: false, cover: false, jobs: false, eventCap: false, watchCode: false, log: () => {} }));
 if (!hubSvc) { await symlinkCheck; return finish(); }
 const base = `http://127.0.0.1:${hubSvc.port}`, headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 const sessions = async () => (await fetch(`${base}/api/sessions`, { headers })).json();
@@ -101,7 +101,7 @@ const r = await step("candidate Pi session starts", () => startWithRetry(() => s
 let id;
 if (r) {
 	r.runtime.session.agent.state.model = r.faux.getModel();
-	id = await step("the session registers with the hub", () => until(async () => (await sessions()).find(s => !s.unregistered)?.id, 20_000, "a registered session"));
+	id = await step("the session registers with the hub", () => until(async () => (await sessions())[0]?.id, 20_000, "a registered session"));
 	if (id) await step("a phone prompt is answered", async () => {
 		r.faux.setResponses([fauxAssistantMessage("release-pong")]);
 		const res = await fetch(`${base}/api/sessions/${encodeURIComponent(id)}/prompt`, { method: "POST", headers, body: JSON.stringify({ text: "release-ping" }) });

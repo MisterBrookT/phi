@@ -4,10 +4,9 @@
 import { execFile, execFileSync } from "node:child_process";
 import { quiet, quietly } from "../../core/stale.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
-import { runDir } from "../../core/launch-guard.ts";
 import { remoteSessionsDir, resumableSession } from "../mac/remote-mac.ts";
 import { header, runFileIds, sessionFile } from "../mac/reopen.ts";
-import { pidAlive } from "../../core/launch-guard.ts";
+import { autoLaunches, pidAlive, recordLaunch, runDir, STARTING_MS } from "../../core/launch-guard.ts";
 
 export interface StoppedRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; started?: string; createdAt: number; stopped: number; error?: string }
 type Ended = Omit<StoppedRow, "stopped">;
@@ -40,6 +39,8 @@ export interface StoppedDeps {
 	panes?: () => Promise<string[]>;
 	/** Ids with a Pi running anywhere on this Mac. */
 	running?: () => Set<string>;
+	/** When another starter (mac/reopen.ts) last began `id`, and the note of our own start for it. */
+	launchedAt?: (id: string) => number; launching?: (id: string, at?: number) => void;
 	startOf?: (pid: number | undefined) => string | undefined;
 	/** How long a started session may take to register. */
 	registerMs?: number; pollMs?: number;
@@ -48,6 +49,7 @@ export interface StoppedDeps {
 export function stoppedSessions(d: StoppedDeps) {
 	const rows = new Map<string, StoppedRow>(), leaving = new Map<string, Ended>(), starting = new Set<string>();
 	const start = d.startOf ?? startOf, panes = d.panes ?? paneCommands, anywhere = d.running ?? (() => runFileIds(runDir()));
+	const launchedAt = d.launchedAt ?? (id => autoLaunches()[id] ?? 0), launching = d.launching ?? ((id, at) => recordLaunch(id, undefined, at));
 	/** Its own process still runs. An unknown start time counts as the same process: refusing is safer than a second Pi. */
 	const running = (r: Ended) => { const now = start(r.pid); return now !== undefined && (!r.started || r.started === now); };
 	const add = (r: Ended) => { leaving.delete(r.id); rows.set(r.id, { ...r, stopped: Date.now() }); };
@@ -56,6 +58,8 @@ export function stoppedSessions(d: StoppedDeps) {
 	const refusal = async (id: string): Promise<string | undefined> => {
 		const known = rows.get(id) ?? leaving.get(id);
 		if (d.live(id) || (known && running(known)) || anywhere().has(id)) return "this session is still running";
+		const began = launchedAt(id); // one that ended after that start did come up
+		if (Date.now() - began < STARTING_MS && !((rows.get(id)?.stopped ?? 0) > began)) return "this session is already starting";
 		let list: string[];
 		try { list = await panes(); } catch { return "tmux did not answer, so a second Pi cannot be ruled out"; }
 		return list.some(c => c.split(/[^\w-]+/).some(w => w === id || w.endsWith(`_${id}`))) ? "this session already runs in tmux" : undefined;
@@ -72,9 +76,9 @@ export function stoppedSessions(d: StoppedDeps) {
 		try {
 			const no = await refusal(row.id);
 			if (no) { release(no); return { status: 409, error: no }; }
-			d.changed();
+			d.changed(); launching(row.id);
 			await launch(row);
-		} catch (e) { const error = `Could not start Pi: ${(e as Error)?.message ?? e}`; release(error); return { status: (e as { status?: number })?.status ?? 500, error }; }
+		} catch (e) { const error = `Could not start Pi: ${(e as Error)?.message ?? e}`; release(error); launching(row.id, 0); return { status: (e as { status?: number })?.status ?? 500, error }; }
 		return { status: 202, up: registered(row.id).then(up => { release(up ? undefined : LATE); return up; }) };
 	};
 	return {
@@ -140,6 +144,12 @@ export const resumer = (o: { sessionsDir?: string; launch?: LaunchPi }) => async
 };
 
 const text = (v: unknown, ok: RegExp) => typeof v === "string" && ok.test(v) ? v : undefined;
+function resumeTarget(b: Record<string, unknown> | undefined): { id: string; path?: string } | undefined {
+	const byId = text(b?.id, /^[\w-]{1,100}$/), path = text(b?.path, /\.jsonl$/);
+	if (byId) return { id: byId };
+	const id = path && text(header(path).id, /^[\w-]{1,100}$/); // the id inside: a file can be named after another session
+	return id ? { id, path } : undefined;
+}
 /** POST /api/resume: { all: true }, or one session by { id, name?, parent? } or { path }. */
 export async function resumeRequest(b: Record<string, unknown> | undefined, stopped: ReturnType<typeof stoppedSessions>, resume: ReturnType<typeof resumer>): Promise<{ status: number; body: unknown }> {
 	if (b?.all === true) {
@@ -147,10 +157,11 @@ export async function resumeRequest(b: Record<string, unknown> | undefined, stop
 		void quiet(() => stopped.all());
 		return { status: 202, body: { started: true, ids } };
 	}
-	const path = text(b?.path, /./), byId = text(b?.id, /^[\w-]{1,100}$/), id = byId ?? (path?.endsWith(".jsonl") ? text(header(path).id, /^[\w-]{1,100}$/) : undefined); // the id inside: a file can be named after another session
-	if (!id) return { status: 400, body: { error: "choose a saved session" } };
+	const target = resumeTarget(b);
+	if (!target) return { status: 400, body: { error: "choose a saved session" } };
+	const { id, path } = target;
 	const was = stopped.list().find(r => r.id === id);
 	const row = { id, name: text(b?.name, /^[^\0\n]{1,80}$/) ?? was?.name, parent: text(b?.parent, /^[\w-]{1,100}$/) ?? (was && (was.parent ?? "")) };
-	const a = await stopped.begin(row, r => resume(r, byId ? undefined : path));
+	const a = await stopped.begin(row, r => resume(r, path));
 	return a.error ? { status: a.status, body: { error: a.error } } : { status: 202, body: { started: true, id } };
 }

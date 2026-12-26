@@ -32,8 +32,6 @@ import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
 import { processStarts, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps } from "./stopped.ts";
-import { ottySyncTick, type OttySyncDeps } from "../mac/otty-sync.ts";
-import type { OttyPiPane, PaneState } from "../mac/otty-reconcile.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
@@ -138,8 +136,6 @@ export interface RemoteHubOptions {
   timing?: { staleMs?: number; sweepMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s
   /** Features that add their own routes, phone events and session fields (4u, …). */
   plugins?: HubPlugin[];
-  /** Reconcile against Otty every 30 s (live panes are the truth for alive); it never stops a Pi. Off unless given. */
-  ottySync?: () => OttySyncDeps;
   /** Told the open sessions whenever they change and once a minute (kept for the reopen after a Mac restart). */
   onRegistered?: (open: OpenSession[]) => void; termSocket?: string; // termSocket: the terminal host's unix socket (term-host.ts)
 }
@@ -208,8 +204,6 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const mediaBySession = new Map<string, Map<string, RemoteMedia>>();
   const phones = new Set<ServerResponse>();
 
-  // Otty reconcile results: a label per session, and live Pi panes the hub has no entry for.
-  let paneStates: Record<string, PaneState> = {}, unregistered: OttyPiPane[] = [], missing: Record<string, number> = {};
   const summary = () => { return [...sessions.values()]
     .sort((a, b) => b.createdAt - a.createdAt) // newest first, fixed: a stall or a heartbeat never moves a row
     .map((entry) => {
@@ -220,8 +214,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const preview = previewOf(last);
       // The step it is on now: 4u uses this to see what brook is working on.
       const todo = todos?.find(t => t.status === "active")?.text.slice(0, 160);
-      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(paneStates[id] ? { pane: paneStates[id] } : {}), ...(entry.stale ? { stale: true } : {}) };
-    }).concat(unregistered.map(p => ({ id: p.sessionId, name: p.name || "Pi session", named: true, cwd: p.cwd, busy: p.state === "processing", waiting: 0, nextLook: undefined, updatedAt: 0, preview: "", pane: p.state, unregistered: true } as any))); };
+      return { id, name, named, cwd, busy, ...parentField(entry.parent), waiting, nextLook, ...(progress ? { progress } : {}), updatedAt, preview, ...(live ? { live } : {}), ...(todo ? { todo } : {}), ...extraSummary(id), ...(question ? { asks: question.question.replace(/\s+/g, " ").slice(0, 160) || "?" } : {}) /* the question itself: 4u points at it (brook 11-17) */, ...(entry.stale ? { stale: true } : {}) };
+    }); };
   const recordOpen = openSessionsRecorder(sessions, options.phiHome, options.onRegistered);
   const publish = (event: string, data: unknown) => {
     if (event === "sessions") recordOpen();
@@ -687,27 +681,11 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   }
   const address = server.address();
   const port = typeof address === "object" && address ? address.port : options.port ?? remoteDefaultPort;
-  const ottyDeps = options.ottySync?.();
-  let syncing = false;
-  const ottyTimer = ottyDeps && setInterval(quietlyVoid(async () => {
-    if (syncing) return; syncing = true;
-    try {
-      // A session with no Otty pane (4u daemon, a chat started from the phone) lives while it talks to the hub.
-      const r = await ottySyncTick(ottyDeps, [...sessions.keys()], missing, 60_000, id => Date.now() - (sessions.get(id)?.seenAt ?? 0) < 90_000, id => sessions.get(id)?.name);
-      missing = r.missingSince;
-      const before = JSON.stringify([paneStates, unregistered]);
-      paneStates = r.states; unregistered = r.unregistered;
-      // An Otty pane gone is not a gone Pi: a session whose pid lives stays (brook 12-19, hub-stability).
-      for (const id of r.drop) if (!pidAlive(sessions.get(id)?.pid)) drop(id);
-      if (JSON.stringify([paneStates, unregistered]) !== before) publish("sessions", summary());
-    } catch {} finally { syncing = false; }
-  }), 30_000);
-  ottyTimer && ottyTimer.unref();
   return {
     server,
     port,
     close: () => new Promise<void>((resolve) => {
-      clearInterval(sweep); clearInterval(pinger); if (ottyTimer) clearInterval(ottyTimer);
+      clearInterval(sweep); clearInterval(pinger);
       for (const p of hubPlugins) p.close?.();
       for (const timer of heldBack) clearTimeout(timer);
       for (const session of sessions.values()) session.waiter?.([]);

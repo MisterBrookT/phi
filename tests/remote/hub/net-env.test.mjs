@@ -18,7 +18,7 @@ import { until } from "../../helpers/tui-recorder.mjs";
 
 const token = "s".repeat(40);
 const tmp = async () => realpathSync(await mkdtemp(join(tmpdir(), "phi-netenv-")));
-const quiet = { transports: [], ottySync: false, reopen: false, cover: false, watchCode: false, jobs: false };
+const quiet = { transports: [], reopen: false, cover: false, watchCode: false, jobs: false };
 const freePort = async () => { const p = await startRemoteHub({ token, port: 0 }); const port = p.port; await p.close(); return port; };
 const listen = port => new Promise((ok, bad) => { const s = createServer(c => c.destroy()); s.once("error", bad); s.listen(port, "127.0.0.1", () => ok(s)); });
 const closeServer = s => new Promise(ok => s.close(() => ok()));
