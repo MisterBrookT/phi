@@ -6,6 +6,12 @@
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 2
+    },
+    {
+      "file": "tests/remote/push/remote-push.test.mjs",
+      "at": "2026-12-26",
+      "pr": 372,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: no notification while Brook is reading Phi"
     }
   ]
 }
