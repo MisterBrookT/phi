@@ -6,12 +6,6 @@
       "at": "2026-12-17",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 2
-    },
-    {
-      "file": "tests/remote/hub/flow-term-host-swap.test.mjs",
-      "at": "2026-12-26",
-      "pr": 335,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: with no tab open, the old host stops so the hub starts the new one"
     }
   ]
 }

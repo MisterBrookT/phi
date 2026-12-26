@@ -4,6 +4,8 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- A closed terminal tab goes away even when its program ignores the hangup signal: it gets 3 s to finish (`PHI_TERM_KILL_MS`), then it is killed. Before, such a tab stayed open for good, which also kept the terminal host from swapping to a new release.
+- `flow-push-switch` waits for the per-event toggles, which come with their own request; `flow-term-host-swap` is out of quarantine.
 - `docs/method/properties.md` is gone and `docs/method/invariants.md` is one short page: the tests state their own rules, limits and past bugs, so the page only says how to find them and what they do not cover.
 - A new Pi's PR also runs pi-x's tests on that Pi (`scripts/package-tests.mjs --new-pi`). Before, they ran on the Pi that pi-x pins, so a Pi that breaks pi-x passed. Red files run once more on the current Pi, and the alert says whether the new Pi broke them. Tests: `tests/scripts/package-tests.test.mjs`, `tests/scripts/nightly.test.mjs`.
 - A subagent that finishes just before phi restarts its session wakes the parent again. phi read the passed owner id first and removed it, so the subagents plugin did not know of the restart: in 3 real restarts the parent never went on, without phi's read it did in 8 of 8. Test: `tests/remote/session/remote-autoreload.test.mjs`.

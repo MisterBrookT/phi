@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 2026-12-26 flake fix: waits for the per-event toggles, which arrive with their own request; same rule
 // brook 2026-12-19 (v2 audit round 2, tools decision): "the phone's push switch on v2: without it the phone gets no
 // notifications on the New page. Reuse the same subscribe code and routes; put the switch in Settings > Notifications
 // (shared by both pages, one copy) next to the per-event toggles."
@@ -49,6 +50,7 @@ for (const [layout, width, height, pg] of cases) {
 		if (width > 760) await page.click('[data-set-nav="notify"]'); else await page.locator("#set-notify").scrollIntoViewIfNeeded();
 		const sw = page.locator('#notifyRows [data-push][role="switch"]');
 		await sw.waitFor({ timeout: 15000 });
+		await page.locator('#notifyRows [data-notify="working"]').waitFor({ timeout: 15000 }); // the toggles come with GET /api/mac, after the switch
 		assert.match(await page.locator("#notifyRows").innerText(), /This device[\s\S]*Agent starts working/, "the device switch leads the per-event toggles");
 		assert.equal(await sw.getAttribute("aria-checked"), "false");
 		const n0 = seen.subscribe.length, u0 = seen.unsubscribe.length;
