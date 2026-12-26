@@ -30,9 +30,9 @@ inspector's Todo section show them (brook 12-14). A session that comes back unde
 keeps its links: same pid, or the one new session with its name and cwd (`relinkParents`; phi.db kv `session-parents`,
 `session-seen`).
 
-A config's fields (`levels`, `nest`, `parts`, `sort`, `filter`, ...) are documented on `sideConfigAdd` in `plugins/remote/web/core/js/07-side-model.ts`. phi's own configs are today's look: the new page's By Project / By
-Date headers with workers nested (`SIDE_PHI`, `term/script/02-model.ts`), today's page one flat list with project headers in the
-Mac app (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). When the board has a meta session, both pages default to Groups
+A config's fields (`levels`, `nest`, `parts`, `sort`, `filter`, ...) are documented on `sideConfigAdd` in `plugins/remote/web/core/js/07-side-model.ts`. phi's own configs: the new page's By Project / By
+Date headers with workers nested (`SIDE_PHI`, `term/script/02-model.ts`), today's page area and repository headers with
+children nested (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). When the board has a meta session, both pages default to Groups
 (`core/js/07c-side-groups.ts`); the new page's group menu (Sidebar) switches back to phi's own list. Its rules (brook 12-14):
 
 - A meta session is its group, drawn once: its own row is the group's header (`head: true`), its sessions indented under it,
@@ -90,10 +90,10 @@ menu or the settings sheet is open, since a native view always draws above the p
 ## Keys
 
 One keymap for both pages: `core/js/14-keymap.ts` (Otty's keys, docs/decisions.md 2026-12-13). The new page registers an
-action for every entry (`keyRun[id]`, in `term/script/07-app.ts` and `08-keys.ts`); a plugin adds a row with `keyAdd` and
-its action with `keyRun`. In a terminal tab ⌃ keys go to the terminal. A chat tab hands each key to the right page: an entry
+action for the global entries (`keyRun[id]`, in `term/script/07-app.ts` and `08-keys.ts`); a plugin adds a row with `keyAdd` and
+its action with `keyRun`. In a terminal tab ⌃ keys go to the terminal, except this place's ⌃⇧ fallbacks. A chat tab hands each key to the right page: an entry
 marked `at: 'frame'` pressed inside the chat runs on the new page, one marked `at: 'chat'` pressed on the new page runs in
-the chat. ⌘⇧P lists every action (`core/js/16-palette.ts`, vendored ninja-keys). Splits: ⌘D / ⌘⇧D show two tabs as panes
+the chat, or on the terminal in front when it has its own (page up and down, find, clear). ⌘⇧P lists the global actions of the page (`core/js/16-palette.ts`, vendored ninja-keys). Splits: ⌘D / ⌘⇧D show two tabs as panes
 (`ui.split`, saved with the layout).
 
 ## How a plugin registers

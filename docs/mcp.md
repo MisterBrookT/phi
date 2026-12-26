@@ -19,7 +19,7 @@ flowchart LR
 
 ## Why this path
 
-- **Not the phone relay.** Relay frames are end-to-end sealed with a key that only the phone's QR link holds, so the relay Worker never sees plaintext. A plain HTTPS caller like ChatGPT cannot speak that.
+- **Not the phone relay.** Relay frames are end-to-end sealed with a key that only the Mac and paired phones hold, so the relay Worker never sees plaintext. A plain HTTPS caller like ChatGPT cannot speak that.
 - **Not Tailscale Funnel.** Everything else public is on Cloudflare, so this stays one stack.
 - **Workers VPC:** the edge Worker reaches the Mac over a VPC binding to a cloudflared tunnel. The tunnel has no public hostname and no `cloudflared tunnel route ip` routes. The VPC service targets exactly `127.0.0.1:8790`, the MCP-only listener, and nothing else. The hub's own port (8787) and its API cannot be reached this way: 8790 answers `/mcp` and 404s everything else (`tests/remote/hub/mcp.test.mjs`).
 
@@ -31,11 +31,11 @@ flowchart LR
 | Revoke (no token works) | `node scripts/mcp.mjs revoke` |
 | Check the Mac side (initialize, list_sessions, 401 without token) | `node scripts/mcp.mjs check` |
 
-- The hub starts the listener only while `mcp-token` exists (port `PHI_MCP_PORT`, default 8790). The token is read on every request, so rotation needs no restart.
+- The hub starts the listener only if `mcp-token` exists when the hub starts (port `PHI_MCP_PORT`, default 8790). The token is read on every request, so rotation needs no restart.
 - Connect steps, edge tokens and the public check live with the edge Worker.
 
 ### One-time setup
 
 1. `cloudflared tunnel create phi-mcp`. Its config has `warp-routing: enabled: true` (Workers VPC needs it) and only `ingress: - service: http_status:404`; add no `tunnel route ip`. Run it under launchd like the other cloudflared jobs.
 2. `npx wrangler vpc service create phi-mcp-hub --type http --tunnel-id <id> --ipv4 127.0.0.1 --http-port 8790`. The edge Worker binds that service id.
-3. `node scripts/mcp.mjs token`, then `node scripts/mcp.mjs check`.
+3. `node scripts/mcp.mjs token`, restart the hub (it looks for a first token only when it starts), then `node scripts/mcp.mjs check`.

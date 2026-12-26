@@ -13,7 +13,7 @@ The Mac never runs the code you edit. It runs a checked copy.
 
 `node scripts/release.mjs --status` and `/prompt-recap` read the same local state. `--status` also prints the median time from merge until every Pi runs the release over the last 20 releases (red over 180 s, the 3-min goal). The candidate is the last pair the follower evaluated, not the running terminal. A gate time is the next opportunity while active, not a promised deployment. A flip starts the stability watch. Only a successful watch of that exact flip counts as stable. If evidence is missing, the result is unknown.
 
-Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It compares each merge commit to the corresponding live `RELEASE` commit. A newer release counts only if it includes the merge. Without PRs, the command tracks the newest pair (both mains). Both forms wait for stability and do not change the release.
+Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It compares each merge commit to the corresponding live `RELEASE` commit. A newer release counts only if it includes the merge. It knows phi and the repos in `release.packages`, so not a pi-x PR. Without PRs, the command tracks the newest main. Both forms wait for stability and do not change the release.
 
 ## One release
 
@@ -35,7 +35,7 @@ sequenceDiagram
   R->>D: check: hub -> session -> prompt answered -> phone page
   R->>D: upgrade check: a pi on the live release, job running, reloads in place onto it
   alt a check fails
-    R-->>L: no change (that sha is not tried again; a timeout is, twice)
+    R-->>L: no change (that sha is not tried again; a timeout is)
   else check passes
     R->>L: live.previous = last one that passed its watch, live = new
     R->>R: deploy the relay if the phone page changed
@@ -46,7 +46,7 @@ sequenceDiagram
 
 ## When live may move
 
-Every merge goes live at once: the next `--follow` tick (15 s) builds the newest main of phi and the packages. Merges during a build go together into the next release. One thing holds a release: a 1-min load average over `release.loadPerCpu` (2) x CPUs; it is retried on the next tick.
+Every merge goes live at once: the next `--follow` tick (15 s) builds the newest main of phi and the packages. Merges during a build go together into the next release. Two things hold a release: a 1-min load average over `release.loadPerCpu` (2) x CPUs, and, when the hub supervisor changed, waiting for a quiet window (`scripts/release-gate.mjs`). Both are retried on the next tick.
 
 A check that only runs out of time (the release check's 60 s, or a wait inside it or the upgrade check) is no verdict on the candidate: the same pair is checked again after 5, then 10 min, then every hour, once the load is under 0.4 x `loadPerCpu` x CPUs (0.8 x CPUs by default). The finished build is kept, so a retry costs a check, not a build; a newer commit replaces the pair. After the third timeout phi is told once, with the slowest step; `--status` says `waiting, next try at ...`. A step that fails for any other reason refuses at once. Both checks log each step's time.
 
@@ -54,9 +54,9 @@ Each check that ends normally (released, waiting, refused, timed out, nothing ne
 
 A waiting sha is logged once (`waiting with <sha>: ...`), not every tick.
 
-## The pair
+## The pair (off)
 
-A release is the newest main of phi and the newest main of each package in config `release.packages` (pi-x), checked together. Its id is `<phi sha>+<package>-<sha>`. A package does not choose the phi commit.
+`release.packages` is empty: phi releases alone, and pi-x has its own live folder and its own follower. The code below stays until it is deleted. With a package listed, a release is the newest main of phi and the newest main of each package in config `release.packages` (pi-x), checked together. Its id is `<phi sha>+<package>-<sha>`. A package does not choose the phi commit.
 
 | The check says | What happens |
 |---|---|
@@ -89,7 +89,7 @@ Matched by id alone it never came back, which rolled back a healthy release on 1
 - `/reload` (or `/rc reload`) picks it up now.
 - Auto-reload (`plugins/remote/session/remote-autoreload.ts`) checks every 8 s. It reloads once the flip is 15 s
   old (a dev checkout: once its files are quiet for 2 min) **and** the session is idle: no turn running, no open question, no draft in the input box, no background
-  job or helper running. `reload.afterDeploy` in `~/.phi/config.json`: `idle` (default), `now` (stop the turn and
+  job or helper running. `knobs.reload.afterDeploy` in `~/.phi/config.json`: `idle` (default), `now` (stop the turn and
   reload), `off` (by hand only).
 
 Log: `~/.phi/logs/release.log`. Status: `node scripts/release.mjs --status`.

@@ -5,5 +5,5 @@ Previews live in ../preview/.
 
 ## Ownership
 
-- **Writes:** thumb cache only.
+- **Writes:** the thumb cache, and the files the phone edits, creates or uploads.
 - **Check:** tests/remote/files/remote-files.test.mjs.

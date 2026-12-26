@@ -4,7 +4,7 @@ The `tailscale` transport (`plugins/remote/transports/tailscale/`, enabled by `r
 
 ## Who gets in without the token
 
-One check in `plugins/remote/hub/remote-hub.ts` guards every route (page, API, `/api/events` stream, push). It passes with the token, or when an enabled transport vouches for the request; for tailscale that is `tailnetTrusted` (`plugins/remote/transports/tailscale/index.ts`):
+One check in `plugins/remote/hub/remote-hub.ts` guards the API, the `/api/events` stream and push. The page shell, `/version`, `/term/*` files, icons, manifest, service worker, `/phi-frame` and `/api/ping` answer without it. It passes with the token, or when an enabled transport vouches for the request; for tailscale that is `tailnetTrusted` (`plugins/remote/transports/tailscale/index.ts`):
 
 - the connection comes from loopback (the serve proxy),
 - there is no `Tailscale-Funnel-Request` header (Funnel requests also carry no user login),

@@ -4,8 +4,8 @@ How a session keeps working without brook babysitting it.
 
 | Plugin | Tool / command | Method |
 |---|---|---|
-| subagents | `subagent` (start, status, steer, stop, close) | Wraps pi-subagents. Two roles, `worker` and `scout` (Codex style): a child keeps the parent's prompt, tools, model, effort; the role adds a few lines (`agents/*.md`). Fresh context unless `fork`; `worktree:true` isolates. Completion notifies the parent. Also loads LSP |
-| job | `job` | Up to 4 shell jobs; completion wakes the agent; on the shared check clock. Stops on exit/reload |
+| subagents | `subagent` (start, status, steer, stop, close) | Wraps pi-subagents. Two roles, `worker` and `scout` (Codex style): a child keeps the parent's prompt and tools; its model is the task's, else the role's in `~/.phi/models.yaml`, else the parent's; the role adds a few lines (`agents/*.md`). Fresh context unless `fork`; `worktree:true` isolates. Completion notifies the parent. Also loads LSP |
+| job | `job` | Up to 4 shell jobs; completion wakes the agent; on the shared check clock. Kept across an in-place reload, stopped on exit |
 | todo | `update_plan`, `/todo` | Whole plan per call; drawn by every screen from screen-state |
 | chat | `chat`, `talk_queue`, `/talk` | Pure messaging, no wait timers: one conversation per pair of sessions; a message wakes the receiver. `/talk` queues reports while brook talks |
 | session | `session` (start, assign, list, drop) | The global work unit for long-lived sessions, started here or already live: each one assigned is open on the shared check clock until it sends `done:` or stops |
@@ -14,7 +14,7 @@ How a session keeps working without brook babysitting it.
 | btw | `/btw` | Side chat forked from the running session |
 | resume | — | Resume a turn cut by reload/restart |
 
-Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendly; the todo plan after compaction), talk mode (queue reports while brook talks), the shared check clock (15, then 30, then 60 min, then every 60 min) for every open job, subagent and session, background-state events.
+Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendly; the todo plan after compaction), talk mode (queue reports while brook talks), the shared check clock (at 30 and 60 min, then the lead decides) for every open job, subagent and session, background-state events.
 
 ## Rules that matter
 

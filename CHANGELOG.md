@@ -4,6 +4,8 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
+- `scripts/sim app` and its `PhiTimeline` app are gone: the page it opened, `/timeline`, no longer exists.
+- Docs corrected against the code: releases (pairs are off), the relay key, what the hub serves without a token, MCP setup, 4u intake, file ownership. The notices of pi-computer-use, pi-sub-anthropic and OMP moved to pi-x with their code.
 - `PHI_HOME` must be an absolute path: a test that restored an unset one wrote its log to a folder named `undefined`, which was tracked since #43. Checks: no tracked log, source files named in docs exist, the relay Worker lists every theme.
 - `npm run deploy:relay` refuses code that is not merged: it needs a release folder, or a clean checkout whose HEAD is in origin/main. The post-commit deploy hook, `scripts/deploy-commit.mjs` and the dead `scripts/deploy-relay.sh` are gone: a new local commit is never in origin/main, and releases deploy the relay.
 - `scripts/build-alert.mjs` is gone: the scan for red PRs lives in pi-x's health plugin since 12-25 and nothing called phi's copy. `recordOwner` and the failed-check list moved to `scripts/wait.mjs`.

@@ -14,7 +14,7 @@ incident, and CHANGELOG. Seeds and run counts live in `tests/helpers/props.mjs` 
 | Message order | 3ecf5523 (two chat notes in one ms swapped) | any burst of notes drains in send order | `phi-personal:tests/chat/flow-note-order-props.test.mjs` |
 | Lost or doubled phone messages | 426a0858, bce234a7 | see invariants D1-D3 | `tests/remote/hub/flow-prompt-delivery-model.test.mjs` |
 | Reload leaks timers / loses state | dd4c11b8, e4e10ebd, ac9bca37, ea0093c5, bea45945, cea12723 | see invariants L1-L2 | `phi-personal:tests/core/flow-check-clock-model.test.mjs` |
-| 4u dedupe | d255a05b, 8f3cf7a0 | see invariants I1-I4. **Found a bug:** restore made a second open item (fix #185) | `phi-personal:tests/foryou/flow-intake-model.test.mjs` |
+| 4u dedupe | d255a05b, 8f3cf7a0 | see invariant I1: outside senders cannot add | `phi-personal:tests/foryou/flow-intake-model.test.mjs` |
 | Release slot switching | f8982311, 6f8fe450, 12-02 fetch failures | see invariants S1-S4. **Found a bug:** rollback undone by the next --follow (fix #186) | `tests/scripts/flow-release-model.test.mjs` |
 | Ratchet and quarantine drift | ee1570a3, 6f73496a, ec7c0f8e | see invariants R1-R3, Q1 | `tests/scripts/flow-ratchet-props.test.mjs` |
 

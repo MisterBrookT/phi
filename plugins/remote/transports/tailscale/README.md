@@ -4,7 +4,7 @@ The Tailscale transport: `tailscale serve` (tailnet only, never Funnel) proxies 
 
 ## How it is built
 
-- `index.ts`: the transport (Serve check at start, status, pair link `https://<mac>.ts.net/#token=`, tailnet-owner auth, CORS for `*.ts.net`, probe path `tailnet`).
+- `index.ts`: the transport (Serve check at start, status, pair link `https://<mac>.ts.net/#token=`, tailnet-owner auth, CORS for `https://<mac>.<tailnet>.ts.net`, probe path `tailnet`).
 - `cli.ts`: the `tailscale` CLI with the right socket (config `remote.tailscale.socket`), the private-Serve check.
 - `web.ts`: Mac-local dev pages (localhost:<port>) at the tailnet name, for the phone's web pane.
 

@@ -72,3 +72,15 @@ Why phi is the way it is. New entries go at the bottom: date, the decision, why,
 - **Decision:** replaces 12-09 "Phi Proactive keeps bundle id ...". The separate launcher app is gone. launchd runs the 4u daemon and msgsync as `/Applications/Phi.app/Contents/MacOS/phi-mac --run <cmd> [args]` (no window, no Dock icon). `apps/phi-mac/build.sh` signs Phi.app with "TapTalk Dev", identifier `dev.brook.phi`, and `check-sign.sh` fails the build if the signature is ad hoc or the leaf certificate differs from the pinned one.
 - **Why:** brook 12-11: "no separate app". One app, one macOS identity, one Full Disk Access grant ("Phi").
 - **Cost:** a new certificate needs a new pinned leaf in `build.sh`, an entry here, and the grant again by hand.
+
+## 2026-12-26: outside senders only resolve 4u items
+
+- **Decision:** replaces the add half of 12-09 "one 4u intake for outside senders". An outside add is refused; a sender may only resolve an item it already has.
+- **Why:** brook 12-16: only he puts items on his 4u list.
+- **Cost:** a tool that wants his attention needs another way to reach him.
+
+## 2026-12-26: only merged code reaches the phone page
+
+- **Decision:** the relay deploys from a release, or by hand from a clean checkout whose HEAD is in origin/main. No bypass, and no deploy on commit.
+- **Why:** 4u 11-10: a worktree branch went live. The branch name was the only check, and only in the commit hook.
+- **Cost:** a page change cannot be tried on the live relay before it is merged; `npm run sim` and the browser tests are for that.

@@ -15,10 +15,7 @@ stated bounds, or by TLC on a TLA+ spec. A counterexample becomes a failing test
 | | S3 a rollback sticks until main moves | one case | same | **counterexample, fixed #186** |
 | | S4 live.previous = the last release whose watch passed | same | same | holds |
 | | S6 a rolled-back release is never a rollback target | same | same | holds |
-| 4u intake | I1 at most one open item per source+key | 25 steps, 150 runs | `phi-personal:tests/foryou/flow-intake-model.test.mjs` | **counterexample, fixed #185** |
-| | I2 add on an open key updates it, same id | same | same | holds |
-| | I3 resolve closes; the next add is a new id | same | same | holds |
-| | I4 restore never makes a second open item on a key | same | same | fixed #185 |
+| 4u intake | I1 an outside add is refused, whatever its fields; outside senders only resolve | fast-check default runs | `phi-personal:tests/foryou/flow-intake-model.test.mjs` | holds |
 | Nightly ratchet | R1 floors only go up (raise never lowers; lowering needs a dated reset) | 300 runs | `tests/scripts/flow-ratchet-props.test.mjs` | holds |
 | | R2 known failures only shrink | same | same | holds |
 | | R3 a raised config passes its own check | same | same | holds |
@@ -39,4 +36,4 @@ stated bounds, or by TLC on a TLA+ spec. A counterexample becomes a failing test
 
 ## Not covered
 
-- Delivery across a hub restart: the cid memory is lost; Pi's own cid check is the backstop, not modelled here.
+- Delivery across a hub restart: the last 200 cids per session are kept in phi.db (`plugins/remote/hub/send-queue.ts`); a retry older than that relies on Pi's own cid check, not modelled here.
