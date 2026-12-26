@@ -7,6 +7,7 @@ Current state only (history goes in `CHANGELOG.md`).
 | `goal.md` | what phi is for, principles |
 | `architecture.md` | plugins, data flow, where data lives |
 | `themes.md` | phone page themes: Otty .ottytheme files, the key -> CSS variable table, window material |
+| `page-plugins.md` | the new page: its frame, tab kinds, sidebar, switch |
 | `data-model.md` | the data principle and the config key table (generated) |
 | `code_quality.md` | rules, tests, gates |
 | `releases.md` | how code goes live: workshop, release slots, rollback, when sessions reload |
