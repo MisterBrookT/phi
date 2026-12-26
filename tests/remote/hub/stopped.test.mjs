@@ -8,7 +8,7 @@ import { startOf, stoppedSessions } from "../../../plugins/remote/hub/stopped.ts
 const row = (id, o = {}) => ({ id, name: id.toLowerCase(), cwd: "/w", pid: 10, started: "Mon", createdAt: 1, ...o });
 function rig(o = {}) {
 	const procs = new Map(), live = new Set(), launched = [];
-	const s = stoppedSessions({ live: id => live.has(id), changed() {}, startOf: pid => procs.get(pid), panes: async () => [], registerMs: 60, pollMs: 2,
+	const s = stoppedSessions({ live: id => live.has(id), changed() {}, startOf: pid => procs.get(pid), panes: async () => [], running: () => new Set(), registerMs: 60, pollMs: 2,
 		launch: async r => { launched.push(r.id); if (o.fails?.includes(r.id)) throw new Error("boom"); if (!o.silent?.includes(r.id)) { live.add(r.id); s.joined(r.id, 99); } }, ...o.deps });
 	return { s, procs, live, launched, ids: () => s.list().map(r => r.id) };
 }
@@ -49,6 +49,10 @@ test("refused while a pane runs that session, or when tmux gives no answer", asy
 	}
 	const { s } = rig({ deps: { panes: async () => ["node pi --session-id 'AA'"] } }); s.ended(row("A"), false);
 	assert.equal((await s.begin(row("A"), async () => {})).status, 202, "another id that contains it is not it");
+});
+test("refused while its Pi runs outside Phi: a plain terminal, or remote off", async () => {
+	const { s } = rig({ deps: { running: () => new Set(["A"]) } }); s.ended(row("A"), false);
+	assert.equal((await s.begin(row("A"), async () => assert.fail("a second Pi"))).status, 409);
 });
 test("bring back all: oldest first, goes on past failures and names them", async () => {
 	const { s, launched, ids } = rig({ fails: ["B"], silent: ["C"] });

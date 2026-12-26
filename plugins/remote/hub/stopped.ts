@@ -4,7 +4,9 @@
 import { execFile, execFileSync } from "node:child_process";
 import { quiet, quietly } from "../../core/stale.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
-import { resumableSession, sessionFileById } from "../mac/remote-mac.ts";
+import { runDir } from "../../core/launch-guard.ts";
+import { remoteSessionsDir, resumableSession } from "../mac/remote-mac.ts";
+import { header, runFileIds, sessionFile } from "../mac/reopen.ts";
 import { pidAlive } from "../../core/launch-guard.ts";
 
 export interface StoppedRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; started?: string; createdAt: number; stopped: number; error?: string }
@@ -36,6 +38,8 @@ export interface StoppedDeps {
 	launch: Launch;
 	changed: () => void;
 	panes?: () => Promise<string[]>;
+	/** Ids with a Pi running anywhere on this Mac. */
+	running?: () => Set<string>;
 	startOf?: (pid: number | undefined) => string | undefined;
 	/** How long a started session may take to register. */
 	registerMs?: number; pollMs?: number;
@@ -43,7 +47,7 @@ export interface StoppedDeps {
 
 export function stoppedSessions(d: StoppedDeps) {
 	const rows = new Map<string, StoppedRow>(), leaving = new Map<string, Ended>(), starting = new Set<string>();
-	const start = d.startOf ?? startOf, panes = d.panes ?? paneCommands;
+	const start = d.startOf ?? startOf, panes = d.panes ?? paneCommands, anywhere = d.running ?? (() => runFileIds(runDir()));
 	/** Its own process still runs. An unknown start time counts as the same process: refusing is safer than a second Pi. */
 	const running = (r: Ended) => { const now = start(r.pid); return now !== undefined && (!r.started || r.started === now); };
 	const add = (r: Ended) => { leaving.delete(r.id); rows.set(r.id, { ...r, stopped: Date.now() }); };
@@ -51,7 +55,7 @@ export function stoppedSessions(d: StoppedDeps) {
 	/** Why `id` may not start now, or undefined. */
 	const refusal = async (id: string): Promise<string | undefined> => {
 		const known = rows.get(id) ?? leaving.get(id);
-		if (d.live(id) || (known && running(known))) return "this session is still running";
+		if (d.live(id) || (known && running(known)) || anywhere().has(id)) return "this session is still running";
 		let list: string[];
 		try { list = await panes(); } catch { return "tmux did not answer, so a second Pi cannot be ruled out"; }
 		return list.some(c => c.split(/[^\w-]+/).some(w => w === id || w.endsWith(`_${id}`))) ? "this session already runs in tmux" : undefined;
@@ -129,7 +133,7 @@ export function processStarts(changed: () => void) {
 type LaunchPi = (cwd: string, file: string, kept?: { tmuxName?: string; env?: Record<string, string> }) => unknown;
 /** Start Pi on a saved session, under its old name and parent when they are known. */
 export const resumer = (o: { sessionsDir?: string; launch?: LaunchPi }) => async (row: { id: string; name?: string; parent?: string }, path?: string): Promise<void> => {
-	const target = await resumableSession(path ?? await sessionFileById(row.id, o.sessionsDir), o.sessionsDir);
+	const target = path ? await resumableSession(path, o.sessionsDir) : sessionFile(row.id, o.sessionsDir ?? remoteSessionsDir);
 	if (!target) throw Object.assign(new Error("choose a saved session"), { status: 400 });
 	const kept = { ...(row.name ? { tmuxName: row.name.replace(/[.:]/g, "_") } : {}), ...(row.parent !== undefined ? { env: { PI_SESSION_ID: row.parent } } : {}) };
 	await (Object.keys(kept).length ? o.launch!(target.cwd, target.file, kept) : o.launch!(target.cwd, target.file));
@@ -143,7 +147,7 @@ export async function resumeRequest(b: Record<string, unknown> | undefined, stop
 		void quiet(() => stopped.all());
 		return { status: 202, body: { started: true, ids } };
 	}
-	const path = text(b?.path, /./), byId = text(b?.id, /^[\w-]{1,100}$/), id = byId ?? /_([\w-]+)\.jsonl$/.exec(path ?? "")?.[1];
+	const path = text(b?.path, /./), byId = text(b?.id, /^[\w-]{1,100}$/), id = byId ?? (path?.endsWith(".jsonl") ? text(header(path).id, /^[\w-]{1,100}$/) : undefined); // the id inside: a file can be named after another session
 	if (!id) return { status: 400, body: { error: "choose a saved session" } };
 	const was = stopped.list().find(r => r.id === id);
 	const row = { id, name: text(b?.name, /^[^\0\n]{1,80}$/) ?? was?.name, parent: text(b?.parent, /^[\w-]{1,100}$/) ?? (was && (was.parent ?? "")) };

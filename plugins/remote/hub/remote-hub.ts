@@ -17,7 +17,7 @@ import { logAccess } from "./access-log.ts";
 import { imageRef, remoteMessagesIn, type RemoteMedia, type RemoteMessage, type RemoteTool } from "../session/remote-state.ts";
 import { validSubscription, type PushSender } from "../push/remote-push.ts";
 import { remoteServiceWorker } from "../web/remote-sw.ts";
-import { launchableFolder, listFolders, pastSessions, resumableSession, sessionFileById, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
+import { launchableFolder, listFolders, pastSessions, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
 import { renderRemoteMarkdown } from "../session/remote-markdown.ts";
 import { checkRemotePath, listRemoteFiles, readEditable, createEditable, saveMarkdownImage, saveUpload, saveUploadChunk, saveEditable } from "../files/remote-files.ts";
 import { servePreview } from "../preview/core.ts";

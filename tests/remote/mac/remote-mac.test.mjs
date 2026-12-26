@@ -237,7 +237,7 @@ test("Resume reopens the file with pi --session in its folder through the New se
   const file = join(f.sessions, "--code--", "2026-01-01_abc.jsonl");
   await writeFile(file, JSON.stringify({ type: "session", id: "abc", cwd: join(f.home, "code") }) + "\n" + JSON.stringify({ type: "message", message: { role: "user", content: "x" } }) + "\n");
   const launched = [];
-  const hub = await startRemoteHub({ token, port: 0, sessionsDir: f.sessions, home: f.home, launch: async (dir, session, first) => { launched.push(first ? [dir, session, first] : [dir, session]); } });
+  const hub = await startRemoteHub({ token, port: 0, sessionsDir: f.sessions, home: f.home, stopped: { panes: async () => [], running: () => new Set() }, launch: async (dir, session, first) => { launched.push(first ? [dir, session, first] : [dir, session]); } });
   t.after(() => hub.close());
   const base = `http://127.0.0.1:${hub.port}`;
   const past = await (await fetch(base + "/api/past", { headers: auth })).json();
@@ -248,8 +248,13 @@ test("Resume reopens the file with pi --session in its folder through the New se
   assert.ok(relayAllowed("/api/past", "GET") && relayAllowed("/api/resume", "POST"));
   // brook 12-18 (tmux-owner): by id too, so the lead can move a live session into the hub's tmux server, name and parent kept.
   assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "nope" }) })).status, 400);
-  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "abc", name: "news.infra", parent: "p-1" }) })).status, 202);
-  assert.deepEqual(launched.at(-1), [join(f.home, "code"), file, { tmuxName: "news_infra", env: { PI_SESSION_ID: "p-1" } }]);
+  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "abc" }) })).status, 409, "its first start is still under way");
+  // Its file is named after another session, as after a /new: the id inside counts, by id and by path.
+  const other = join(f.sessions, "--code--", "2026-01-02_abc.jsonl");
+  await writeFile(other, JSON.stringify({ type: "session", id: "def", cwd: join(f.home, "code") }) + "\n" + JSON.stringify({ type: "message", message: { role: "user", content: "y" } }) + "\n");
+  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ id: "def", name: "news.infra", parent: "p-1" }) })).status, 202);
+  assert.equal((await fetch(base + "/api/resume", { method: "POST", headers: auth, body: JSON.stringify({ path: other }) })).status, 409);
+  assert.deepEqual(launched.at(-1), [join(f.home, "code"), other, { tmuxName: "news_infra", env: { PI_SESSION_ID: "p-1" } }]);
   assert.doesNotMatch(remoteAppHtml, /id="resumeSession"/, "brook 11-17: the Resume row is gone from the sidebar; the API stays");
 });
 
