@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 12-26 gate flake: waits for the session's answer before looking; same behaviour checked
 // brook 12-20 (outputs, overnight via desk): "an Outputs section in the inspector, like ChatGPT's Summary > Outputs: what the
 // session made, filled in automatically from its activity, zero manual steps." Rule: Info lists Outputs (hidden when empty);
 // a file row opens the file preview, a link row opens the link. One case per layout: v1 at 402, v2 at 402 and 1920.
@@ -32,7 +33,9 @@ test("v1 iphone 402: Info lists Outputs; a file row opens the preview, a link ro
 	await page.clock.setFixedTime(new Date(STATE.now));
 	await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
 	await page.goto(`${hub.base}/#token=${"t".repeat(32)}`);
-	await settle(page);
+	// brook 2026-12-26 ("fix two flaky page tests ... Fix the cause"): settle() is fonts and frames, not data. The inspector
+	// stays closed until the session's own answer (GET /api/sessions/work) is in, which on a busy runner came after it.
+	await page.waitForFunction(() => current?.id === "work");
 	await page.evaluate(() => ws.toggleInspector(true)); await settle(page);
 	const sec = page.locator('#inspWork section[data-insp-sec="outputs"]');
 	assert.equal(await sec.isVisible(), true, "Outputs shows in Info");
