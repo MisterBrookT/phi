@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr @deploy
+// @passes-on-base screenshots only with PHI_SHOTS_DIR (2026-12-26: the relay deploy ran this in the live folder); same behaviour checked
 // @passes-on-base fixture labels only (brook 12-03 waits drop the quoted message); same behaviour checked
 // brook 12-03 supersedes the merge below: the spinner keeps Pi's own text; the wait rides the one strip. Still never two spinners.
 // brook 11-09 (third time asking, 4u 4350bb68): "Waiting on X" must be MERGED INTO the agent reply spinner, the same single
@@ -33,6 +34,6 @@ for (const [layout, viewport] of [["iPhone", { width: 390, height: 844 }], ["iPa
 			assert.equal(await page.locator('#wsStrip [data-insp-go="waits"]').textContent(), "waiting on phi", "the strip holds the wait");
 			assert.equal(g.spins, busy ? 1 : 0, `${busy ? "busy" : "idle"}: one spinner while busy (Pi's), none idle ${JSON.stringify(g)}`);
 		}
-		await page.screenshot({ path: `.shots/one-spinner-${viewport.width}.png` });
+		if (process.env.PHI_SHOTS_DIR) await page.screenshot({ path: `${process.env.PHI_SHOTS_DIR}/one-spinner-${viewport.width}.png` });
 	});
 }

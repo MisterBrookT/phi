@@ -65,13 +65,10 @@ test("file by file: content, mode and missing files count; only the Mac's own ma
 	const same = compareCode(a, b);
 	assert.deepEqual(same.differences, []);
 	assert.deepEqual(same.explained.map(e => e.file), [".release-ok", "RELEASE"]); assert.ok(same.explained.every(e => e.cause));
-	// The first real comparison (101ac17967ce) met what the relay deploy writes into the live folder; nothing else there is excused.
-	const wrangler = "plugins/remote/transports/cloudflare/worker/.wrangler";
-	for (const f of [".shots/one-spinner-390.png", `${wrangler}/installed-web.ts`]) { mkdirSync(join(b, f, ".."), { recursive: true }); writeFileSync(join(b, f), "x"); }
-	const deployed = compareCode(a, b);
-	assert.deepEqual(deployed.differences, []); assert.equal(deployed.explained.length, 4);
-	for (const f of [".shots/x.mjs", `${wrangler}/other.ts`]) writeFileSync(join(b, f), "x");
-	assert.deepEqual(compareCode(a, b).differences, [".shots/x.mjs: only on the Mac", `${wrangler}/other.ts: only on the Mac`]);
+	// The first real comparison (101ac17967ce): the relay deploy had written into the live folder. It no longer does, so nothing excuses it.
+	const wrote = [".shots/one-spinner-390.png", "plugins/remote/transports/cloudflare/worker/.wrangler/installed-web.ts"];
+	for (const f of wrote) { mkdirSync(join(b, f, ".."), { recursive: true }); writeFileSync(join(b, f), "x"); }
+	assert.deepEqual(compareCode(a, b).differences, wrote.map(f => `${f}: only on the Mac`));
 	for (const f of [".shots", "plugins"]) rmSync(join(b, f), { recursive: true });
 	chmodSync(join(b, "scripts/x.mjs"), 0o755); writeFileSync(join(b, "same"), "2"); writeFileSync(join(b, "extra"), ""); writeFileSync(join(a, "RELEASED"), "");
 	assert.deepEqual(compareCode(a, b).differences, ["RELEASED: only in the package", "extra: only on the Mac", "same: different content or mode", "scripts/x.mjs: different content or mode"]);
