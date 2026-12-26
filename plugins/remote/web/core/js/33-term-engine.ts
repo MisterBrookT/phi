@@ -18,7 +18,15 @@ const TERM_LINE=1.35;
 function ottyCells(t){const r=t.renderer;if(!r?.measureFont)return;const own=r.measureFont.bind(r);
   r.measureFont=()=>{const m=own(),dpr=r.devicePixelRatio||1,c=document.createElement('canvas').getContext('2d');c.font=r.fontSize+'px '+r.fontFamily;
     const w=Math.round(c.measureText('M').width*dpr)/dpr,h=Math.round(r.fontSize*TERM_LINE),base=m.baseline+Math.floor((h-m.height)/2);
-    r.cellWidthPx=Math.round(w*dpr);r.cellHeightPx=Math.round(h*dpr);return{width:w,height:h,baseline:base}};r.remeasureFont()}
+    r.cellWidthPx=Math.round(w*dpr);r.cellHeightPx=Math.round(h*dpr);return{width:w,height:h,baseline:base}};r.remeasureFont();termDraw(r)}
+/* ghostty-web draws the cursor's row and the cursor again in every frame, which kept an idle terminal's page and GPU busy (12-26):
+   draw them when the cursor blinks or its row changed. And inverse text on the clear background took that as its colour, black. */
+function termDraw(r){let drawn=false,shown;const own={};for(const k of ['render','renderLine','clearLine','renderCursor','renderCellText'])own[k]=r[k].bind(r);
+  r.render=(...a)=>{const blink=r.cursorBlink;drawn=false;r.cursorBlink=blink&&shown!==r.cursorVisible;shown=r.cursorVisible;try{own.render(...a)}finally{r.cursorBlink=blink}};
+  r.renderLine=(l,y,n)=>{if(y===r.currentBuffer?.getCursor().y)drawn=true;own.renderLine(l,y,n)};
+  r.clearLine=(y,n)=>{if(y===r.currentBuffer?.getCursor().y)drawn=true;own.clearLine(y,n)};
+  r.renderCursor=(x,y)=>{if(drawn)own.renderCursor(x,y)};
+  r.renderCellText=(c,x,y,color)=>own.renderCellText(c,x,y,color||(c.flags&16&&!(c.bg_r|c.bg_g|c.bg_b)&&!r.isInSelection(x,y)?r.theme.cursorAccent:undefined))}
 /* The grid's background is the theme's terminal background "none": transparent, so the window (glass in the Mac app) shows. */
 function termTheme(){const cs=getComputedStyle(document.documentElement),v=k=>cs.getPropertyValue(k).trim(),pal=termPalettes[document.documentElement.dataset.theme]||[];
   const th={foreground:v('--text'),background:v('--terminal-clear'),cursor:v('--text'),cursorAccent:v('--bg'),selectionBackground:v('--tab-active-background')};

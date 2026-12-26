@@ -121,6 +121,7 @@ tabs of its own: it follows the page's open session. The engine and socket (`cor
 - A session has one shell, the same on every page and device. Unwatched for 10 minutes it closes, unless something runs in it.
 - While the middle of the page shows this session's Pi, the tab says so and does not open it a second time.
 - It has its own width (`localStorage.phiTermW`) and can be dragged wider than the other tabs. Phones get a row of keys (Esc, Tab, Ctrl, arrows).
+- Its text is 14 px on every screen: the starting width, 600 px, holds 66 columns. A terminal that is not shown does not draw.
 - "Open terminal" is offered where the page refuses a command that needs Pi's terminal, and while an extension's dialog is open in Pi
   (`dialog` in the session's snapshot). Without the tab neither is shown.
 

@@ -107,6 +107,27 @@ test("monitor: it drags wider than the other tabs, which keep their width; a rel
 	assert.ok(Math.abs(await width() - 900) <= 3, "kept over a reload");
 });
 
+// 2026-12-26, seen on the screenshots and in the measurement: at the page's 20 px a 600 px tab had 46 columns; inverse text on the
+// clear background was black on dark; an idle terminal drew its cursor row 60 times a second, also while the tab was closed.
+test("monitor: at least 60 columns, inverse text is readable, and an idle or closed terminal does not draw", { skip }, async t => {
+	await tabs(TERM);
+	const { page } = await open(t, { width: 1920, height: 1080 }, { phiTermPick: "shell" });
+	await showTab(page); await until(() => page.evaluate(() => !!termViews.get("sh:A")?.up), "connected");
+	assert.ok(await page.evaluate(() => termViews.get(termTab).t.cols) >= 60);
+	const ink = page.evaluate(() => new Promise(ok => { const r = termViews.get(termTab).t.renderer, own = r.ctx.fillText.bind(r.ctx); r.ctx.fillText = (s, ...a) => { if (s === "@") { delete r.ctx.fillText; ok([r.ctx.fillStyle, r.theme.cursorAccent]); } own(s, ...a); }; }));
+	await type(page, "clear; printf '\\033[7m\\100\\033[0m\\n'\n");
+	const [got, want] = await ink; assert.notEqual(got, "#000000"); assert.ok(want);
+	const lines = () => page.evaluate(() => new Promise(ok => { const r = termViews.get("sh:A").t.renderer, own = r.renderLine; let n = 0, frames = 0; r.renderLine = function (...a) { n++; return own.apply(this, a); };
+		const cursor = r.renderCursor; let c = 0; r.renderCursor = function (...a) { c++; return cursor.apply(this, a); }; const f = () => { frames++; if (!done) requestAnimationFrame(f); }; let done = false; f();
+		setTimeout(() => { done = true; r.renderLine = own; r.renderCursor = cursor; ok({ n, c, frames }); }, 2000); }));
+	await new Promise(r => setTimeout(r, 500));
+	const idle = await lines(); assert.ok(idle.n <= 12, `rows drawn in 2 s while idle: ${JSON.stringify(idle)}`);
+	assert.ok(idle.n > 0, "the cursor still blinks");
+	await page.evaluate(() => ws.toggleInspector(false)); await new Promise(r => setTimeout(r, 300));
+	const closed = await lines(); assert.deepEqual([closed.n, closed.c], [0, 0], "nothing is drawn while the tab is closed");
+	await showTab(page); await type(page, "echo back-$((40+2))\n"); await has(page, "back-42"); assert.ok((await lines()).n > 0, "it draws again");
+});
+
 test("a Pi already in the middle is not opened a second time", { skip }, async t => {
 	await tabs(TERM);
 	const { page } = await open(t, { width: 1920, height: 1080 }, { phiMiddle: "terminal" });

@@ -4,7 +4,6 @@ Newest first. `docs/` describes the current state only; history lives here.
 
 ## 2026-12-26
 
-- The inspector can show a terminal: this session's Pi, or a shell in its folder. Off until an inspector tab lists it (Settings > Inspector). With it, the page offers Open terminal for a command it refuses and while a dialog is open in Pi. Tests: `tests/remote/web/flow-term-tab.test.mjs`, `tests/remote/hub/flow-term-host-shell.test.mjs`.
 - The hub keeps its own list of sessions and no longer follows Otty's tabs. A session whose Pi ended without being closed stays on the board as stopped, also after a hub restart (12-24: the tmux server died and 14 sessions left the sidebar). Resume starts it once, under its old name and lead; two taps, or a tap during the reopen after a Mac restart, never start two Pis. Starting a session no longer waits for Otty. A session you quit stays closed after a Mac restart, also one quit in its last 2 minutes. Tests: `tests/remote/hub/stopped.test.mjs`, `flow-stopped-sessions.test.mjs`, and `flow-sessions-random.test.mjs` (start, quit, crash, resume, hub and Mac restarts in random order).
 - The page can list the stopped sessions with Resume, Archive and Delete. Per device, off by default: Settings > This device > Stopped sessions. Test: `tests/remote/web/flow-stopped-list.test.mjs`.
 - The phone's list of past sessions reads each session line by line. Before, the hub read the 50 newest as whole strings: 740 MB and blocked for 0.4 s; now about 100 MB, not blocked, and 4 times as fast.
