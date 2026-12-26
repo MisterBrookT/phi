@@ -4,6 +4,7 @@
 // or feature names in test file names." Like Kairos's doctor `tests_layout`.
 // Every test file sits at a mirrored path whose source exists, or is a flow-* file in a folder that mirrors code.
 // Files not there yet are listed in tests/tests-layout.json with a reason; the list only shrinks (like tests/ratchet.json).
+// Bug behind it: tests named by date and feature could not be found from the code (b30becc6).
 import assert from "node:assert/strict";
 import test from "node:test";
 import { execFileSync } from "node:child_process";

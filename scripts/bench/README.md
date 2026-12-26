@@ -23,9 +23,9 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 |---|---|---|---|---|---|---|
 | `hub.startCpu` | hub worker start | 1177 | 1094 to 1226 | 11 % | 1840 | ms CPU |
 | `hub.idleCpu` | 20 sessions connected, nothing happens | 66.4 | 61.4 to 77.2 | 24 % | 116 | ms CPU per min |
-| `hub.putCpu` | one session snapshot (567 KB) arrives | 7.37 | 6.93 to 8.90 | 27 % | 13.4 | ms CPU each |
+| `hub.putCpu` | one session snapshot (567 KB) arrives | 5.49 | 4.88 to 5.89 | 18 % | 8.84 | ms CPU each |
 | `hub.streamCpu` | one piece of a streamed answer | 0.33 | 0.32 to 0.35 | 9 % | not judged | ms CPU each |
-| `hub.putProcesses` | processes started per snapshot | 1.00 | 1.00 to 1.00 | 0 % | 1 | processes each |
+| `hub.putProcesses` | processes started per snapshot | 0.00 | 0.00 to 0.00 | 0 % | 0 | processes each |
 | `hub.heap` | live JS heap, 20 sessions | 85.1 | 85.1 to 85.1 | 0 % | 89.2 | MB |
 | `hub.memory` | memory only this process holds | 115 | 114 to 116 | 2 % | 128 | MB |
 | `hub.busyGrowth` | heap kept after 300 snapshots and 600 stream pieces | 6.74 | 6.74 to 6.74 | 0 % | 7.43 | MB |
@@ -57,6 +57,8 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 Not judged: `hub.streamCpu` (the planted slowdown gave 0.33 to 0.46 and normal runs 0.32 to 0.35, too close to noise), `reload.kept` (moves in steps of 5 MB) and plain Pi (not ours, shown to compare).
 
 The three idle rows are from five later runs (GitHub run 51930493403). V8 cleans up its heap once, some seconds after a load (100 to 200 ms), so the window starts 30 s after it. It is a minute long, because phi's Pi builds a whole snapshot once a minute. The hub's row does not contain what the processes it starts use.
+
+`hub.putCpu` and `hub.putProcesses` are from five later runs (GitHub run 51935516923), after the hub stopped starting `ioreg` for every snapshot.
 
 ### These are first limits
 

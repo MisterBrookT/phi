@@ -5,6 +5,7 @@
 // a lazy import() is allowed, the importer still loads alone). Core holds only what 2+ plugins share: a core file that one plugin
 // uses lives in that plugin; core files no plugin imports are core's own extensions or registries (CORE_OWN).
 // Replaces the regex import scans in tests/core/flow-shared-only.test.mjs and tests/remote/hub/flow-plugins.test.mjs.
+// Bug behind it: 9 files with a single user had piled up in core (8cab3f2c); imports between plugins kept them from loading alone (158ec69a); 6 import cycles had grown inside plugins/remote (2026-12-21).
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
