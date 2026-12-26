@@ -17,7 +17,7 @@ const token = "c".repeat(32), headers = { authorization: `Bearer ${token}`, "con
 const random = seed => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32; };
 
 async function run(t, seed, steps) {
-	const rand = random(seed), pick = list => list[Math.floor(rand() * list.length)], dir = mkdtempSync(join(tmpdir(), "phi-random-"));
+	const rand = random(seed), slow = random(seed + 1), pick = list => list[Math.floor(rand() * list.length)], dir = mkdtempSync(join(tmpdir(), "phi-random-"));
 	const sessionsDir = join(dir, "sessions"), runDir = join(dir, "run"), pis = [], want = new Map(), log = [];
 	mkdirSync(join(sessionsDir, "w"), { recursive: true });
 	const file = id => join(sessionsDir, "w", `2026-12-26_${id}.jsonl`), alive = id => pis.filter(p => p.up && (!id || p.id === id));
@@ -36,7 +36,8 @@ async function run(t, seed, steps) {
 	const startHub = async () => {
 		hub = await startRemoteHub({ token, port: 0, transports: [], plugins: [], phiHome: dir, sessionsDir, termSocket: join(dir, "t.sock"), timing: { staleMs: 5_000, sweepMs: 20 },
 			launch: (_cwd, path) => { void startPi(basename(path, ".jsonl").split("_")[1]); return Promise.resolve(); }, onRegistered: (open, quit) => recordRegistered(open, runDir, boot, Date.now(), quit),
-			stopped: { panes: async () => [], running: () => new Set(alive().map(p => p.id)), launchedAt: id => autoLaunches(runDir)[id] ?? 0, launching: (id, at) => recordLaunch(id, runDir, at), registerMs: 3_000 } });
+			stopped: { panes: async () => { await delay(5 + slow() * 25); return []; }, // as slow as tmux: a second tap lands inside the check
+				 running: () => new Set(alive().map(p => p.id)), launchedAt: id => autoLaunches(runDir)[id] ?? 0, launching: (id, at) => recordLaunch(id, runDir, at), registerMs: 3_000 } });
 		base = `http://127.0.0.1:${hub.port}`;
 		for (const p of alive()) await register(p);
 	};
@@ -72,5 +73,5 @@ async function run(t, seed, steps) {
 		for (const end = Date.now() + 4_000; ;) { try { good(await state()); break; } catch (e) { if (Date.now() > end || [...want.keys()].some(x => alive(x).length > 1)) assert.fail(why(e)); await delay(15); } }
 	}
 }
-const seeds = process.env.PHI_SEED ? [Number(process.env.PHI_SEED)] : [1, 2, Date.now() % 1e6];
+const seeds = process.env.PHI_SEED ? [Number(process.env.PHI_SEED)] : [1, 2, 117, 126, Date.now() % 1e6]; // 117, 126: a session that ended right after it came up could not be resumed for a minute
 for (const seed of seeds) test(`any order of start, quit, crash, resume, hub and Mac restarts keeps every session, with one Pi (seed ${seed})`, t => run(t, seed, 25));
