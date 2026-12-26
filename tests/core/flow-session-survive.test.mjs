@@ -1,5 +1,5 @@
 // @area tools @speed pr
-// @passes-on-base the fake pi became a Node script (the hub runs pi through node with heap flags); the rule is unchanged
+// @passes-on-base sessions without Otty 2026-12-26: the terminal in this test attaches with tmux itself; the rule is unchanged
 // brook 2026-12-18: "pi sessions must outlive the terminal app." Otty was force-quit and every pi died (terminal_lost,
 // write EIO), since each pi was a child of an Otty shell. Then (#72 failed, 17:27) quitting Otty killed every pi again: the
 // tmux server itself had been started by an Otty tab's `new-session -A`, so macOS held Otty responsible for it and tore it

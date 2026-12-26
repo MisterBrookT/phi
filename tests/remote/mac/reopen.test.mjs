@@ -1,5 +1,5 @@
 // @area relay/pins @speed commit
-// @passes-on-base tools 2026-12-26 (Mac restart): the old rules "Otty down = nothing" and "never twice per boot" were the fault; replaced below
+// @passes-on-base sessions without Otty 2026-12-26: the cases about tabs went with the code; an older note is still read
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";

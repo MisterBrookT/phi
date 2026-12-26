@@ -1,5 +1,5 @@
 // @area ui-phone @speed pr
-// @passes-on-base public prep 2026-12-11: only the fixture names/IPs changed (made-up name, doc IP); behavior is the same
+// @passes-on-base sessions without Otty 2026-12-26: the cases about tabs went with the code; flow-sessions-without-otty fails on the base
 import assert from "node:assert/strict";
 import { sessionHub } from "../../helpers/session-hub.mjs";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";

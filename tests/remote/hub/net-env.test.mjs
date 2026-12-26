@@ -1,6 +1,5 @@
 // @area relay/pins @speed pr
-// @passes-on-base the Otty sync is gone (2026-12-26): only its off switch left this test
-// @passes-on-base only the waits grew (10 -> 30 s) for full-suite load; the rules are unchanged
+// @passes-on-base sessions without Otty 2026-12-26: only the switch that kept Otty out of this test is gone
 // brook 2026-12-19 02:20 ("must never happen again"): every pi died at 19:23 and 01:40-02:02 when the proxy dropped; the hub
 // ran with a hard-coded proxy port (svkit) while mls net said the proxy was elsewhere.
 // The hub takes its proxy env from `sh net.sh env` (mls net), rereads it, and gives it to every session it starts (tmux -e).
