@@ -40,15 +40,18 @@ export function leadsFirst(rows: OpenSession[]): OpenSession[] {
 
 export async function reopenAfterBoot(d: ReopenDeps): Promise<string[]> {
 	const notes = join(d.dir, "reopened.json"), log = (m: string) => d.log(`${new Date(d.now()).toISOString()} ${m}`);
-	let was: { boot?: number; bootId?: string; done?: string[]; finished?: boolean; left?: OpenSession[] } = {};
+	let was: { boot?: number; bootId?: string; done?: string[]; finished?: boolean; left?: OpenSession[]; tabs?: Reopened[] } = {};
 	try { was = JSON.parse(readFileSync(notes, "utf8")); } catch { /* none yet */ }
 	was.finished ??= !!was.boot; // the note of an older phi: written once per boot, with no list
 	const same = was.bootId && d.bootId ? was.bootId === d.bootId : Math.abs((was.boot ?? 0) - d.boot) < SAME_BOOT_MS, done = new Set(same && !d.byHand ? was.done : []);
-	if (!d.boot || (same && was.finished && !d.byHand)) return [];
+	const tabs = new Map((same && !d.byHand ? was.tabs ?? [] : []).map(s => [s.id, s]));
+	if (!d.boot || (same && was.finished && !d.byHand && !tabs.size)) return [];
 	// `left` also carries over a second restart that comes before all of them were opened.
 	const before = sessionsBeforeBoot(d.dir, d.boot), rows = leadsFirst([...before, ...(was.finished ? [] : was.left ?? []).filter(l => !before.some(s => s.id === l.id))]);
-	const save = (finished = false) => { mkdirSync(d.dir, { recursive: true }); writeFileSync(notes, JSON.stringify({ boot: d.boot, bootId: d.bootId, done: [...done], finished, left: finished ? [] : rows.filter(s => !done.has(s.id)) })); };
-	if (!d.byHand && d.mode() === "empty") { log(`start empty: ${rows.length} sessions left closed`); save(true); return []; }
+	let finished = same && !d.byHand && !!was.finished;
+	const save = () => { mkdirSync(d.dir, { recursive: true }); writeFileSync(notes, JSON.stringify({ boot: d.boot, bootId: d.bootId, done: [...done], finished, left: finished ? [] : rows.filter(s => !done.has(s.id)), tabs: [...tabs.values()] })); };
+	if (finished) { await showTabs(d, tabs, save, log); return []; }
+	if (!d.byHand && d.mode() === "empty") { log(`start empty: ${rows.length} sessions left closed`); finished = true; save(); return []; }
 
 	save();
 	const opened: Reopened[] = [];
@@ -63,7 +66,7 @@ export async function reopenAfterBoot(d: ReopenDeps): Promise<string[]> {
 		const f = d.file(s.id);
 		if (!f) { log(`${s.name ?? s.id}: no session file or folder`); return true; }
 		const row = { ...s, ...f };
-		recordLaunch(s.id, d.dir, d.now());
+		recordLaunch(s.id, d.dir, d.now()); tabs.set(s.id, row); save();
 		try { await d.start(row); } catch (e) { recordLaunch(s.id, d.dir, 0); log(`${s.name ?? s.id}: failed, ${e instanceof Error ? e.message : e}`); return false; }
 		opened.push(row); log(`${s.name ?? s.id}: opened in ${f.cwd}`);
 		return true;
@@ -77,21 +80,23 @@ export async function reopenAfterBoot(d: ReopenDeps): Promise<string[]> {
 		}
 		left = failed;
 	}
-	save(true);
+	finished = true; save();
 	log(`done: ${opened.length} of ${rows.length} opened${left.length ? `, failed: ${left.map(s => s.name ?? s.id).join(", ")}` : ""}`);
-	await showTabs(d, opened, log);
+	await showTabs(d, tabs, save, log);
 	return opened.map(s => s.id);
 }
 
-async function showTabs(d: ReopenDeps, rows: Reopened[], log: (m: string) => void) {
-	let left = rows;
-	for (let n = 0; n < TAB_TRIES && left.length; n++) {
+/** The Otty tabs still to make. One whose session ended meanwhile gets none. */
+async function showTabs(d: ReopenDeps, tabs: Map<string, Reopened>, save: () => void, log: (m: string) => void) {
+	for (let n = 0; n < TAB_TRIES && tabs.size; n++) {
 		if (n) await d.sleep(TAB_WAIT_MS);
-		const next: Reopened[] = [];
-		for (const s of left) try { await d.tab(s); } catch { next.push(s); }
-		left = next;
+		const live = await d.live();
+		for (const [id, s] of tabs) {
+			if (live.has(id)) try { await d.tab(s); } catch { continue; }
+			tabs.delete(id); save();
+		}
 	}
-	if (left.length) log(`no Otty tab for ${left.length}: they run in tmux`);
+	if (tabs.size) { log(`no Otty tab for ${tabs.size}: they run in tmux`); tabs.clear(); save(); }
 }
 
 /** What a session with cut jobs is told when it opens; one without gets no prompt, so no turn. */

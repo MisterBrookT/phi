@@ -120,3 +120,17 @@ test("the same boot stays the same when macOS moves its boot time by seconds, al
   await reopenAfterBoot({ ...old.deps, bootId: "two", boot: BOOT + 9_000_000 });
   assert.deepEqual(ids(old), ["a"], "the next boot reopens");
 });
+
+test("a hub killed before the Otty tabs were made: the next one makes the missing ones, each once", async t => {
+  // Seen in the scratch restart of 12-26: 17 sessions back, 10 tabs; the 7 opened before the kill had none.
+  const m = mac(t, ["a", "b", "c"].map(id => ({ id }))), { start, tab } = m.deps;
+  const dies = l => { if (/killed/.test(l)) throw new Error("killed"); };
+  await assert.rejects(reopenAfterBoot({ ...m.deps, log: dies, start: async s => { if (s.id === "c") throw new Error("killed"); await start(s); } }));
+  assert.deepEqual([ids(m), m.tabs], [["a", "b"], []]);
+  let n = 0;
+  await assert.rejects(reopenAfterBoot({ ...m.deps, tab: async s => { if (n++) throw new Error("no window"); await tab(s); }, sleep: async ms => { if (ms > 5_000) throw new Error("killed"); } }));
+  assert.deepEqual([ids(m), m.tabs], [["a", "b", "c"], ["a"]]);
+  await reopenAfterBoot(m.deps);
+  await reopenAfterBoot(m.deps);
+  assert.deepEqual([ids(m), m.tabs], [["a", "b", "c"], ["a", "b", "c"]]);
+});
