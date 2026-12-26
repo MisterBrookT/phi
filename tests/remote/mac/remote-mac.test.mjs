@@ -218,6 +218,25 @@ test("Resume lists saved sessions newest first like pi -r, skipping live and emp
   assert.deepEqual(list.map(s => [s.id, s.name, s.firstMessage, s.cwd, s.path]), [["named", "Release", "hi", cwd, named], ["old", undefined, "fix the build", cwd, older]], "abc has no messages and live is connected");
 });
 
+// The hub reads the 50 newest sessions each time the phone opens the list; one can be over 100 MB. Read as whole strings they
+// took 740 MB and blocked the hub for 0.4 s (12-26). Measured, not forced with a small heap: Node running out of memory writes a
+// macOS crash report, and a new report stops a release. Peak growth in 60 runs: 75 to 132 MB; as whole strings 402 MB.
+test("Resume lists a 128 MB session without holding it whole, with the last name and text split between reads", async t => {
+  const f = await fixture(t), dir = join(f.sessions, "--code--"), row = o => JSON.stringify(o) + "\n";
+  const reply = row({ type: "message", message: { role: "assistant", content: "x".repeat(1 << 20) } });
+  const text = "你好".repeat(60_000); // longer than one read, so characters fall on the edge
+  await writeFile(join(dir, "9_big.jsonl"), row({ type: "session", id: "big", cwd: join(f.home, "code") }) + row({ type: "message", message: { role: "user", content: text } })
+    + row({ type: "session_info", name: "First" }) + reply.repeat(128) + JSON.stringify({ type: "session_info", name: "Last" })); // no newline at the end
+  const url = new URL("../../../plugins/remote/mac/remote-mac.ts", import.meta.url).href;
+  const code = `const { pastSessions } = await import(${JSON.stringify(url)}); const peak = () => process.resourceUsage().maxRSS / 1024, before = peak();
+    const list = await pastSessions(${JSON.stringify(f.sessions)}); console.log(JSON.stringify({ list, grew: Math.round(peak() - before) }));`;
+  const { execFile } = await import("node:child_process"), { promisify } = await import("node:util");
+  const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", code]);
+  const { list, grew } = JSON.parse(stdout), big = list.find(s => s.id === "big");
+  assert.ok(grew < 200, `peak memory grew by ${grew} MB`);
+  assert.deepEqual([big?.name, big?.firstMessage], ["Last", text.slice(0, 200)]);
+});
+
 test("Resume accepts only a real session file under the sessions folder", async t => {
   const { resumableSession } = await import("../../../plugins/remote/mac/remote-mac.ts");
   const f = await fixture(t);
