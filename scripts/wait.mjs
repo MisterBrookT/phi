@@ -3,7 +3,8 @@
 // and each wait was a one-off script (after-pr.sh, release-1220.sh). One way instead: start this as a background job (the
 // job tool); it exits when the condition holds, and the job's end wakes the session. It never sleeps in the agent's turn.
 //   node scripts/wait.mjs pr <n|url> [<n|url> ...] [--repo owner/name] [--then "<cmd>"]
-//        exits 0 when every PR merged, 1 at once when one closes unmerged or its required check fails
+//        exits 0 when every PR merged, 1 at once when one closes unmerged or its required check fails, and 1 with "green, not
+//        merged: merge it" when only a merge by hand is missing (all checks done, auto-merge off)
 //   node scripts/wait.mjs live [<pr> ...] [--repo owner/name]
 //        With PRs: wait for proof their merge commits are in the stable live release. Without: track the newest pair, both mains.
 //        Runs from a release too: it needs no phi checkout.
@@ -30,20 +31,25 @@ export function recordOwner(url, session = process.env.PI_SESSION_ID) {
 	if (!kvGet(id)) kvSet(id, session);
 }
 const failedChecks = pr => (pr.statusCheckRollup ?? []).filter(c => ["FAILURE", "TIMED_OUT", "CANCELLED", "ERROR"].includes(c.conclusion ?? c.state));
-/** A PR's state from gh: {state: MERGED|CLOSED|OPEN, failed: names of failed required checks}. */
+const checksDone = pr => (pr.statusCheckRollup ?? []).every(c => ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(c.conclusion ?? c.state));
+/** GitHub would merge it now (CLEAN: the required checks passed), nothing runs any more, and nobody told it to. */
+const isGreen = pr => pr.state === "OPEN" && pr.mergeStateStatus === "CLEAN" && !pr.autoMergeRequest && checksDone(pr);
+/** A PR's state from gh: {state: MERGED|CLOSED|OPEN, failed: names of failed required checks, green: waits only for a merge by hand}. */
 export function prState(pr, repo, run = sh) {
-	const j = JSON.parse(run("gh", ["pr", "view", String(pr), ...(repo ? ["-R", repo] : []), "--json", "state,statusCheckRollup,url,mergeCommit"]));
+	const j = JSON.parse(run("gh", ["pr", "view", String(pr), ...(repo ? ["-R", repo] : []), "--json", "state,statusCheckRollup,url,mergeCommit,mergeStateStatus,autoMergeRequest"]));
 	const failed = failedChecks(j).map(c => c.name ?? c.context);
-	return { state: j.state, failed, url: j.url, ...(j.mergeCommit?.oid ? { merge: j.mergeCommit.oid } : {}) };
+	return { state: j.state, failed, url: j.url, ...(isGreen(j) ? { green: true } : {}), ...(j.mergeCommit?.oid ? { merge: j.mergeCommit.oid } : {}) };
 }
 
-/** -> "wait" | "ok" | "fail: <why>" for a set of PR states. A failed check fails only when nothing reruns it (auto-merge off). */
+/** -> "wait" | "ok" | "green, not merged: ..." | "fail: <why>" for a set of PR states. A failed check fails only when nothing reruns it (auto-merge off). */
 export function prVerdict(states) {
 	const closed = states.find(s => s.state === "CLOSED");
 	if (closed) return `fail: ${closed.url} closed unmerged`;
 	const red = states.find(s => s.state === "OPEN" && s.failed.length);
 	if (red) return `fail: ${red.url} check failed: ${red.failed.join(", ")}`;
-	return states.every(s => s.state === "MERGED") ? "ok" : "wait";
+	const green = states.filter(s => s.green);
+	if (states.some(s => s.state !== "MERGED" && !s.green)) return "wait";
+	return green.length ? `green, not merged: merge it: ${green.map(s => s.url).join(" ")}` : "ok";
 }
 
 /** The release id main's heads make (the same as release.mjs): <phi sha 12>+<pkg>-<sha 8>... */
@@ -145,7 +151,7 @@ async function main(argv) {
 	if (prs.length) {
 		const v = await loop(() => {
 			merged = prs.map(p => prState(p, opt.repo));
-			say(merged.map(x => `${basename(x.url)} ${x.state}${x.failed.length ? " red" : ""}`).join(", "));
+			say(merged.map(x => `${basename(x.url)} ${x.state}${x.failed.length ? " red" : x.green ? " green" : ""}`).join(", "));
 			return prVerdict(merged);
 		});
 		if (v !== "ok") return done(v);

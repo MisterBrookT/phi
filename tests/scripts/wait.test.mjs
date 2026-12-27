@@ -43,6 +43,19 @@ test("prVerdict: all merged = ok; one open = wait; closed or a failed check = fa
 	assert.match(prVerdict([pr("OPEN", ["test (locked)"])]), /^fail: .* check failed: test \(locked\)/);
 });
 
+// tools 2026-12-27: #424 and #425 were green at 18:29 and the wait for them ran on until 19:14: with auto-merge off nobody but the
+// waiting session merges. Rule: it ends when nothing is left to wait for but that merge, says so, and --then does not run.
+test("a green PR with auto-merge off ends the wait: merge it", () => {
+	const gh = (more = {}, checks = [{ conclusion: "SUCCESS" }, { conclusion: "SKIPPED" }, { state: "SUCCESS" }]) => prState(7, "o/r", () => JSON.stringify({ state: "OPEN", url: "https://github.com/o/r/pull/7", mergeStateStatus: "CLEAN", autoMergeRequest: null, statusCheckRollup: checks, ...more }));
+	assert.match(prVerdict([gh()]), /^green, not merged: merge it: .*pull\/7$/);
+	assert.match(prVerdict([pr("MERGED"), gh()]), /^green/);
+	assert.equal(prVerdict([gh({ autoMergeRequest: { mergeMethod: "SQUASH" } })]), "wait", "GitHub merges it");
+	assert.equal(prVerdict([gh({}, [{ conclusion: "SUCCESS" }, { conclusion: "", status: "IN_PROGRESS" }])]), "wait", "a check still runs");
+	assert.equal(prVerdict([gh({ mergeStateStatus: "BLOCKED" })]), "wait", "a required check has not started");
+	assert.equal(prVerdict([gh(), pr("OPEN")]), "wait", "the other one is not there yet");
+	assert.match(prVerdict([gh(), pr("OPEN", ["page 1/3"])]), /^fail/);
+});
+
 test("prState reads gh's state and its failed checks", () => {
 	const gh = () => JSON.stringify({ state: "OPEN", url: "u", statusCheckRollup: [{ name: "a", conclusion: "SUCCESS" }, { name: "pr 2/3", conclusion: "FAILURE" }, { context: "ext", state: "ERROR" }] });
 	assert.deepEqual(prState(7, "o/r", gh), { state: "OPEN", failed: ["pr 2/3", "ext"], url: "u" });
