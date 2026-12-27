@@ -97,7 +97,8 @@ for (const [layout, width, height] of [["iPad landscape", 1180, 820], ["iPad por
 		await page.keyboard.insertText("/");
 		await page.waitForSelector("#mentionList.slash:not([hidden]) [data-slash]", { timeout: 3000 });
 		assert.equal(await page.locator("#mentionList [data-slash]").count(), 3, "every command of the session the page saw");
-		// A reload straight into a new chat (nothing typed yet): the cached sessions still give the list.
+		// A reload straight into a new chat (nothing typed yet; the box is emptied, a new chat keeps its draft since 2026-12-28): the cached sessions still give the list.
+		await page.locator("#input").fill("");
 		await page.reload();
 		await page.waitForSelector("#messages .msg");
 		await page.evaluate(() => newSession());
