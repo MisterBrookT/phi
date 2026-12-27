@@ -40,7 +40,7 @@ async function open(t, width, height) {
 	const page = await newPage(t, { viewport: { width, height }, hasTouch: width < 1400 }), errors = [];
 	page.setDefaultTimeout(10000); page.on("pageerror", e => errors.push(e.message));
 	await page.addInitScript(() => {
-		localStorage.phiRemoteSession = "A"; localStorage.phiDensity = "precise"; // one line per run
+		localStorage.phiRemoteSession = "A"; localStorage.phiDensity = "concise"; // one line per run
 		window.fakeKeyboard = 0; Object.defineProperty(window.visualViewport, "height", { get: () => innerHeight - window.fakeKeyboard });
 	});
 	await page.goto(`${base}/v1/#token=${token}`);

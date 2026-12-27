@@ -1,0 +1,79 @@
+// What a chat holds, as one list of blocks in reading order (brook 12-27: "they are just two styles, one is verbose, one is concise.
+// Same content, just different showing style."). A pure function of the session: it knows no style and builds no HTML. Every pane
+// draws from it (the open chat, a split's other half, a helper's tab); core/chat-styles.ts says how each style shows a block.
+// The page embeds the source of these functions, so it runs the very same code: plain JS in the bodies, no named inner functions.
+
+export interface BlockStep { id: string; name: string; label?: string; call?: string; output?: string | null; isError?: boolean; images?: unknown[]; ms?: number; startedAt?: number; [k: string]: unknown }
+export interface BlockMessage { id: string; role: string; text?: string; html?: string; images?: unknown[]; tools?: BlockStep[]; block?: unknown; background?: unknown; timestamp?: number }
+export interface BlockSession { messages?: BlockMessage[]; busy?: boolean; question?: unknown; streaming?: string; streamingHtml?: string; card?: unknown }
+
+/** The steps between two texts. `work` leaves out the questions; `now` is the step it is at while `going`; `repaired` counts failures a later call made good. */
+export interface RunBlock { kind: "run"; key: string; group: string; steps: BlockStep[]; work: BlockStep[]; going: boolean; now: BlockStep | null; since: number; ms: number; repaired: number }
+export type Block = RunBlock
+	| { kind: "message" | "card"; key: string; message: BlockMessage }
+	/** `cont`: it goes on from an answer just above. `live`: it is being written. */
+	| { kind: "text"; key: string; message: BlockMessage; cont: boolean; live?: boolean }
+	/** Failures of the run `run` that nothing repaired: the last one, and how many more. */
+	| { kind: "failure"; key: string; run: string; step: BlockStep; more: number }
+	/** A run's questions, or (`ask`) the one Pi waits on now. */
+	| { kind: "question"; key: string; steps: BlockStep[]; ask?: unknown }
+	| { kind: "picture"; key: string; step: BlockStep }
+	| { kind: "wait"; key: string; text: string; writing: boolean }
+	| { kind: "pagecard"; key: string };
+
+/** The failed steps that the same call made good later in the same turn. A label is cut at 120 characters (core/tool-summary.ts),
+ * so past that Pi's whole call line decides. */
+export function repairedSteps(messages: BlockMessage[]): Set<string> {
+	const good = new Set<string>(), worked = new Set<string>();
+	if (!messages.some(m => m.tools?.some(t => t.isError))) return good;
+	for (let i = messages.length - 1; i >= 0; i--) {
+		if (messages[i].role === "user") worked.clear();
+		for (const t of (messages[i].tools || []).slice().reverse()) {
+			if (!t.label || t.output == null) continue;
+			const call = t.name + "\n" + (t.label.length < 120 ? t.label : t.call);
+			if (!t.isError) worked.add(call); else if (worked.has(call)) good.add(t.id);
+		}
+	}
+	return good;
+}
+
+/** One run (messages `from` up to `to`) and what of it stands on its own: open failures, questions, pictures. */
+export function runBlocks(steps: BlockStep[], messages: BlockMessage[], from: number, to: number, working: boolean, repaired: Set<string>): Block[] {
+	const work = steps.filter(t => t.name !== "question"), key = (work[0] || steps[0]).id, first = messages[from], next = messages[to], end = messages[to - 1];
+	const running = work.findLast(t => t.output == null), going = !!running || working, bad = going ? [] : work.filter(t => t.output != null && t.isError), open = bad.filter(t => !repaired.has(t.id));
+	// Its time: from its first answer to what came after it, the next text, else its last call's end. Without the times, the calls' own.
+	let ms = 0;
+	if (!going) ms = !(first.timestamp! > 0) ? work.reduce((a, t) => a + (t.ms || 0), 0)
+		: Math.max(0, (next?.role === "assistant" && next.timestamp ? next.timestamp : end.timestamp! + Math.max(0, ...(end.tools || []).map(t => t.ms || 0))) - first.timestamp!);
+	const out: Block[] = [{ kind: "run", key, group: first.id, steps, work, going, now: going ? running || work.at(-1) || null : null, since: first.timestamp || running?.startedAt || 0, ms, repaired: bad.length - open.length }];
+	if (open.length) out.push({ kind: "failure", key: "f" + key, run: key, step: open.at(-1)!, more: open.length - 1 });
+	const asked = steps.filter(t => t.name === "question");
+	if (asked.length) out.push({ kind: "question", key: "q" + asked[0].id, steps: asked });
+	for (const t of steps) if (t.images?.length) out.push({ kind: "picture", key: "p" + t.id, step: t });
+	return out;
+}
+
+/** The blocks of a session. `wait` is what the Mac says it is at now (its Working line), empty when idle. */
+export function chatBlocks(s: BlockSession, wait = ""): Block[] {
+	const out: Block[] = [], messages = s.messages || [], repaired = repairedSteps(messages), n = messages.length;
+	let steps: BlockStep[] = [], from = 0, cont = false;
+	for (let i = 0; i < n; i++) {
+		const m = messages[i], mine = m.role === "assistant", says = !mine || !!(m.text || m.images?.length);
+		if (says && steps.length) { out.push(...runBlocks(steps, messages, from, i, false, repaired)); steps = []; }
+		if (!mine) {
+			cont = false;
+			const card = m.block || m.background || m.role === "system" && /^<(div class="(only-you"|msgcard )|details class="loop-ctx quiet")/.test(m.html || "");
+			out.push({ kind: card ? "card" : "message", key: m.id, message: m });
+			continue;
+		}
+		if (says) out.push({ kind: "text", key: m.id, message: m, cont });
+		cont = true;
+		if (m.tools?.length) { if (!steps.length) from = i; steps.push(...m.tools); }
+	}
+	if (steps.length) out.push(...runBlocks(steps, messages, from, n, !!s.busy && !s.question && !s.streaming, repaired));
+	if (s.streaming) out.push({ kind: "text", key: "live", message: { id: "live", role: "assistant", text: s.streaming, html: s.streamingHtml }, cont, live: true });
+	else if (s.question) out.push({ kind: "question", key: "ask", steps: [], ask: s.question });
+	if (wait) out.push({ kind: "wait", key: "wait", text: wait, writing: !!s.streaming });
+	else if (s.card && !s.streaming && !s.question) out.push({ kind: "pagecard", key: "pagecard" });
+	return out;
+}

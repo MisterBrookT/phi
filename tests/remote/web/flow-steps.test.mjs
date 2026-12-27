@@ -2,8 +2,8 @@
 // brook 2026-12-27: "there should be a config that make it look like pi roam ... check the code, use that. everything toggled into,
 // only show the output, instead of stdout everything." Roam's rules: apps/roam/plugins/transcript (README "Detail level").
 // Rule: the setting "Density" alone decides the chat, on every open page at once. verbose, the default: every step in place with its
-// output. precise: the steps between two texts are one line (Roam's Standard).
-// In precise no step's output is in the chat; questions and pictures stay; a run with a failure nothing repaired later in the
+// output. concise: the steps between two texts are one line (Roam's Standard).
+// In concise no step's output is in the chat; questions and pictures stay; a run with a failure nothing repaired later in the
 // turn has one red line. A click opens the run in the Steps tab, where each step is closed until it is clicked.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
@@ -20,7 +20,7 @@ process.env.PHI_HOME = join(dir, "p"); process.env.STATE_EVENTS = join(dir, "eve
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
 const { inspectorHub } = await import("../../../plugins/remote/hub/inspector-routes.ts");
 const { settingsHub } = await import("../../../plugins/remote/hub/settings-routes.ts");
-test.beforeEach(() => setDensity("precise"));
+test.beforeEach(() => setDensity("concise"));
 const token = "s".repeat(32), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 useBrowser(process.env.PHI_TEST_BROWSER);
 let hub, base, beat;
@@ -75,7 +75,7 @@ test("verbose, the default: every step is in the chat, no line", async t => {
 	assert.deepEqual(errors, []);
 });
 
-test("precise: what stays in the chat", async t => {
+test("concise: what stays in the chat", async t => {
 	tabs(STEPS);
 	const { page, errors } = await open(t, MONITOR);
 	await page.locator("[data-step-run]").first().waitFor();
@@ -117,8 +117,8 @@ test("a change on one page shows at once on the other, without a reload, and kee
 	const top = () => b.page.locator('[data-key="a3"]').evaluate(el => el.getBoundingClientRect().top), was = await top();
 	await a.page.click("#appearanceButton");
 	assert.equal(await a.page.locator("select[data-density]").inputValue(), "verbose");
-	assert.deepEqual(await a.page.locator("select[data-density] option").allTextContents(), ["Precise", "Verbose"]);
-	await a.page.selectOption("select[data-density]", "precise");
+	assert.deepEqual(await a.page.locator("select[data-density] option").allTextContents(), ["Concise", "Verbose"]);
+	await a.page.selectOption("select[data-density]", "concise");
 	await b.page.locator("#messages [data-step-run]").first().waitFor();
 	assert.equal(await b.page.evaluate(() => window.same), 1, "no reload");
 	assert.ok(Math.abs(await top() - was) < 60, `the text being read stays (${was} -> ${await top()})`);
@@ -134,13 +134,13 @@ test("a late answer to a page's own change does not undo a newer one; a change t
 	await page.evaluate(() => { window.saved = setDensity("verbose"); });
 	await page.waitForFunction(() => density === "verbose");
 	await new Promise(r => setTimeout(r, 200));
-	await setDensity("precise");
-	await page.waitForFunction(() => density === "precise");
+	await setDensity("concise");
+	await page.waitForFunction(() => density === "concise");
 	go(); await page.evaluate(() => window.saved);
-	assert.equal(await page.evaluate(() => density), "precise");
+	assert.equal(await page.evaluate(() => density), "concise");
 	await page.unroute("**/api/density"); await page.route("**/api/density", r => r.fulfill({ status: 400, json: { error: "not saved today" } }));
 	await page.evaluate(() => setDensity("verbose"));
-	assert.equal(await page.evaluate(() => density), "precise");
+	assert.equal(await page.evaluate(() => density), "concise");
 	await page.getByText("not saved today").waitFor();
 });
 
@@ -227,7 +227,7 @@ test("a tab that cannot be added says why, and the pane is not opened", async t 
 	assert.deepEqual(errors, []);
 });
 
-for (const [name, viewport] of [["402", { width: 402, height: 874 }], ["1920", MONITOR]]) test(`${name}: a page without a saved density does not jump when the Mac says precise`, async t => {
+for (const [name, viewport] of [["402", { width: 402, height: 874 }], ["1920", MONITOR]]) test(`${name}: a page without a saved density does not jump when the Mac says concise`, async t => {
 	tabs([]);
 	const { page, errors } = await open(t, viewport); // leaves a copy of the chat, which the next load draws at once
 	await page.evaluate(() => { localStorage.removeItem("phiDensity"); });
@@ -237,7 +237,7 @@ for (const [name, viewport] of [["402", { width: 402, height: 874 }], ["1920", M
 	const seen = await page.evaluate(() => [...new Set(window.seen)]);
 	assert.equal(seen.length, 1, `every shown frame is the same: ${seen.join(" | ")}`);
 	assert.equal(seen[0].split(",")[0], "1", "only the question");
-	assert.equal(await page.evaluate(() => localStorage.phiDensity), "precise");
+	assert.equal(await page.evaluate(() => localStorage.phiDensity), "concise");
 	assert.deepEqual(errors, []);
 });
 

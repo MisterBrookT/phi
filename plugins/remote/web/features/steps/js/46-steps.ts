@@ -1,11 +1,11 @@
 // Today's page, Pi's steps (its tool calls). The setting "Density" (brook 12-27: "a config that make it look like pi roam ... only show
-// the output, instead of stdout everything") alone decides what every pane draws: precise = the steps between two texts are one line
-// (Roam's Standard); verbose, the default = every step in place with its output.
+// the output, instead of stdout everything") picks the style of every pane (core/chat-styles.ts): the steps between two texts as one
+// line (Roam's Standard), drawn here, or every step in place with its output.
 // The value is the Mac's (config/settings.json density, hub/settings-routes.ts): the event 'density' brings it to every page.
-// A click on a line opens that run in the inspector's Steps tab. Always in the chat: a question, a tool's pictures, and one red
-// line for a run with a failure (a stopped step too) that the same call did not repair later in the turn.
+// A click on a line opens that run in the inspector's Steps tab. What a run holds and which
+// failures nothing repaired: core/chat-blocks.ts.
 //
-// Precise, a run's words (its tools in the order they were first called) and the steps view follow Pi's Roam
+// The line, a run's words (its tools in the order they were first called) and the steps view follow Pi's Roam
 // (apps/roam/plugins/transcript: rows.ts, cards.ts, rows/activity-row.tsx, steps-view.tsx), ported from React:
 // MIT License. Copyright (c) 2026 Earendil Inc. Permission is hereby granted, free of charge, to any person obtaining a copy of this
 // software and associated documentation files (the "Software"), to deal in the Software without restriction, including without
@@ -36,26 +36,12 @@ const STEP_SUMS={bash:n=>'ran '+n+' command'+(n===1?'':'s'),edit:n=>'made '+n+' 
   grep:n=>'searched'+(n===1?'':' '+n+' times'),skill:n=>'loaded '+n+' skill'+(n===1?'':'s'),web_search:n=>'searched the web'+(n===1?'':' '+n+' times'),fetch_content:n=>'opened '+n+' page'+(n===1?'':'s')};
 function stepsWords(ts){const by=new Map();for(const t of ts){const k=stepKind(t);if(by.has(k))by.get(k).push(t);else by.set(k,[t])}
   const s=[...by].map(([k,l])=>STEP_SUMS[k]?.(l.length,l)??'used '+k+(l.length===1?'':' '+l.length+' times')).join(', ');return s.charAt(0).toUpperCase()+s.slice(1)}
-/* From its first answer to what came after it: the next text, else its last call's end. Without the times, the calls' own. */
-function stepsTook(ts,messages,from,to){const t0=messages[from].timestamp,next=messages[to],end=messages[to-1];if(!(t0>0))return ts.reduce((a,t)=>a+(t.ms||0),0);
-  return Math.max(0,(next?.role==='assistant'&&next.timestamp?next.timestamp:end.timestamp+Math.max(0,...(end.tools||[]).map(t=>t.ms||0)))-t0)}
-/* Failures nothing repaired: the same call did not work later in the same turn. A label is cut at 120 characters (core/tool-summary.ts),
-   so past that Pi's whole call line decides. One pass per drawing, and only for a chat that has a failure. */
-let stepsOkOf=null,stepsOk=null;
-const stepKey=t=>t.label?t.name+'\n'+(t.label.length<120?t.label:t.call):'';
-function stepsOpenFails(ts,messages){const bad=ts.filter(stepBad);if(!bad.length)return bad;
-  if(stepsOkOf!==messages){stepsOkOf=messages;stepsOk={at:new Map(),ok:new Map()};let turn=0,n=0;for(const m of messages){if(m.role==='user')turn++;for(const t of m.tools||[]){n++;const k=turn+stepKey(t);if(stepBad(t))stepsOk.at.set(t.id,[n,k]);else if(t.output!=null&&t.label)stepsOk.ok.set(k,n)}}}
-  return bad.filter(t=>{const [n,k]=stepsOk.at.get(t.id);return !(stepsOk.ok.get(k)>n)})}
-hooks.on('steps',(all,messages,from,to,last)=>{const mine=!!current&&messages===current.messages,ts=all.filter(t=>t.name!=='question'),id=ts[0]?.id;
-  if(ts.length)(mine?stepsRuns:stepsElse).set(id,ts);if(density==='verbose')return;
-  const ask=all.filter(t=>t.name==='question');let h='';
-  if(ts.length){/* The run Pi works on now says its newest step; the text being written ends it. */
-    const run=ts.findLast(t=>t.output==null),going=!!run||mine&&last&&current.busy&&!current.question&&!current.streaming,open=going?[]:stepsOpenFails(ts,messages),/* The red line below says the others. */fixed=ts.filter(stepBad).length-open.length,t0=messages[from].timestamp||run?.startedAt,ms=going?0:stepsTook(ts,messages,from,to);
-    h='<button type="button" class="step-run'+(going?' live':'')+'" data-key="r'+esc(id)+'" data-step-run="'+esc(id)+'" aria-pressed="'+(id===stepsLit)+'">'+(going?'<i class="spin" aria-hidden="true">'+SPIN[spinK]+'</i>':'')+'<span>'+esc(going?stepNow(run||ts.at(-1)):stepsWords(ts))+'</span>'
-      +'<small>'+(going?t0?stepEl(t0):'':(fixed?'<span class="failed">'+fixed+' failed</span>':'')+(ms?'<span>'+toolDur(ms)+'</span>':''))+'</small>'+lucideSvg('chevron-right',14,'step-go')+'</button>';
-    const f=open.at(-1);if(f)h+='<button type="button" class="step-run step-bad" data-key="f'+esc(id)+'" data-step-run="'+esc(id)+'" data-step-open="'+esc(f.id)+'"><span>'+esc(((f.name==='bash'?'':stepName(f)+' ')+stepWhat(f)).trim()||stepName(f))+'</span><small>failed'+(open.length>1?', and '+(open.length-1)+' more':'')+'</small></button>'}
-  return h+(ask.length?'<div class="tools" data-key="k'+esc(ask[0].id)+'">'+ask.map(tool).join('')+'</div>':'')
-    +all.filter(t=>t.images?.length).map(t=>'<div class="tool-images">'+imagesHtml(t.images,'tool image')+'</div>').join('')});
+hooks.on('run',(b,mine)=>{if(b.work.length)(mine?stepsRuns:stepsElse).set(b.key,b.work)});
+/* The run Pi works on now says its newest step, then the same line sums the run up. The red line below says the failures nothing repaired. */
+runLooks.line=b=>{if(!b.work.length)return'';const id=esc(b.key);
+  return'<button type="button" class="step-run'+(b.going?' live':'')+'" data-key="r'+id+'" data-step-run="'+id+'" aria-pressed="'+(b.key===stepsLit)+'">'+(b.going?'<i class="spin" aria-hidden="true">'+SPIN[spinK]+'</i>':'')+'<span>'+esc(b.going?stepNow(b.now):stepsWords(b.work))+'</span>'
+    +'<small>'+(b.going?b.since?stepEl(b.since):'':(b.repaired?'<span class="failed">'+b.repaired+' failed</span>':'')+(b.ms?'<span>'+toolDur(b.ms)+'</span>':''))+'</small>'+lucideSvg('chevron-right',14,'step-go')+'</button>'};
+function failLine(b){const t=b.step;return'<button type="button" class="step-run step-bad" data-key="'+esc(b.key)+'" data-step-run="'+esc(b.run)+'" data-step-open="'+esc(t.id)+'"><span>'+esc(((t.name==='bash'?'':stepName(t)+' ')+stepWhat(t)).trim()||stepName(t))+'</span><small>failed'+(b.more?', and '+b.more+' more':'')+'</small></button>'}
 /* The Steps tab: every step closed (name, what, time); a click opens its input and output. */
 /* A call's input as a person reads it; JSON for a tool without a known shape, or one that cannot be read. Pi's text is cut at 2000
    characters (remote-state.ts): then the open strings and brackets are closed again, and the last value ends in "…". */
@@ -94,11 +80,11 @@ async function stepsGo(one){await inspAddTab('steps');if(!inspOwn('steps'))retur
   stepsPaint();const row=one&&stepsBox.querySelector('[data-step="'+CSS.escape(one)+'"]');if(row)row.scrollIntoView({block:'nearest'});else/* A live run opens at its newest step and follows from there. */insp.scrollTop=stepsRun().some(t=>t.output==null)?insp.scrollHeight:0}
 stepsBox.addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)return;const id=b.dataset.step,on=!stepsOpen.has(id);
   if(on&&!stepsFull.has(id))stepsAsked.delete(id);stepsOpen[on?'add':'delete'](id);stepsPaint();stepsBox.querySelector('[data-step="'+CSS.escape(id)+'"]')?.focus({preventScroll:true})});
-/* The setting. The last value is kept here too, so a page opens right before the Mac answers. */
-const DENSITIES=[['precise','Precise'],['verbose','Verbose']];let density='verbose',densityWait=0;try{if(localStorage.phiDensity==='precise')density='precise'}catch{}
+/* The setting. */
+const DENSITIES=Object.entries(STYLES).map(([v,s])=>[v,s.label]);let densityWait=0;
 function densityShow(){clearTimeout(densityWait);document.body.classList.remove('density-wait')}
 /* A Mac that does not know the setting sends its list without it; one that is away sends nothing. */hooks.on('offline',densityShow);
-function applyDensity(v){if(!DENSITIES.some(x=>x[0]===v))return;try{localStorage.phiDensity=v}catch{}if(v===density)return;const c=$('chat'),stick=nearBottom(),top=c.getBoundingClientRect().top;
+function applyDensity(v){if(!Object.hasOwn(STYLES,v))return;try{localStorage.phiDensity=v}catch{}if(v===density)return;const c=$('chat'),stick=nearBottom(),top=c.getBoundingClientRect().top;
   /* The text being read stays where it is; the rows between the texts are what changes. */const at=stick?[]:[...$('messages').querySelectorAll(':scope>.msg[data-key]')].map(el=>[el.dataset.key,el.getBoundingClientRect()]).filter(x=>x[1].bottom>top+1).map(([k,r])=>[k,r.top]);
   density=v;for(const s of document.querySelectorAll('select[data-density]'))s.value=v;
   if(current)renderChat(stick);for(const [k,y] of at){const el=$('messages').querySelector(':scope>.msg[data-key="'+CSS.escape(k)+'"]');if(el){c.scrollTop+=el.getBoundingClientRect().top-y;break}}
