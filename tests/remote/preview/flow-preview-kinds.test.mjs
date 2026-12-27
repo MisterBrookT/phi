@@ -38,7 +38,7 @@ test(`iPad ${W}: video starts before the whole file crossed, seeks with Range, a
   assert.match(await video.getAttribute('src'), /^\/phi-media\//, 'native <video src> through the service worker');
   await video.evaluate(v => { v.muted = true; return v.play(); });
   await page.waitForFunction(() => document.querySelector('#fileBody video').currentTime > 0.3, null, { timeout: 30000 });
-  const total = (await page.evaluate(() => fileOpen.info.size)), pieces = Math.ceil(total / 1048576);
+  const total = (await page.evaluate(() => fileFront.info.size)), pieces = Math.ceil(total / 1048576);
   const fetched = () => new Set(log.filter(l => l.what === 'bytes' && l.path === clip).map(l => l.start));
   assert.ok(total > 5_000_000, 'a few MB');
   assert.ok(fetched().size < pieces, `playing after ${fetched().size} of ${pieces} pieces`);

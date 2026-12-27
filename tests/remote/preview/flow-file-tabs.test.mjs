@@ -180,6 +180,13 @@ for (const W of [402, 1180]) test(`${W}px: a file changed on the Mac refreshes i
   await page.evaluate(() => { window.blank = 0; new MutationObserver(() => { if (!document.querySelector('#fileBody h1')) window.blank++; }).observe(document.getElementById('fileBody'), { childList: true, subtree: true }); });
   await writeFile(f('notes.md'), prose(130, 'two')); await page.locator('#fileBody h1', { hasText: 'two' }).waitFor({ timeout: 15000 });
   assert.equal(await reading(page), 900); assert.equal(await page.evaluate(() => window.blank), 0, 'never empty between');
+  // An HTML page too: only the page knows its scroll place, and it keeps it.
+  const site = n => writeFile(f('tall.html'), `<!doctype html><title>t</title><h1>${n}</h1><div style="height:5000px"></div>`), frame = page.frameLocator('#fileBody iframe.web-page:visible');
+  await site('first'); await page.evaluate(p => openFile(p), f('tall.html')); await frame.locator('h1', { hasText: 'first' }).waitFor({ timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector('#fileBody iframe').getBoundingClientRect().height > 300); await frame.locator('body').evaluate(() => scrollTo(0, 1200)); await page.waitForFunction(() => fileFront.frameY === 1200);
+  await site('second'); await frame.locator('h1', { hasText: 'second' }).waitFor({ timeout: 20000, state: 'attached' }); await page.waitForFunction(() => document.querySelectorAll('#fileBody iframe').length === 1);
+  await frame.locator('body').evaluate(() => new Promise(r => { const look = () => scrollY === 1200 ? r() : setTimeout(look, 20); look(); }));
+  await page.evaluate(p => openFile(p), f('notes.md')); await page.locator('#fileBody h1', { hasText: 'two' }).waitFor();
   // An open editor without unsaved text takes the new text.
   await page.click('#editFile'); await page.locator('#fileBody textarea').waitFor(); await writeFile(f('notes.md'), prose(3, 'three'));
   await page.waitForFunction(() => /three/.test(document.querySelector('#fileBody textarea').value), null, { timeout: 15000 }); await page.click('#editFile'); await page.locator('#fileBody h1', { hasText: 'three' }).waitFor();

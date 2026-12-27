@@ -61,7 +61,7 @@ async function openLink(url,title){return openPreview({url},title||url)}
 /* Code: every line is a block, its number is drawn by CSS, so a copy has the text only. */
 const codeHtml=text=>{const l=text.split('\n');if(l.length>1&&!l[l.length-1])l.pop();return '<pre class="code-lines" style="--ln:'+String(l.length).length+'ch"><code>'+l.map(x=>'<span class="cl">'+esc(x)+'\n</span>').join('')+'</code></pre>'};
 /* Draw a file tab's document d. again: it changed on the Mac; what is on screen stays until the new content is ready, at the same scroll place. */
-async function docLoad(d,again=false){d.job.off=true;const job=d.job={off:false},t=d.t,name=d.name,old=again&&d.el.querySelector('.pv-full');
+async function docLoad(d,again=false){d.job.off=true;const job=d.job={off:false},t=d.t,name=d.name,old=again?d.el.querySelector('.pv-full'):null;
 if(!old){d.el.innerHTML='<p class="file-meta pv-note">Loading…</p><img class="pv-quick" alt="" hidden><div class="pv-quick-text" hidden></div><div class="pv-full"></div>';d.pages=0}d.missing=false;d.edit=false;
 const note=d.el.querySelector('.pv-note'),qi=d.el.querySelector('.pv-quick'),qt=d.el.querySelector('.pv-quick-text');let box=old||d.el.querySelector('.pv-full'),quickShown=!!old;
 if(old){box=document.createElement('div');box.className='pv-full'}
