@@ -40,7 +40,8 @@ With `PORT_PAGES` and `PHI_ORIGIN` set on the relay, a page can open at `https:/
 
 - **Ticket:** the Mac makes a secret for one port (`transports/cloudflare/port-tickets.ts`): 24 hours, or for VS Code until it ends. It opens a relay room of its own where the Mac answers that port's files and sockets only. The secret stands after `#` and leaves the address at once.
 - **At that address:** a start page and a service worker (`web/port-page.ts`), nothing of Phi. The worker opens the encrypted link and carries files and sockets.
-- **What the browser tab loses there**, because Phi cannot look into the page: back and forward, the address and title following him, and staying where he was after a reload (it opens the tab's own address). A link in the page to `http://localhost:<port>/` is not rewritten, so it does not open on another device. Links without a host work.
+- **The browser tab there:** Phi cannot look into the page, so the page's script (`web/port-page.ts`) says its path and title, and goes back, forward or loads again when Phi asks. Phi takes that as a stranger's word (`phiPortFrame`): only from that frame and origin, only a path on that port, short, ten times a second at most.
+- **Links to `http://localhost:<port>/` there:** the page's own port stays in the frame. For another port Phi shows a line, "Open localhost:4000/x", and a tap on it opens that port's address in the same tab. Phi cannot know which link he tapped in a frame, so the page alone opens nothing and gets no ticket.
 - **Not carried, as under `/pin/`:** cookies, redirects, and a page's own service worker, so VS Code's inner views (Markdown preview) stay empty.
 
 ## Passkey sign-in (relay page)

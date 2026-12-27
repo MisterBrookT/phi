@@ -35,6 +35,7 @@ const webPin=url=>url.startsWith(location.origin+'/pin/')?url.slice(location.ori
 /* A Mac page at an address of its own (web/port-page.ts), when the relay has them; '' when not, or the Mac is older: then /pin/.
    It holds the ticket, so it goes into the frame's src and a new browser tab, nowhere else: the tab keeps its /pin/ address, shown as localhost. */
 const webOwn=url=>paired&&webPin(url)&&globalThis.phiPortAddress?phiPortAddress('http://localhost:'+url.slice(location.origin.length+5)).catch(e=>{if(e.status===404)return '';throw e}):Promise.resolve('');
+/* The ticket's part of such an address: the same one means the frame can go on. */const webKey=own=>own.replace(/&to=.*/,'');
 const webLocal=url=>webPin(url)?'':/^http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/i.exec(url)?.[1]||'';
 const webDocs=new Map(),webChecks=new Map();
 const webSame=(a,b)=>{try{return new URL(a).href===new URL(b).href}catch{return a===b}};
@@ -75,25 +76,38 @@ async function webOutOwn(d){const url=webAt(d),w=newTab('','_blank'),say=t=>{d.s
 try{const own=await webOwn(url);w.location.replace(own||url)}catch(e){w.close();say(webAddr(url).split('/')[0]+' did not open: '+(e.message||e)+'.')}}
 const webAt=d=>webDocTab(d).at||d.id;
 /* What Phi knows of the page inside a tab: its address, its title, step (its place in the frame's history; undefined before Safari 26.2) and
-   how to move it. null: nothing. The one place that looks into a frame; only a page on our own address tells. */
-function webInside(d){try{if(!webPin(d.id)||!d.frame)return null;const w=d.frame.contentWindow,url=w.location.href;if(!/^http/.test(url))return null;
+   how to move it. null: nothing. The one place that looks into a frame; only a page on our own address tells, and a Mac page at its own
+   says so itself (d.told, checked by phiPortFrame). */
+function webInside(d){try{if(!webPin(d.id)||!d.frame)return null;
+if(d.own){const p=d.told,go=how=>to=>{/* until it answers, nothing is known: asked again, it gets a new frame */d.told=null;d.go(how,to&&to.slice(webBase(to).length))};return p&&{url:webBase(webAt(d))+p.path,title:p.title.trim(),step:p.step,load:go('assign'),swap:go('replace'),reload:go('reload'),onLink(){}}}
+const w=d.frame.contentWindow,url=w.location.href;if(!/^http/.test(url))return null;
 return{url,title:w.document.title.trim(),step:w.navigation?.currentEntry?.index,load:to=>w.location.assign(to),swap:to=>w.location.replace(to),reload:()=>w.location.reload(),onLink:f=>w.document.addEventListener('click',e=>{const a=e.target.closest?.('a[href]');if(a)f(a)},true)}}catch{return null}}
 /* Back and forward walk the addresses seen in this frame (d.trail, d.pos). The frame's own history cannot do it: WebKit refuses navigation.back()
    in a sandboxed frame, and history.back() takes Phi itself away once the frame is at its first page. Another site tells no address, so there
    both are left out. */
+const webBase=url=>location.origin+'/pin/'+webPin(url);
 function webSeen(d,page){const l=d.trail,was=d.step;d.step=page.step;if(l[d.pos]===page.url)return;
 if(page.step<was){const at=l.lastIndexOf(page.url,d.pos-1);if(at>=0&&d.pos){d.pos=at;return}}/* the browser's own back */
-if(!l.length||page.step===undefined||page.step!==was)d.pos++;l.splice(d.pos,l.length,page.url)}
-function webGoBy(d,by){const page=webInside(d),to=d.trail[d.pos+by];if(!page||!to)return;d.pos+=by;d.busy=to.split('#')[0]!==page.url.split('#')[0];webBar(d);page.swap(to)}
+if(!l.length||page.step===undefined||page.step!==was)d.pos++;l.splice(d.pos,l.length,page.url);if(l.length>200){l.shift();d.pos--}}
+function webGoBy(d,by){const page=webInside(d),at=d.pos+(d.own&&d.moved&&by<0?0:by),to=d.trail[at];if(!to)return;
+/* Another port, or nothing in the frame that can move: a new frame. */if(!page||webPin(to)!==webPin(webAt(d))){if(d.own||d.note){d.pos=at;webTo(d,to)}return}d.pos=at;d.busy=to.split('#')[0]!==page.url.split('#')[0];webBar(d);page.swap(to)}
+/* The tab goes on at another address. */
+function webTo(d,url){webDocTab(d).at=url;d.told=null;wsSave();void webLoad(d,{url})}
+/* A link in the page to another port. The browser proves to Phi at most that he tapped in the frame, not what: so nothing is asked of the Mac
+   and nothing opens until he taps this line. It changes once a second at most (phiPortFrame), and a tap right after a change does not count. */
+function webAsk(d,{port,path}){const now=Date.now(),url=location.origin+'/pin/'+port+path;let a=d.el.querySelector('.web-ask');if(a?.href===url)return;webAskEnd(d);
+a=document.createElement('a');a.className='web-link web-ask';a.style.cssText='flex:none;max-width:calc(100% - 72px);margin:4px auto 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap';a.href=url;a.textContent='Open '+webAddr(url);
+a.onclick=e=>{e.preventDefault();if(Date.now()-now<500)return;d.trail.splice(d.pos+1,d.trail.length,url);d.pos++;webTo(d,url)};d.el.querySelector('.web-say').after(a)}
+const webAskEnd=d=>d.el.querySelector('.web-ask')?.remove();
 function webBar(d){const page=webInside(d)||webPin(d.id)&&d.trail.length,q=k=>d.el.querySelector('[data-web="'+k+'"]'),url=webAt(d),out=d.el.querySelector('.web-out');
-q('back').hidden=q('forward').hidden=!page;q('back').disabled=!(d.pos>0);q('forward').disabled=!d.trail[d.pos+1];
+q('back').hidden=q('forward').hidden=!page;q('back').disabled=!(d.pos>0||d.own&&d.moved&&d.trail.length);q('forward').disabled=!d.trail[d.pos+1];
 q('reload').hidden=!d.id;/* a note has its own way out, or none works */out.hidden=!d.id||!!d.note;q('reload').classList.toggle('web-busy',d.busy);q('reload').setAttribute('aria-label',d.busy?'Loading':'Reload');d.el.setAttribute('aria-busy',String(d.busy));
 if(d.id)out.href=url;if(document.activeElement!==d.input&&!d.say)d.input.value=d.id?webAddr(url):'';
 /* He went on inside another site: the address is the one opened, and it says so. */d.input.classList.toggle('web-old',d.moved);d.input.title=d.moved?'Opened here. This site does not tell Phi where you went in it.':'';
 const s=d.el.querySelector('.web-say');s.hidden=!d.say;if(s.textContent!==d.say)s.textContent=d.say}
 /* Load the tab's address: the Mac is asked first, so a page that cannot show says why. tap: it was typed or tapped just now. */
 function webLoad(d,o={}){return d.ready=webLoadNow(d,o)}
-async function webLoadNow(d,{url=webAt(d),tap=false,again=false}={}){const job=d.job={};d.note=null;d.say='';d.busy=true;d.moved=false;webBar(d);
+async function webLoadNow(d,{url=webAt(d),tap=false,again=false}={}){const job=d.job={};d.note=null;d.say='';d.busy=true;d.moved=false;webAskEnd(d);webBar(d);
 let note=null,line='',own='';const port=webPin(url)||webLocal(url);
 if(port){/* Both at once: without such addresses nothing waits longer than before. */const is=webMacNote(d,url,port);let bad;own=await webOwn(url).catch(e=>{bad=e;return ''});
 if(!own)note=await is||(bad?{head:'The Mac did not answer.',text:'Reload this tab in a moment.'}:null)}
@@ -105,11 +119,11 @@ else if(/could not check/.test(check?.reason||''))line='The Mac could not reach 
 if(d.job!==job)return;d.say=line;if(note)webNote(d,note,url);else{d.note=null;d.el.querySelector('.web-body').hidden=true;webFrame(d,url,job,again,own);webBar(d)}}
 /* Words in place of the page. */
 function webNote(d,note,url=webAt(d)){d.note=note;const body=d.el.querySelector('.web-body');body.hidden=false;body.innerHTML='<div class="web-note"><b>'+esc(note.head)+'</b>'+(note.text?'<p>'+esc(note.text)+'</p>':'')+(note.out?'<a class="web-link" target="_blank" rel="noopener" href="'+esc(url)+'">'+webOutText+'</a>':'')+'</div>';
-d.busy=false;d.frame?.remove();d.frame=null;d.trail=[];d.pos=-1;d.own='';webBar(d)}
+d.busy=false;d.frame?.remove();d.frame=null;if(!d.own){d.trail=[];d.pos=-1}d.own='';webBar(d)}
 /* The ticket of a page at its own address is over. whole: the frame shows only that. Otherwise the page is still there: it stays when
    the Mac gives the same address (it was away) or none. Twice in ten seconds is a fault. */
 async function webEnded(d,f,whole){if(d.frame!==f)return;if(Date.now()-(d.renewed||0)<10000){if(whole)webNote(d,{head:webAddr(webAt(d)).split('/')[0]+' did not open: its link ended.',text:'Reload this tab to try again.'});return}
-d.renewed=Date.now();if(!whole){const had=d.own,now=await webOwn(webAt(d)).catch(e=>e.status===403);if(d.frame!==f||d.own!==had||!now||now===had)return}void webLoad(d)}
+d.renewed=Date.now();if(whole)d.told=null;else{const had=d.own,now=await webOwn(webAt(d)).catch(e=>e.status===403);if(d.frame!==f||d.own!==had||!now||now!==true&&webKey(now)===webKey(had))return}void webLoad(d)}
 async function webMacNote(d,url,port){const typed=!!webDocTab(d).typed,mac=!webPin(url);
 if(mac&&(paired||!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)))return{head:'Not open yet',text:'This device is not connected through the relay, so it cannot reach localhost:'+port+' on the Mac.'};
 if(!mac&&!await pinReady())return{head:'Phi is still starting up',text:'Reload this tab in a moment.'};
@@ -117,16 +131,19 @@ const is=await macPort(port);
 if(is==='gone'&&typed)return{head:'Not open yet',text:'No session posted localhost:'+port+' in the last day. Ask Pi for its link, and it opens here.'};
 /* On the Mac itself the browser reaches a tapped link's port without the hub. */if(is==='gone'&&!mac)return{head:'This link expired: a session posted localhost:'+port+' more than a day ago.',text:'Ask it for the link again.'};
 return is==='dead'?{head:'Nothing is running on the Mac at localhost:'+port+'.',text:'Start it there, then reload.'}:null}
-function webFrame(d,url,job,again,own){const page=!own&&webPin(url)?webInside(d):null;d.own=own;
+function webFrame(d,url,job,again,own){const page=webPin(url)&&webKey(own)===webKey(d.own)?webInside(d):null;d.own=own;
 const slow=setTimeout(()=>{if(d.job===job&&d.busy){d.say='No answer from '+webAddr(url)+' yet.';webBar(d)}},15000);
 d.done=()=>{clearTimeout(slow);d.busy=false;if(/^No answer/.test(d.say))d.say=''};
 /* Inside our own address the same frame goes on, so back works; another site gets a new frame, which adds no step to the page's history. */
 if(page){if(again)page.reload();else page.load(url);return}
-d.frame?.remove();d.trail=[];d.pos=-1;d.step=undefined;const f=d.frame=document.createElement('iframe');f.className='ws-web';f.title=webDocTab(d).title||webHost(url);f.referrerPolicy='no-referrer-when-downgrade';
-let loads=0;
-/* The first page it tells of is the tab's; one after that is where he went in it. */if(own){f.allow='clipboard-write; fullscreen';phiPortFrame(f,{ended:whole=>void webEnded(d,f,whole),page:()=>{if(d.frame===f&&loads++){d.moved=true;webBar(d)}}})}
+d.frame?.remove();if(!own){d.trail=[];d.pos=-1}d.step=undefined;d.told=null;const f=d.frame=document.createElement('iframe');f.className='ws-web';f.title=webDocTab(d).title||webHost(url);f.referrerPolicy='no-referrer-when-downgrade';
+let loads=0,heard=0;const mine=g=>x=>{if(d.frame===f)g(x)};
+if(own){f.allow='clipboard-write; fullscreen';d.go=phiPortFrame(f,{ended:whole=>void webEnded(d,f,whole),page:mine(()=>{d.told=null}),at:mine(p=>{heard=Date.now();d.told=p;d.moved=false}),link:mine(p=>webAsk(d,p))}).go}
 else f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads');
-f.onload=()=>{if(d.frame!==f)return;d.done();if(!own){if(webPin(d.id))webFollow(d,true);else if(loads++)d.moved=true}webBar(d)};f.src=own||url;d.el.append(f)}
+f.onload=()=>{if(d.frame!==f)return;d.done();
+/* A page of ours speaks when it has loaded, a moment before or after this event. Silence: a picture, or another site. */
+if(own&&heard){const at=Date.now()-300;setTimeout(()=>{if(d.frame===f&&heard<at){d.told=null;d.moved=true;webBar(d)}},1000)}
+if(webPin(d.id))webFollow(d,true);else if(loads++)d.moved=true;webBar(d)};f.src=own||url;d.el.append(f)}
 /* A page on our own address: the tab follows where he goes in it, and its title. Its links stay on its port. */
 function webFollow(d,loaded){const page=webInside(d);if(!page)return;
 const port=webPin(webAt(d)),own=u=>{const x=new URL(u);return x.origin===location.origin&&!x.pathname.startsWith('/pin/')?location.origin+'/pin/'+port+x.pathname+x.search+x.hash:''};
