@@ -1,10 +1,10 @@
 import { matchPageRoute } from "../api/session-routes.ts";
 // VS Code in the browser (brook 11-17): code-server on the Mac, bound to 127.0.0.1 only, started on demand by the hub.
 // The phone page asks POST /api/code {path?, line?}; the hub starts code-server if nothing listens on its port and answers
-// {port, path} — the page frames http://127.0.0.1:<port><path> (directly on the Mac, via /pin/<port>/ when paired).
+// {port, path, started?}: the page frames http://127.0.0.1:<port><path> (directly on the Mac, via /pin/<port>/ when paired).
 // With no target it opens where brook left off (the last folder, kept in ~/.phi/code.json).
 import { quietly } from "../../core/stale.ts";
-import { execFileSync, spawn as realSpawn } from "node:child_process";
+import { spawn as realSpawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { homedir } from "node:os";
@@ -13,15 +13,12 @@ import { userPhi } from "../../core/phi-home.ts";
 import type { HubPlugin } from "../../core/hub-plugin.ts";
 
 const CODE_PORT = 3390;
-let tailnetCache: string | undefined | null = null;
-/** This Mac's tailnet name (<mac>.<tailnet>.ts.net), from the userspace tailscaled; cached. */
-export function tailnetHost(): string | undefined {
-	if (tailnetCache !== null) return tailnetCache;
-	try {
-		const out = execFileSync("/opt/homebrew/bin/tailscale", [`--socket=${join(homedir(), ".local/share/tailscaled/sock")}`, "status", "--json"], { encoding: "utf8", timeout: 5000 });
-		tailnetCache = String(JSON.parse(out)?.Self?.DNSName || "").replace(/\.$/, "") || undefined;
-	} catch { tailnetCache = undefined; }
-	return tailnetCache;
+/** With no page connected it ends itself after this long: brook's Mac has 16 GB. A new open starts it in under a second. */
+const IDLE_S = 600;
+const SETTINGS = join(homedir(), ".local/share/code-server/User/settings.json");
+/** Pi is the agent here, so VS Code's own chat panel stays away. Written only when brook has no settings of his own there. */
+function firstSettings(file = SETTINGS) {
+	try { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify({ "chat.disableAIFeatures": true, "workbench.secondarySideBar.defaultVisibility": "hidden", "workbench.startupEditor": "none" }, null, 2) + "\n", { flag: "wx" }); } catch { /* he has one */ }
 }
 export interface CodeTarget { path?: string; line?: number }
 
@@ -49,19 +46,20 @@ type Spawn = (cmd: string, args: string[], opts: any) => { on?(e: string, f: (..
 const listening = (port: number) => new Promise<boolean>(r => { const s = createConnection({ host: "127.0.0.1", port }); s.once("connect", quietly(() => { s.destroy(); r(true); })); s.once("error", quietly(() => r(false))); });
 const statePath = () => process.env.PHI_CODE_STATE || join(userPhi(), "code.json");
 
-export function codeServerHub(opts: { port?: number; spawn?: Spawn; bin?: string; state?: string; up?: (port: number) => Promise<boolean>; waitMs?: number; isDir?: (p: string) => boolean; tailnetHost?: () => string | undefined } = {}): HubPlugin {
-	return () => {
+export function codeServerHub(opts: { port?: number; spawn?: Spawn; bin?: string; state?: string; up?: (port: number) => Promise<boolean>; waitMs?: number; isDir?: (p: string) => boolean; settings?: string } = {}): HubPlugin {
+	return ctx => {
 		const port = opts.port ?? CODE_PORT, up = opts.up ?? listening, state = opts.state ?? statePath(), spawn = opts.spawn ?? (realSpawn as unknown as Spawn);
-		let starting: Promise<void> | undefined;
+		let starting: Promise<boolean> | undefined;
 		const readLast = () => { try { return String(JSON.parse(readFileSync(state, "utf8")).folder || ""); } catch { return ""; } };
 		const bin = () => opts.bin ?? (["/opt/homebrew/bin/code-server", "/usr/local/bin/code-server"].find(existsSync) || "code-server");
 		const ensure = () => starting ??= (async () => {
-			if (await up(port)) return;
+			if (await up(port)) return false;
+			firstSettings(opts.settings);
 			// 127.0.0.1 only; no password because only this Mac (and the paired phone through the hub's encrypted pin proxy) reach it.
-			const c = spawn(bin(), ["--bind-addr", `127.0.0.1:${port}`, "--auth", "none", "--disable-telemetry", "--disable-update-check"], { stdio: "ignore", detached: true });
+			const c = spawn(bin(), ["--bind-addr", `127.0.0.1:${port}`, "--auth", "none", "--disable-telemetry", "--disable-update-check", "--idle-timeout-seconds", String(IDLE_S)], { stdio: "ignore", detached: true });
 			c.on?.("error", quietly(() => {})); c.unref?.();
 			const until = Date.now() + (opts.waitMs ?? 15_000);
-			while (Date.now() < until) { if (await up(port)) return; await new Promise(r => setTimeout(r, 200)); }
+			while (Date.now() < until) { if (await up(port)) return true; await new Promise(r => setTimeout(r, 200)); }
 			throw new Error("code-server did not start");
 		})().finally(() => { starting = undefined; });
 		return {
@@ -70,12 +68,11 @@ export function codeServerHub(opts: { port?: number; spawn?: Spawn; bin?: string
 				return (async () => {
 					const b = await body().catch(() => ({}));
 					const { path: p, folder } = codePath(b ?? {}, readLast(), opts.isDir);
-					try { await ensure(); } catch (e: any) { return { status: 502, body: { error: e.message } }; }
+					let started = false;
+					try { started = await ensure(); } catch (e: any) { return { status: 502, body: { error: e.message } }; }
+					ctx.openPort?.(port);
 					try { mkdirSync(dirname(state), { recursive: true }); writeFileSync(state, JSON.stringify({ folder })); } catch {}
-					// brook 11-17 ("i need it in ipad"; chose Tailscale, port 3390, tailnet only): the iPad frames code-server through
-					// `tailscale serve --https=3390`, the same way Kairos is on 3300. `remote` is that tailnet URL when known.
-					const host = opts.tailnetHost ? opts.tailnetHost() : tailnetHost();
-					return { status: 200, body: { port, path: p, ...(host ? { remote: `https://${host}:${port}${p}` } : {}) } };
+					return { status: 200, body: { port, path: p, ...(started ? { started } : {}) } };
 				})();
 			},
 		};

@@ -29,7 +29,7 @@ test("pin pages are never cached: each fetch reaches the Mac page, and the worke
   const port = srv.address().port, ports = () => new Set([port]);
   const a = await pinProxy({ port, path: "/x112" }, { ports }), b = await pinProxy({ port, path: "/x112" }, { ports });
   assert.deepEqual([a, b].map(r => Buffer.from(r.body.data, "base64").toString()), ["v1", "v2"]);
-  assert.ok(!/caches\.(open|match)/.test(remoteServiceWorker), "the worker keeps no copy of pin pages");
+  // What the worker may keep (12-27: files marked unchanging for a month, never a page): tests/remote/web/flow-pin-sockets.test.mjs
   assert.match(remoteServiceWorker, /"cache-control":"no-store"/);
 });
 
@@ -45,7 +45,7 @@ test("regression (brook 11-09, deploy gate 'page too large for the phone link'):
   assert.equal(r.status, 200, r.body.error);
   assert.equal(r.body.enc, "gzip");
   assert.equal(gunzipSync(Buffer.from(r.body.data, "base64")).toString(), big);
-  assert.match(remoteServiceWorker, /body,gz:1\}/);
+  assert.match(remoteServiceWorker, /body,gz:1,/);
   assert.match(remoteServiceWorker, /r\.enc==="gzip"[^;]*DecompressionStream\("gzip"\)/);
   const small = await pinProxy({ port: 1, path: "/" }, { ports: () => new Set([1]) });
   assert.notEqual(small.body.enc, "gzip");

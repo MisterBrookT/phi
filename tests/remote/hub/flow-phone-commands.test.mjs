@@ -63,25 +63,7 @@ test("the Mac registers /code, the hub service serves /api/code over the relay, 
 	assert.doesNotMatch(readFileSync(new URL("../../../plugins/remote/web/features/settings/js/20b-shortcuts.ts", import.meta.url), "utf8"), /'code'/);
 });
 
-for (const [label, width] of [["iPhone", 402], ["iPad", 1180], ["monitor", 1920]]) test(`/code opens the Code view at the session folder (${label} ${width}px)`, async t => {
-	const site = createServer((q, r) => r.end(`<h1>VS Code ${q.url}</h1>`)); await new Promise(r => site.listen(0, "127.0.0.1", r));
-	const port = site.address().port, token = "e".repeat(32), cwd = "/w/proj";
-	const hub = await startRemoteHub({ token, port: 0, plugins: [codeServerHub({ port, up: async () => true, state: mkdtempSync("/tmp/codes-") + "/c.json", isDir: () => true })] });
-	t.after(async () => { await hub.close(); site.close(); });
-	const base = `http://127.0.0.1:${hub.port}`, headers = { authorization: `Bearer ${token}` };
-	await fetch(base + "/agent/s1", { method: "PUT", headers, body: JSON.stringify({ name: "test", cwd, busy: false, messages: [{ id: "1", role: "assistant", text: "ready" }], commands: [{ name: "code" }] }) });
-	const page = await browser.newPage({ viewport: { width, height: 860 } });
-	await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
-	await page.goto(`${base}/#token=${token}`); await page.getByText("ready", { exact: true }).waitFor();
-	await page.fill("#input", "/code"); await page.locator("#input").press("Enter");
-	await page.frameLocator("#codeFrame").getByText("VS Code").waitFor();
-	assert.match(await page.getAttribute("#codeFrame", "src"), /\?folder=%2Fw%2Fproj/);
-	assert.equal(await page.inputValue("#input"), "");
-	await page.getByRole("button", { name: "Close Code" }).click();
-	assert.equal(await page.locator("#codeView").isHidden(), true, "Close goes back");
-	const sent = await (await fetch(base + "/agent/s1/next?wait=0", { headers })).json();
-	assert.ok(!JSON.stringify(sent).includes("/code"), "handled on the page, not sent to the Mac");
-});
+// /code goes this device's way: tests/remote/web/flow-device-ways.test.mjs
 
 // /model
 for (const width of [402,1180,1920]) test(`/model keyboard command at ${width}`, async t => {

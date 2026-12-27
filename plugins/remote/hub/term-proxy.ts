@@ -76,11 +76,13 @@ export function termProxy(o: { socket?: string; start?: boolean; session?: (id: 
 		res.writeHead(a ? 200 : 404, { "content-type": a?.type ?? "text/plain", "cache-control": a ? "public, max-age=86400" : "no-store" });
 		res.end(a?.body ?? "not found");
 	}
-	/** Tab sockets (/api/term/ws/<tab>) on the hub's server, only when `allowed` (token in the query, or a trusting transport). */
-	function sockets(server: Server, allowed: (req: IncomingMessage, token: string | null) => Promise<boolean>) {
+	/** Tab sockets (/api/term/ws/<tab>) on the hub's server, and `other`'s own paths, only when `allowed` (token in the query, or a trusting transport). */
+	function sockets(server: Server, allowed: (req: IncomingMessage, token: string | null) => Promise<boolean>, other?: (url: URL, req: IncomingMessage, sock: Duplex, head: Buffer) => boolean) {
 		server.on("upgrade", quietlyVoid(async (req: IncomingMessage, sock: Duplex, head: Buffer) => {
 			const url = new URL(req.url ?? "/", "http://localhost");
-			if (!/^\/api\/term\/ws\/\d+$/.test(url.pathname) || !(await allowed(req, url.searchParams.get("token")))) return sock.destroy();
+			if (!(await allowed(req, url.searchParams.get("token")))) return sock.destroy();
+			if (other?.(url, req, sock, head)) return;
+			if (!/^\/api\/term\/ws\/\d+$/.test(url.pathname)) return sock.destroy();
 			url.searchParams.delete("token"); req.url = url.pathname + url.search;
 			await upgrade(req, sock, head);
 		}));

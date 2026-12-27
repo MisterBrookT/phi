@@ -20,6 +20,8 @@ export interface HubContext {
 	queue(session: string, text: string): boolean;
 	/** A quiet line the session sees on its next turn; it never starts a turn. */
 	note?(session: string, text: string): boolean;
+	/** Let pages reach this 127.0.0.1 port of the Mac through the pin proxy: an action just opened it. */
+	openPort?(port: number): void;
 	/** Re-send one session and the session list to phones (after the plugin's session fields changed). */
 	refreshSession(session: string): void;
 }
