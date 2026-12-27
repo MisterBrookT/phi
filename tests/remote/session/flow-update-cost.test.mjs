@@ -100,8 +100,9 @@ function slowFit(s, max) {
 	const size = x => Buffer.byteLength(JSON.stringify(x));
 	if (size(s) <= max) return s;
 	let from = 0;
-	while (from < s.messages.length && size({ ...s, messages: s.messages.slice(from) }) > max) from++;
-	return { ...s, messages: s.messages.slice(from) };
+	const cut = () => ({ ...s, messages: s.messages.slice(from), cut: true });
+	while (from < s.messages.length && size(cut()) > max) from++;
+	return cut();
 }
 test("a snapshot over the limit is cut at the same message as before, at every limit", () => {
 	const s = { id: "s", name: "日本 \"q\"", messages: Array.from({ length: 12 }, (_, i) => ({ id: `m${i}`, role: "user", text: "é\n".repeat(i * 3 % 7), gone: undefined })) };

@@ -126,7 +126,7 @@ test("long Markdown transcripts fit encrypted relay frames without dropping the 
   const fitted = fitRemoteSnapshot(snapshot);
   assert.ok(Buffer.byteLength(JSON.stringify(fitted)) <= 1_300_000);
   assert.equal(fitted.messages.at(-1).id, "199");
-  assert.ok(fitted.messages.length < 200);
+  assert.ok(fitted.messages.length < 200 && fitted.cut, "shorter, and the page can say so");
   assert.equal(snapshot.messages.length, 200, "the live snapshot is not mutated");
 });
 
@@ -681,11 +681,12 @@ test("⌘⇧L slides the sessions panel out instead of snapping (wide screens)",
   await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
   await page.goto(`${base}/#token=${token}`);
   await page.waitForSelector("#messages .msg");
+  // Every frame's place is noted in the page: a look from here can come after the slide is over.
+  await page.evaluate(() => { const l = document.querySelector(".list"); window.places = []; const look = () => { places.push(Math.round(l.getBoundingClientRect().right)); if (places.length < 600) requestAnimationFrame(look); }; look(); });
   await page.keyboard.press("Meta+Shift+L");
-  const mid = await page.evaluate(() => document.querySelector(".list").getBoundingClientRect().right);
-  assert.ok(mid > 5, "still partly on screen right after the key: it animates");
   await page.locator(".list").waitFor({ state: "hidden", timeout: 3000 }).catch(() => {});
   assert.equal(await page.locator(".list").isVisible(), false, "hidden at the end");
+  const [first, ...rest] = await page.evaluate(() => places); assert.ok(rest.some(x => x > 0 && x < first), `it slides: ${[...new Set(rest)]} from ${first}`);
   assert.ok(await page.evaluate(() => document.querySelector(".main").getBoundingClientRect().left) < 2, "chat takes the full width");
 });
 
@@ -873,10 +874,10 @@ test("⌥↓/⌥↑ scroll the chat a page while typing in the box", async (t) =
   await page.waitForSelector("#messages .msg");
   await page.locator("#input").focus();
   await page.waitForTimeout(300);
-  const before = await page.evaluate(() => document.getElementById("chat").scrollTop);
+  const fromEnd = () => page.evaluate(() => { const c = document.getElementById("chat"); return c.scrollHeight - c.scrollTop; }), before = await fromEnd(); // earlier messages come in above
   await page.keyboard.press("Alt+ArrowUp");
   await page.waitForTimeout(700);
-  assert.ok(await page.evaluate(() => document.getElementById("chat").scrollTop) < before - 200);
+  assert.ok(await fromEnd() > before + 200);
   assert.equal(await page.evaluate(() => document.activeElement.id), "input");
 });
 

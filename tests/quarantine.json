@@ -33,12 +33,6 @@
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: The input did not match the regular expression /echo iPad-1180:\\S+shot(-\\d+)?\\.png/. Input:"
     },
     {
-      "file": "tests/remote/flow-remote.test.mjs",
-      "at": "2026-12-27",
-      "pr": 428,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: still partly on screen right after the key: it animates"
-    },
-    {
       "file": "tests/remote/transports/tailscale/web.test.mjs",
       "at": "2026-12-27",
       "pr": 435,

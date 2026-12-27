@@ -11,9 +11,11 @@ r.onend=()=>{speech=null;setMic(false);input.focus()};speech=r;setMic(true);try{
 if(Speech)voiceItem().hidden=false;
 // Scroll the open file or the conversation from the keyboard: ↑↓ about half a screen, Space/PageUp/PageDown a page,
 // ⌘↑/⌘↓ or Home/End to the ends. ⌘↑↓ and Page keys also work while the message box is focused.
+/* The reader scrolls, also right after typing; earlier messages wait for the end of the glide (13b-older.ts). */
+function keyScrolling(up){userScrollUntil=Date.now()+1200;layoutUntil=0;olderStir=Date.now();if(up&&$('chat').scrollTop>0)setFollow(false)}
 function scrollKey(e){const typingIn=e.target.closest?.('textarea,input,[contenteditable]'),mod=e.metaKey||e.ctrlKey;
 // ⌥↑/⌥↓ scroll the chat a page, even while typing (↑/↓ in the box are Pi's history).
-if(e.altKey&&!mod&&(e.key==='ArrowUp'||e.key==='ArrowDown')&&(!typingIn||typingIn===$('input'))&&$('sheet').hidden){const el=!$('fileView').hidden?$('fileScroll'):$('chat');e.preventDefault();if(el===$('chat'))userScrollUntil=Date.now()+1200;el.scrollBy({top:(e.key==='ArrowUp'?-1:1)*el.clientHeight*.85,behavior:'smooth'});return true}
+if(e.altKey&&!mod&&(e.key==='ArrowUp'||e.key==='ArrowDown')&&(!typingIn||typingIn===$('input'))&&$('sheet').hidden){const el=!$('fileView').hidden?$('fileScroll'):$('chat');e.preventDefault();if(el===$('chat'))keyScrolling(e.key==='ArrowUp');el.scrollBy({top:(e.key==='ArrowUp'?-1:1)*el.clientHeight*.85,behavior:'smooth'});return true}
 if(e.altKey)return false;
 const boxed=typingIn===$('input');if(typingIn&&!(boxed&&(mod&&(e.key==='ArrowUp'||e.key==='ArrowDown')||e.key==='PageUp'||e.key==='PageDown')))return false;
 if(!$('sheet').hidden||!$('imageViewer').hidden||!$('actions').hidden||!ncBox.hidden)return false;
@@ -21,7 +23,7 @@ const el=!$('fileView').hidden?$('fileScroll'):document.body.classList.contains(
 const page=el.clientHeight*.85,line=Math.round(el.clientHeight*.45),max=el.scrollHeight;let top=null,by=null;
 if(mod&&e.key==='ArrowUp'||e.key==='Home')top=0;else if(mod&&e.key==='ArrowDown'||e.key==='End')top=max;
 else if(e.key==='ArrowUp')by=-line;else if(e.key==='ArrowDown')by=line;else if(e.key==='PageUp'||e.key===' '&&e.shiftKey)by=-page;else if(e.key==='PageDown'||e.key===' ')by=page;else return false;
-e.preventDefault();if(el===$('chat'))userScrollUntil=Date.now()+1200;if(top!==null){/* 12-10: set again next frame, which stops a smooth Page/Space scroll still running (it carried on past the jump) */el.scrollTop=top;requestAnimationFrame(()=>{el.scrollTop=top});if(el===$('chat'))setFollow(top>=max)}else el.scrollBy({top:by,behavior:'smooth'});return true}
+e.preventDefault();if(el===$('chat'))keyScrolling(by<0);if(top!==null){/* 12-10: set again next frame, which stops a smooth Page/Space scroll still running (it carried on past the jump) */el.scrollTop=top;requestAnimationFrame(()=>{el.scrollTop=top});if(el===$('chat'))setFollow(top>=max)}else el.scrollBy({top:by,behavior:'smooth'});return true}
 // Keyboard model: Typing (the message box or editor has focus) and Reading (nothing does). Esc goes to
 // Reading; there ↑↓/Space scroll, single keys press buttons, and Enter returns to Typing. Open menus,
 // sheets and panels take ↑↓ to move between their buttons and Enter to press one.

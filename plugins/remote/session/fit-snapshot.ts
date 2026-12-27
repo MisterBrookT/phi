@@ -7,8 +7,8 @@ export function fitRemoteSnapshot(snapshot: RemoteSnapshot, maxBytes = 1_300_000
   const size = (x: unknown) => Buffer.byteLength(JSON.stringify(x) ?? "null");
   if (size(snapshot) <= maxBytes) return snapshot;
   const { messages } = snapshot;
-  let left = maxBytes - size({ ...snapshot, messages: [] }), from = messages.length;
+  let left = maxBytes - size({ ...snapshot, messages: [], cut: true }), from = messages.length;
   // A message costs its own bytes, and a comma when another one follows it.
   while (from > 0 && (left -= size(messages[from - 1]) + (from < messages.length ? 1 : 0)) >= 0) from--;
-  return { ...snapshot, messages: messages.slice(from) };
+  return { ...snapshot, messages: messages.slice(from), cut: true };
 }
