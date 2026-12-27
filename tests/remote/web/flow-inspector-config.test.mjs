@@ -3,7 +3,7 @@
 // @passes-on-base flake fix: the old test failed only when the save request arrived late; the rule is unchanged
 // brook 2026-12-13 (inspector PR 3, Otty-like): "Config inspector.tabs: a list of {name, icon, sections}. Default Info
 // (info, helpers, cron, todo; 4u adds foryou, 12-18) and Files (files). Unknown section keys are ignored on the page. A new base section
-// info: Working Directory with Copy Path, Reveal in Finder, Open in VS Code (hidden on the phone); Pi: Context and Session
+// info: Working Directory with Copy Path, Reveal in Finder, Open in VS Code (per device: flow-device-ways.test.mjs); Pi: Context and Session
 // cost, Copy Session ID. The picker lists the configured tabs with their icons; the first tab is the default."
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -53,14 +53,6 @@ test("a custom config shows its tabs and sections in order; an unknown key is ig
 	assert.equal(await page.evaluate(() => wsState.inspTab === "run" || INSP_TABS[0] === "run"), true);
 	const ss = await page.$$eval("#inspWork>section:not(.insp-off)", s => s.map(x => [x.dataset.inspSec, Number(getComputedStyle(x).order)]));
 	assert.deepEqual(ss.sort((a, b) => a[1] - b[1]).map(x => x[0]), ["cron", "info"], "only its sections, in its order");
-	assert.deepEqual(errors, []);
-});
-
-test("Reveal and Open are hidden on the phone (iphone 402)", async t => {
-	const { page, errors } = await rig(t, 402);
-	assert.equal(await page.isVisible('[data-info="copy"]'), true);
-	assert.equal(await page.isVisible('[data-info="finder"]'), false);
-	assert.equal(await page.isVisible('[data-info="code"]'), false);
 	assert.deepEqual(errors, []);
 });
 

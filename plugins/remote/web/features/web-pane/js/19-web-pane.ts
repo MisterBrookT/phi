@@ -16,8 +16,8 @@ navigator.serviceWorker?.addEventListener('message',e=>{const q=e.data?.phiPin;i
 if(paired)navigator.serviceWorker?.register('/sw.js').catch(()=>null);
 function mapTailnet(url){return pinUrl(url)||tailnetUrl(url)||previewUrl(url)||url}
 /* The pane needs the worker to carry /pin/: wait for it to take control, then ask the Mac whether anything listens on the port. */
-async function pinCheck(port){const sw=navigator.serviceWorker;if(!sw.controller)await Promise.race([new Promise(r=>sw.addEventListener('controllerchange',r,{once:true})),new Promise(r=>setTimeout(r,10000))]);
-  if(!sw.controller)return 'The page is still starting up; tap the link again in a moment.';
+async function pinReady(){const sw=navigator.serviceWorker;if(!sw)return false;if(!sw.controller)await Promise.race([new Promise(r=>sw.addEventListener('controllerchange',r,{once:true})),new Promise(r=>setTimeout(r,10000))]);return !!sw.controller}
+async function pinCheck(port){if(!await pinReady())return 'The page is still starting up; tap the link again in a moment.';
   /* 11-09: python http.server answers HEAD with 501. Any answer from the page means a server is there; only the proxy's own 502 (or no answer) means nothing listens. */
   const r=await pageApi('postPinProxy',[],'',{body:JSON.stringify({port:Number(port),path:'/',method:'HEAD'})}).then(()=>({up:1})).catch(e=>({up:e.status&&e.status!==502,gone:e.status===403}));
   /* A localhost link a session posted opens for a day without a pin (hub/pin-proxy.ts sessionPorts); after that, say so plainly. */

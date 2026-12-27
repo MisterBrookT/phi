@@ -20,6 +20,7 @@ import c22 from "./features/footer/css/17-footer-talk.ts";
 import c23 from "./features/snip/css/18-snip.ts";
 import c25 from "./features/switcher/css/20-controls-switcher.ts";
 import j01 from "./core/js/01-core-api.ts";
+import j01c from "./core/js/01c-device.ts";
 import jKeys from "./core/js/14-keymap.ts";
 import jPalette from "./core/js/16-palette.ts";
 import jOpenQuickly from "./core/js/16b-open-quickly.ts";
@@ -119,6 +120,7 @@ export const cssPieces: [string, string, string][] = [
 
 export const jsPieces: [string, string, string][] = [
 	["core", "core/js/01-core-api.ts", j01],
+	["core", "core/js/01c-device.ts", j01c],
 	["core", "core/js/01b-lucide.ts", jLucide],
 	["core", "core/js/14-keymap.ts", jKeys],
 	["core", "core/js/16-palette.ts", jPalette],

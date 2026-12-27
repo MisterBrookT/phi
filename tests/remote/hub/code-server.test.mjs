@@ -4,7 +4,7 @@
 // and the hub starts it on demand.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { codePath, codeServerHub, codeRelayAllowed } from "../../../plugins/remote/hub/code-server.ts";
 
 const isDir = p => !/\.\w+$/.test(p);
@@ -21,8 +21,8 @@ test("no target opens where brook left off; relative paths are ignored", () => {
 	assert.equal(codePath({ path: "../etc" }, "/Users/b/last", isDir).folder, "/Users/b/last");
 });
 test("the hub starts code-server on 127.0.0.1 once, on demand, and remembers the folder", async () => {
-	const calls = []; let running = false;
-	const plugin = codeServerHub({ port: 4555, bin: "code-server", state: mkdtempSync("/tmp/code-") + "/code.json", isDir, up: async () => running, spawn: (cmd, args) => { calls.push([cmd, ...args]); running = true; return {}; } })({});
+	const calls = [], opened = [], dir = mkdtempSync("/tmp/code-"); let running = false;
+	const plugin = codeServerHub({ port: 4555, bin: "code-server", state: dir + "/code.json", settings: dir + "/User/settings.json", isDir, up: async () => running, spawn: (cmd, args) => { calls.push([cmd, ...args]); running = true; return {}; } })({ openPort: p => opened.push(p) });
 	const r1 = await plugin.route("POST", "/api/code", async () => ({ path: "/w/p/a.ts", line: 3 }));
 	assert.equal(r1.status, 200); assert.equal(r1.body.port, 4555);
 	assert.equal(calls.length, 1); assert.ok(calls[0].join(" ").includes("--bind-addr 127.0.0.1:4555"));
@@ -31,7 +31,13 @@ test("the hub starts code-server on 127.0.0.1 once, on demand, and remembers the
 	assert.equal(r2.body.path, "/?folder=%2Fw%2Fp", "no target: where he left off");
 	assert.equal(plugin.route("GET", "/api/other", async () => ({})), undefined);
 	assert.ok(codeRelayAllowed("/api/code", "POST"));
-	// brook 11-17 "i need it in ipad" (chose Tailscale, port 3390, tailnet only): the answer carries the tailnet URL the iPad frames.
-	const remote = await codeServerHub({ port: 3390, state: mkdtempSync("/tmp/code-") + "/code.json", isDir, up: async () => true, tailnetHost: () => "mac.tail.ts.net" })({}).route("POST", "/api/code", async () => ({ path: "/w/p" }));
-	assert.equal(remote.body.remote, "https://mac.tail.ts.net:3390/?folder=%2Fw%2Fp");
+	// Rules (brook 12-27): asking for VS Code is what opens its port to pages; the page hears when the server is new;
+	// with no page connected it ends itself (16 GB Mac); its own chat panel is off, but settings brook wrote stay his.
+	assert.deepEqual([...new Set(opened)], [4555]);
+	assert.equal(r1.body.started, true); assert.equal(r2.body.started, undefined);
+	assert.match(calls[0].join(" "), /--idle-timeout-seconds 600/);
+	assert.equal(JSON.parse(readFileSync(dir + "/User/settings.json", "utf8"))["chat.disableAIFeatures"], true);
+	writeFileSync(dir + "/User/settings.json", "{\"mine\":1}"); running = false;
+	await plugin.route("POST", "/api/code", async () => ({}));
+	assert.equal(readFileSync(dir + "/User/settings.json", "utf8"), "{\"mine\":1}");
 });
