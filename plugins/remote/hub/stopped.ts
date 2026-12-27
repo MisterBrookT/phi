@@ -24,11 +24,11 @@ export function startOf(pid: number | undefined): string | undefined {
 /** The same, without blocking the hub. */
 const startLater = (pid: number) => new Promise<string | undefined>(ok => execFile("ps", [...PS, String(pid)], { timeout: 5000 }, quietly((e, out) => ok(e ? undefined : String(out).trim() || undefined))));
 
-/** The start commands of every pane on Phi's tmux server; [] when no server runs. Throws when tmux gives no clear answer. */
-const paneCommands = () => new Promise<string[]>((ok, bad) => execFile("tmux", ["-N", ...tmuxServer(), "list-panes", "-a", "-F", "#{pane_start_command}"], { timeout: 5000 }, quietly((e, out, err) => {
+/** The start commands of every pane on Phi's tmux server; [] when no server runs or it has no session yet ("no current target"). Throws when tmux gives no clear answer. */
+export const paneCommands = () => new Promise<string[]>((ok, bad) => execFile("tmux", ["-N", ...tmuxServer(), "list-panes", "-a", "-F", "#{pane_start_command}"], { timeout: 5000 }, quietly((e, out, err) => {
 	if ((e as NodeJS.ErrnoException | null)?.code === "ENOENT") return ok([]); // no tmux on this machine, so no server
 	if (!e) return ok(String(out).split("\n").filter(Boolean));
-	if (/no server running|No such file or directory|Connection refused/.test(String(err))) return ok([]);
+	if (/no server running|No such file or directory|Connection refused|no current target/.test(String(err))) return ok([]);
 	bad(new Error("tmux did not answer"));
 })));
 
