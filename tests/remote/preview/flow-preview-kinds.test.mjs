@@ -9,7 +9,7 @@
 // Rules, iPad 1180 through the local relay (real page, real Mac agent, real hub, service worker on), one test per kind:
 // media: a generated ~6 MB mp4 shows its poster first, starts playing before every piece has crossed, seeking to the middle
 //   sends a Range request answered 206 and fetches the middle piece (not the ones between), playback goes on from there,
-//   and a second open fetches no bytes at all (cache). Image, doc and text show quick before full; HTML runs without waiting for a screenshot.
+//   and a second open fetches no bytes at all (cache). An image shows quick before full; HTML, documents and text show without waiting for the quick preview (12-27: it held a Markdown file back by a second over the relay).
 // link: a frameable page runs live in the frame; a page that sends X-Frame-Options: DENY keeps the screenshot and one
 // "Open in Safari" button. Every kind offers one plain Download original (Open in Safari for links), no icons.
 import test from 'node:test';
@@ -63,7 +63,7 @@ test(`iPad ${W}: video starts before the whole file crossed, seeks with Range, a
   assert.deepEqual(again.filter(l => l.what === 'bytes' && had.has(l.start)).map(l => l.start), [], 'second open: no piece crosses the relay twice');
 });
 
-test(`iPad ${W}: image, doc and text show quick previews first; HTML runs in the frame`, { timeout: 240000 }, async t => {
+test(`iPad ${W}: an image shows its quick preview first; doc and text do not wait for theirs; HTML runs in the frame`, { timeout: 240000 }, async t => {
   const { dir, open, log } = await rig(t);
   const page = await open(W), body = page.locator('#fileBody');
 
@@ -78,14 +78,15 @@ test(`iPad ${W}: image, doc and text show quick previews first; HTML runs in the
   assert.equal(log.filter(l => l.what === 'bytes').length, n, 'second open of a picture: from cache');
   await close(page);
 
+  // From here the quick preview never answers: content must show all the same.
+  await page.evaluate(() => { pvQuick = () => new Promise(() => {}); });
   await show(page, join(dir, 'sample.docx'), 'word');
   await body.getByText('The trawler Blue Gull left port at dawn.').waitFor({ timeout: 30000 });
-  await quickFirst(page); await plainButton(page, 'Download original');
+  await plainButton(page, 'Download original');
   await close(page);
 
   await show(page, join(dir, 'sample.md'), 'markdown');
   await body.locator('.pv-full strong', { hasText: 'markdown' }).waitFor();
-  await quickFirst(page);
   await close(page);
 
   await show(page, join(dir, 'site/page.html'), 'web');
