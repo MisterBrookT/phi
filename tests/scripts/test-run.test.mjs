@@ -389,13 +389,19 @@ test("npm test is the affected pr tier, allowed on the Mac; unfiltered --tier pr
 	assert.deepEqual(listed.filter(usesBrowser), [], "a local affected run leaves browser files to CI");
 });
 
+// 12-28: #450 and #453 were red in CI for one fixed wait after a green npm test.
+test("a changed test runs the fixed-wait rule locally too", async () => {
+	const { localSmoke } = await import("../../scripts/test-run.mjs");
+	assert.deepEqual([localSmoke(["tests/remote/x.test.mjs"]), localSmoke(["plugins/x.ts"])], [["tests/core/flow-no-fixed-waits.test.mjs"], []]);
+});
+
 // brook 2026-12-21 (via tools): "npm test on the Mac takes <= 10 s for a normal change. Local = fast unit tests for the
 // changed files only; anything that starts a browser, a hub, a Pi or tmux is CI-only ... keep one explicit command for the
 // slow affected ones." Rule: locally no smoke set and no folder neighbours, only direct importers/namers, then
 // scripts/test-fast.mjs drops what starts something or ran > 2 s and names it; `npm run test:slow` runs those.
 test("a local affected run: direct importers only, then fast ones; CI keeps smoke, neighbours and chains", async () => {
 	const src = readFileSync(script, "utf8");
-	assert.match(src, /affected\(changed, files, local \? \{ smoke: \[\], near: false, direct: true \} : \{ smoke: SMOKE \}\)/);
+	assert.match(src, /affected\(changed, files, local \? \{ smoke: localSmoke\(changed\), near: false, direct: true \} : \{ smoke: SMOKE \}\)/);
 	assert.match(src, /files = o\.slow \? \[\.\.\.p\.left\.keys\(\)\] : p\.fast/);
 	assert.equal(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts["test:slow"], "node scripts/test-run.mjs --affected --slow");
 	assert.equal(parseArgs(["--affected", "--slow"]).slow, true);
