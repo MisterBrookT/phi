@@ -107,13 +107,17 @@ Settings > Appearance > Density (also in the command palette) alone decides what
 `density` in `config/settings.json`; open pages follow it at once.
 
 - `verbose`, the default: every step (tool call) in place with its output.
-- `precise`: the steps between two texts are one line without output. It says the newest step while Pi works, then what was done and
+- `concise`: the steps between two texts are one line without output. It says the newest step while Pi works, then what was done and
   the time. A click opens the run in the inspector's Steps tab, where each step is closed until it is clicked.
-- Always in the chat: questions and a tool's pictures. In `precise` a failure that the same call did not repair later in the same turn
+- Always in the chat: questions and a tool's pictures. In `concise` a failure that the same call did not repair later in the same turn
   is one red line; a repaired one is a grey count on the run's line.
 - It holds in every pane: the open chat, the other half of a split and a helper's tab.
 
 The Steps tab follows the newest run until a line is clicked. Code: `features/steps/`, `hub/settings-routes.ts`.
+
+The chat is one list of blocks (message, text, run of steps, failure, question, picture, card, wait), made by `web/core/chat-blocks.ts`
+without knowing the style. `web/core/chat-styles.ts` is the table of the styles: how each shows a block. A new style is one more entry there
+and one more value in `plugins/core/config-schema.ts`.
 
 ## The title bar on a phone
 
