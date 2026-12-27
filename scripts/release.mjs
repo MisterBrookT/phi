@@ -14,7 +14,7 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, homedir, loadavg } from "node:os";
-import { basename, dirname, join, normalize, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // PHI_RELEASE_REPO and PHI_RELEASE_HEAD identify the runner's object store and exact advertised commit.
@@ -360,61 +360,10 @@ export function restartLive() {
  *  brook 12-12: it ran from the release before, so #280's 2-checks-in-a-row rule never ran (that release predated it) and
  *  one 5 s timeout under release load rolled back b2ef0919. A watch fix must take effect with the release that ships it. */
 export const watcherFor = (dir, cur) => [dir, cur].filter(Boolean).map(d => join(d, "scripts/release-watch.mjs")).find(existsSync);
-/** Release folders a running process still loads code from. brook 12-12: a6458ab3 was pruned while a long-running pi
- *  ran from it; its next subagent start failed (ERR_MODULE_NOT_FOUND). A pi session holds no file of its release open
- *  (Node reads a module and closes it), so lsof alone misses it: each session's pid file (~/.phi/run/<pid>.json,
- *  plugins/remote/session/run-file.ts) names its code root, and lsof adds any process with a release file or cwd open (hub, cover). */
-export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), alive = pidAlive, startedAt = processStart, scan = spawnSync } = {}) {
-  const prefix = dir.replace(/\/$/, "") + "/", used = new Set();
-  const add = path => { if (path.startsWith(prefix)) used.add(prefix + path.slice(prefix.length).split("/")[0]); };
-  for (const root of sessionRoots(runDir, alive, startedAt)) add(root);
-  for (const path of lsofPaths(scan)) add(path);
-  return used;
-}
-function* sessionRoots(runDir, alive, startedAt) {
-  for (const file of readdirSync(runDir)) {
-    if (!/^\d+\.json$/.test(file)) continue;
-    const pid = Number.parseInt(file, 10);
-    if (!Number.isSafeInteger(pid) || pid <= 0) throw Error(`invalid session record: ${file}`);
-    if (!alive(pid)) continue;
-    // macOS reuses pids: a file written well before this process started is a dead session's. No start time = keep it.
-    if (statSync(join(runDir, file)).mtimeMs + 60_000 < startedAt(pid)) continue;
-    const record = JSON.parse(readFileSync(join(runDir, file), "utf8"));
-    if (record?.pid !== pid || typeof record.root !== "string" || !record.root.startsWith("/")) throw Error(`unknown release root: ${file}`);
-    yield normalize(record.root);
-  }
-}
-function* lsofPaths(scan) {
-  const r = scan("lsof", ["-nP", "-Fn"], { encoding: "utf8", timeout: 30_000, maxBuffer: 256 << 20 });
-  if (r.error || r.status !== 0 || r.signal || r.stderr || !r.stdout?.endsWith("\n")) throw Error("incomplete lsof scan");
-  yield* parsePaths(r.stdout);
-}
-// macOS prints a bare "n" for a descriptor without a name; it can hold no release.
-function* parsePaths(stdout) {
-  let processSeen = false, pathSeen = false;
-  for (const line of stdout.slice(0, -1).split("\n")) {
-    if (/^p\d+$/.test(line)) { processSeen = true; continue; }
-    if (!processSeen || !/^(f.+|n.*)$/.test(line)) throw Error("invalid lsof record");
-    if (line.startsWith("n/")) { pathSeen = true; yield line.slice(1); }
-  }
-  if (!pathSeen) throw Error("no file paths in lsof scan");
-}
-/** When a process started (ms), or NaN when ps gives no clear answer. */
-function processStart(pid) {
-  return Date.parse(spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000, env: { ...process.env, LC_ALL: "C" } }).stdout);
-}
-function pidAlive(pid) {
-  try { process.kill(pid, 0); return true; }
-  catch (error) {
-    if (error.code === "ESRCH") return false;
-    if (error.code === "EPERM") return true;
-    throw error;
-  }
-}
 /** Keep `keep`, every release in use, and the newest few; delete the rest. Only real folders: a link placed by hand stays. */
-export function prune(keep, { dir = releases, inUse = () => releasesInUse(dir) } = {}) {
+export async function prune(keep, { dir = releases, inUse = async () => (await import("./release-run-files.mjs")).releasesInUse(dir) } = {}) {
   let used;
-  try { used = inUse(); }
+  try { used = await inUse(); }
   catch (error) { log(`prune skipped: ${error.message}`); return; }
   const dirs = readdirSync(dir).map(n => join(dir, n)).filter(d => !keep.includes(d) && lstatSync(d).isDirectory()).sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs);
   for (const d of dirs.slice(Math.max(0, 3 - keep.length))) if (!used.has(d)) rmSync(d, { recursive: true, force: true }); else log(`prune: kept ${basename(d)} (a running process uses it)`);
@@ -600,9 +549,9 @@ if (import.meta.main) {
     for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
     if (setPiRetry()) log("Pi settings: network retry budget set");
   }
-  if (!process.env.PHI_RELEASE_HOME) try { const { logPisWithoutFile } = await import("./release-run-files.mjs"); kvSet("release-no-run-file", logPisWithoutFile(kvGet("release-no-run-file", [], phiHome), { say: log }), phiHome); }
+  if (!process.env.PHI_RELEASE_HOME) try { const { dropStaleRunFiles, logPisWithoutFile } = await import("./release-run-files.mjs"), dropped = dropStaleRunFiles(join(homedir(), ".phi/run")); if (dropped) log(`run files: deleted ${dropped} of processes that are gone`); kvSet("release-no-run-file", logPisWithoutFile(kvGet("release-no-run-file", [], phiHome), { say: log }), phiHome); }
   catch (e) { log(`run files: ${e.message}`); }
-  prune([...new Set([dir, previous, cur])].filter(Boolean));
+  await prune([...new Set([dir, previous, cur])].filter(Boolean));
   // phi-perf 12-20: binaries of releases no longer on disk, and the cargo build dirs, go too.
   // Not from a scratch release home: the binaries are the live hub's and terminals' (~/.phi/bin, whatever HOME says).
   if (!process.env.PHI_RELEASE_HOME) try { const { pruneBinaries } = await import("../plugins/remote/hub/rust-bin.ts"); const gone = pruneBinaries(readdirSync(releases).map(n => join(releases, n))); if (gone.length) log(`prune: binaries ${gone.join(", ")}`); }

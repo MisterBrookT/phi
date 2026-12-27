@@ -7,7 +7,8 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
 import { userAgent, userPhi } from "../../core/phi-home.ts";
-import { autoLaunches, bootId, bootTimeMs, pidAlive, recordLaunch, runDir, sessionsBeforeBoot, STARTING_MS, type OpenSession } from "../../core/launch-guard.ts";
+import { autoLaunches, bootId, bootTimeMs, recordLaunch, runDir, sessionsBeforeBoot, STARTING_MS, type OpenSession } from "../../core/launch-guard.ts";
+import { runFiles } from "../../core/run-files.ts";
 import { launchPi } from "../../core/launch.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
 import { readControls } from "./mac-controls.ts";
@@ -88,12 +89,8 @@ const tmuxNameOf = (s: OpenSession) => (s.name || s.id).replace(/[.:]/g, "_");
 const out = (cmd: string, args: string[]) => new Promise<string>(ok => execFile(cmd, args, { timeout: 5_000 }, quietly((_e, o) => ok(String(o ?? "")))));
 /** Ids with a running Pi, from the file each Pi keeps in ~/.phi/run: also one in a plain terminal, or with remote off. */
 export function runFileIds(dir: string): Set<string> {
-	const ids = new Set<string>(), boot = bootTimeMs();
-	for (const n of existsSync(dir) ? readdirSync(dir) : []) {
-		if (!/^\d+\.json$/.test(n)) continue;
-		try { const j = JSON.parse(readFileSync(join(dir, n), "utf8")) as { sessionId?: string; loadedAt?: number }; if (j.sessionId && (j.loadedAt ?? 0) >= boot && pidAlive(Number(n.slice(0, -5)))) ids.add(j.sessionId); } catch { /* half written */ }
-	}
-	return ids;
+	const boot = bootTimeMs(), files = runFiles<{ sessionId?: string; loadedAt?: number }>(dir);
+	return new Set(files.flatMap(({ record: r }) => r?.sessionId && (r.loadedAt ?? 0) >= boot ? [r.sessionId] : []));
 }
 /** The same, with the commands in the hub's tmux server: a Pi that is still starting has no file yet. */
 async function liveIds(dir: string, socket?: string): Promise<Set<string>> {
