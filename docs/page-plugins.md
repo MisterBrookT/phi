@@ -115,6 +115,10 @@ Settings > Appearance > Density (also in the command palette) alone decides what
 
 The Steps tab follows the newest run until a line is clicked. Code: `features/steps/`, `hub/settings-routes.ts`.
 
+The chat is one list of blocks (message, text, run of steps, failure, question, picture, card, wait), made by `web/core/chat-blocks.ts`
+without knowing the style. `web/core/chat-styles.ts` is the table of the styles: how each shows a block. A new style is one more entry there
+and one more value in `plugins/core/config-schema.ts`.
+
 ## The title bar on a phone
 
 Up to 760 px wide the bar is 44 px high (34 px above that) and has a `‹ Sessions` button at the left, which opens the session list like a

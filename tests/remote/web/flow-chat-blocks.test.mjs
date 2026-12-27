@@ -8,6 +8,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { chatBlocks } from "../../../plugins/remote/web/core/chat-blocks.ts";
 import { FIRST_STYLE, STYLES } from "../../../plugins/remote/web/core/chat-styles.ts";
+import { configDefaults } from "../../../plugins/core/config.ts";
+import { SCHEMA } from "../../../plugins/core/config-schema.ts";
 
 const web = join(import.meta.dirname, "../../../plugins/remote/web");
 const step = (id, name, label, more = {}) => ({ id, name, label, call: `${name} ${label}`, output: "o", ms: 1000, ...more });
@@ -40,7 +42,7 @@ test("what goes on now is a block too, and a key stays when the turn goes on", (
 
 test("the styles are the setting's values, with the same fields; no other file of the page names one", () => {
 	assert.deepEqual(Object.keys(STYLES), SCHEMA.fields.density.values);
-	assert.equal(FIRST_STYLE, ALL_DEFAULTS.density);
+	assert.equal(FIRST_STYLE, configDefaults().density);
 	const fields = Object.values(STYLES).map(s => Object.keys(s).join()); assert.equal(new Set(fields).size, 1);
 	const files = readdirSync(web, { recursive: true }).filter(f => f.endsWith(".ts") && f !== join("core", "chat-styles.ts"));
 	assert.ok(files.length > 50);
