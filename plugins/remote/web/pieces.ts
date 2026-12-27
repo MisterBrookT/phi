@@ -50,6 +50,7 @@ import j25 from "./core/js/21-session-menu.ts";
 import jNew from "./core/js/21b-new-chat.ts";
 import jMenu from "./core/js/21c-menu.ts";
 import cNew from "./core/css/13-new-chat.ts";
+import cRows from "./core/css/19-rows-files.ts";
 import j26 from "./core/js/22-send.ts";
 import j27 from "./features/todo-bar/js/23-todo-bar.ts";
 import j28 from "./features/footer/js/24-footer.ts";
@@ -115,6 +116,7 @@ export const cssPieces: [string, string, string][] = [
 	["footer", "features/footer/css/17-footer-talk.ts", c22],
 	["core", "core/css/13-new-chat.ts", cNew],
 	["snip", "features/snip/css/18-snip.ts", c23],
+	["core", "core/css/19-rows-files.ts", cRows],
 	["switcher", "features/switcher/css/20-controls-switcher.ts", c25],
 	["workspace", "features/workspace/css/36-workspace.ts", cWs],
 	["passkey", "features/passkey/css/38-passkey.ts", cPasskey],

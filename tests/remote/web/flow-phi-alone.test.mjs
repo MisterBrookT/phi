@@ -4,7 +4,7 @@
 // one. One case per layout: iPhone 402, iPad 1180, monitor 1920.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -43,4 +43,20 @@ for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820]
 	assert.equal(await page.locator('[data-set-nav="behavior"], #set-behavior').count(), 0);
 	assert.deepEqual(behavior, []);
 	assert.deepEqual(errors, []);
+});
+
+// 12-28: the style of the session rows and the Files panel was in pix. phi alone cut a long folder name hard and showed Files as bare text.
+for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820], ["monitor", 1920, 1080]]) test(`${layout} ${width}: session rows and Files have their style`, async t => {
+	const cwd = join(dir, "a-folder-name-far-too-long-for-the-list-".repeat(3)); mkdirSync(cwd, { recursive: true }); writeFileSync(join(cwd, "a.md"), "x");
+	await fetch(`${base}/agent/s1`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ name: "one", named: true, pid: process.pid, cwd, busy: false, messages: [{ id: "1", role: "user", text: "hi" }] }) });
+	const page = await newPage(t, { viewport: { width, height }, hasTouch: width < 1900 });
+	await page.goto(`${base}/#token=${token}`); await page.locator("#sessions .row").waitFor({ state: "attached" });
+	if (width < 761) {
+		await page.evaluate(() => setDrawer(true)); await page.locator("#sessions .row small").waitFor();
+		assert.deepEqual(await page.locator("#sessions .row small").evaluate(e => [getComputedStyle(e).textOverflow, e.scrollWidth > e.clientWidth]), ["ellipsis", true], "a long folder ends in …");
+		await page.evaluate(() => setDrawer(false));
+	}
+	await page.evaluate(() => setFiles(true)); const row = page.locator("#fileList .file-row").first(); await row.waitFor();
+	assert.deepEqual(await row.evaluate(e => [getComputedStyle(e).display, e.offsetHeight >= 48]), ["flex", true], "a file row is tall enough to tap");
+	assert.equal(await page.locator("#fileCrumbs").evaluate(e => getComputedStyle(e).display), "flex");
 });

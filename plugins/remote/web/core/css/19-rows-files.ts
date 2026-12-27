@@ -1,0 +1,8 @@
+// Session rows, setting rows and the Files panel. Came from pix 2026-12-28: phi without pix showed Files unstyled and cut the folder line hard.
+export default String.raw`.row small{display:block;color:var(--muted);font-size:var(--size);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
+.state{flex:none;color:var(--muted);font-size:var(--size)}@media(prefers-reduced-motion:reduce){.state.working svg{animation:none}}.row-more{width:40px;height:44px;flex:none;display:grid;place-items:center;color:var(--muted);border-radius:12px;opacity:.75}
+.actions button.setting-row{font-size:var(--size)}.actions button.setting-row:disabled{opacity:.55}
+.files-panel h1{font-size:var(--size);font-weight:650;letter-spacing:-.015em;margin:6px 8px 6px}.crumbs{display:flex;flex-wrap:wrap;gap:2px;align-items:center;margin:0 2px 10px;font-size:var(--size);color:var(--muted)}.crumbs button{padding:0 8px;border-radius:9px;min-height:34px}.crumbs .crumb-up{display:grid;place-items:center;width:34px;padding:0}.crumbs .crumb-up .ic{width:17px;height:17px}.crumbs button:last-child{color:var(--text);font-weight:600}.crumbs span{opacity:.5}
+.file-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:6px 8px;border-radius:12px;min-height:48px}.file-row small{color:var(--muted);font-size:var(--size);white-space:nowrap;font-variant-numeric:tabular-nums}.file-icon{display:inline-grid;place-items:center;width:34px;height:34px;flex:none;border-radius:10px;background:var(--pill);color:var(--muted);vertical-align:middle}.file-icon .ic{width:18px;height:18px}.file-icon.kind-folder{color:var(--text)}
+.icon .ic{width:21px;height:21px}
+`;
