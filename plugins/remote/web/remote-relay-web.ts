@@ -1,5 +1,6 @@
 // Injected into the public relay's copy of the existing mobile UI. The QR fragment
 // contains the key; only AES-GCM ciphertext crosses the public WebSocket.
+import { portSocketPage } from "./port-socket.ts";
 /** The pairing key also lives in IndexedDB so the service worker can open Mac pages (/pin/) with no pi-rc tab open (brook 11-06). */
 export const relayKeyStoreScript = String.raw`
 const phiKeyDb=()=>new Promise((ok,bad)=>{const r=indexedDB.open("phi-relay",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error)});
@@ -31,7 +32,7 @@ async function relaySeal(value){const iv=crypto.getRandomValues(new Uint8Array(1
 async function relayOpen(frame){const f=JSON.parse(frame);let plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:relayUnb64(f.iv)},relayKey,relayUnb64(f.data));if(f.z===1)plain=await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();return JSON.parse(new TextDecoder().decode(plain))}
 `;
 
-export const remoteRelayWebScript = relayKeyStoreScript + relayCryptoScript + String.raw`
+export const remoteRelayWebScript = relayKeyStoreScript + relayCryptoScript + portSocketPage + String.raw`
 const remoteRelayMode=true;
 let relaySocket,relayKey,relayPending=new Map(),relayReconnect,relayEvents;
 /* Blue/green relay (brook 11-17): the socket's slot. "" = an old single relay (no /slots), sockets go where the router sends them. */
@@ -77,7 +78,7 @@ function relayConnect(secret){
         moving=slot;const t0=Date.now();const cand=new WebSocket(url(slot));const giveUp=setTimeout(()=>{if(moving===slot)moving="";try{cand.close()}catch{}},15000);
         cand.onclose=cand.onerror=()=>{clearTimeout(giveUp);if(moving===slot)moving="";if(slot===events.downSlot)events.downAt=Date.now()};
         cand.onmessage=e=>{let sig;try{sig=JSON.parse(e.data).signal}catch{}if(sig!=="agent-online"||moving!==slot)return;clearTimeout(giveUp);moving="";
-          const old=relaySocket;relaySlot=slot;cand.onclose=cand.onerror=cand.onmessage=null;start(cand);events.swapMs=Date.now()-t0;phiLink("moved",{from:old?._slot??"",ms:events.swapMs});events.swaps=(events.swaps||0)+1;/* Terminal streams live on the old slot's agent: drop them so each tab reopens (from its replay position) on the new one. */globalThis.relayTermsDrop?.();
+          const old=relaySocket;relaySlot=slot;cand.onclose=cand.onerror=cand.onmessage=null;start(cand);events.swapMs=Date.now()-t0;phiLink("moved",{from:old?._slot??"",ms:events.swapMs});events.swaps=(events.swaps||0)+1;/* Terminal streams live on the old slot's agent: drop them so each tab reopens (from its replay position) on the new one. */globalThis.relayTermsDrop?.();relayPortsDrop();
           const retire=Date.now();const done=()=>{const left=[...relayPending.values()].filter(p=>p.sock===old);if(left.length&&Date.now()-retire<5000&&old.readyState===WebSocket.OPEN)return setTimeout(done,200);
             for(const p of left){p.sock=relaySocket;try{relaySocket.send(p.frame)}catch{}}try{old.onclose=null;old.close(1000,"moved")}catch{}};done()};
       };
@@ -100,7 +101,7 @@ function relayConnect(secret){
         socket.onmessage=async e=>{if(e.data==="pong"){lastPong=Date.now();return}try{
           const signal=JSON.parse(e.data).signal;
           if(signal==="agent-online"){if(socket===relaySocket){phiLink("agent-online");events.agentDown=false;void hello()}return}
-          if(signal==="agent-offline"){if(socket!==relaySocket)return;phiLink("agent-offline");events.agentDown=true;events.online=false;globalThis.relayTermsDrop?.();events.onerror?.();clearTimeout(events.fallTimer);events.fallTimer=setTimeout(()=>void events.fallback(socket),3000);return}
+          if(signal==="agent-offline"){if(socket!==relaySocket)return;phiLink("agent-offline");events.agentDown=true;events.online=false;globalThis.relayTermsDrop?.();relayPortsDrop();events.onerror?.();clearTimeout(events.fallTimer);events.fallTimer=setTimeout(()=>void events.fallback(socket),3000);return}
           const msg=await relayOpen(e.data);
           /* A socket being retired after a slot move only finishes its own requests; events come from the new one. */
           if(socket!==relaySocket&&msg.kind!=="response")return;events.heard=Date.now();
@@ -108,6 +109,7 @@ function relayConnect(secret){
             const pending=relayPending.get(msg.id);if(!pending)return;clearTimeout(pending.timer);relayPending.delete(msg.id);
             msg.status>=200&&msg.status<300?pending.resolve(msg.body):pending.reject(Object.assign(Error(msg.error||"Request failed"),{status:msg.status,body:msg.body}));
           }else if(msg.kind==="term"||msg.kind==="term-close"){globalThis.relayTermFrame?.(msg)
+          }else if(/^port-/.test(msg.kind)){relayPortFrame(msg)
           }else if(msg.kind==="event"){
             if(msg.event==="sessions"){if(!events.online){phiLink("up");setTimeout(phiLinkFlush,500)}events.online=true;clearTimeout(events.fallTimer);clearInterval(greeting)}
             events.dispatchEvent(new MessageEvent(msg.event,{data:JSON.stringify(msg.data)}));
@@ -117,7 +119,7 @@ function relayConnect(secret){
         socket.onclose=ev=>{
           if(socket!==relaySocket)return;phiLink("close",{c:ev?.code,r:String(ev?.reason||"").slice(0,40)});
           events.online=false;clearInterval(greeting);clearInterval(beat);
-          for(const p of relayPending.values()){clearTimeout(p.timer);p.reject(Error("Connection lost"))}relayPending.clear();globalThis.relayTermsDrop?.();
+          for(const p of relayPending.values()){clearTimeout(p.timer);p.reject(Error("Connection lost"))}relayPending.clear();globalThis.relayTermsDrop?.();relayPortsDrop();
           events.onerror?.();if(!relayClosed)relayReconnect=setTimeout(async()=>{/* The slot this socket was on may be gone (redeployed): reconnect to the live one. */try{const r=await fetch("/slots",{cache:"no-store"});if(r.ok){const v=await r.json();if(/^(blue|green)$/.test(v?.live))relaySlot=v.live}}catch{}start()},document.hidden?5000:150);
         };
         socket.onerror=()=>events.onerror?.();

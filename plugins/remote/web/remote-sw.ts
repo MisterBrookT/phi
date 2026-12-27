@@ -1,5 +1,6 @@
 import { pageRoutes } from "../api/session-routes.ts";
 import { relayCryptoScript, relayKeyStoreScript } from "./remote-relay-web.ts";
+import { portSocketShim } from "./port-socket.ts";
 import { previewWorker } from "./features/files/preview-sw.ts";
 const relayKeyStoreScriptText = () => relayKeyStoreScript.replace(/<\/script/gi, "<\\/script");
 /** Mac-local pages in the side pane (brook 11-05): /pin/<port>/<path> and every request a page under it makes go to the
@@ -23,18 +24,18 @@ f.onsubmit=async e=>{e.preventDefault();const k=keyOf(document.getElementById("k
 if(await host()){if(Date.now()-Number(sessionStorage.phiPinTry||0)>8000)return go();s.textContent="The Mac did not answer. Check that phi is running on the Mac, or paste a new pairing link.";f.hidden=false;return}
 s.textContent="Paste the pairing link from /rc pair once, or open pi-rc in this browser.";f.hidden=false;
 const t=setInterval(async()=>{if(await host()){clearInterval(t);go()}},1500)})()</script>`;
-const pinProxyWorker = `const PIN_SIGNIN=${JSON.stringify(pinSigninHtml)}, PIN_PROXY=${JSON.stringify(pageRoutes.postPinProxy)};\n` + relayKeyStoreScript + relayCryptoScript + String.raw`
+const pinProxyWorker = `const PIN_SOCKET=${JSON.stringify(portSocketShim)};const PIN_SIGNIN=${JSON.stringify(pinSigninHtml)}, PIN_PROXY=${JSON.stringify(pageRoutes.postPinProxy)};\n` + relayKeyStoreScript + relayCryptoScript + String.raw`
 const pinRe=/^\/pin\/(\d{2,5})(\/.*)?$/;
 /* Decide synchronously, and only take pin requests: everything else must stay a plain network request (no respondWith). */
 const pinClients=new Map();
 function pinTarget(e){const u=new URL(e.request.url);if(u.origin!==location.origin)return null;const m=u.pathname.match(pinRe);
   if(m){if(e.resultingClientId)pinClients.set(e.resultingClientId,m[1]);return{port:m[1],path:(m[2]||"/")+u.search}}
   /* The worker may have restarted and lost the map: the page under /pin/<port>/ is also the referrer. */let port=e.clientId&&pinClients.get(e.clientId);if(!port&&e.request.referrer){try{const r=new URL(e.request.referrer);if(r.origin===location.origin)port=r.pathname.match(pinRe)?.[1]}catch{}}return port&&e.request.mode!=="navigate"?{port,path:u.pathname+u.search}:null}
-async function pinAsk(t,req){const all=await self.clients.matchAll({type:"window"});const top=all.filter(c=>!pinRe.test(new URL(c.url).pathname));
-  const body=req.method==="GET"||req.method==="HEAD"?"":await req.text();
-  for(const c of top){const r=await new Promise(res=>{const ch=new MessageChannel();const timer=setTimeout(()=>res(null),30000);ch.port1.onmessage=m=>{clearTimeout(timer);res(m.data)};c.postMessage({phiPin:{port:t.port,path:t.path,method:req.method,body,gz:1}},[ch.port2])});if(r)return r}
+async function pinAsk(t,req,piece){const all=await self.clients.matchAll({type:"window"});const top=all.filter(c=>!pinRe.test(new URL(c.url).pathname));
+  const body=piece||req.method==="GET"||req.method==="HEAD"?"":await req.text();
+  for(const c of top){const r=await new Promise(res=>{const ch=new MessageChannel();const timer=setTimeout(()=>res(null),30000);ch.port1.onmessage=m=>{clearTimeout(timer);res(m.data)};c.postMessage({phiPin:{port:t.port,path:t.path,method:req.method,body,gz:1,pieces:1,piece}},[ch.port2])});if(r)return r}
   /* No pi-rc tab: use the pairing key this browser stored (IndexedDB) and open our own encrypted link to the Mac. */
-  const own=await pinViaRelay({port:t.port,path:t.path,method:req.method,body,gz:1}).catch(()=>null);if(own)return own;
+  const own=await pinViaRelay({port:t.port,path:t.path,method:req.method,body,gz:1,pieces:1,piece}).catch(()=>null);if(own)return own;
   return {status:503,type:"text/plain",error:"Open pi-rc to show this page"}}
 /* The worker's own relay link: same room and AES key as pi-rc (relayCryptoScript), one socket reused while pages load. */
 let pinSock=null,pinIdle=0;const pinWait=new Map();let relayKey;
@@ -54,11 +55,19 @@ async function pinViaRelay(q){const link=await pinLink(q.port);if(!link)return n
   return m.status>=200&&m.status<300?m.body:{status:m.status,error:m.error||"Request failed"}}
 /* Pin pages ask whether a pi-rc tab is open to carry their requests. */
 self.addEventListener("message",e=>{if(e.data?.phiPinHost&&e.ports[0])Promise.all([self.clients.matchAll({type:"window"}),phiKeyGet(),phiShareGet(e.data.port)]).then(([all,k,sk])=>e.ports[0].postMessage(!!k||!!sk||all.some(c=>!pinRe.test(new URL(c.url).pathname))))});
-self.addEventListener("fetch",e=>{const t=pinTarget(e);if(!t)return;e.respondWith((async()=>{const r=await pinAsk(t,e.request);
+self.addEventListener("fetch",e=>{const t=pinTarget(e);if(!t)return;e.respondWith((async()=>{
+  /* A file its server marks as unchanging for a month or more (VS Code's own, 14 MB) crosses the link once; then this device
+     keeps it. Never a page, and nothing else (brook 11-06: an old Exp 112 was shown). */
+  const keepAs=location.origin+"/pin/"+t.port+t.path,get=e.request.method==="GET"&&e.request.mode!=="navigate",kept=get&&await caches.open("phi-pin").then(c=>c.match(keepAs)).catch(()=>null);if(kept)return kept;
+  const r=await pinAsk(t,e.request);
   /* A page opened with no pi-rc tab gets the sign-in page (opens pi-rc, reloads when it is up), not a bare 503. */
   if(r.status===403&&e.request.mode==="navigate"){const gone=/^link expired/.test(String(r.error||"")),head=gone?"Link expired":"Not shared";return new Response('<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>'+head+'</title><body style="font:16px/1.5 -apple-system,system-ui,sans-serif;background:#faf8f3;color:#2b2925;display:grid;place-items:center;min-height:100vh;margin:0;padding:24px;text-align:center"><main><h1 style="font-size:22px;margin:0 0 8px">'+head+'</h1><p style="color:#77726a">'+(gone?"A session posted this Mac page more than a day ago. Ask it for the link again, or pin the page.":String(r.error||"This link does not open this page.").replace(/[<&]/g,""))+'</p></main>',{status:403,headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}})}
   if(r.status===503&&e.request.mode==="navigate")return new Response(PIN_SIGNIN,{status:503,headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}});
-  if(r.status&&r.data!==undefined){const bin=Uint8Array.from(atob(r.data),ch=>ch.charCodeAt(0));const out=r.enc==="gzip"?new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip")):bin;return new Response(r.status===204||r.status===304?null:out,{status:r.status,headers:{"content-type":r.type||"application/octet-stream","cache-control":"no-store"}})}
+  if(r.status&&r.data!==undefined){const raw=d=>Uint8Array.from(atob(d),ch=>ch.charCodeAt(0));let bin=raw(r.data);
+    if(r.more){const parts=[bin];let at=1,bad=false;await Promise.all([0,1,2].map(async()=>{while(at<r.more.n&&!bad){const i=at++,p=await pinAsk(t,e.request,{id:r.more.id,i});if(p.data===undefined)bad=true;else parts[i]=raw(p.data)}}));if(bad)return new Response("The Mac stopped answering",{status:502});bin=new Uint8Array(await new Blob(parts).arrayBuffer())}
+    if(e.request.mode==="navigate"&&/text\/html/.test(r.type||"")){let html=await new Response(r.enc==="gzip"?new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip")):bin).text();const tag="<script>"+PIN_SOCKET+"</scr"+"ipt>";html=/<head[^>]*>/i.test(html)?html.replace(/<head[^>]*>/i,h=>h+tag):tag+html;return new Response(html,{status:r.status,headers:{"content-type":"text/html; charset=utf-8","cache-control":"no-store"}})}const out=r.enc==="gzip"?new Blob([bin]).stream().pipeThrough(new DecompressionStream("gzip")):bin;const res=new Response(r.status===204||r.status===304?null:out,{status:r.status,headers:{"content-type":r.type||"application/octet-stream","cache-control":"no-store"}});
+    if(get&&r.status===200&&(/immutable/.test(r.cache||"")||Number(/max-age=(\d+)/.exec(r.cache||"")?.[1])>=2592000)){const copy=res.clone();e.waitUntil(caches.open("phi-pin").then(async c=>{await c.put(keepAs,copy);const all=await c.keys();for(const old of all.slice(0,Math.max(0,all.length-300)))await c.delete(old)}).catch(()=>{}))}
+    return res}
   return new Response(r.error||"Mac did not answer",{status:r.status||502,headers:{"content-type":"text/plain; charset=utf-8"}})})())});
 `;
 

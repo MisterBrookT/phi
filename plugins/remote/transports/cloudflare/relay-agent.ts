@@ -9,6 +9,7 @@ import { phiHome, userAgent } from "../../../core/phi-home.ts";
 import { createRequire } from "node:module";
 import { readRemoteToken } from "../../../core/hub-paths.ts";
 import { pluginRelayAllowed } from "../../../core/hub-plugin.ts";
+import { relayPorts } from "./relay-ports.ts";
 import { termRelayAllowed } from "../../hub/term-proxy.ts";
 
 /** Turns (user messages and everything after) a phone gets per session at first; older ones load on request. */
@@ -110,7 +111,8 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
     t.addEventListener("message", quietly((e: MessageEvent) => { const d = String(e.data); for (let i = 0; i < d.length || i === 0; i += 256_000) send({ kind: "term", sid, data: d.slice(i, i + 256_000) }); }));
     t.addEventListener("close", quietly((e: CloseEvent) => { if (terms.get(sid) === t) { terms.delete(sid); send({ kind: "term-close", sid, code: e.code }); } }));
   };
-  const closeTerms = () => { for (const t of terms.values()) try { t.close(); } catch {} terms.clear(); };
+  const ports = relayPorts({ base: localBase, token: localToken, send });
+  const closeTerms = () => { ports.close(); for (const t of terms.values()) try { t.close(); } catch {} terms.clear(); };
   const local = async (path: string, method = "GET", body?: string) => fetch(localBase + path, {
     method, body: method === "POST" ? body : undefined,
     headers: { authorization: `Bearer ${localToken}`, "content-type": "application/json" },
@@ -192,6 +194,7 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
         const message = openRelayFrame(secret, String(event.data));
         if (message.kind === "hello") { await publishSessions(); return; }
         if (message.kind === "term-open" || message.kind === "term-in" || message.kind === "term-close") { termFrame(message); return; }
+        if (ports.frame(message)) return;
         if (message.kind !== "request" || typeof message.id !== "string" || message.id.length > 100 || typeof message.body !== "string") return;
         if (message.path === "/api/phone-link" && message.method === "POST") { let n = 0; try { n = writePhoneLink(message.body); } catch {} send({ kind: "response", id: message.id, status: 200, body: { ok: true, n } }); return; }
         // Answer instead of staying silent, so an older Mac shows "reload Pi" rather than a timeout.
@@ -209,7 +212,7 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
         }
         send(await requests.get(message.id));
         // Preview pieces are up to 1.4 MB each: answer, then forget (a replay just reads the piece again).
-        if (/\/preview\?/.test(message.path)) requests.delete(message.id);
+        if (/\/preview\?/.test(message.path) || message.path === "/api/pin-proxy" && !/"method":"POST"/.test(message.body)) requests.delete(message.id);
       } catch { /* Never act on unauthenticated or malformed frames. */ }
     }));
     let ended = false;
