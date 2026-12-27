@@ -11,12 +11,11 @@ async function rewindTo(id){const r=(current?.rewinds||[]).find(x=>x.id===id);if
 $('sheetBody').addEventListener('click',e=>{const b=e.target.closest('[data-rewind]');if(b){e.stopPropagation();void rewindTo(b.dataset.rewind)}},true);
 function showModel(open){if(open)loadAccounts(true);$('modelSheet').hidden=!open;$('modelShade').hidden=!open;if(open)renderModel()}
 /* brook 12-04: no model button in the composer; the + menu's Model and the strip's model text open this. */
-function openModel(){if(newChat)return newModelSheet();if(current)showModel($('modelSheet').hidden)}
+function openModel(){if(newChat)return ncMenu('model');if(current)showModel($('modelSheet').hidden)}
 /* Auto as the session's own list names it (phi-auto, or pi-auto after pi-x's rename). */
 function autoModelId(models){return models?.find(m=>/^(phi|pi)-auto\/auto$/.test(m.id))?.id||'phi-auto/auto'}
 function autoModelName(c){return c?.models?.find(m=>m.id===autoModelId(c.models))?.name||(c?.model?.name?'Auto: '+c.model.name:'Auto')}
-function newModelSheet(){sheet('Model','<button type="button" data-new-model="'+esc(autoModelId(newChat?.models))+'" aria-checked="true"><b>'+esc(autoModelName(newChat))+'</b></button>')}
-document.addEventListener('click',e=>{const b=e.target.closest('[data-new-model]');if(!b||!newChat)return;newChat.model=b.dataset.newModel;try{localStorage.phiLastModel=newChat.model}catch{}sheet('');paintNewChat();$('input').focus({preventScroll:true})});$('modelShade').onclick=()=>showModel(false);
+$('modelShade').onclick=()=>showModel(false);
 $('modelSheet').onclick=async e=>{const scope=e.target.closest('[data-model-scope]');if(scope){pickerScope=scope.dataset.modelScope;renderModel();return}const a=e.target.closest('[data-action]');if(a){runAction(a.dataset.action);return}const b=e.target.closest('[data-model],[data-level]');if(!b||!current)return;if(current.busy){composerStatus('Pi is working. Stop it or wait, then try again.');return}
 const body=b.dataset.model?{action:'model',value:b.dataset.model}:{action:'thinking',value:b.dataset.level};
 try{await sessionApi('action',[current.id],'',{body:JSON.stringify(body)});if(b.dataset.model)showModel(false)}catch(err){composerStatus(err.message||'Could not change the model')}};

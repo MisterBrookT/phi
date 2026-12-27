@@ -46,6 +46,8 @@ import j24 from "./features/settings/js/20-settings.ts";
 import j24b from "./features/settings/js/20b-shortcuts.ts";
 import j24c from "./features/settings/js/20c-inspector.ts";
 import j25 from "./core/js/21-session-menu.ts";
+import jNew from "./core/js/21b-new-chat.ts";
+import cNew from "./core/css/13-new-chat.ts";
 import j26 from "./core/js/22-send.ts";
 import j27 from "./features/todo-bar/js/23-todo-bar.ts";
 import j28 from "./features/footer/js/24-footer.ts";
@@ -109,6 +111,7 @@ export const cssPieces: [string, string, string][] = [
 	["core", "core/css/15-split-moved.ts", c20],
 	["settings", "features/settings/css/16-settings.ts", c21],
 	["footer", "features/footer/css/17-footer-talk.ts", c22],
+	["core", "core/css/13-new-chat.ts", cNew],
 	["snip", "features/snip/css/18-snip.ts", c23],
 	["switcher", "features/switcher/css/20-controls-switcher.ts", c25],
 	["workspace", "features/workspace/css/36-workspace.ts", cWs],
@@ -148,6 +151,7 @@ export const jsPieces: [string, string, string][] = [
 	["settings", "features/settings/js/20b-shortcuts.ts", j24b],
 	["settings", "features/settings/js/20c-inspector.ts", j24c],
 	["core", "core/js/21-session-menu.ts", j25],
+	["core", "core/js/21b-new-chat.ts", jNew],
 	["core", "core/js/22-send.ts", j26],
 	["todo-bar", "features/todo-bar/js/23-todo-bar.ts", j27],
 	["footer", "features/footer/js/24-footer.ts", j28],

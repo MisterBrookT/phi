@@ -38,7 +38,7 @@ test("⌘⇧O, type, ⏎ switches session from the message box and keeps typing"
   const box = page.getByRole("combobox");
   await box.waitFor();
   assert.equal(await page.evaluate(() => document.activeElement.id), "switcherInput");
-  assert.deepEqual((await options(page)).slice(-1), ["New session…"], "the list ends with New session");
+  assert.deepEqual((await options(page)).slice(-1), ["New session"], "the list ends with New session");
   await page.keyboard.type("writ");
   /* the filter redraws after the last key; under full-suite load a direct read saw the previous list (check 11-10) */
   await page.waitForFunction(() => document.querySelector('[role="option"] b')?.textContent === "chaos essay", null, { timeout: 5000 });

@@ -140,7 +140,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		// Each open starts on Sessions (so ⌘⇧O ⏎ still flips back); ⇧Tab from Sessions wraps to Text.
 		await page.keyboard.press("Meta+Shift+KeyO");
 		assert.equal(await tabs.getByRole("tab", { selected: true }).textContent(), "Sessions");
-		assert.equal(await firstOption(), "New session…");
+		assert.equal(await firstOption(), "New session");
 		await page.keyboard.press("Shift+Tab");
 		assert.equal(await tabs.getByRole("tab", { selected: true }).textContent(), "Text");
 		assert.deepEqual(errors, []);

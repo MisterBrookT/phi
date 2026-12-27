@@ -27,7 +27,7 @@ test('real remote snapshot exposes available models and preserves effective mode
     s=(await r.json()).meta||{}; if(s.model)break;
     await new Promise(r=>setTimeout(r,50));
   }
-  assert.deepEqual(s.models[0],{id:'phi-auto/auto',name:'Auto: GPT-6.1 Sol'});
+  assert.deepEqual(s.models[0],{id:'phi-auto/auto',name:'Auto: GPT-6.1 Sol',missing:true},'this Pi has no Auto provider');
   assert.ok(s.models.length > 1, 'manual picks are available alongside Auto');
   assert.deepEqual(s.model,{id:'physical/current',name:'GPT-6.1 Sol'});
   assert.ok(s.modelLabel && !/\(auto/.test(s.modelLabel),'the Mac sends its one model label to the phone');
@@ -71,14 +71,14 @@ for (const [layout, width, height] of [['iPhone',402,874],['iPad',1180,820],['mo
     assert.deepEqual(next.prompts,[{action:'model',value:'phi-auto/auto'}]);
     assert.deepEqual(actions,[{action:'model',value:'phi-auto/auto'}]);
     await page.evaluate(()=>document.getElementById('newSession').click());
-    await page.waitForSelector('[data-new-model-open]',{state:'attached'});
-    await page.evaluate(()=>document.querySelector('[data-new-model-open]').click());
-    assert.equal(await page.locator('[data-new-model]').count(),1,'new sessions also offer only Auto, not Default or physical models');
-    assert.equal(await page.locator('[data-new-model]').getAttribute('data-new-model'),'phi-auto/auto');
+    // brook 2026-12-27 (new session page, "as in Roam"): a new chat starts on Auto and offers the models the last session lists.
+    assert.equal(await page.evaluate(()=>newChat.model),'phi-auto/auto');
+    await page.evaluate(()=>document.querySelector('[data-nc="model"]').click());
+    assert.deepEqual(await page.locator('#ncMenu .nc-row').allTextContents(),['Auto: Claude Opus']);
     // 2026-12-25: after pi-x's rename the session lists pi-auto; a new chat asks for that one.
     const ids=await page.evaluate(()=>['pi-auto/auto','phi-auto/auto'].map(id=>autoModelId([{id:'other/x'},{id}])).concat(autoModelId([])));
     assert.deepEqual(ids,['pi-auto/auto','phi-auto/auto','phi-auto/auto']);
-    await page.evaluate(()=>{sheet('');newChat=null;current=[...seenSessions.values()][0];current.models=[{id:'pi-auto/auto',name:'Auto: Claude Opus'}];return newSession()});
+    await page.evaluate(()=>{newChat=null;current=[...seenSessions.values()][0];current.models=[{id:'pi-auto/auto',name:'Auto: Claude Opus'}];return newSession()});
     assert.equal(await page.evaluate(()=>newChat.model),'pi-auto/auto');
   });
 }

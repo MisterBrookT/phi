@@ -31,7 +31,7 @@ import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
-import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts";
+import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts"; import { pageStarter } from "./page-start.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
@@ -322,7 +322,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const seen = (session: Registered) => { session.seenAt = Date.now(); if (session.stale) { session.stale = false; if (advance(session.id)) publish("sessions", summary()); } return undefined; };
   // brook 12-19 (hub-stability, session-tree.ts): a restarted hub starts with the last tree, stale until each Pi PUTs.
   const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, began = processStarts(() => tree.persist());
-  const resume = resumer(options);
+  const resume = resumer(options), pageStart = pageStarter({ live: id => sessions.has(id), panes: options.stopped?.panes, sessionsDir: options.sessionsDir });
   const stopped = stoppedSessions({ live: id => sessions.has(id), launch: r => resume({ ...r, parent: r.parent ?? "" }), changed: () => { tree.persist(); publish("sessions", summary()); }, ...options.stopped });
   const tree = sessionTree(sessions, options.phiHome, timing.staleMs, { stopped: stopped.saved, started: began.at, startOf });
   const gone = tree.restore((r, now) => ({ ...r, named: !!r.named, busy: false, messages: [], seenAt: now, updatedAt: r.createdAt, prompts: queue.restore(r.id) }));
@@ -411,11 +411,11 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
         const b = await body(req), dir = await launchableFolder(b?.path, options.home, options.sessionsDir);
         if (!dir) return send(res, 400, { error: "choose a folder in your home directory" });
-        // New chat from the phone: the first message (and model) start Pi, so nothing runs until brook sends.
+        // New chat: the first message (and model) start Pi, so nothing runs until brook sends. The page picks the session's id (page-start.ts).
         const prompt = typeof b?.prompt === "string" && b.prompt.trim() ? b.prompt.slice(0, 100_000) : undefined;
         const model = typeof b?.model === "string" && /^[\w.:/-]{1,120}$/.test(b.model) ? b.model : undefined;
-        try { await (prompt || model ? options.launch(dir, undefined, { prompt, model }) : options.launch(dir)); } catch (error) { return send(res, 500, { error: `Could not start Pi: ${error instanceof Error ? error.message : String(error)}` }); }
-        return send(res, 202, { started: true, path: dir });
+        const r = await pageStart(b?.id, sessionId => sessionId || prompt || model ? options.launch!(dir, undefined, { prompt, model, ...(sessionId ? { sessionId } : {}) }) : options.launch!(dir));
+        return send(res, r.status, r.error ? { error: r.error } : { started: true, path: dir, ...(b?.id ? { id: b.id } : {}) });
       }
       // brook 11-15: the learn session (hub/learn-session.ts) opens idle in ~, learn skill on; a live one is just shown.
       if (page("postLearn")) {

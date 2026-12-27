@@ -7,7 +7,8 @@ export function modelCatalog(ctx: Pick<ExtensionContext, "modelRegistry" | "scop
   const item = (m: { id: string; provider: string; name?: string }) => ({ id: modelKey(m), name: isAuto(m) ? autoName : m.name || m.id });
   const available = ctx.modelRegistry.getAvailable(), auto = available.find(isAuto);
   return {
-    models: [{ id: auto ? modelKey(auto) : AUTO_KEY, name: autoName }, ...available.filter(m => !isAuto(m)).map(item)],
+    // missing: no Auto provider is registered in this Pi, so a new chat must not ask for it (`pi --model` would end at once).
+    models: [auto ? { id: modelKey(auto), name: autoName } : { id: AUTO_KEY, name: autoName, missing: true }, ...available.filter(m => !isAuto(m)).map(item)],
     scopedModels: ctx.scopedModels.map(({ model }) => item(model)),
   };
 }
