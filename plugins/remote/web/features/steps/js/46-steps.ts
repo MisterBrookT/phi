@@ -30,7 +30,7 @@ const stepWhat=t=>isThought(t)?'':!t.skill&&['read','edit','write'].includes(t.n
 const stepName=t=>isThought(t)?'Thought':t.skill?'Skill':['grep','find'].includes(t.name)?'Search':t.name.charAt(0).toUpperCase()+t.name.slice(1).replace(/_/g,' ');
 const STEP_WORDS={read:['Reading','Read'],edit:['Editing','Edited'],write:['Writing','Wrote'],bash:['Running','Ran'],grep:['Searching','Searched'],find:['Searching','Searched']};
 const stepVerb=(t,going)=>{const now=going&&t.output==null;return isThought(t)?now?'Thinking…':'Thought':(t.skill?0:STEP_WORDS[t.name]?.[now?0:1])||stepName(t)};
-/* A step in words, as html: what it does, then to what. */const stepNow=(t,going)=>{const w=stepWhat(t);return'<b>'+esc(stepVerb(t,going))+'</b>'+(w?' '+esc(w):'')};
+/* A step in words, as html: what it does, then to what. */const stepNow=(t,going)=>{const w=stepWhat(t);return'<b>'+esc(stepVerb(t,going))+'</b>'+(w?' <span class="step-of'+(t.name==='bash'?' cmd':'')+'">'+esc(w)+'</span>':'')};
 /* A line counts whole seconds (Roam). */const lineDur=ms=>toolDur(Math.floor(ms/1000)*1000).replace(/\.0s$/,'s');
 const stepEl=t0=>'<span class="tool-el" data-t0="'+t0+'">'+toolDur(Math.max(0,Date.now()-t0)).replace(/\.\ds$/,'s')+'</span>';
 const stepTime=t=>isThought(t)?t.ms>=1000?lineDur(t.ms):'':t.output==null?(t.startedAt?stepEl(t.startedAt):''):t.ms!=null?toolDur(t.ms):'';

@@ -63,7 +63,7 @@ export function remoteMedia(messages: readonly (PiMessage | undefined)[]): Remot
   return [...media.values()];
 }
 
-export interface RemoteTool {
+interface RemoteTool {
   id: string;
   name: string;
   input?: string;
@@ -110,7 +110,7 @@ interface RemoteAssistantMessage extends RemoteBase {
   failed?: boolean;
 }
 /** `text` is only its start when `cut` (GET ?tool=<id> has the rest) or while `live` (being written). `ms`: how long it took, when this Pi saw it. */
-export interface RemoteThinking { id: string; text: string; ms?: number; live?: boolean; cut?: boolean }
+interface RemoteThinking { id: string; text: string; ms?: number; live?: boolean; cut?: boolean }
 interface RemoteSystemMessage extends RemoteBase {
   role: "system";
   background?: RemoteBackground;
