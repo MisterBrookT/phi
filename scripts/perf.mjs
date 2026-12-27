@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 // brook 12-19 (perf-bench): "a small phi performance benchmark, run nightly, numbers tracked over time, red when one
 // regresses (+20% over its 7-day median)". The hub, today's page and a Pi with phi alone are in scripts/bench.mjs. Each part on its own stack, median of RUNS runs, headless only (no window):
-//   mac   phi-mac `--run /usr/bin/true` start + max RSS (proxy: the Tauri window start is not measured, it would open a window)
 //   page  first paint and first contentful paint (headless Chromium)
 //   phone a heavy fixed session on an iPhone-sized page, CPU slowed 4x: page load to first message, longest freeze
 //   pi    `pi --version` and `pi --list-models` (with phi's extensions) wall time, like `npm run bench`
 //   term  the page's terminal on a real pty running `cat`: key to echoed char in the buffer, painted (next frame)
-// Usage: node scripts/perf.mjs [--json] [--append] [--mac <phi-mac binary>]. --append adds tonight's row to ~/.phi/perf.jsonl
+// Usage: node scripts/perf.mjs [--json] [--append]. --append adds tonight's row to ~/.phi/perf.jsonl
 // (trimmed to 60 days) and prints the verdict lines (scripts/perf-rule.mjs). The nightly runs it with --append.
-import { spawn, spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -18,7 +17,6 @@ import { median, parseHistory, perfLines, trimHistory } from "./perf-rule.mjs";
 const root = fileURLToPath(new URL("..", import.meta.url));
 export const PERF_FILE = process.env.PHI_PERF ?? join(homedir(), ".phi/perf.jsonl");
 const RUNS = Number(process.env.PHI_PERF_RUNS ?? 3);
-const arg = n => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 const r1 = x => x == null ? null : Math.round(x * 10) / 10;
 const ms = t0 => performance.now() - t0;
 const token = "p".repeat(32);
@@ -27,18 +25,6 @@ const token = "p".repeat(32);
 const realHome = homedir();
 let home = "";
 const isolate = () => (home = mkdtempSync(join(tmpdir(), "phi-perf-home-")), Object.assign(process.env, { HOME: home, PHI_HOME: join(home, ".phi"), PI_CODING_AGENT_DIR: join(home, ".pi/agent"), PHI_PACKAGES: "", PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH ?? join(realHome, "Library/Caches/ms-playwright") }));
-
-function macPart(bin) {
-	if (!bin || !existsSync(bin)) throw new Error(`no phi-mac binary (${bin ?? "pass --mac"})`);
-	const start = [], rss = [];
-	for (let i = 0; i < RUNS; i++) {
-		const t0 = performance.now(), r = spawnSync("/usr/bin/time", ["-l", bin, "--run", "/usr/bin/true"], { encoding: "utf8" });
-		start.push(ms(t0));
-		if (r.status !== 0) throw new Error(`phi-mac --run /usr/bin/true exit ${r.status}`);
-		rss.push(Number(/(\d+)\s+maximum resident set size/.exec(r.stderr)?.[1] ?? NaN) / 1048576);
-	}
-	return { "mac.runStartMs": r1(median(start)), "mac.runRssMb": r1(median(rss)) };
-}
 
 // In the page: key event time, then the first frame after the change shows (double rAF: the frame that paints it).
 export const KEY_PROBE = `window.__keyProbe=(check)=>new Promise((res,rej)=>{let t0;setTimeout(()=>rej(new Error("no echo in 5 s")),5000);addEventListener('keydown',()=>{t0=performance.now()},{capture:true,once:true});
@@ -150,12 +136,11 @@ export async function piPart(samples, { runs = RUNS, run = timedStartup } = {}) 
 }
 
 /** Every part; a failed part becomes null metrics plus a note (the nightly skips it). */
-export async function measure({ mac } = {}) {
+export async function measure() {
 	const metrics = {}, piSamples = {}, notes = [], load = loadavg()[0];
 	const part = async (name, keys, f) => { if (process.env.PHI_PERF_DEBUG) console.error(`part ${name}`); try { Object.assign(metrics, await f()); } catch (e) { for (const k of keys) metrics[k] = null; notes.push(`${name}: ${String(e?.message ?? e).split("\n")[0]}`); } };
 	const only = process.env.PHI_PERF_ONLY, want = n => !only || only.split(",").includes(n);
 	if (want("pi")) await part("pi", ["pi.versionMs", "pi.naiveStartMs", "pi.phiStartMs"], () => piPart(piSamples));
-	if (want("mac")) await part("mac", ["mac.runStartMs", "mac.runRssMb"], () => macPart(mac));
 	isolate();
 	const { chromium } = await import("playwright"), browser = await chromium.launch();
 	try {
@@ -178,9 +163,8 @@ export function record(row, file = PERF_FILE, now = Date.now()) {
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-	const defaultMac = join(realHome, ".phi/cache/phi-mac-target/release/phi-mac");
 	process.on("exit", () => { if (home) try { rmSync(home, { recursive: true, force: true }); } catch {} });
-	const row = await measure({ mac: arg("--mac") ?? defaultMac });
+	const row = await measure();
 	if (process.argv.includes("--json")) console.log(JSON.stringify(row, null, 1));
 	else for (const [k, v] of Object.entries(row.metrics)) console.log(`${k.padEnd(24)} ${v ?? "failed"}`);
 	if (row.notes.length) console.log(`notes: ${row.notes.join("; ")}`);

@@ -35,7 +35,6 @@
     "lint": "eslint .",
     "agents": "node scripts/agents.mjs",
     "test:tui": "node --test tests/core/flow-tui-*.test.mjs",
-    "test:remote-ui": "node scripts/verify-remote-ui.mjs",
     "test:relay-ui": "node scripts/verify-relay-ui.mjs",
     "test:relay-session": "node --test scripts/verify-relay-session.mjs",
     "test:relay-workflow": "node --test scripts/verify-relay-workflow.mjs",
