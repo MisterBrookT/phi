@@ -76,6 +76,18 @@ for (const W of [1180, 1920]) test(`${W}px: a tapped file is a tab beside Chat; 
   assert.deepEqual(errors, []); await page.context().close();
 });
 
+// CI 2026-12-27 (flow-editor): Close tapped twice within 450 ms of opening; the second tap was taken for a double tap on the link.
+for (const W of [402, 1180, 1920]) test(`${W}px: just after a file opens, two quick taps somewhere else both count and do not keep the tab`, { timeout: 60000 }, async () => {
+  const { page, chip } = await start(W);
+  const r = await chip(1).evaluate(link => {
+    const tap = el => { const b = el.getBoundingClientRect(); el.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: b.left + b.width / 2, clientY: b.top + b.height / 2 })); };
+    tap(link); const opened = fileOpened > 0, page = document.getElementById('filePage').parentElement; let got = 0; page.addEventListener('click', () => got++); tap(page); tap(page);
+    return { opened, got, preview: wsFocused().preview === true };
+  });
+  assert.deepEqual(r, { opened: true, got: 2, preview: true });
+  await page.close();
+});
+
 test('402px: a file covers the screen; Close is the way back to the chat, or to the Files list it came from', { timeout: 60000 }, async () => {
   const { page, chip, f } = await start(402), errors = errorsOf(page);
   await chip(1).click(); await page.locator('#fileBody .doc h1').waitFor();

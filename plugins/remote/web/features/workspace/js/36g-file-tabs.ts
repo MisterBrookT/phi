@@ -13,7 +13,7 @@ function filePlace(){const home=filePhone()?document.body:$('card');if(fileViewE
 filePlace();filePhoneQuery.addEventListener('change',filePlace);
 /* A second tap at the same spot belongs to the first: the file is already there, so it only makes its tab stay. */
 let fileTap={x:0,y:0,at:0},fileOpened=0;
-document.addEventListener('click',e=>{if(!e.detail)return;const near=Math.hypot(e.clientX-fileTap.x,e.clientY-fileTap.y)<24,now=Date.now();if(fileOpened&&now-fileOpened<450&&near&&fileFront){fileOpened=0;e.preventDefault();e.stopPropagation();ws.keep(wsKey('file',fileFront.id));return}fileTap={x:e.clientX,y:e.clientY,at:now}},true);
+document.addEventListener('click',e=>{if(!e.detail)return;const near=Math.hypot(e.clientX-fileTap.x,e.clientY-fileTap.y)<24,now=Date.now();if(fileOpened&&now-fileOpened<450&&near&&fileFront){fileOpened=0;e.preventDefault();e.stopPropagation();ws.keep(wsKey('file',fileFront.id));return}/* a tap elsewhere ends the pair */fileOpened=0;fileTap={x:e.clientX,y:e.clientY,at:now}},true);
 function openPreview(t,name,line=0){const sid=current?.id;if(!sid)return Promise.resolve();const id=t.url||t.path,key=wsKey('file',id),sp=wsState.split;
 if(sp){const o=sp.focus==='a'?'b':'a';if(sp[o]===sid&&wsTabs(sid,o==='b'?'b:'+sid:sid).some(x=>x.key===key))wsFocusPane(o)}
 const was=fileDocs.get(sid+'|'+id);ws.open('file',id,name,true);if(Date.now()-fileTap.at<50)fileOpened=Date.now();const d=fileDocs.get(sid+'|'+id);if(!d)return Promise.resolve();
