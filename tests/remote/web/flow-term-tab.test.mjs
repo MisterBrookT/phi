@@ -21,7 +21,7 @@ const hasTmux = (() => { try { execFileSync("tmux", ["-V"], { stdio: "ignore" })
 const skip = !hasTmux && "no tmux";
 const dir = realpathSync(mkdtempSync(join(tmpdir(), "i-")));
 delete process.env.TMUX;
-Object.assign(process.env, { STATE_EVENTS: join(dir, "events"), PHI_TERM_VIEW_MS: "60000", SHELL: "/bin/sh" });
+Object.assign(process.env, { STATE_EVENTS: join(dir, "events"), PHI_TERM_VIEW_MS: "3000", SHELL: "/bin/sh" });
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
 const { inspectorHub } = await import("../../../plugins/remote/hub/inspector-routes.ts");
 const { tmux, stop: stopTmux } = testTmux(null, "phi-hub");
@@ -287,7 +287,7 @@ test("does not open: the Mac never answers; its late answer leaves one terminal"
 		block: p => p.evaluate(() => { const own = window.fetch; window.fetch = (u, o) => String(u).includes("/api/term/open-session") ? new Promise(ok => { window.late = () => own(u, o).then(ok); }) : own(u, o); window.fetchAgain = () => { window.fetch = own; }; }),
 		free: p => p.evaluate(() => window.fetchAgain()),
 	});
-	const clients = () => heights("alpha")[0].length; await until(() => clients() === 1, "the closed pages of earlier tests are gone (after 10 s)", 20000);
+	const clients = () => heights("alpha")[0].length; await until(() => clients() === 1, "the closed pages of earlier tests are gone (after PHI_TERM_VIEW_MS)", 20000);
 	await page.evaluate(() => window.late()); await new Promise(r => setTimeout(r, 1000));
 	await one(page); assert.equal(clients(), 1, "no second client"); assert.deepEqual(errors, []);
 });
