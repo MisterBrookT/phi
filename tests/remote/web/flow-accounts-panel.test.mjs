@@ -1,0 +1,141 @@
+// @area ui-phone @speed pr
+// brook 2026-12-27: "current is very ugly, very big. I will recover all after it's finished. do them all." and, for the accounts,
+// "functional, simple, pretty like Pi Roam". The list and the sign-in, over a local relay as on the iPad and the iPhone.
+import "../../helpers/hermetic.mjs";
+import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { newPage, useBrowser } from "../../helpers/browser.mjs";
+import { fakeSignin, providerPage } from "../../helpers/fake-signin.mjs";
+import { fakeRelay } from "../preview/rig.mjs";
+import { startRemoteRelayAgent } from "../../../plugins/remote/transports/cloudflare/relay-agent.ts";
+
+const kind = process.env.PHI_TEST_WEBKIT ? "webkit" : "chromium"; useBrowser(kind);
+const dir = mkdtempSync(join(tmpdir(), "acct-panel-")), token = "p".repeat(32), secret = randomBytes(32).toString("base64url");
+const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts"), { fake, plugin } = fakeSignin();
+let hub, relay, agent, provider;
+test.before(async () => {
+	hub = await startRemoteHub({ token, port: 0, transports: [], plugins: [plugin], termSocket: join(dir, "term.sock") }); relay = await fakeRelay(); provider = await providerPage();
+	agent = startRemoteRelayAgent({ origin: relay.origin + "/", secret, localBase: `http://127.0.0.1:${hub.port}`, localToken: token }); await agent.ready;
+});
+test.after(async () => { agent.stop(); relay.close(); provider.close(); await hub.close(); });
+test.beforeEach(() => fake.reset());
+
+const LAYOUTS = [["iPhone", 402, 874], ["iPad", 1180, 820], ["monitor", 1920, 1080]].slice(0, kind === "webkit" ? 2 : 3);
+const each = (name, run) => { for (const [layout, width, height] of LAYOUTS) test(`${layout} ${width}: ${name}`, { timeout: 60_000 }, t => run(t, { width, height })); };
+const ready = async page => { await page.waitForFunction(() => typeof loadAccounts === "function" && !!token, null, { timeout: 20_000 }); await page.evaluate(() => loadAccounts(true)); await page.waitForFunction(() => accountsData?.accounts.length > 0, null, { timeout: 20_000 }); };
+async function open(t, viewport, where = "panel") {
+	const page = await newPage(t, { viewport, serviceWorkers: "block", hasTouch: viewport.width < 1900, timezoneId: "Asia/Tokyo", ...(kind === "chromium" && viewport.width < 1900 ? { isMobile: true } : {}) }), errors = [];
+	page.on("pageerror", e => { if (!/due to access control checks/.test(e.message)) errors.push(e.message); }); t.after(() => assert.deepEqual(errors, []));
+	await page.goto(`${relay.origin}/#key=${secret}`); await ready(page);
+	await page.evaluate(w => w === "panel" ? showAccounts() : (showSettings(), setPage("accounts")), where);
+	const box = page.locator(where === "panel" ? "#accountsPanel" : "#accountsRows"); await box.locator(".acct-row").first().waitFor();
+	return { page, box };
+}
+const account = (box, name) => box.locator(".acct-row", { has: box.page().getByText(name, { exact: true }) });
+/** Tapped, and the Mac has it: only then may a test move the sign-in along. */
+const asked = async (what, n) => { while (fake.asked(what).length < n) await new Promise(r => setTimeout(r, 20)); };
+/** The Mac's sign-in is at another step; the page asks at once, as when he comes back to it (it asks by itself every 2 s). */
+const move = async (page, id, s) => { fake.set(id, s); await page.evaluate(() => window.dispatchEvent(new Event("pageshow"))); };
+const signIn = async (box, name) => { const n = fake.asked("start").length; await account(box, name).getByRole("button", { name: /^Sign in/ }).click(); await asked("start", n + 1); };
+const link = (box, name = "Claude") => box.getByRole("link", { name: `Open ${name} to sign in` });
+/** Every button and text action takes a tap over 44 px of height on the iPhone and the iPad, however small it is drawn. */
+const tappable = (box, { width }) => width >= 1900 ? undefined : box.locator(".acct :is(button,a)").evaluateAll(all => all.filter(b => { b.scrollIntoView({ block: "center" }); const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2; return ![-21, 21].every(d => b.contains(document.elementFromPoint(x, y + d))); }).map(b => `${b.textContent} ${b.getBoundingClientRect().height}`)).then(small => assert.deepEqual(small, []));
+/** Opens the provider's page (the local one) and closes it again: he went to Safari and is back. */
+async function visit(page, box, name) { const [tab] = await Promise.all([page.context().waitForEvent("page"), link(box, name).click()]); await tab.close(); }
+
+each("one line per account under its provider, plain words, no address, code or address of a login", async (t, viewport) => {
+	const { page, box } = await open(t, viewport);
+	assert.deepEqual(await box.locator(".acct-provider").allInnerTexts(), ["Claude", "Codex", "Google"]);
+	// "Sign in" only where the row says brook must act.
+	assert.deepEqual(await box.getByRole("button", { name: /^Sign in/ }).evaluateAll(all => all.map(b => b.getAttribute("aria-label"))), ["Sign in to Home", "Sign in to Team"]);
+	assert.equal(await account(box, "Work").locator(".acct-state").innerText(), "80% left");
+	// The account the open session runs on is marked, and only that one.
+	await page.evaluate(() => { current = { ...current, account: "one" }; paintAccounts(); }); assert.deepEqual(await box.getByText("this session").count(), 1); await account(box, "Work").getByText("this session").waitFor(); await page.evaluate(() => { current = null; paintAccounts(); });
+	// A time is the device's own (here Tokyo), whatever the Mac's zone is.
+	const back = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Tokyo", hour: "2-digit", minute: "2-digit" }).format(fake.rows[2].backAt);
+	assert.equal(await account(box, "Spare").locator(".acct-state").innerText(), `Used up, back ${back}`);
+	assert.equal(await account(box, "Own").locator(".acct-state").innerText(), "12% left, login ends in 3 days");
+	assert.doesNotMatch(await box.innerText(), /HTTP|https?:|unverified|@example/);
+	// The size of a sidebar row, 44 px for a finger; nothing wider than its box.
+	const size = await account(box, "Work").boundingBox(); assert.ok(size.height >= (viewport.width < 1900 ? 44 : 28) && size.height <= 46, `row ${size.height}px`);
+	assert.equal(await box.evaluate(b => [...b.querySelectorAll("*")].every(e => e.scrollWidth <= b.clientWidth + 1)), true);
+	// Amber only where brook must act: not a used-up or low account.
+	assert.deepEqual(await box.locator(".acct-amber").allInnerTexts(), ["Signed out", "Signed out", "login ends in 3 days"]);
+	await tappable(box, viewport);
+	// A popover on the Mac and the iPad, a sheet from the bottom edge on the iPhone.
+	const at = await box.boundingBox(); if (viewport.width < 760) { assert.equal(at.width, viewport.width); assert.equal(Math.round(at.y + at.height), viewport.height); } else assert.ok(at.width <= 380 && at.height < 600, `${at.width}x${at.height}`);
+	await page.keyboard.press("Escape"); assert.equal(await box.isVisible(), false, "Esc closes the panel");
+});
+
+each("details on tap; Remove asks once and says what stays; Settings has the same list", async (t, viewport) => {
+	const { box } = await open(t, viewport, "settings");
+	await account(box, "Work").locator(".acct-line").click();
+	const more = await box.locator(".acct-more").innerText(); for (const part of [/5 hours/, /80% left/, /Week/, /91% left/, /Max/, /one@example\.test/, /5 min ago/]) assert.match(more, part);
+	await box.getByRole("button", { name: "Remove", exact: true }).click(); assert.deepEqual(fake.asked("remove"), [], "asks first");
+	assert.match(await box.locator(".acct-more").innerText(), /login and its folder stay on the Mac/);
+	await box.getByRole("button", { name: "Keep" }).click(); await box.getByRole("button", { name: "Remove", exact: true }).click();
+	await box.getByRole("button", { name: "Remove from Phi" }).click(); await account(box, "Work").waitFor({ state: "detached" }); assert.deepEqual(fake.asked("remove"), ["one"]);
+});
+
+each("Claude: open its page, paste the code, checking, signed in, then the next account", async (t, viewport) => {
+	const { page, box } = await open(t, viewport); // The Mac still says "done" from the last sign-in, days ago: that is not this one.
+	fake.set("two", { step: "done" }); await signIn(box, "Home"); await box.getByText("Starting on the Mac").waitFor(); assert.deepEqual(fake.asked("start"), ["two"]);
+	await move(page, "two", { step: "open", url: provider.url, paste: true }); await link(box).waitFor({ timeout: 8000 });
+	assert.match(await box.innerText(), /two@example\.test/, "says which email"); assert.doesNotMatch(await box.innerText(), /authorize/, "never the raw address"); assert.equal(await box.getByRole("textbox").count(), 0, "one step at a time");
+	// iPadOS opens a tab only as the direct result of a tap: the page opens it inside the click itself.
+	await page.evaluate(() => { const real = window.newTab; window.newTab = (...a) => { window.__inClick = window.event?.type === "click"; return real(...a); }; });
+	await visit(page, box); assert.equal(await page.evaluate(() => window.__inClick), true);
+	const code = "made-up-code#1"; await box.getByRole("textbox").fill(code);
+	// Away and back: the reads go on, the half-typed code and the field stay as they are.
+	await page.evaluate(() => { window.__field = document.querySelector("#accountsPanel input"); }); const reads = fake.asked("read").length;
+	await page.evaluate(() => { document.dispatchEvent(new Event("visibilitychange")); window.dispatchEvent(new Event("pageshow")); }); await asked("read", reads + 2);
+	assert.equal(await page.evaluate(() => window.__field.isConnected && window.__field.value), code);
+	await box.getByRole("button", { name: "Continue" }).click(); await box.getByText("Checking the sign-in").waitFor(); assert.deepEqual(fake.asked("input"), [code]);
+	// A code that is not whole comes back as "open" with a word about it, above the field, and he pastes again.
+	await move(page, "two", { step: "open", url: provider.url, paste: true, error: "That code is not whole" }); await box.getByText("That code is not whole").waitFor({ timeout: 8000 }); assert.equal(await box.getByRole("textbox").inputValue(), "");
+	// The words around the field change while he is in it: it stays the same field, with its focus (a new one loses a paste in progress and closes the iPad's keyboard).
+	const inField = async when => assert.deepEqual(await page.evaluate(() => [window.__field.isConnected, document.activeElement === window.__field, window.__field.value]), [true, true, "ma"], when);
+	await box.getByRole("textbox").fill("ma"); await page.evaluate(() => { window.__field = document.querySelector("#accountsPanel input"); });
+	await move(page, "two", { step: "open", url: provider.url, paste: true }); await box.getByText("That code is not whole").waitFor({ state: "detached" }); await inField("the error went");
+	await page.evaluate(() => { signin.note = "No answer from the Mac. Trying again."; paintAccounts(); }); await box.getByText("No answer from the Mac").waitFor(); await inField("a note came");
+	await page.evaluate(() => { signin.note = ""; paintAccounts(); }); await box.getByText("No answer from the Mac").waitFor({ state: "detached" }); assert.equal(await box.locator(".acct-foot, .acct-paste, .acct-paste button").count(), 3, "and nothing is there twice");
+	await box.getByRole("textbox").fill(code); await box.getByRole("button", { name: "Continue" }).click(); await box.getByText("Checking the sign-in").waitFor(); assert.deepEqual(fake.asked("input"), [code, code]);
+	// A pasted code is never kept: not in this browser's storage, not in the page's own markup.
+	assert.equal(await page.evaluate(c => (JSON.stringify({ ...localStorage, ...sessionStorage }) + document.documentElement.outerHTML).includes(c), code), false);
+	fake.passed("two"); await page.evaluate(() => window.dispatchEvent(new Event("pageshow"))); await box.getByText("Signed in", { exact: true }).waitFor({ timeout: 8000 });
+	await box.getByRole("button", { name: "Next: Team (Codex)" }).click(); await asked("start", 2); assert.deepEqual(fake.asked("start"), ["two", "cx"]);
+});
+
+// The way brook has it on the iPad: Phi goes to the background while he is in Safari, and iPadOS may throw its page away.
+each("away at Claude's page, back to a page that was thrown away or not: the paste step, its field focused", async (t, viewport) => {
+	const { page, box } = await open(t, viewport); await signIn(box, "Home"); await move(page, "two", { step: "open", url: provider.url, paste: true }); await link(box).waitFor({ timeout: 8000 });
+	const focused = async p => { await p.locator("#accountsPanel").getByText("Paste the code Claude shows").waitFor({ timeout: 20_000 }); await p.locator("#accountsPanel .acct-head").getByText("Home").waitFor(); assert.equal(await p.evaluate(() => document.activeElement?.id), "acctCode"); };
+	await visit(page, box); await focused(page);
+	const back = await page.context().newPage(); await page.close(); await back.goto(relay.origin); await focused(back);
+	assert.deepEqual(fake.asked("start"), ["two"], "the same sign-in, not a new one");
+	await back.keyboard.type("made-up"); await back.keyboard.press("Enter"); await asked("input", 1); assert.deepEqual(fake.asked("input"), ["made-up"]);
+});
+
+each("Codex: the code with Copy, then its page; a reload brings the form back", async (t, viewport) => {
+	const { page, box } = await open(t, viewport); await signIn(box, "Team"); await move(page, "cx", { step: "open", url: provider.url, code: "ABCD-12345" }); await link(box, "Codex").waitFor({ timeout: 8000 });
+	assert.equal(await box.locator(".acct-code").innerText(), "ABCD-12345"); assert.equal(await box.getByRole("textbox").count(), 0, "nothing to paste");
+	await box.getByRole("button", { name: "Doesn't work?" }).click(); await box.getByRole("button", { name: "Start again" }).waitFor(); await tappable(box, viewport);
+	if (kind === "chromium") { await page.context().grantPermissions(["clipboard-read", "clipboard-write"]); await box.getByRole("button", { name: "Copy", exact: true }).click(); await box.getByRole("button", { name: "Copied" }).waitFor(); assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "ABCD-12345"); }
+	await visit(page, box, "Codex"); await page.reload(); await box.locator(".acct-code").waitFor({ timeout: 20_000 }); assert.deepEqual(fake.asked("start"), ["cx"], "the same sign-in, not a new one");
+	// Cancel ends it on the Mac and comes back to the list; after that a reload brings nothing back.
+	await box.getByRole("button", { name: "Cancel" }).click(); await account(box, "Team").waitFor(); await asked("cancel", 1);
+	await page.reload(); await ready(page); assert.equal(await box.count(), 0);
+});
+
+each("a wrong email says which was used and which is needed; a failure says why; both offer Try again", async (t, viewport) => {
+	const { page, box } = await open(t, viewport); await signIn(box, "Home"); await move(page, "two", { step: "wrongEmail", signedInAs: "other@example.test" });
+	await box.getByText("You signed in as other@example.test. This account needs two@example.test.").waitFor({ timeout: 8000 });
+	await move(page, "two", { step: "failed", error: "The code ran out" }); await box.getByRole("button", { name: "Try again" }).click(); await asked("start", 2);
+	await move(page, "two", { step: "failed", error: "The code ran out" }); await box.getByText("The code ran out").waitFor({ timeout: 8000 });
+	fake.startError = "The Mac is busy"; await box.getByRole("button", { name: "Try again" }).click(); await box.getByText("The Mac is busy").waitFor();
+	await box.getByRole("button", { name: "Back to accounts" }).click(); await account(box, "Home").waitFor();
+});
