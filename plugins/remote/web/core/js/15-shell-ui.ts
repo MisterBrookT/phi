@@ -6,9 +6,9 @@ function setDrawer(open){if(open){setFiles(false);soon(()=>{const l=document.que
 $('openSessions').onclick=()=>setDrawer(true);
 $('shade').onclick=()=>{setDrawer(false);setFiles(false)};
 // Esc steps back one layer at a time: stop typing, then close the top menu, sheet, file or panel.
-document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.isComposing)return;markKeyboard(true);const typing=document.activeElement?.closest?.('textarea,input');
-if(typing&&$('sheet').hidden&&$('actions').hidden&&$('modelSheet').hidden){e.preventDefault();if(current?.busy&&typing===$('input')){$('stop').onclick();return}readHere();return}
-if(!$('actions').hidden){showActions(false);readHere();return}if(!$('modelSheet').hidden){showModel(false);readHere();return}
+document.addEventListener('keydown',e=>{if(e.key!=='Escape'||e.isComposing)return;markKeyboard(true);if(!ncBox.hidden){e.preventDefault();return ncDone()}const typing=document.activeElement?.closest?.('textarea,input');
+if(typing&&$('sheet').hidden&&$('actions').hidden){e.preventDefault();if(current?.busy&&typing===$('input')){$('stop').onclick();return}readHere();return}
+if(!$('actions').hidden){showActions(false);readHere();return}
 if(!$('sheet').hidden){sheet('');readHere();return}if(!$('imageViewer').hidden){$('closeImage').click();readHere();return}
 if(!$('fileView').hidden){if(closeFile()!==false&&document.body.classList.contains('files-open'))soon(()=>focusIn($('filesPanel'),'.file-row'));else readHere();return}
 if(typeof inspGo==='function'&&wsState.insp){inspGo({type:'close'});readHere();return}

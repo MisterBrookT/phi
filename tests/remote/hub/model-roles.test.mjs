@@ -2,7 +2,8 @@
 // brook 12-19: "Page model picker (Ctrl+L, Mac and phone): same three tabs, same file." 12-25: the page part lives in phi and
 // pi-x's command owns the file. Rule: the hub runs that command for a live session only; a slow answer comes back as
 // {pending} well inside the relay's 15 s and is fetched later; a refusal keeps the command's own words; a save cut off by the
-// time limit is {unsure}, never "not saved"; without the command the tab is not offered.
+// time limit is {unsure}, never "not saved"; without the command the row is not offered.
+// brook 2026-12-28 (one short model menu): the first question also answers the roles' models, a family as the model it means now.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -19,9 +20,10 @@ const finish = async (call, r) => { for (let n = 0; r.body.pending && n < 200; n
 const neon = [{ provider: "phi-codex", id: "gpt-6.3-astra", thinking: "high" }];
 test.beforeEach(() => { process.env.PHI_PACKAGES = dir; fake.reset(); });
 
-test("without the command the tab is not offered, and asking runs nothing", async () => {
+test("without the command it is not offered and nothing runs; with it, the roles' models come along", async () => {
 	const call = hub();
-	assert.deepEqual((await call("GET", "")).body, { available: true });
+	assert.deepEqual((await call("GET", "")).body, { available: true, models: ["phi-anthropic/claude-opus-5-5", "phi-codex/gpt-6.3-astra", "antigravity-acp/gemini-4-neon"] });
+	assert.deepEqual(fake.calls().map(c => c.verb), ["read"]); fake.reset();
 	process.env.PHI_PACKAGES = "";
 	assert.deepEqual((await call("GET", "")).body, { available: false });
 	assert.equal((await call("GET", "/s1")).status, 404);

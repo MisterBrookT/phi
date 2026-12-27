@@ -75,9 +75,9 @@ for (const width of [402,1180,1920]) test(`/model keyboard command at ${width}`,
  await page.addInitScript(()=>{localStorage.phiRemoteSession='s1'});
  await page.goto(base+'/#token='+token); await page.getByText('ready',{exact:true}).waitFor();
  await page.fill('#input','/model'); await page.locator('#input').press('Enter');
- await page.waitForFunction(()=>!document.getElementById('modelSheet').hidden,{},{timeout:3000});
+ await page.waitForFunction(()=>!document.getElementById('ncMenu').hidden,{},{timeout:3000});
  assert.equal(await page.inputValue('#input'),'');
- await page.locator('[data-model="phi-codex/gpt-6.1-sol"]').click();
+ await page.locator('#ncMenu [data-v="phi-codex/gpt-6.1-sol"]').click();
  // @passes-on-base flake fix: the click posts the pick; poll until it lands (an immediate read raced it on CI, 12-14).
  let picked; for (let i=0;i<30;i++){picked=await(await fetch(base+'/agent/s1/next?wait=0',{headers})).json(); if(JSON.stringify(picked).includes('"action"')) break; await new Promise(r=>setTimeout(r,100));}
  assert.match(JSON.stringify(picked), /"action":"model","value":"phi-codex\/gpt-6.1-sol"/);

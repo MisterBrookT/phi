@@ -20,7 +20,6 @@ const steps=[x=>x,x=>({...x,right:model}),x=>({...x,stats:false}),x=>({...x,bran
 for(const st of steps){s=st(s);if(width(s)<=cols)return pieces(s)}return pieces(s)}
 /* Pure: the footer's one row (brook 11-27: tested without a browser); fields other than phoneFooter()'s are ignored. */
 function piFooterHtml(fs,cwd,cols){const p=piFooterLine(fs,cwd,cols||1e4);return '<div class="pf-row">'+(p.path?'<span class="pf-path">'+esc(p.path)+'</span>':'')+(p.stats?'<span class="pf-stat">'+esc(p.stats)+'</span>':'')+/* brook 12-16: the notices sit outside the truncating parts. */(p.notices?'<span class="pf-talk pf-notices">'+esc(p.notices)+'</span>':'')+'<button type="button" class="pf-model" data-pf-model>'+/* brook 11-10: the Mac's shipped label only. */esc(p.model)+'</button></div>'}
-document.addEventListener('click',e=>{if(e.target.closest('[data-pf-model]'))openModel();});
 /* Snip (Snipaste-like, inside Phi): ⌘⇧X or the Snip key, drag a box over anything on this page, release.
    The area becomes an image in the message box (plus what is under it, as text), ready for a note and Enter.
    The page renders itself to a picture (SVG foreignObject of the live DOM + its styles); if the browser refuses,

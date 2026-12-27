@@ -1,27 +1,22 @@
 // brook 12-19 (/model roles tab, page part): "Page model picker (Ctrl+L, Mac and phone): same three tabs, same file."
-// The page's model sheet (core/js/27-model.ts) owns its All/Scoped toggle; this adds Roles beside
-// it: `Models | Roles` at the top of #modelSheet (Tab toggles with a keyboard). Roles: each role with its ordered list
-// `provider/id:effort` (first signed-in = active, unsigned dimmed). A role opens its list: change (searchable, signed-in
-// first), effort per entry, up/down, remove, + add fallback, auto (clears the key: the default list applies), Save.
+// Which models each role uses, in the page's sheet; the model menu's row Model roles opens it (21c-menu.ts). Roles: each role with
+// its ordered list `provider/id:effort` (first signed-in = active, unsigned dimmed). A role opens its list: change (searchable,
+// signed-in first), effort per entry, up/down, remove, + add fallback, auto (clears the key: the default list applies), Save.
 // brook 12-19: one row per model in a role. In the model list a model already in the role (not the row being changed) is
 // marked `in list`; picking it goes back to that row with its effort focused, no second row.
-// Data: /api/model-roles (hub/model-roles.ts, which runs pi-x's command). Without that command there are no tabs. A slow answer
+// Data: /api/model-roles (hub/model-roles.ts, which runs pi-x's command). Without that command there is no row. A slow answer
 // is {pending: run}: ask for the run again. {unsure} after a save: read again, then say whether it was saved.
-// An unsigned pick offers Accounts sign-in. Until pi-x drops its own copy of this tab, that one loads first and this one stops.
-export default String.raw`(()=>{const sh=$('modelSheet');if(!sh||sh.querySelector('.mr-tabs'))return;
-const mr={tab:'models',view:'roles',data:null,sid:'',asked:false,role:'',draft:null,dirty:false,edit:-1,q:'',picked:null,note:''};
-const bar=document.createElement('div');bar.className='mr-tabs';bar.hidden=true;bar.setAttribute('role','tablist');
-bar.innerHTML='<button type="button" role="tab" data-mr-tab="models">Models</button><button type="button" role="tab" data-mr-tab="roles">Roles</button>';
-const pane=document.createElement('div');pane.id='mrPane';pane.hidden=true;sh.prepend(pane);sh.prepend(bar);
+// An unsigned pick offers Accounts sign-in.
+export default String.raw`(()=>{const mr={view:'roles',data:null,sid:'',role:'',draft:null,dirty:false,edit:-1,q:'',picked:null,note:''};
+const pane=document.createElement('div');pane.id='mrPane';
 const mrKey=m=>m.provider+'/'+m.id,mrNow=m=>mr.data?.families?.[mrKey(m)]||m.id,mrSame=(x,m)=>x.provider===m.provider&&mrNow(x)===m.id,mrName=m=>mrKey(m)+(mrNow(m)===m.id?'':' ('+mrNow(m)+')'),mrIn=m=>(mr.draft||[]).findIndex((x,i)=>i!==mr.edit&&mrSame(x,m)),mrOn=m=>!!mr.data?.models.find(x=>mrSame(m,x)&&x.signedIn);
 const mrLine=(m,active)=>'<span class="mr-ent'+(mrOn(m)?'':' mr-off')+(active?' mr-act':'')+'">'+esc(mrKey(m))+(m.thinking?':'+esc(m.thinking):'')+(mrNow(m)===m.id?'':' ('+esc(mrNow(m))+')')+(mrOn(m)?'':' <i>not signed in</i>')+'</span>';
-function mrTab(t){mr.tab=t;for(const b of bar.querySelectorAll('[data-mr-tab]'))b.setAttribute('aria-selected',String(b.dataset.mrTab===t));
-  for(const el of sh.children)if(el!==bar&&el!==pane)el.hidden=t==='roles';pane.hidden=t!=='roles';if(t==='roles'){if(!mr.data||mr.sid!==(current?.id||''))void mrLoad();else mrPaint()}}
+window.showRoles=()=>{sheet('Model roles','');$('sheetBody').append(pane);if(!mr.data||mr.sid!==(current?.id||''))void mrLoad();else mrPaint();if(kbd||hardwareKeyboard())soon(()=>focusIn(pane))};
 async function mrDone(first){let r=await first;for(let n=0;r?.pending&&n<20;n++)r=await pageApi('getModelRolesRun',[r.pending]);if(r?.pending)throw Error('Model roles took too long; try again');return r}
 const mrRead=sid=>mrDone(pageApi('getModelRolesId',[sid]));
 async function mrLoad(){const sid=current?.id||'';mr.sid=sid;mr.data=null;mr.view='roles';mr.note='Loading…';mrPaint();let d=null,note='';try{d=await mrRead(sid);note=d.error||''}catch(e){note=e.message||'Could not load models.yaml'}if(mr.sid!==sid)return;mr.data=d;mr.note=note;mrPaint()}
 function mrPaint(quiet){const d=mr.data;let h='';
-  if(mr.view==='roles'&&d){h='<p>Roles: models.yaml, first signed-in model is used</p>'+Object.keys(d.roles).map(r=>{const l=d.roles[r],a=l.findIndex(m=>m.signedIn);
+  if(mr.view==='roles'&&d){h='<p>From models.yaml: a role uses its first model that is signed in</p>'+Object.keys(d.roles).map(r=>{const l=d.roles[r],a=l.findIndex(m=>m.signedIn);
     return '<button type="button" class="mr-role" data-mr-role="'+esc(r)+'"><b>'+esc(r)+(d.auto.includes(r)?' <i>auto</i>':'')+'</b><small>'+(l.length?l.map((m,i)=>mrLine(m,i===a)).join(''):'no models')+'</small></button>'}).join('')}
   else if(mr.view==='role'){const l=mr.draft;h='<button type="button" class="mr-back" data-mr-go="roles">‹ '+esc(mr.role)+(mr.dirty?' <i>unsaved</i>':'')+'</button>';
     if(!l){const def=d.defaults[mr.role]||[];h+='<p class="mr-auto">auto: uses the default list'+(def.length?': '+def.map(m=>esc(mrKey(m))+(m.thinking?':'+esc(m.thinking):'')).join(', '):'')+'</p>'}
@@ -41,8 +36,7 @@ const mrList=l=>JSON.stringify((l||[]).map(m=>[m.provider,m.id,m.thinking||'']))
 async function mrSave(){if(mr.saving)return;mr.saving=true;mr.note='Saving…';mrPaint();const sid=mr.sid,role=mr.role,list=mr.draft&&mr.draft.length?structuredClone(mr.draft):null;try{let d=await mrDone(pageApi('postModelRolesId',[sid],'',{body:JSON.stringify({role,list})}));
   if(d.unsure){d=await mrRead(sid);if(d.auto.includes(role)!==!list||list&&mrList(d.roles[role])!==mrList(list))throw Error('Not saved: it took too long')}
   if(mr.sid!==sid||mr.role!==role)return;mr.data=d;mr.dirty=false;mr.note='Saved to models.yaml';mrOpen(mr.role);mr.note='Saved to models.yaml';mrPaint()}catch(e){mr.note=e.message||'Not saved';mrPaint()}finally{mr.saving=false}}
-sh.addEventListener('click',e=>{const t=e.target.closest('[data-mr-tab]');if(t){e.stopPropagation();mrTab(t.dataset.mrTab);return}
-  const b=e.target.closest('#mrPane button');if(!b)return;e.stopPropagation();const s=b.dataset;
+pane.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;e.stopPropagation();const s=b.dataset;
   if(s.mrRole)return mrOpen(s.mrRole);if(s.mrGo){mr.view=s.mrGo;if(s.mrGo==='roles')mr.note='';mrPaint();return}
   if(s.mrChange!==undefined){mr.edit=Number(s.mrChange);mr.q='';mr.view='models';mrPaint();return}
   if(s.mrMove){const [i,d]=s.mrMove.split(':').map(Number),l=mr.draft;[l[i],l[i+d]]=[l[i+d],l[i]];mr.dirty=true;mrPaint();return}
@@ -50,12 +44,8 @@ sh.addEventListener('click',e=>{const t=e.target.closest('[data-mr-tab]');if(t){
   if(s.mrAuto!==undefined){mr.draft=null;mr.dirty=true;mrPaint();return}if(s.mrSave!==undefined)return void mrSave();
   if(s.mrModel){const m=mr.data.models.find(x=>mrKey(x)===s.mrModel);if(!m)return;mr.picked=m;const at=mrIn(m);if(at>=0){mr.view='role';mrPaint(true);pane.querySelector('[data-mr-effort="'+at+'"]')?.focus();return}if(m.signedIn)mrPut(m);else{mr.view='signin';mrPaint()}return}
   if(s.mrUse!==undefined)return mrPut(mr.picked);
-  if(s.mrSignin!==undefined){showModel(false);if(typeof showSettings==='function'){showSettings();if(typeof setPage==='function')setPage('accounts')}}},true);
-sh.addEventListener('change',e=>{const s=e.target.closest('[data-mr-effort]');if(!s)return;const m=mr.draft[Number(s.dataset.mrEffort)];if(s.value)m.thinking=s.value;else delete m.thinking;mr.dirty=true;mrPaint()});
-sh.addEventListener('input',e=>{if(e.target.id!=='mrQ')return;mr.q=e.target.value;mrPaint()});
-document.addEventListener('keydown',e=>{if(sh.hidden||bar.hidden||e.key!=='Tab'||e.metaKey||e.ctrlKey||e.altKey)return;e.preventDefault();e.stopPropagation();mrTab(mr.tab==='roles'?'models':'roles');focusIn(mr.tab==='roles'?pane:sh)},true);
-/* The base repaints the sheet with each snapshot and disables its buttons while Pi works; models.yaml is not the session's. */
-async function mrAvailable(){let ok=false;try{ok=(await pageApi('getModelRoles')).available===true}catch{mr.asked=false;return}bar.hidden=!ok;if(!ok&&mr.tab==='roles')mrTab('models')}
-hooks.on('model',()=>{if(!sh.hidden&&!mr.asked){mr.asked=true;void mrAvailable()}else if(sh.hidden)mr.asked=false;if(!bar.querySelector('[aria-selected]'))mrTab('models');queueMicrotask(()=>{for(const b of bar.querySelectorAll('button'))b.disabled=false;if(mr.tab==='roles'&&pane.querySelector('button:disabled:not([data-mr-save]):not([data-mr-move])'))mrPaint(true);for(const el of sh.children)if(el!==bar&&el!==pane)el.hidden=mr.tab==='roles'})});
-window.mrTab=mrTab})();
+  if(s.mrSignin!==undefined){if(typeof showSettings==='function'){showSettings();if(typeof setPage==='function')setPage('accounts')}}});
+pane.addEventListener('change',e=>{const s=e.target.closest('[data-mr-effort]');if(!s)return;const m=mr.draft[Number(s.dataset.mrEffort)];if(s.value)m.thinking=s.value;else delete m.thinking;mr.dirty=true;mrPaint()});
+pane.addEventListener('input',e=>{if(e.target.id!=='mrQ')return;mr.q=e.target.value;mrPaint()});
+})();
 `;

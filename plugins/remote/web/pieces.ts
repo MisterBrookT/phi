@@ -47,6 +47,7 @@ import j24b from "./features/settings/js/20b-shortcuts.ts";
 import j24c from "./features/settings/js/20c-inspector.ts";
 import j25 from "./core/js/21-session-menu.ts";
 import jNew from "./core/js/21b-new-chat.ts";
+import jMenu from "./core/js/21c-menu.ts";
 import cNew from "./core/css/13-new-chat.ts";
 import j26 from "./core/js/22-send.ts";
 import j27 from "./features/todo-bar/js/23-todo-bar.ts";
@@ -152,6 +153,7 @@ export const jsPieces: [string, string, string][] = [
 	["settings", "features/settings/js/20c-inspector.ts", j24c],
 	["core", "core/js/21-session-menu.ts", j25],
 	["core", "core/js/21b-new-chat.ts", jNew],
+	["core", "core/js/21c-menu.ts", jMenu],
 	["core", "core/js/22-send.ts", j26],
 	["todo-bar", "features/todo-bar/js/23-todo-bar.ts", j27],
 	["footer", "features/footer/js/24-footer.ts", j28],
