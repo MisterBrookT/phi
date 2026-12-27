@@ -83,6 +83,16 @@ The tabs are `inspector.tabs` (`~/.phi/config/inspector.json`), the same on ever
 - A plugin adds a section with `inspSection(key, label, id, el, icon)`; `icon` is a Lucide name from `01b-lucide.ts`.
 - `inspAddTab(key)` shows a section's own tab from anywhere on the page, and makes it first when there is none.
 
+## Browser tab
+
+`features/web-pane/js/19-web-pane.ts`; the address field's rules are in `features/web-pane/address.ts`. A tapped link, or **+** and Browser, opens it beside Chat. It follows the tab rules of files (`ws.open`, `ws.keep`).
+
+- **Mac pages:** only a port a session posted in the last day, or one Phi opened. Typing another port opens nothing: "Not open yet".
+- **Back and forward:** only for a Mac page shown through the relay, where Phi can read the address. They walk the addresses seen in the tab and load each again, so what a page keeps only in memory is lost. Another site, and localhost in the Mac app, hide where he went: no back or forward, and the address stays the one opened, grey once he went on.
+- `webInside(d)` is the one place that looks into a frame.
+- A site that refuses framing opens in Safari or the default browser. Phi does not proxy it.
+- The four tabs shown last keep their page; an older one loads again.
+
 ## Terminal in the inspector
 
 `features/term-middle/js/45-term-tab.ts`. Off until an inspector tab lists `terminal` (the inspector's +); then it fills that tab.
