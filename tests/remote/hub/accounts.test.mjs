@@ -41,6 +41,19 @@ test("a remove without the confirmation or an id never reaches the command; a re
 	assert.deepEqual(fake.ids(), ["cc", "slow-key", "cx"]);
 });
 
+// brook 2026-12-27 ("design and implement it"; Add account was only a command): the panel adds one. Rules: provider and name go
+// to pi-x's command as they are; what is not text never reaches it; a refusal keeps the command's words.
+test("an add runs the command and answers with the list and the new id; a refusal keeps its words", async () => {
+	const call = hub({ freshMs: 60_000 }), name = "Second; $(echo no) one"; await call("GET", "");
+	const r = await call("POST", "/add", { provider: "codex", name });
+	assert.equal(r.status, 200); assert.equal(r.body.added, "new"); assert.deepEqual(ids(await call("GET", "")), ["cc", "slow-key", "cx", "new"]);
+	assert.deepEqual(fake.calls()[1], ["add", "--provider", "codex", "--name", name]);
+	const before = fake.calls().length;
+	for (const bad of [{ provider: "codex" }, { name: "x" }, { provider: "codex", name: "" }, { provider: "codex", name: 7 }, { provider: "codex", name: "x".repeat(201) }, undefined]) assert.equal((await call("POST", "/add", bad)).status, 400);
+	assert.equal(fake.calls().length, before);
+	assert.deepEqual(await call("POST", "/add", { provider: "claude", name }), { status: 400, body: { error: "That name is taken" } });
+});
+
 test("a slow list is pending first, then fetched by its run; a crash is an error and is not kept", async () => {
 	fake.mode({ listMs: 600 });
 	const call = hub({ answerMs: 50 }); let r = await call("GET", "");
@@ -67,7 +80,7 @@ test("without the command there is no list; signing in is not answered here", as
 	assert.equal((await call("GET", "")).status, 404); assert.deepEqual(fake.calls(), []);
 });
 
-test("the phone may list and remove", () => {
-	for (const [method, path] of [["GET", ""], ["GET", "/run/abc"], ["POST", "/remove"]]) assert.ok(accountsRelayAllowed("/api/accounts" + path, method), method + path);
+test("the phone may list, add and remove", () => {
+	for (const [method, path] of [["GET", ""], ["GET", "/run/abc"], ["POST", "/add"], ["POST", "/remove"]]) assert.ok(accountsRelayAllowed("/api/accounts" + path, method), method + path);
 	assert.equal(accountsRelayAllowed("/api/accounts/signin", "POST"), false);
 });

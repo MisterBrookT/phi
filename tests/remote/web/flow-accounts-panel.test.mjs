@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { newPage, useBrowser } from "../../helpers/browser.mjs";
-import { fakeSignin, providerPage } from "../../helpers/fake-signin.mjs";
+import { fakeSignin, out, providerPage, row } from "../../helpers/fake-signin.mjs";
 import { fakeRelay } from "../preview/rig.mjs";
 import { startRemoteRelayAgent } from "../../../plugins/remote/transports/cloudflare/relay-agent.ts";
 
@@ -138,4 +138,49 @@ each("a wrong email says which was used and which is needed; a failure says why;
 	await move(page, "two", { step: "failed", error: "The code ran out" }); await box.getByText("The code ran out").waitFor({ timeout: 8000 });
 	fake.startError = "The Mac is busy"; await box.getByRole("button", { name: "Try again" }).click(); await box.getByText("The Mac is busy").waitFor();
 	await box.getByRole("button", { name: "Back to accounts" }).click(); await account(box, "Home").waitFor();
+});
+
+// brook 2026-12-27 ("i mean fully ... improved", "design and implement it"): step 2, the way in. A quiet line at the bottom of the
+// sidebar, a notice that opens the panel, and Add account, which goes straight on into the sign-in.
+each("the line at the bottom of the sidebar: a provider each, amber when one needs him, opens the panel", async (t, viewport) => {
+	const { page, box } = await open(t, viewport); await page.keyboard.press("Escape"); if (viewport.width < 760) await page.evaluate(() => { localStorage.phiPasskeyNo = "1"; document.getElementById("pkOffer")?.remove(); setDrawer(true); });
+	const line = page.locator("#acctLine"), words = () => line.locator(".acct-p").evaluateAll(all => all.map(p => [p.innerText.replace(/\s+/g, " ").trim(), p.matches(".acct-amber,:has(.acct-dot)")]));
+	const draw = rows => { fake.rows = rows; return page.evaluate(() => loadAccounts(true)); };
+	await line.waitFor(); await page.waitForTimeout(400); assert.deepEqual((await words()).map(w => w[1]), [true, true], "Google has no reading: nothing to say"); assert.match((await words())[0][0], /80%/); assert.match((await words())[1][0], /12%/);
+	assert.equal(await line.getAttribute("aria-label"), "Accounts. Claude: 80% left, one account is signed out. Codex: 12% left, one account is signed out, one login ends in 3 days. Google: No reading yet");
+	const at = await line.boundingBox(), side = await page.locator("aside.list").boundingBox(); assert.ok(at.height >= (viewport.width < 1900 ? 44 : 28) && at.height <= 46, `${at.height}px`); assert.ok(side.y + side.height - at.y - at.height < 40, "at the bottom");
+	if (viewport.width < 1900) assert.ok(await line.evaluate(b => { const r = b.getBoundingClientRect(); return [1, 22, 43].every(y => [8, r.width / 2, r.width - 8].every(x => b.contains(document.elementFromPoint(r.x + x, r.y + y)))); }), "44 px takes the tap, over its whole width");
+	// brook's own case: three providers in a 240 px sidebar, a dot on each, 100%: one line, whole. The dot has words, on hover too.
+	const soon = { endsAt: Date.now() + 70 * 3_600_000, endsSoon: true }, full = { left: 100, text: "100% left" };
+	await draw([row("one", "Work", "claude", full), row("two", "Home", "claude", out), row("three", "Spare", "claude", out), row("cx", "Team", "codex", full), row("cy", "Own", "codex", out), row("g", "Google", "google", { ...full, ...soon })]); await page.waitForTimeout(50);
+	assert.deepEqual((await words()).map(w => [w[0].match(/\d+%/)[0], w[1]]), [["100%", true], ["100%", true], ["100%", true]]);
+	const oneLine = async () => assert.ok(await line.evaluate(b => b.scrollWidth <= b.clientWidth && new Set([...b.children].map(p => p.offsetTop)).size === 1 && [...b.children].every(p => p.getBoundingClientRect().right <= b.getBoundingClientRect().right)), "one line, nothing cut off");
+	await oneLine(); assert.deepEqual(await line.locator(".acct-p").evaluateAll(all => all.map(p => p.title)), ["Claude: two accounts are signed out", "Codex: one account is signed out", "Google: one login ends in 3 days"]);
+	assert.equal(await line.getAttribute("aria-label"), "Accounts. Claude: 100% left, two accounts are signed out. Codex: 100% left, one account is signed out. Google: 100% left, one login ends in 3 days");
+	await draw([row("one", "Work", "claude", { status: "used", text: "Used up", left: 0, backAt: Date.now() + 5 * 3_600_000 }), row("two", "Home", "claude", out), row("cx", "Team", "codex", out), row("g", "Google", "google", { ...full, ...soon })]); await page.waitForTimeout(50); await oneLine();
+	// Whatever the width of the sidebar and the words, nothing is cut off.
+	const wide = [row("one", "Work", "claude", { status: "used", text: "Used up", left: 0, backAt: Date.now() + 5 * 3_600_000 }), row("cx", "Team", "codex", { status: "signedOut", text: "Signed out", act: true, left: undefined }), row("g", "Google", "google")];
+	for (const w of viewport.width < 760 ? [""] : ["187px" /* the Mac app */, "240px", "420px", ""]) for (const rows of [wide, fake.rows]) { await page.evaluate(v => v ? document.documentElement.style.setProperty("--side-w", v) : document.documentElement.style.removeProperty("--side-w"), w); await draw(rows); await page.waitForTimeout(50); assert.ok(await line.evaluate(b => b.scrollWidth <= b.clientWidth), `cut off at ${w}`); }
+	await draw([row("one", "Work", "claude")]); assert.deepEqual(await words(), [["Claude 80% left", false]], "calm when nothing needs him");
+	await draw([row("one", "Work", "claude", out), row("cx", "Team", "codex", out)]); assert.deepEqual(await words(), [["Claude: Sign in", true], ["Codex: Sign in", true]].map(w => [viewport.width < 760 ? w[0] : w[0].split(": ")[1], w[1]]));
+	await draw([row("one", "Work", "claude")]); await line.click(); await account(box, "Work").waitFor(); await page.keyboard.press("Escape"); assert.equal(await box.isVisible(), false);
+});
+
+each("a tapped notice opens the panel, in an open page and in a new one", async (t, viewport) => {
+	const { page, box } = await open(t, viewport); await page.keyboard.press("Escape"); assert.equal(await box.isVisible(), false);
+	// What the service worker sends for a notice with view "accounts" (remote-sw.ts; pi-x's account-notices.ts sends it).
+	await page.evaluate(() => navigator.serviceWorker.dispatchEvent(new MessageEvent("message", { data: { phiOpenView: "accounts" } }))); await account(box, "Home").waitFor();
+	const cold = await page.context().newPage(); await cold.goto(`${relay.origin}/?view=accounts`); await account(cold.locator("#accountsPanel"), "Home").waitFor({ timeout: 20_000 });
+});
+
+each("Add account: provider, name, then its sign-in; a taken name says so and stays", async (t, viewport) => {
+	const { page, box } = await open(t, viewport); await box.getByRole("button", { name: "Add account" }).click(); await tappable(box, viewport);
+	const name = box.getByLabel("A name for it, such as Work"); assert.equal(await page.evaluate(() => document.activeElement?.id), "acctName");
+	await name.fill("Team"); await box.getByRole("button", { name: "Codex" }).click(); assert.equal(await name.inputValue(), "Team", "the name stays when he picks");
+	await page.keyboard.press("Escape"); await page.evaluate(() => showAccounts()); await box.getByRole("button", { name: "Add account" }).click(); assert.equal(await name.inputValue(), "");
+	await box.getByRole("button", { name: "Codex" }).click(); await name.fill("Team"); await box.getByRole("button", { name: "Continue to sign in" }).click(); await box.getByText("There is already an account named Team").waitFor(); assert.equal(await name.inputValue(), "Team"); assert.deepEqual(fake.asked("start"), []);
+	await name.fill("Second"); await name.press("Enter"); await asked("start", 1); assert.deepEqual([fake.asked("add"), fake.asked("start")], [["codex Team", "codex Second"], ["new"]]);
+	await box.locator(".acct-head").getByText("Second").waitFor(); await box.getByRole("button", { name: "Cancel" }).click(); await account(box, "Second").waitFor();
+	// He stopped the sign-in: the account stays, signed out, and he can take it off again.
+	assert.equal(await account(box, "Second").locator(".acct-state").innerText(), "Signed out"); await account(box, "Second").locator(".acct-line").click(); await box.getByRole("button", { name: "Remove", exact: true }).click(); await box.getByRole("button", { name: "Remove from Phi" }).click(); await account(box, "Second").waitFor({ state: "detached" }); assert.deepEqual(fake.asked("remove"), ["new"]);
 });
