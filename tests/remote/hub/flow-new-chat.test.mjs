@@ -100,6 +100,22 @@ for (const l of layouts) {
 	});
 }
 
+for (const l of layouts) test(`${l[0]}: nothing of the session before stays on the page, and a long model name is cut, not drawn over the level`, async t => {
+	// Seen on the live page 12-28: "check 01:25 2 jobs" of the last session stood over the new chat's box, and on the iPhone the model ran into the level.
+	const r = await rig(t, l), { page } = r, long = [{ id: "phi-auto/auto", name: "Auto: Claude Opus 5.6 with a long name (phi)" }, MODELS[1]];
+	await r.put("s1", { models: long, model: long[0], jobList: [{ id: "1", state: "running", command: "sleep 1" }] });
+	await page.waitForFunction(() => current?.models?.[0].name.includes("long name")); await page.locator("#wsStrip").getByText("1 job").waitFor();
+	await r.plus(); await page.locator(".nc h1").waitFor();
+	assert.equal(await page.locator("#wsStrip").isHidden(), true, "the last session's jobs are gone");
+	for (const level of ["", "high"]) {
+		await page.evaluate(v => setNew("level", v), level);
+		const at = await page.evaluate(() => { const [m, l] = ["model", "level"].map(k => document.querySelector(`[data-nc=${k}]`)), row = m.parentElement.getBoundingClientRect(), a = m.getBoundingClientRect(), b = l.getBoundingClientRect(); return { apart: a.right <= b.left, inside: b.right <= row.right + 1, fits: [m, l].every(e => e.scrollWidth <= e.clientWidth + 1), text: l.innerText.trim(), label: l.getAttribute("aria-label") }; });
+		assert.ok(at.apart && at.inside && at.fits, JSON.stringify(at));
+		assert.equal(at.label, `Thinking: ${level || "default"}`); assert.equal(at.text, l[0] === "iPhone" ? level || "Thinking" : at.label);
+	}
+	await page.evaluate(() => open("s1")); await page.locator("#wsStrip").getByText("1 job").waitFor(); assert.deepEqual(r.errors, []);
+});
+
 test("the answer to the start is lost: Try again starts no second Pi, and a late session still opens", async t => {
 	const r = await rig(t, layouts[2]), { page } = r; let n = 0;
 	await page.route("**/api/launch", async route => { if (n++) return route.continue(); await route.fetch(); await route.abort(); });

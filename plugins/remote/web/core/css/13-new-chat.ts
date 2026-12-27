@@ -8,7 +8,7 @@ export default String.raw`.nc{display:flex;flex-direction:column;align-items:cen
 .nc-pick[aria-expanded=true]{background:var(--hover-open)}.nc-pick:is(:focus-visible,:active){outline:0;background:var(--hover-fill)}@media(hover:hover){.nc-pick:hover{background:var(--hover-fill);color:var(--text)}}
 .nc-in .nc-pick{margin-left:var(--space)}.nc-why b{color:var(--palette-link)}
 .nc-why{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;color:var(--palette-error);overflow-wrap:anywhere}
-.nc-foot{gap:var(--space)}.nc-set span{padding:0 calc(var(--space)*2)}.pi-footer .nc-foot{padding-top:var(--space)}
+.nc-foot{gap:var(--space)}.nc-foot [data-nc=level]{flex:none}.nc-foot .nc-pick span{overflow:hidden;text-overflow:ellipsis;white-space:pre}.nc-foot i{font-style:normal}@media(max-width:760px){.nc-foot i{display:none}}.nc-set span{padding:0 calc(var(--space)*2)}.pi-footer .nc-foot{padding-top:var(--space)}
 .new-chat :is(#todoBar,#helpers,#steers,#phoneWaits){display:none}
 .new-chat-ask #messages{height:100%}
 .nc-menu{position:fixed;z-index:21;display:flex;flex-direction:column;width:min(400px,calc(100vw - 24px));padding:var(--space);overflow:hidden;background:var(--panel-background);border:var(--hairline) solid var(--panel-border);border-radius:var(--token-radius);box-shadow:var(--palette-card-shadow);color:var(--text);font:var(--size)/1.4 var(--font-ui)}
