@@ -18,7 +18,8 @@ accent     = "#9fd49a"
 radius     = 12
 shadow     = "0 22px 60px rgba(0,0,0,0.34)"
 font-ui    = ["-apple-system", "BlinkMacSystemFont", "SF Pro", "sans-serif"]
-font-mono  = "Monaco"
+# Menlo where there is no Monaco (iPad, iPhone).
+font-mono  = ["Monaco", "Menlo"]
 font-size  = 13
 
 [panel]

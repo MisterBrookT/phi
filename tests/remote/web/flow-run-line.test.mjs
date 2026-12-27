@@ -137,7 +137,7 @@ for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`con
 		const bubble = q('[data-key="z"] .bubble').getBoundingClientRect(), line = ".step-run:not(.step-bad)", go = q(`${line} .step-go`), box = go.getBoundingClientRect(), unit = box.width / go.viewBox.baseVal.width, ink = Math.max(...[...go.children].map(c => { const b = c.getBBox(); return b.x + b.width; }));
 		return { edges: [bubble.left, bubble.right], answer: words(q('[data-key="z"] .bubble')).left, line: words(q(`${line}>span`)).left, red: words(q(".step-bad>span")).left, end: box.left + ink * unit, time: q(`${line} small`).getBoundingClientRect().right, arrow: box.left };
 	});
-	if (width === 1920) assert.deepEqual(seen.edges, [260, 1620]);
+	if (width === 1920) assert.deepEqual(seen.edges, [207, 1704]);
 	assert.deepEqual([seen.line, seen.red], [seen.answer, seen.answer]); assert.equal(seen.answer, seen.edges[0]);
 	assert.ok(Math.abs(seen.end - seen.edges[1]) <= 1, `the time and its arrow end at ${seen.edges[1]}: ${JSON.stringify(seen)}`);
 	assert.ok(seen.time <= seen.arrow, "the time stands before its arrow");

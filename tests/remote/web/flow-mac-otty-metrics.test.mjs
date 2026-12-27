@@ -4,7 +4,7 @@
 // @passes-on-base fails on base only in a bare `node --test` (no PHI_PACKAGES), which test-run.mjs never does
 // brook 12-11/12-13: Phi.app (<html class="is-mac-app">, wide) has no system title bar: the traffic lights sit over the
 // sidebar, so the sidebar's buttons start after them, the page's own top strip carries the session name centred, and the
-// name also goes to the window title. iPhone/iPad are unchanged by the Mac class. (Otty's measured widths, fonts and rows
+// name also goes to the window title. The iPhone is unchanged by the Mac class. (Otty's measured widths, fonts and rows
 // are design, not rules: dropped over-tests 2026-12-25.)
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -44,7 +44,7 @@ test("mac app 1747x891: the sidebar buttons clear the traffic lights; the name i
 	await ctx.close();
 });
 
-test("iPhone and iPad widths: the Mac metrics change nothing", async t => {
+test("iPhone width: the Mac class changes nothing; the iPad has the title strip", async t => {
 	const hub = await startFakeHub(remoteAppHtml);
 	const browser = await launch();
 	t.after(async () => { await browser.close(); await hub.close(); });
@@ -52,6 +52,6 @@ test("iPhone and iPad widths: the Mac metrics change nothing", async t => {
 		const get = async mac => { const { page, ctx } = await open(browser, hub, { ...vp, mac }); const v = await page.evaluate(() => ({ side: document.querySelector("aside.list").getBoundingClientRect().width, bar: document.querySelector("#titleTabs").getBoundingClientRect().height, row: document.querySelector("#sessions .row").getBoundingClientRect().height })); await ctx.close(); return v; };
 		if (vp.width < 761) assert.deepEqual(await get(true), await get(false), `${vp.width}: Mac class changes nothing`);
 		const plain = await get(false);
-		assert.ok(plain.bar > 0 && plain.row > 30, `${vp.width}: browser page keeps the title bar and two-line rows`);
+		assert.ok(plain.bar > 0 && plain.row > 30, `${vp.width}: the title bar and the rows`);
 	}
 });
