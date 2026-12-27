@@ -1,11 +1,12 @@
 // @area relay/pins @speed pr
+// @passes-on-base 12-27 words only: the block under the mouse is behind the button and has its own test (flow-steps-steady)
 // brook 2026-12-27: "there shouldn't still be 'thinking..' when this style, thinking is just one step", "for style, one source of truth",
 // "the steps block should align with the other block on width", "they are just two styles ... same content, just different showing style".
 // Rules, on the page: in concise the run's line is the only sign of work. It is one element from the turn's start, says the step or what Pi waits
 // for, and becomes the summary in place; nothing above it moves and an answer without steps takes its place. verbose shows the same
 // thought and the same wait as Pi's terminal does. Every kind of block has the same edges and text inset.
 // tools 2026-12-27, for brook: the steps line and the red line have no box, so their words start and end where an answer's do ("nothing sticks
-// out, nothing is indented"), also under the pointer and selected: brighter words only. verbose ends in Pi's own word, "Working". Only a click selects a line.
+// out, nothing is indented"); the button itself never gets a colour. The block under the mouse is behind it: flow-steps-steady. verbose ends in Pi's own word, "Working". Only a click selects a line.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -129,7 +130,7 @@ for (const style of ["concise", "verbose"]) for (const [width, height] of [[1920
 	assert.deepEqual(errors, []);
 });
 
-for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`concise at ${width}: the words, the red line and the time end flush with an answer's text; pointer and selection only brighten them`, async t => {
+for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`concise at ${width}: the words, the red line and the time end flush with an answer's text; pointer and selection brighten them`, async t => {
 	await put([answer({ text: "ok", tools: [step("t1", "bash", "make"), step("t2", "bash", "publish", { isError: true })] }), { id: "z", role: "assistant", text: "long words ".repeat(60), timestamp: now }], { busy: false });
 	const { page } = await open(t, "concise", [width, height]);
 	const seen = await page.evaluate(() => {

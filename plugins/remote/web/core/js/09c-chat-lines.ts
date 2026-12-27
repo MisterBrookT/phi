@@ -36,7 +36,9 @@ pagecard:()=>hooks.run('card',current)||''};
 let follow=true,touching=false,userScrollUntil=0;
 function atBottom(){const c=$("chat");return c.scrollHeight-c.scrollTop-c.clientHeight<4}
 function nearBottom(){return follow}
-function toBottom(){const c=$("chat");c.scrollTop=c.scrollHeight}
+/* Lines of text are not whole pixels high (22.4 px) and a scroll place is, so at each new line all that stands above the end would hop by up to
+   a pixel, the running steps line with its mark too. What is missing to a whole pixel goes above the first message: then the end is a whole pixel and rows stay. */
+function toBottom(){const c=$("chat"),m=$("messages"),had=parseFloat(m.style.paddingTop)||0;let h=-had;for(const e of c.children)h+=e.getBoundingClientRect().height;const add=c.scrollHeight>c.clientHeight?Math.ceil(h)-h:0;if(Math.abs(add-had)>.001)m.style.paddingTop=add?add+'px':'';c.scrollTop=c.scrollHeight}
 /* ↓ sits just above the composer (live strip included), never over its buttons. */function placeToBottom(){const b=$("toBottom"),f=$("form");if(b.hidden||!f)return;b.style.bottom=Math.max(12,innerHeight-f.getBoundingClientRect().top+10)+'px'}
 let followOff="";function setFollow(on){if(follow&&!on)followOff=Math.round(performance.now()/1000)+":"+(new Error().stack||"").split("\n").slice(2,3).join("").replace(/.*\//,"").slice(0,40)+":t"+(touching?1:0)+":"+$("chat").clientHeight;follow=on;$("toBottom").hidden=on;if(!on){const th=$('thinking');if(th&&th.style.visibility==='hidden'){th.hidden=true;th.style.visibility=''}}placeToBottom()}addEventListener('resize',placeToBottom);if(window.ResizeObserver)new ResizeObserver(placeToBottom).observe($("form"));
 /* Diagnostics the page sends with its build check (relay /version query, read with wrangler tail): layout facts only, no text. */
