@@ -23,7 +23,7 @@ export function fakeAccounts(dir) {
 	writeFileSync(join(dir, "scripts/accounts.mjs"), COMMAND);
 	const file = f => join(dir, f), api = {
 		reset() {
-			api.set([{ id: "cc", label: "claude one", provider: "claude", state: "ok", left: 80 }, { id: "slow-key", label: "claude two", provider: "claude", state: "unknown" }, { id: "cx", label: "codex one", provider: "codex", state: "signedOut", signIn: "echo hi", problem: "login ended" }]);
+			api.set([{ id: "cc", label: "claude one", provider: "claude", status: "ok", text: "80% left", act: false, left: 80 }, { id: "slow-key", label: "claude two", provider: "claude", status: "unknown", text: "No reading yet", act: false }, { id: "cx", label: "codex one", provider: "codex", status: "signedOut", text: "Signed out", act: true }]);
 			writeFileSync(file("calls.log"), ""); api.mode({});
 		},
 		set: rows => writeFileSync(file("accounts.json"), JSON.stringify(rows)),

@@ -41,9 +41,10 @@ run again; a save cut off by the time limit is `{unsure}`, and the page reads ag
 
 ## Accounts list
 
-Settings > Accounts lists the accounts and takes one off the list; without an add-on that has accounts the section is hidden. pi-x owns them; the hub (`plugins/remote/hub/accounts.ts`)
-runs pi-x's accounts command (`list` or `remove`) the same way as the Roles tab (`plugins/remote/hub/package-command.ts`). A row
-shows Sign in when it carries `signIn`, whatever its state. The sign-in routes (`/api/accounts/signin*`) belong to pi-x.
+One component (`plugins/remote/web/features/settings/js/26-accounts.ts`) draws the accounts in Settings > Accounts and in the panel (`showAccounts()`: a popover, on the iPhone a sheet); without an add-on that has accounts the section is hidden.
+pi-x owns them; the hub (`plugins/remote/hub/accounts.ts`) runs pi-x's accounts command (`list` or `remove`) the same way as the Roles tab (`plugins/remote/hub/package-command.ts`). pi-x writes a row's words, the page its times, in the device's zone. A row shows Sign in only when `act` is true.
+
+The sign-in runs on the Mac and belongs to pi-x (`/api/accounts/signin*`); the page asks for its `step` every 2 s while it shows, and at once when he comes back from Safari. For a reload it keeps the account's id and that the provider's page was opened (`localStorage.phiSignin`), never a pasted code.
 
 ## Board tab
 

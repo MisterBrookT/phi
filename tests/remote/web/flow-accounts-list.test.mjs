@@ -1,7 +1,7 @@
 // @area ui-phone @speed pr
 // 2026-12-25 (M6): Settings > Accounts reads phi's own route. Rules: a slow answer still fills the list; Sign in shows only on a
-// row that carries signIn, so not on one whose login could not be read; Remove asks first and the row goes; an answer asked for
-// before a remove never brings the row back. One case per layout: iPhone 402, iPad 1180, monitor 1920.
+// row where brook must act, so not on one whose login could not be read; Remove asks first (in the row's details, brook
+// 2026-12-27: "design and implement it") and the row goes; an answer asked for before a remove never brings the row back. One case per layout: iPhone 402, iPad 1180, monitor 1920.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -20,21 +20,20 @@ test.after(async () => { await hub.close(); rmSync(dir, { recursive: true, force
 
 for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820], ["monitor", 1920, 1080]]) test(`${layout} ${width}: the accounts list, a slow answer, and Remove`, async t => {
 	fake.reset(); fake.mode({ listMs: 400 });
-	const page = await newPage(t, { viewport: { width, height }, colorScheme: "dark", hasTouch: width < 1900 }), errors = [], asked = [];
-	page.on("pageerror", e => errors.push(e.message)); page.on("dialog", d => { asked.push(d.message()); void d.accept(); });
+	const page = await newPage(t, { viewport: { width, height }, colorScheme: "dark", hasTouch: width < 1900 }), errors = [];
+	page.on("pageerror", e => errors.push(e.message));
 	await page.goto(`${base}/#token=${token}`);
 	await page.waitForFunction(() => typeof showSettings === "function" && !!token, null, { timeout: 20000 }); await page.evaluate(() => showSettings());
 	if (width > 760) await page.click('[data-set-nav="accounts"]');
 	const row = name => page.locator("#accountsRows .acct-row", { hasText: name });
 	await row("claude one").waitFor({ timeout: 15000 });
-	assert.equal(await row("claude two").locator("[data-signin-account]").count(), 0, "a login that could not be read offers no Sign in");
-	assert.equal(await row("codex one").locator("[data-signin-account]").count(), 1);
+	assert.equal(await row("claude two").locator("[data-acct=signin]").count(), 0, "a login that could not be read offers no Sign in");
+	assert.equal(await row("codex one").locator("[data-acct=signin]").count(), 1);
 	const gone = page.waitForResponse(r => r.url().endsWith("/api/accounts/remove"));
 	await page.evaluate(() => { const real = pageApi; let held; window.__late = new Promise(done => { held = done; }); pageApi = (key, ...a) => { if (key !== "getAccounts") return real(key, ...a); pageApi = real; const old = { accounts: accountsData.accounts }; return window.__late.then(() => old); }; window.__old = loadAccounts(true); window.__release = held; });
-	await row("claude one").locator("[data-remove-account]").click(); await gone;
+	await row("claude one").locator(".acct-line").click(); await page.locator("[data-acct=ask]").click(); assert.deepEqual(fake.ids().length, 3, "asks first"); await page.locator("[data-acct=remove]").click(); await gone;
 	await row("claude one").waitFor({ state: "detached", timeout: 15000 });
 	await page.evaluate(async () => { window.__release(); await window.__old; });
 	assert.equal(await row("claude one").count(), 0, "an older answer does not bring it back"); assert.equal(await row("codex one").count(), 1);
-	assert.equal(asked.length, 1); assert.match(asked[0], /does NOT log out/i);
 	assert.deepEqual(fake.ids(), ["slow-key", "cx"]); assert.deepEqual(errors, []);
 });
