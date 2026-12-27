@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { readConfig, configProblem, writeInspectorTabs } from '../../plugins/core/config.ts';
+import { configDefaults, configLookWarnings, configProblem, readConfig, writeDensity, writeInspectorTabs } from '../../plugins/core/config.ts';
 
 test('UI overrides inherit legacy keys, reload safely, and save through the inspector link', t => {
 	const h = mkdtempSync(join(tmpdir(), 'phi-ui-')), dir = join(h, 'config');
@@ -23,6 +23,35 @@ test('UI overrides inherit legacy keys, reload safely, and save through the insp
 	assert.equal(JSON.parse(readFileSync(target, 'utf8')).cron.finished, true);
 	assert.equal(readFileSync(join(h, 'config.json'), 'utf8'), legacy);
 	writeFileSync(join(dir, 'settings.json'), '{"release":{}}');
-	assert.match(configProblem(h), /settings\.json.*release/);
-	assert.equal(readConfig(h).remote.theme.light, 'floating-card');
+	assert.equal(configProblem(h), undefined);
+	assert.match(configLookWarnings(h).join(), /settings\.json release: unknown key/);
+	assert.deepEqual(readConfig(h).remote.theme, { light: configDefaults().remote.theme.light, dark: 'glass-light' });
+});
+
+// tools 2026-12-27 (`density` renamed: the old and the new release each refused the other's word, and a new process then read no config at
+// all). Rule: a wrong value or an unknown key in a look file (config/settings.json, inspector.json, sidebar.json) takes its default and is
+// named in a warning; the rest of that file and all of config.json hold. config.json itself (accounts, models, transports) stays strict.
+test('a wrong look value takes its default and is named; the rest of the config holds, accounts stay strict', t => {
+	const h = mkdtempSync(join(tmpdir(), 'phi-look-')), dir = join(h, 'config'), settings = join(dir, 'settings.json');
+	t.after(() => rmSync(h, { recursive: true, force: true }));
+	mkdirSync(dir);
+	writeFileSync(join(h, 'config.json'), '{"accounts":[{"id":"a"}]}');
+	writeFileSync(settings, '{"density":"from-another-release","later":1,"theme":{"light":7,"dark":"glass-light"}}');
+	writeFileSync(join(dir, 'inspector.json'), '{"tabs":[{"name":""}],"cron":{"finished":true}}');
+	writeFileSync(join(dir, 'sidebar.json'), '[]');
+	const c = readConfig(h), d = configDefaults();
+	assert.equal(configProblem(h), undefined);
+	assert.equal(c.accounts[0].id, 'a');
+	assert.equal(c.density, d.density);
+	assert.deepEqual(c.remote.theme, { light: d.remote.theme.light, dark: 'glass-light' });
+	assert.deepEqual([c.inspector.tabs, c.inspector.cron.finished], [d.inspector.tabs, true]);
+	const warnings = configLookWarnings(h);
+	assert.equal(warnings.length, 5, warnings.join('\n'));
+	for (const [i, re] of [/settings\.json density: must be one of/, /settings\.json later: unknown key/, /settings\.json theme\.light: must be/, /inspector\.json tabs\[0\]\.name: must be/, /sidebar\.json \(top\): must be an object/].entries()) assert.match(warnings[i], re);
+	// Saving one value works beside the others and leaves them as they are.
+	writeDensity('verbose', h);
+	assert.deepEqual(JSON.parse(readFileSync(settings, 'utf8')), { density: 'verbose', later: 1, theme: { light: 7, dark: 'glass-light' } });
+	assert.throws(() => writeDensity('from-another-release', h), /density: must be one of/);
+	writeFileSync(join(h, 'config.json'), '{"accounts":[{"id":"a","provider":"nobody"}]}');
+	assert.match(configProblem(h), /accounts\[0\]\.provider: must be one of/);
 });

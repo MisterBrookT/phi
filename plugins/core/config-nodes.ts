@@ -66,6 +66,17 @@ export function check(n: Node, v: unknown, path: string): void {
 	if (!leafOk(n, v)) fail(path, `must be ${want(n)}`);
 }
 
+/** The value without its bad parts: a wrong value (a list counts as one) or an unknown key is left out and named to `warn`. */
+export function keepGood(n: Node, v: unknown, path: string, warn: (problem: string) => void): unknown {
+	if (n.t === "obj" && isObj(v)) return Object.fromEntries(Object.entries(v).flatMap(([k, x]) => {
+		const f = n.fields[k];
+		if (!f) { warn(`${at(path, k)}: unknown key`); return []; }
+		const good = keepGood(f, x, at(path, k), warn);
+		return good === undefined ? [] : [[k, good]];
+	}));
+	try { check(n, v, path); return v; } catch (e) { warn((e as Error).message.replace(/^config\.json /, "")); return undefined; }
+}
+
 /** The paths of the unknown keys that were kept (in `open` objects), sorted. */
 export function unknownKeys(n: Node, v: unknown, path = ""): string[] {
 	if (n.t !== "obj" || !isObj(v)) return [];
