@@ -12,6 +12,7 @@
 import { readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
+import { runFiles } from "../plugins/core/run-files.ts";
 
 export const WATCH_MS = 10 * 60_000, EVERY_MS = 30_000, MISSING_MS = 2 * 60_000, MAX_WATCH_MS = 30 * 60_000;
 const log = m => console.log(`[release-watch] ${m}`);
@@ -24,19 +25,17 @@ export function hubOf({ port = Number(process.env.PHI_REMOTE_PORT || 8787), toke
 	return { base: `http://127.0.0.1:${port}`, token };
 }
 
-/** Pid of each session, from the file every Pi process writes (~/.phi/run/<pid>.json, session/run-file.ts), also one the hub does not list. */
-export function sessionPids(runDir = join(homedir(), ".phi/run")) {
-	const out = {};
-	try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f)) { try { const j = JSON.parse(readFileSync(join(runDir, f), "utf8")); if (j?.sessionId) out[j.sessionId] = Number(j.pid); } catch {} } } catch {}
+const RUN = join(homedir(), ".phi/run");
+/** Sessions whose Pi is gone but left its file (~/.phi/run/<pid>.json, session/run-file.ts): it crashed. */
+function crashed(runDir, running) {
+	const out = new Set(), pids = new Set(running.map(f => f.pid)), ids = new Set(running.map(f => f.record?.sessionId));
+	try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f) && !pids.has(Number.parseInt(f, 10))) { try { const id = JSON.parse(readFileSync(join(runDir, f), "utf8"))?.sessionId; if (id && !ids.has(id)) out.add(id); } catch {} } } catch {}
 	return out;
 }
 
 /** Every alive Pi process from its run file: [{pid, root, loadedAt}] (root: the release folder it loads from). */
-export function runProcesses(runDir = join(homedir(), ".phi/run"), isAlive = alive) {
-	const out = [];
-	try { for (const f of readdirSync(runDir)) if (/^\d+\.json$/.test(f)) { try { const j = JSON.parse(readFileSync(join(runDir, f), "utf8")); const pid = Number(j?.pid ?? f.split(".")[0]); if (pid && isAlive(pid)) out.push({ ...(j.oneShot ? { oneShot: true } : {}), pid, root: j.root, loadedAt: Number(j.loadedAt) }); } catch {} } } catch {}
-	return out;
-}
+const runProcesses = (runDir, processes) => runFiles(runDir, processes).filter(f => f.record)
+	.map(({ pid, record: r }) => ({ ...(r.oneShot ? { oneShot: true } : {}), pid, root: r.root, loadedAt: Number(r.loadedAt) }));
 
 /** kv row of merge-to-sessions times: [{sha, merged, live, allOn, n}], the last 20; allOn null = not all on it by the watch's end. */
 export const MERGE_TO_SESSIONS = "release-merge-to-sessions";
@@ -45,9 +44,9 @@ const real = p => { try { return realpathSync(p); } catch { return p; } };
 /** brook 2026-12-25 (milestone 2, "merge to live in 3 min"): when every alive session loads from `release` (a one-shot
  *  worker keeps its release until its task ends, so it does not count), log once how long
  *  from the merge (times from loadedAt, not from when this noticed) and record it. -> true once recorded. */
-export function mergeToSessions({ phiHome, release, merged, live, runDir, isAlive = alive, final = false }) {
+export function mergeToSessions({ phiHome, release, merged, live, runDir = RUN, isAlive = alive, starts, final = false }) {
 	const want = real(release), sha = basename(release);
-	const procs = runProcesses(runDir, isAlive).filter(p => !p.oneShot), off = procs.filter(p => !p.root || real(p.root) !== want);
+	const procs = runProcesses(runDir, { alive: isAlive, starts }).filter(p => !p.oneShot), off = procs.filter(p => !p.root || real(p.root) !== want);
 	const s = ms => Math.round(ms / 1000);
 	let allOn = null;
 	if (!off.length && procs.length) {
@@ -67,12 +66,14 @@ function mergeTracker(o) {
 	return async (final = false) => { if (!done) done = await mergeToSessions({ ...o, final }); };
 }
 
-/** The registered sessions now, each with its pid when known: [{id, pid}]. Throws when the hub does not answer. */
-export async function sessionsSnapshot(hub = hubOf(), runDir) {
+/** The registered sessions now, each with its pid when known: [{id, pid}]. Throws when the hub does not answer. The hub keeps a
+ *  session for a while after its Pi is gone: `exited` when that Pi left its file, or (file cleaned up) its row is stale and no Pi has it. */
+export async function sessionsSnapshot(hub = hubOf(), runDir = RUN, processes = {}) {
 	const res = await fetch(`${hub.base}/api/sessions`, { headers: { authorization: `Bearer ${hub.token}` }, signal: AbortSignal.timeout(5_000) });
 	if (!res.ok) throw Error(`hub /api/sessions HTTP ${res.status}`);
-	const pids = sessionPids(runDir);
-	return (await res.json()).map(s => ({ id: s.id, ...(s.name ? { name: s.name } : {}), ...(s.stale ? { stale: true } : {}), ...(pids[s.id] ? { pid: pids[s.id] } : {}) }));
+	const running = runFiles(runDir, processes), pids = new Map(running.map(f => [f.record?.sessionId, f.pid])), gone = crashed(runDir, running);
+	const state = s => pids.has(s.id) ? { pid: pids.get(s.id) } : gone.has(s.id) || s.stale ? { exited: true } : {};
+	return (await res.json()).map(s => ({ id: s.id, ...(s.name ? { name: s.name } : {}), ...(s.stale ? { stale: true } : {}), ...state(s) }));
 }
 
 /** Failed checks in a row before a roll back. */
@@ -105,14 +106,14 @@ function reportStatus(sessions, recovered) {
 
 /** What is wrong now, or "": the hub answers, the page loads, and no session of `before` has been missing for `missingMs`.
  *  `missing` (id -> first seen missing, ms) carries across checks; a session back is removed from it. */
-export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = alive, missing = new Map(), recovered = new Set(), now = Date.now(), missingMs = MISSING_MS }) {
+export async function checkOnce({ hub = hubOf(), before = [], runDir, isAlive = alive, starts, missing = new Map(), recovered = new Set(), now = Date.now(), missingMs = MISSING_MS }) {
 	let sessions;
-	try { sessions = await sessionsSnapshot(hub, runDir); } catch (e) { return `the phi hub does not answer (${e.message})`; }
+	try { sessions = await sessionsSnapshot(hub, runDir, { alive: isAlive, starts }); } catch (e) { return `the phi hub does not answer (${e.message})`; }
 	const page = await pageProblem(hub);
 	if (page) return page;
-	const reporting = reportStatus(sessions, recovered);
+	const reporting = reportStatus(sessions, recovered), left = s => s.exited || !isAlive(s.pid);
 	for (const s of before) {
-		if (reporting(s) || !isAlive(s.pid)) missing.delete(s.id); // back, or exited on its own: not counted
+		if (reporting(s) || left(s)) missing.delete(s.id); // back, or exited on its own: not counted
 		else if (!missing.has(s.id)) missing.set(s.id, now);
 	}
 	const lost = [...missing].filter(([, at]) => now - at >= missingMs).map(([id]) => id);
@@ -152,7 +153,7 @@ function judged(why, busy) {
 /** Watch `release` for `watchMs`; -> "ok" | "rolled back" | "replaced" (a newer release went live). `busy()` -> a reason
  *  the machine is overloaded (or ""): that check is skipped and the window grows by it, up to `maxMs`. `sleep`/`now`: a
  *  test passes a fake clock so the window costs no wall time. */
-export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, restart, merged, live: liveAt, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now }) {
+export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, starts, restart, merged, live: liveAt, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now }) {
 	const live = join(phiHome, "live"), start = now();
 	let end = start + watchMs;
 	log(`watching ${basename(release)} for ${Math.round(watchMs / 60_000)} min (${before.length} sessions before the flip)`);
@@ -160,7 +161,7 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 	// gate's browser run). A failure must hold for STRIKES checks in a row (~1 min) before it counts.
 	let strikes = 0, last = now();
 	const missing = new Map(), recovered = new Set();
-	const track = mergeTracker({ phiHome, release, merged, live: liveAt, runDir, isAlive });
+	const track = mergeTracker({ phiHome, release, merged, live: liveAt, runDir, isAlive, starts });
 	while (now() < end) {
 		await sleep(everyMs);
 		if (target(live) !== release) { log(`${basename(release)} is no longer live; watch ends`); return "replaced"; }

@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base 2026-12-27: only the stand-in for when a process started is new; what is counted and logged is unchanged
 // brook 2026-12-25 (milestone 2, "merge to live in 3 min"; proof = median of real merges until idle sessions run the new
 // code, from the log). Rule: the watch after a flip logs once when every alive Pi loads from the new release, timed from
 // the run files' loadedAt, and records {sha, merged, live, allOn, n} (last 20); one that never moves is named and allOn is
@@ -28,7 +29,7 @@ function setup(t) {
 	const proc = (pid, root, loadedAt) => writeFileSync(join(run, `${pid}.json`), JSON.stringify({ pid, sessionId: `s${pid}`, root: join(h, "releases", root), loadedAt }));
 	return { h, a: join(h, "releases/a"), b: join(h, "releases/b"), run, proc };
 }
-const fast = () => { let t = 0; return { watchMs: 30_000, everyMs: 1000, missingMs: 0, now: () => t, sleep: ms => { t += ms; return new Promise(r => setImmediate(r)); } }; };
+const fast = () => { let t = 0; return { starts: () => new Map(), watchMs: 30_000, everyMs: 1000, missingMs: 0, now: () => t, sleep: ms => { t += ms; return new Promise(r => setImmediate(r)); } }; };
 async function logged(fn) {
 	const lines = [], orig = console.log; console.log = m => lines.push(String(m));
 	try { return { out: await fn(), lines }; } finally { console.log = orig; }
