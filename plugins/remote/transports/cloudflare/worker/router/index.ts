@@ -3,6 +3,7 @@
 // (pix-relay-blue, pix-relay-green: worker/src/index.ts deployed twice). KV `live` names the slot that serves new requests;
 // a socket may ask for a slot (?slot=) so the Mac can hold one in each and the phone can move over without a gap.
 import { Passkeys, passkeyRoute } from "./passkeys.ts";
+import { pagesOf, portHost } from "../src/port-name.ts";
 // The Durable Object class must be exported from the entry file (wrangler.jsonc binds it by name).
 export { Passkeys };
 const SLOTS = ["blue", "green"] as const;
@@ -27,16 +28,16 @@ const pickSlot = (url: URL, live: Slot): Slot => { const s = url.searchParams.ge
 export default {
   async fetch(request: Request, env: any) {
     const url = new URL(request.url);
-    const live = await liveSlot(env);
-    if (url.pathname === "/slots") return new Response(JSON.stringify({ live, slots: SLOTS }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
+    const live = await liveSlot(env), forward = (slot: Slot) => { const headers = new Headers(request.headers); headers.set("x-phi-live", live); return env[slot === "blue" ? "BLUE" : "GREEN"].fetch(new Request(request, { headers })); };
+    // An address of a Mac page (src/port-host.ts) has no /slots and no passkeys here; its ?slot= is the page's own.
+    if (portHost(url, env) !== undefined) return forward(live);
+    if (url.pathname === "/slots") return new Response(JSON.stringify({ live, slots: SLOTS, pages: pagesOf(env)?.pages }), { headers: { "content-type": "application/json", "cache-control": "no-store" } });
     if (url.pathname.startsWith("/socket/")) {
       if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("WebSocket required", { status: 426 });
       if (/\/phone$/.test(url.pathname) && request.headers.get("origin") !== url.origin) return new Response("Wrong origin", { status: 403 });
     }
     // Passkeys live here, not in a slot: one store on the relay domain that a deploy never touches (brook 12-07).
     if (url.pathname.startsWith("/passkey/")) return passkeyRoute(request, env);
-    const slot = pickSlot(url, live);
-    const headers = new Headers(request.headers); headers.set("x-phi-live", live);
-    return env[slot === "blue" ? "BLUE" : "GREEN"].fetch(new Request(request, { headers }));
+    return forward(pickSlot(url, live));
   },
 };

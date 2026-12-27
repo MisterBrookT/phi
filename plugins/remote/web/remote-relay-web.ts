@@ -1,6 +1,6 @@
 // Injected into the public relay's copy of the existing mobile UI. The QR fragment
 // contains the key; only AES-GCM ciphertext crosses the public WebSocket.
-import { portSocketPage } from "./port-socket.ts";
+import { portFramePage, portSocketPage } from "./port-socket.ts";
 /** The pairing key also lives in IndexedDB so the service worker can open Mac pages (/pin/) with no pi-rc tab open (brook 11-06). */
 export const relayKeyStoreScript = String.raw`
 const phiKeyDb=()=>new Promise((ok,bad)=>{const r=indexedDB.open("phi-relay",1);r.onupgradeneeded=()=>r.result.createObjectStore("kv");r.onsuccess=()=>ok(r.result);r.onerror=()=>bad(r.error)});
@@ -17,7 +17,8 @@ const phiShareGet=async port=>{try{await phiKeyMove();const db=await phiKeyDb();
 const phiSharePut=async(port,v)=>{try{const db=await phiKeyDb();await new Promise(ok=>{const t=db.transaction("kv","readwrite");t.objectStore("kv").put(v,"share:"+port);t.oncomplete=ok;t.onerror=ok})}catch{}};
 const phiKeyPut=async v=>{try{const db=await phiKeyDb();await new Promise(ok=>{const t=db.transaction("kv","readwrite");v?t.objectStore("kv").put(v,"key"):t.objectStore("kv").delete("key");t.oncomplete=ok;t.onerror=ok})}catch{}};
 `;
-/** Frame crypto shared by the page and the service worker: same room and AES key from the pairing secret. Uses a global relayKey. */
+/** Frame crypto shared by the page and the service workers: same room and AES key from the secret. Uses a global relayKey.
+ *  No Blob: WebKit cannot read one in the worker of a frame on another host (NotFoundError, 12-27). */
 export const relayCryptoScript = String.raw`
 const relayBytes=s=>new TextEncoder().encode(s);
 const relayB64=b=>{const bytes=new Uint8Array(b);let text="";for(let i=0;i<bytes.length;i+=8192)text+=String.fromCharCode(...bytes.subarray(i,i+8192));return btoa(text).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/g,"")};
@@ -29,10 +30,10 @@ async function relayIdentity(secret){
   return {room,key};
 }
 async function relaySeal(value){const iv=crypto.getRandomValues(new Uint8Array(12));const data=await crypto.subtle.encrypt({name:"AES-GCM",iv},relayKey,relayBytes(JSON.stringify(value)));return JSON.stringify({iv:relayB64(iv),data:relayB64(data)})}
-async function relayOpen(frame){const f=JSON.parse(frame);let plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:relayUnb64(f.iv)},relayKey,relayUnb64(f.data));if(f.z===1)plain=await new Response(new Blob([plain]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();return JSON.parse(new TextDecoder().decode(plain))}
+async function relayOpen(frame){const f=JSON.parse(frame);let plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:relayUnb64(f.iv)},relayKey,relayUnb64(f.data));if(f.z===1)plain=await new Response(new Response(plain).body.pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer();return JSON.parse(new TextDecoder().decode(plain))}
 `;
 
-export const remoteRelayWebScript = relayKeyStoreScript + relayCryptoScript + portSocketPage + String.raw`
+export const remoteRelayWebScript = relayKeyStoreScript + relayCryptoScript + portSocketPage + portFramePage + String.raw`
 const remoteRelayMode=true;
 let relaySocket,relayKey,relayPending=new Map(),relayReconnect,relayEvents;
 /* Blue/green relay (brook 11-17): the socket's slot. "" = an old single relay (no /slots), sockets go where the router sends them. */

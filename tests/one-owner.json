@@ -5,6 +5,7 @@
   "registered-at-shutdown.json": "plugins/core/launch-guard.ts",
   "registered.json": "plugins/core/launch-guard.ts",
   "reopened.json": "plugins/remote/mac/reopen.ts",
+  "port-tickets.json": "plugins/remote/transports/cloudflare/port-tickets.ts",
   "shares.json": "plugins/remote/transports/cloudflare/share-links.ts",
   "config.json": "plugins/core/config.ts",
   "config/inspector.json": "plugins/core/config.ts"

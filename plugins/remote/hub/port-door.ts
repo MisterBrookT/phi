@@ -3,7 +3,7 @@
 // opened (grant) or a session's recent link names are reachable, never any other local port.
 import { quietly } from "../../core/stale.ts";
 import type { IncomingMessage } from "node:http";
-import { connect } from "node:net";
+import { connect, type Socket } from "node:net";
 import type { Duplex } from "node:stream";
 import { pinProxy, sessionPorts } from "./pin-proxy.ts";
 
@@ -27,6 +27,8 @@ function portDoor(mayOpen: (port: number) => boolean) {
 			up.setNoDelay(true);
 			up.on("connect", quietly(() => { joined = true; up.write(lines.join("\r\n") + "\r\n\r\n"); if (head?.length) up.write(head); up.pipe(client); client.pipe(up); }));
 			up.on("error", quietly(() => { if (!joined && host === "127.0.0.1") join("::1"); else client.destroy(); }));
+			// The server went first (VS Code ended): without this the page's end stays half open, and the hub can never close.
+			up.on("close", quietly(() => { if (joined) (client as Socket).destroySoon(); }));
 			client.on("error", quietly(() => up.destroy()));
 			client.on("close", quietly(() => up.destroy()));
 		};

@@ -80,7 +80,10 @@ export function relayRouter(start: "proxy" | "direct" = process.env.https_proxy 
 // plain Agent: Node's built-in WebSocket ignores a dispatcher from another undici copy.
 let undici: any, agent: unknown;
 const directSocket = (url: string): WebSocket => { undici ??= createRequire(import.meta.url)("undici"); agent ??= new undici.Agent(); return new undici.WebSocket(url, { dispatcher: agent }); };
-export function startRemoteRelayAgent(options: { origin: string; secret: string; localBase: string; localToken: string; onState?: (state: string) => void; heartbeatMs?: number; streamQuietMs?: number; router?: ReturnType<typeof relayRouter>; slot?: string; requests?: Map<string, Promise<unknown>> }) {
+export const relaySocket = (url: string, route: string): WebSocket => route === "direct" ? directSocket(url) : new WebSocket(url);
+/** Pages of the Mac at an address of their own (port-tickets.ts). */
+interface PageTickets { page(body: string): Promise<{ status: number; body?: unknown; error?: string }>; code<T>(answer: T): T }
+export function startRemoteRelayAgent(options: { origin: string; secret: string; localBase: string; localToken: string; onState?: (state: string) => void; heartbeatMs?: number; streamQuietMs?: number; router?: ReturnType<typeof relayRouter>; slot?: string; requests?: Map<string, Promise<unknown>>; tickets?: PageTickets }) {
   const { origin, secret, localBase, localToken } = options;
   const relayRoute = options.router ?? relayRouter();
   const parsed = new URL(origin);
@@ -171,7 +174,7 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
     // Route: through the system proxy (Clash) or straight out. When one keeps failing, try the other, so a broken proxy
     // (10-26: the Clash line to the relay host was down for 2 h) cannot cut brook off from his Mac.
     const route = relayRoute.pick();
-    socket = route === "direct" ? directSocket(url) : new WebSocket(url);
+    socket = relaySocket(url, route);
     options.onState?.(`route ${route}`);
     // A socket that never opened, or dropped within a minute, counts against its route.
     let openedAt = 0;
@@ -197,6 +200,7 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
         if (ports.frame(message)) return;
         if (message.kind !== "request" || typeof message.id !== "string" || message.id.length > 100 || typeof message.body !== "string") return;
         if (message.path === "/api/phone-link" && message.method === "POST") { let n = 0; try { n = writePhoneLink(message.body); } catch {} send({ kind: "response", id: message.id, status: 200, body: { ok: true, n } }); return; }
+        if (options.tickets && message.path === "/api/port-ticket" && message.method === "POST") { send({ kind: "response", id: message.id, ...await options.tickets.page(message.body) }); return; }
         // Answer instead of staying silent, so an older Mac shows "reload Pi" rather than a timeout.
         if (!relayAllowed(message.path, message.method)) { send({ kind: "response", id: message.id, status: 404, error: "This Mac's Phi is older than the phone. Reload Pi on the Mac." }); return; }
         if (message.body.length > relayRequestLimit) { send({ kind: "response", id: message.id, status: 413, error: "Message and image are too large to send" }); return; }
@@ -204,7 +208,8 @@ export function startRemoteRelayAgent(options: { origin: string; secret: string;
           requests.set(message.id, (async () => {
             try {
               const response = await local(message.path, message.method, message.body);
-              const body = await response.json() as { error?: string };
+              let body = await response.json() as { error?: string };
+              if (response.ok && message.path === "/api/code") body = options.tickets?.code(body) ?? body;
               return { kind: "response", id: message.id, status: response.status, body, error: response.ok ? undefined : body.error };
             } catch { return { kind: "response", id: message.id, status: 503, error: "Mac hub unavailable" }; }
           })());

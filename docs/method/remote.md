@@ -34,6 +34,14 @@ VS Code (code-server) and any dev server reach a paired device through the relay
 - **Which ports:** one an action opened (`ctx.openPort`, as `/api/code` does), or one in a session's link of the last 24 hours. Never another local port, never the hub's own.
 - **What an action does on which device:** the table in `web/core/js/01c-device.ts`.
 
+### At an address of its own (off until the relay has a host name for it)
+
+With `PORT_PAGES` and `PHI_ORIGIN` set on the relay, a page can open at `https://<port>-pi.<domain>/` instead of `/pin/<port>/`. It then shares nothing with Phi or with another port's page. VS Code uses it by itself; a tab asks with `phiPortAddress(url)` and `phiPortFrame(frame)` (`web/port-socket.ts`).
+
+- **Ticket:** the Mac makes a secret for one port (`transports/cloudflare/port-tickets.ts`): 24 hours, or for VS Code until it ends. It opens a relay room of its own where the Mac answers that port's files and sockets only. The secret stands after `#` and leaves the address at once.
+- **At that address:** a start page and a service worker (`web/port-page.ts`), nothing of Phi. The worker opens the encrypted link and carries files and sockets.
+- **Not carried, as under `/pin/`:** cookies, redirects, and a page's own service worker, so VS Code's inner views (Markdown preview) stay empty.
+
 ## Passkey sign-in (relay page)
 
 brook 12-07: a device signs in with Face ID / Touch ID instead of a pasted pairing link. The pairing link stays as the backup.

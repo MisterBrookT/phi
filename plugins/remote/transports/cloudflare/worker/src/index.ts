@@ -3,6 +3,7 @@ import { remoteServiceWorker, pinSigninHtml } from "../../../../web/remote-sw.ts
 import { relayPage, pageBuildId } from "./build-id.ts";
 import { webFrameHtml, webFrameHeaders } from "../../../../web/web-frame.ts";
 import { pageUpdateScript } from "../../../../web/remote-relay-web.ts";
+import { portAnswer } from "./port-host.ts";
 import { termAsset } from "../../../../web/assets/term-assets.ts";
 
 // Build id: the page checks /version when it comes back to the screen and reloads itself when a newer
@@ -21,6 +22,12 @@ const text = (body: string, type: string, headers: Record<string, string> = {}) 
 export default {
   fetch(request: Request, env: any) {
     const url = new URL(request.url);
+    // brook 11-25 (half a second per request): a room is placed where it is first created and never moves; the old rooms
+    // answered a ping in ~480 ms (up to 1.6 s) from Tokyo's edge. Phone and Mac are both in East Asia: create rooms there.
+    const room = (id: string) => env.ROOMS.get(env.ROOMS.idFromName(`${id}:apac`), { locationHint: "apac" }).fetch(request);
+    // The host name first: an address of a Mac page never serves anything below.
+    const page = portAnswer(request, env, room);
+    if (page) return page;
     // As on the Mac (hub/page-pick.ts): the terminal page was at /v2/ until 2026-12-26; an old link goes to / (the browser keeps the #key).
     if (/^\/v2\/?$/.test(url.pathname)) return new Response(null, { status: 302, headers: { location: "/", "cache-control": "no-store" } });
     if (/^\/(v1\/?)?$/.test(url.pathname)) {
@@ -44,9 +51,7 @@ export default {
     if (!route) return new Response("Not found", { status: 404 });
     if (request.headers.get("upgrade")?.toLowerCase() !== "websocket") return new Response("WebSocket required", { status: 426 });
     if (route[2] === "phone" && request.headers.get("origin") !== url.origin) return new Response("Wrong origin", { status: 403 });
-    // brook 11-25 (half a second per request): a room is placed where it is first created and never moves; the old rooms
-    // answered a ping in ~480 ms (up to 1.6 s) from Tokyo's edge. Phone and Mac are both in East Asia: create rooms there.
-    return env.ROOMS.get(env.ROOMS.idFromName(`${route[1]}:apac`), { locationHint: "apac" }).fetch(request);
+    return room(route[1]);
   },
 };
 

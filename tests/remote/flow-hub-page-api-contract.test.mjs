@@ -8,7 +8,7 @@ import { matchPageRoute, pageRoutes, pageRouteScript, sessionRouteScript } from 
 
 const root = new URL("../../plugins/remote/", import.meta.url);
 const src = file => readFileSync(new URL(file, root), "utf8");
-const delegated = /^\/api\/(?:accounts\/signin(?:\/|$)|behavior$|here$|phone-link$|term\/(?:history|open-session|tabs|ws)(?:\/|$))/;
+const delegated = /^\/api\/(?:accounts\/signin(?:\/|$)|behavior$|here$|phone-link$|port-ticket$|term\/(?:history|open-session|tabs|ws)(?:\/|$))/;
 test("the remaining hub contract has handlers and browser literals remain only for delegated routes", () => {
   const routers = ["hub/remote-hub.ts", "hub/code-server.ts", "hub/accounts.ts", "hub/groups.ts", "hub/inspector-routes.ts", "hub/model-roles.ts", "hub/open-quickly.ts", "hub/settings-routes.ts", "mac/mac-controls.ts"];
   const implemented = new Set(routers.flatMap(file => [...src(file).matchAll(/\b(?:page|matchPageRoute)\("(\w+)"/g)].map(m => m[1])));
