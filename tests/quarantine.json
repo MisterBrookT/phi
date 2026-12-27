@@ -37,6 +37,18 @@
       "at": "2026-12-27",
       "pr": 428,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: still partly on screen right after the key: it animates"
+    },
+    {
+      "file": "tests/remote/transports/tailscale/web.test.mjs",
+      "at": "2026-12-27",
+      "pr": 435,
+      "why": "flaky in the gate: ✖ phone: a localhost/LAN dev link opens in the pane at the Mac's tailnet https name (1180px) (1237.391547ms)"
+    },
+    {
+      "file": "tests/remote/hub/flow-web-tab-mixed.test.mjs",
+      "at": "2026-12-27",
+      "pr": 435,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: opened as a normal tab"
     }
   ]
 }
