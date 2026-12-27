@@ -75,7 +75,7 @@ each("Settings: one line per account under its provider, plain words, no address
 each("a tap on a logo: only that provider's accounts; Escape, a tap outside and a second tap close it", async (t, viewport) => {
 	fake.rows = fake.rows.map(r => r.id === "one" ? { ...r, windows: [{ ...r.windows[0], left: 85 }, { ...r.windows[1], left: 28 }] } : r);
 	const { page, box } = await open(t, viewport); await page.keyboard.press("Escape"); assert.equal(await box.isVisible(), false);
-	if (viewport.width < 760) await page.evaluate(() => { localStorage.phiPasskeyNo = "1"; document.getElementById("pkOffer")?.remove(); setDrawer(true); }); await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== "running" || a.effect.getTiming().iterations === Infinity));
+	await page.evaluate(() => { localStorage.phiPasskeyNo = "1"; document.getElementById("pkOffer")?.remove(); if (innerWidth < 760) setDrawer(true); }); await page.waitForFunction(() => document.getAnimations().every(a => a.playState !== "running" || a.effect.getTiming().iterations === Infinity));
 	const logo = name => page.locator("#acctLine").getByRole("button", { name: new RegExp(`^${name} accounts: `) }), names = () => box.locator(".acct-b b").allInnerTexts();
 	await logo("Claude").click(); await box.waitFor(); assert.deepEqual(await names(), ["Work", "Home", "Spare"]); assert.equal(await logo("Claude").getAttribute("aria-expanded"), "true"); assert.equal(await box.getAttribute("aria-label"), "Claude accounts");
 	const work = await account(box, "Work").innerText(); assert.match(work, /28%/); assert.doesNotMatch(work, /85%/, "only the tighter limit");
@@ -173,7 +173,7 @@ each("a wrong email says which was used and which is needed; a failure says why;
 // brook 2026-12-27 ("i mean fully ... improved", "design and implement it"): step 2, the way in. A quiet line at the bottom of the
 // sidebar, a notice that opens the panel, and Add account, which goes straight on into the sign-in.
 each("the line at the bottom of the sidebar: a provider each, amber when one needs him", async (t, viewport) => {
-	const { page, box } = await open(t, viewport); await page.keyboard.press("Escape"); if (viewport.width < 760) await page.evaluate(() => { localStorage.phiPasskeyNo = "1"; document.getElementById("pkOffer")?.remove(); setDrawer(true); });
+	const { page, box } = await open(t, viewport); await page.keyboard.press("Escape"); await page.evaluate(() => { localStorage.phiPasskeyNo = "1"; document.getElementById("pkOffer")?.remove(); if (innerWidth < 760) setDrawer(true); });
 	const line = page.locator("#acctLine"), words = () => line.locator(".acct-p").evaluateAll(all => all.map(p => [p.innerText.replace(/\s+/g, " ").trim(), p.matches(".acct-amber,:has(.acct-dot)")]));
 	const draw = rows => { fake.rows = rows; return page.evaluate(() => loadAccounts(true)); };
 	await line.waitFor(); await page.waitForTimeout(400); assert.deepEqual((await words()).map(w => w[1]), [true, true], "Google has no reading: nothing to say"); assert.match((await words())[0][0], /80%/); assert.match((await words())[1][0], /12%/);
