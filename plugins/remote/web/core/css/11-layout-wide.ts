@@ -42,10 +42,10 @@ html:root .insp-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;o
 html.is-mac-app{background:transparent!important}html.is-mac-app body,html.is-mac-app .app{background:transparent}
 html:root.is-mac-app .list-head{padding-left:72px}html.is-mac-app #sessions .row-more{display:none!important}
 html.is-mac-app .list{width:var(--otty-side-w)}html.is-mac-app body.ws-split.insp-open:not(.ws-split-b) .ws-other-pane{margin-right:var(--insp-w,280px)}html.is-mac-app body.side-hidden .list{margin-left:calc(-1 * var(--otty-side-w))}}
-/* brook 12-27 ("When I put my mouse on it, it shows, or not"): with a mouse these are hidden until it is over their part of the top line,
-   or the keyboard is there. They keep their room, so nothing moves. Touch has no hover: there they always show. */
+/* brook 12-27 ("When I put my mouse on it, it shows, or not"): with a mouse these are hidden until it is over the sidebar, the top line's
+   middle or the inspector, whichever has them, or the keyboard is there. They keep their room, so nothing moves. Touch has no hover: there they always show. */
 @media(min-width:761px) and (hover:hover) and (pointer:fine){:is(.list-head .head-btn,.ws-plus,.ws-x,.insp-plus){opacity:0;transition:opacity .1s}
-:is(.list-head:is(:hover,:has(:focus-visible)) .head-btn,.title-tabs:hover~.ws-plus,.ws-tabs:is(:hover,:has(:focus-visible)) .ws-plus,.ws-plus:is(:hover,:focus-visible,[aria-expanded="true"]),.ws-tab:is(:hover,:focus-visible) .ws-x,.insp-head:is(:hover,:has(:focus-visible)) .insp-plus,.insp-plus[aria-expanded="true"]){opacity:1}}
+:is(.list:is(:hover,:has(.list-head :focus-visible)) .head-btn,.title-tabs:hover~.ws-plus,.ws-tabs:is(:hover,:has(:focus-visible)) .ws-plus,.ws-plus:is(:hover,:focus-visible,[aria-expanded="true"]),.ws-tab:is(:hover,:focus-visible) .ws-x,.inspector:is(:hover,:has(.insp-head :focus-visible)) .insp-plus,.insp-plus[aria-expanded="true"]){opacity:1}}
 /* A finger gets 44 px on each target. The drawn thing keeps its size: its tap area (::before) grows, and rows stand further apart. */
 @media(min-width:761px) and (pointer:coarse){:root{--top-h:var(--touch)}
 html:root #sessions .row-wrap{position:relative;margin-top:0;margin-bottom:8px}html:root #sessions .row-group{display:flex;align-items:center;min-height:var(--touch);margin-bottom:var(--space);padding:0 10px}

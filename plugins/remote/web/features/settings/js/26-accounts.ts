@@ -35,11 +35,12 @@ function accountsHtml(){if(signin)return signinHtml();if(adding)return addHtml()
 
 /* The popover: name, what is left at its tighter limit, when that comes back. Something to do is said and done here: a sign-in, or the
    way to a login that ends soon. */
+const acctDay=t=>{const d=new Date(t);return d.toDateString()===new Date().toDateString()?d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):t-Date.now()<6*864e5?d.toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit'}).replace(',',''):d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})};
 function acctLeft(a){const w=(a.windows||[]).filter(x=>x.left!=null).sort((x,y)=>x.left-y.left)[0],used=a.status==='used';return {left:used?0:w?.left??a.left,at:used&&a.backAt||w?.resetsAt}}
-function acctBriefHtml(a){const {left,at}=acctLeft(a),n=left==null?null:Math.round(left),act=a.act||a.signingIn,ends=a.endsSoon&&a.endsAt;
+function acctBriefHtml(a){const {left,at}=acctLeft(a),n=left==null?null:Math.round(left),act=a.act||a.signingIn,ends=a.endsSoon&&a.endsAt,when=at>Date.now()?(n?'resets ':'back ')+acctDay(at):'';
   return '<li class="acct-b"><p><b>'+esc(a.label)+'</b>'+(current?.account===a.id?'<span class="acct-mine" title="This session">'+lucideSvg('check',13)+'<span class="acct-sr">this session</span></span>':'')+(act||n===null?'':'<span class="acct-pct">'+n+'%</span>')+'</p>'
   +(act?'<p><span class="acct-amber">'+esc(a.text)+'</span><button type="button" class="acct-btn" data-acct="signin" data-id="'+esc(a.id)+'" aria-label="'+(a.signingIn?'Continue signing in to ':'Sign in to ')+esc(a.label)+'">'+(a.signingIn?'Continue':'Sign in')+'</button></p>'
-  :n===null?'<p>'+esc(a.text)+'</p>':'<p><span class="acct-bar" aria-hidden="true"><i style="width:'+Math.max(0,Math.min(100,n))+'%"></i></span>'+(at>Date.now()?'<span class="acct-at"><span class="acct-sr">'+(a.status==='used'?'back ':'resets ')+'</span>'+acctTime(at)+'</span>':'')+'</p>')
+  :n===null?'<p>'+esc(a.text)+'</p>':'<p>'+(n?'<span class="acct-bar" role="meter" aria-label="'+esc(a.label)+' left" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+n+'" aria-valuetext="'+n+'% left"><i style="width:'+Math.min(100,n)+'%"></i></span>':'')+(when?'<span class="acct-at">'+when+'</span>':'')+'</p>')
   +(ends&&!act?'<button type="button" class="acct-quiet acct-amber" data-acct="manage" data-id="'+esc(a.id)+'">Login ends '+acctDays(a.endsAt)+'</button>':'')+'</li>'}
 function acctBriefsHtml(){if(signin)return signinHtml();const rows=(accountsData?.accounts||[]).filter(a=>a.provider===acctShown);return rows.length?'<ul>'+rows.map(acctBriefHtml).join('')+'</ul>':'<p class="acct-form acct-note">No accounts</p>'}
 
