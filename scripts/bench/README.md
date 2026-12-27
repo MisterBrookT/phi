@@ -36,7 +36,7 @@ Five runs of one commit on GitHub runners of different CPU models: the middle on
 | `page.openCpu` | main thread | 106 | 98.1 to 112 | 14 % | 169 | ms CPU |
 | `page.switchCpu` | main thread | 14.4 | 13.3 to 16.3 | 20 % | 24.4 | ms CPU each |
 | `page.keyCpu` | main thread | 4.16 | 3.53 to 5.02 | 36 % | 7.53 | ms CPU each |
-| `page.heap` | after 10 switches | 3.08 | 3.08 to 3.08 | 0 % | 3.23 | MB |
+| `page.heap` | after 10 switches | 3.26 | 3.25 to 3.26 | 0 % | 3.42 | MB |
 | `page.nodes` | after 10 switches | 1907 | 1907 to 1907 | 0 % | 2010 | nodes |
 | `pi.plain.startCpu` | plain Pi, 2 MB session | 1290 | 1279 to 1319 | 3 % | not judged | ms CPU |
 | `pi.phi.startCpu` | the same with phi | 1473 | 1460 to 1502 | 3 % | 2250 | ms CPU |
@@ -58,7 +58,7 @@ Not judged: `hub.streamCpu` (the planted slowdown gave 0.33 to 0.46 and normal r
 
 The three idle rows are from five later runs (GitHub run 51944101882). V8 cleans up its heap once, some seconds after a load (100 to 200 ms), so the window starts 30 s after it. It is a minute long, because phi's Pi builds a whole snapshot once a minute. The hub's row does not contain what the processes it starts use.
 
-`hub.putCpu` and `hub.putProcesses` are from five later runs (GitHub run 51935516923), after the hub stopped starting `ioreg` for every snapshot.
+`hub.putCpu` and `hub.putProcesses` are from five later runs (GitHub run 51935516923), after the hub stopped starting `ioreg` for every snapshot. `page.heap` is from 2026-12-27 (GitHub job 161071392773, #423).
 
 ### These are first limits
 
