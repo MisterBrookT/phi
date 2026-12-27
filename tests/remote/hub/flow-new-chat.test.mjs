@@ -30,6 +30,8 @@ async function rig(t, [layout, viewport], { init, launch } = {}) {
 	context.setDefaultTimeout(6000); const page = await context.newPage(), errors = []; page.on("pageerror", e => { errors.push(e.message); t.diagnostic(e.stack); });
 	await page.addInitScript(() => { localStorage.phiRemoteSession ??= "s1"; });
 	if (init) await page.addInitScript(init);
+	// The start at the first letter (flow-warm-start) is refused here: these rules are for the start that comes with the send.
+	await page.route("**/api/launch", route => route.request().postDataJSON().warm ? route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"no"}' }) : route.fallback());
 	await page.goto(`${base}/#token=${token}`); await page.getByText("old s1").waitFor();
 	const plus = () => page.evaluate(() => document.getElementById("newSession").click());
 	const send = async text => { await page.locator("#input").fill(text); if (layout === "iPhone") await page.locator("#send").click(); else await page.locator("#input").press(layout === "iPad" ? "Meta+Enter" : "Enter"); };
@@ -174,7 +176,7 @@ test("a reload forgets the pictures and says so; the words stay, unsent", async 
 
 test("a reload while the Mac still answers the start: the message is on its way, not back in the box to be sent twice", async t => {
 	const r = await rig(t, layouts[2]), { page } = r;
-	await page.route("**/api/launch", async route => { await route.fetch(); }); // Pi starts; the page is never told
+	await page.route("**/api/launch", async route => { if (route.request().postDataJSON().warm) return route.fallback(); await route.fetch(); }); // Pi starts; the page is never told
 	await r.plus(); await r.send("once only"); await until("the start", () => r.launched.length);
 	await page.reload(); await page.waitForFunction(() => typeof starts !== "undefined" && starts.size === 1);
 	assert.equal(await page.evaluate(() => drafts().new), undefined); assert.equal(await r.box(), "");
@@ -184,7 +186,7 @@ test("a reload while the Mac still answers the start: the message is on its way,
 
 test("the answer to the start is lost: Try again starts no second Pi, and a late session still opens", async t => {
 	const r = await rig(t, layouts[2]), { page } = r; let n = 0;
-	await page.route("**/api/launch", async route => { if (n++) return route.continue(); await route.fetch(); await route.abort(); });
+	await page.route("**/api/launch", async route => { if (route.request().postDataJSON().warm) return route.fallback(); if (n++) return route.continue(); await route.fetch(); await route.abort(); });
 	await r.plus(); await r.send("once only");
 	await page.locator(".nc-why").waitFor(); assert.equal(await r.box(), "once only");
 	const id = r.launched[0].sessionId;
