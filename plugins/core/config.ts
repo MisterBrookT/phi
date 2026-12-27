@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { phiHome } from "./phi-home.ts";
 import DEFAULTS from "./config-defaults.json" with { type: "json" };
 import { SCHEMA, type PLACES } from "./config-schema.ts";
-import { check, merge, obj, str, unknownKeys, type DAYS, type ModelRef } from "./config-nodes.ts";
+import { check, keepGood, merge, obj, str, unknownKeys, type DAYS, type ModelRef } from "./config-nodes.ts";
 import { installedConfig } from "./installed-config.ts";
 
 type Day = typeof DAYS[number];
@@ -79,7 +79,7 @@ const uiSchemas = {
 	sidebar: obj({ layout: str(/^[a-z0-9][a-z0-9_-]*$/, "layout ID", "the default sidebar layout") }),
 };
 
-let cache: { path: string; stamp: string; file: Record<string, unknown>; config?: PhiConfig; error?: string } | undefined;
+let cache: { path: string; stamp: string; file: Record<string, unknown>; config?: PhiConfig; error?: string; warnings: string[] } | undefined;
 /** The last config that loaded per path: a typo made while Phi runs keeps it (the health check names the problem). */
 const lastGood = new Map<string, PhiConfig>();
 function load(h: string) {
@@ -93,20 +93,20 @@ function load(h: string) {
 	const stamp = JSON.stringify(inputs);
 	if (cache?.path === p && cache.stamp === stamp) return cache;
 	let file: Record<string, unknown> = {}, config: PhiConfig | undefined, error: string | undefined;
+	const warnings: string[] = [];
 	try {
 		const raw = inputs.map((input, i) => {
 			if (input.error) throw new Error(input.error);
 			try { return JSON.parse(input.text ?? "{}"); } catch { throw new Error(`${paths[i]} is not valid JSON`); }
 		});
 		file = raw[0];
-		const legacy = parseConfig(file), [settings, inspector, sidebar] = raw.slice(1);
-		for (const [i, name] of uiNames.entries()) {
-			try { check(uiSchemas[name], raw[i + 1], ""); } catch (e) { throw new Error(`${paths[i + 1]}: ${(e as Error).message.replace(/^config.json /, "")}`); }
-		}
+		const legacy = parseConfig(file);
+		// The look files are lenient: a value of another release must not take the accounts down with it.
+		const [settings, inspector, sidebar]: typeof raw = uiNames.map((name, i) => keepGood(uiSchemas[name], raw[i + 1], "", w => warnings.push(`${paths[i + 1]} ${w}`)) ?? {});
 		config = { ...legacy, remote: { ...legacy.remote, theme: merge(legacy.remote.theme, settings.theme) as PhiConfig["remote"]["theme"] }, density: settings.density ?? legacy.density, inspector: merge(legacy.inspector, inspector) as PhiConfig["inspector"], sidebar };
 	} catch (e) { error = (e as Error).message; }
 	if (config) lastGood.set(p, config);
-	cache = { path: p, stamp, file, config, error };
+	cache = { path: p, stamp, file, config, error, warnings };
 	return cache;
 }
 /** The config, typed and complete. A file that is unreadable or breaks the schema throws, unless this process already
@@ -120,6 +120,9 @@ export function readConfig(h = home()): PhiConfig {
 }
 /** The problem with config.json, or undefined when it loads. */
 export const configProblem = (h = home()): string | undefined => load(h).error;
+
+/** The wrong values and unknown keys in the look files, each named; their defaults are used. */
+export const configLookWarnings = (h = home()): string[] => load(h).warnings;
 
 /** Keys phi had once. A file that still has one is fine: nothing reads it and nothing names it. */
 const REMOVED = ["knobs.page"];
@@ -158,7 +161,7 @@ function writeUiKey(name: "settings" | "inspector", key: string, value: () => un
 	let current = {};
 	try { current = JSON.parse(readFileSync(p, "utf8")); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e; }
 	const next = { ...current, [key]: v };
-	check(uiSchemas[name], next, "");
+	check(uiSchemas[name], { [key]: v }, "");
 	writeConfigFile(p, next);
 	return true;
 }
