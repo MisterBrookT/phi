@@ -83,7 +83,7 @@ test("earlier messages that do not load say so in one line; Try again brings the
 
 test("older messages than the hub holds, and no Pi that answers: one line says so", async t => {
 	await fetch(`${base}/agent/cut`, { method: "PUT", headers, body: JSON.stringify({ name: "cut", named: true, pid: process.pid, cwd: dir, busy: false, cut: true, messages: [message(50, true), message(51, true)] }) });
-	const { page, wheel } = await open(t, "cut", { width: 402, height: 874 }); assert.equal(await page.locator("#messages .older-row").count(), 0); await wheel(-300);
+	const { page, asked } = await open(t, "cut", { width: 402, height: 874 }); assert.equal(asked.length, 0, "known from the start: a line that comes later would push the chat down");
 	assert.equal(await page.locator("#messages .older-row").innerText(), "Older messages show once this session runs again.");
 });
 

@@ -235,7 +235,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   // the queue outlives a stale drop (Pi reconnecting) and the hub process (send-queue.ts).
   type Prompt = string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand;
   const queue = sendQueue<Prompt>(options.phiHome);
-  const older = olderAsks(id => sessions.get(id)?.waiter?.([]), options.timing);
+  const older = olderAsks(id => { const s = sessions.get(id); s?.waiter?.([]); return !!s?.asks; }, options.timing);
   const wake = (session: Registered) => {
     if (session.waiter && session.prompts.length) { const w = session.waiter; session.waiter = undefined; w(queue.next(session)); }
     queue.save(session);
@@ -582,7 +582,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           if (!session) return send(res, 404, { error: "not registered" });
           if (session.restored) return send(res, 404, { error: "not registered" }); // restored (hub restart): its Pi must PUT first
           seen(session);
-          control.polled(id, url.searchParams.has("controls")); older.polled(id, url.searchParams.has("asks"));
+          control.polled(id, url.searchParams.has("controls"));
           return nextPoll({ session, url, res, queue, row: key => sessions.get(key), asked: () => older.has(id), answer: prompts => { send(res, 200, { prompts, ...older.take(id) }); } });
         }
       }

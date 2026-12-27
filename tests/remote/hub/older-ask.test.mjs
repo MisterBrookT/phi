@@ -8,9 +8,9 @@ import { olderAsks } from "../../../plugins/remote/hub/older-ask.ts";
 import { olderReader } from "../../../plugins/remote/session/older-read.ts";
 
 test("a question goes out once and only its own session answers it", async () => {
-	const woken = [], asks = olderAsks(id => woken.push(id), { askMs: 60 });
-	assert.equal(await asks.ask("a", { before: "1-1" }), undefined, "a Pi that never polled, or cannot answer");
-	asks.polled("a", true); const answer = asks.ask("a", { before: "1-1" });
+	const woken = [], can = new Set(), asks = olderAsks(id => { if (can.has(id)) woken.push(id); return can.has(id); }, { askMs: 60 });
+	assert.equal(await asks.ask("a", { before: "1-1" }), undefined, "no Pi, or one that cannot answer"); assert.equal(asks.has("a"), false);
+	can.add("a"); const answer = asks.ask("a", { before: "1-1" });
 	assert.deepEqual([woken, asks.has("a"), asks.has("b")], [["a"], true, false]);
 	const { asks: [q] } = asks.take("a"); assert.equal(q.before, "1-1"); assert.deepEqual(asks.take("a"), {});
 	const put = (id, text) => asks.answered(`/agent/${id}/asked/${q.n}`, async () => ({ answer: text }));
