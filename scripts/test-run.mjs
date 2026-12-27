@@ -165,6 +165,8 @@ const changedPaths = () => [...new Set([...git(["diff", "--name-only", mergeBase
 const HINT = "did you mean --tier commit?";
 const FLAGS = { "--tier": 1, "--area": 1, "--deploy": 0, "--mac": 0, "--base-check": 0, "--list": 0, "--slowest": 0, "--ci": 0, "--no-browser": 0, "--page": 0, "--all": 0, "--meta": 0, "--shard": 1, "--affected": 0, "--slow": 0, "--flaky-out": 1, "--base": 1 };
 const WHAT = ["tier", "deploy", "area", "base-check", "slowest", "page", "meta", "affected"];
+/** The one repo-wide check a local run keeps, when a test changed: it takes 0.1 s, and it failed two PRs on 12-28 after a green `npm test`. */
+export const localSmoke = changed => changed.some(f => f.endsWith(".test.mjs")) ? ["tests/core/flow-no-fixed-waits.test.mjs"] : [];
 /** brook 2026-12-21 (dev-loop): `--affected` alone = the pr tier the branch can affect (npm test). */
 const affectedTier = o => o.affected && !o.tier && !o.area && !o.deploy ? { ...o, tier: "pr" } : o;
 /** Strict CLI parsing: a positional or unknown argument throws (`test-run.mjs fast` once ran all ~317 files and hung). */
@@ -439,7 +441,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     const { affected, SMOKE } = await import("./test-select.mjs");
     // brook 2026-12-21 (via tools): "npm test on the Mac takes <= 10 s for a normal change. Local = fast unit tests for the
     // changed files only; anything that starts a browser, a hub, a Pi or tmux is CI-only." Locally: no smoke set (repo-wide
-    // checks are CI's), no folder neighbours, only tests that import or name a changed file directly, and of those the ones
+    // checks are CI's, but for localSmoke), no folder neighbours, only tests that import or name a changed file directly, and of those the ones
     // that start nothing and ran <= 2 s (scripts/test-fast.mjs). `--slow` (npm run test:slow) runs what that leaves, browser
     // included, under the machine-wide heavy lock.
     const local = !ci, a = affected(changed, files, local ? { smoke: [], near: false, direct: true } : { smoke: SMOKE });
@@ -447,9 +449,9 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     files = a.files;
     if (local) {
       const { localPick, leftLine } = await import("./test-fast.mjs"), p = localPick(files, { root, log: TIMINGS });
-      files = o.slow ? [...p.left.keys()] : p.fast;
+      files = o.slow ? [...p.left.keys()] : [...new Set([...p.fast, ...localSmoke(changed)])];
       if (o.slow) console.log(`slow: ${files.length} files that start a browser, hub, Pi or tmux, or ran > 2 s`);
-      else if (p.left.size) console.log(leftLine(p.left));
+      else { for (const f of files) p.left.delete(f); if (p.left.size) console.log(leftLine(p.left)); }
     }
   }
   if (o.area && !o.tier) files = files.filter(f => tagsOf(f).speed !== "nightly");
