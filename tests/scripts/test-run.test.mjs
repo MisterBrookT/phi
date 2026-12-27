@@ -177,6 +177,7 @@ test('flip', () => { if (!existsSync(${JSON.stringify(mark)})) { writeFileSync($
 	assert.match(r.why[other], /first run fails/, "the failure line goes with the quarantine entry");
 	assert.deepEqual([r.reported.toSorted(), r.redTwice], [[once, q], [q]]);
 	assert.deepEqual(said.filter(s => s.startsWith("::warning")).map(s => /file=([^,]+),title=Quarantined test red twice::.*always/.exec(s)?.[1]), [q], "red twice: a warning that names it; once: none");
+	for (const f of [other, once]) assert.ok(said.some((s, i) => new RegExp(`(FLAKY|QUARANTINED) ${f}`).test(s) && /first run fails[\s\S]*\.test\.mjs:\d+/.test(s + said[i + 1])), `${f}: its failure is in the log, with the line`);
 });
 
 // brook 12-14: a file flaky once is quarantined (scripts/quarantine.mjs); quarantined files leave local tier and area runs

@@ -296,18 +296,21 @@ export async function runFiles(files, { cwd = root, timeoutMs = BUDGET.hangMs, j
     // warning on the PR that names it (a GitHub annotation; wait.mjs shows it).
     if (nonBlocking.includes(f.file)) {
       const twice = !(await one(f.file)).ok; reported.push(f.file); if (twice) redTwice.push(f.file); rows.push(row(f, { ok: false }));
-      print(twice ? `::warning file=${f.file},title=${RED_TWICE}::${f.file} failed twice (${failureLine(f.out, f.timedOut, f.ms)}). It is in quarantine, so it does not block. If main is green here, mend it before the merge.` : `QUARANTINED ${f.file} failed, passed alone (not blocking; tests/quarantine.json)`); continue;
+      print(twice ? `::warning file=${f.file},title=${RED_TWICE}::${f.file} failed twice (${failureLine(f.out, f.timedOut, f.ms)}). It is in quarantine, so it does not block. If main is green here, mend it before the merge.` : `QUARANTINED ${f.file} failed, passed alone (not blocking; tests/quarantine.json)`); print(outputEnd(f)); continue;
     }
     const r = again(f.file) ? await one(f.file) : f;
-    if (r.ok) { flaky.push(f.file); why[f.file] = failureLine(f.out, f.timedOut, f.ms); rows.push(row(r, { flaky: true })); print(`FLAKY ${f.file}: failed in the batch (${f.timedOut ? "timed out" : `${f.ms} ms`}), passed alone`); continue; }
+    if (r.ok) { flaky.push(f.file); why[f.file] = failureLine(f.out, f.timedOut, f.ms); rows.push(row(r, { flaky: true })); print(`FLAKY ${f.file}: failed in the batch (${f.timedOut ? "timed out" : `${f.ms} ms`}), passed alone\n${outputEnd(f)}`); continue; }
     if (r.timedOut) timedOut.push(f.file);
     failed.push(f.file); rows.push(row(f, { ok: false }));
-    print(r.timedOut ? `FAIL ${f.file}: timed out after ${timeoutMs / 1000} s (a hang)` : `FAIL ${f.file} (${r.ms} ms)\n${r.out.split("\n").filter(Boolean).slice(-40).join("\n")}`);
+    print(r.timedOut ? `FAIL ${f.file}: timed out after ${timeoutMs / 1000} s (a hang)` : `FAIL ${f.file} (${r.ms} ms)\n${outputEnd(r)}`);
   }
   logTiming(rows, log);
   rmSync(tmp, { recursive: true, force: true });
   return { ok: !failed.length, failed, flaky, timedOut, reported, redTwice, why, rows };
 }
+/** The end of a failed run's output, where node lists the failures. Also for one that passed alone after: the PR's log is all that is left
+ *  of it (12-28: six files in quarantine, and no log said more than FLAKY). */
+const outputEnd = f => (f.out ?? "").split("\n").filter(Boolean).slice(-40).join("\n");
 /** The line that says why a file failed: the first assertion or error message in its output. */
 export function failureLine(out = "", timedOut = false, ms = 0) {
   if (timedOut) return `timed out after ${Math.round(ms / 1000)} s`;
