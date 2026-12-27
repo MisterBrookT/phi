@@ -25,6 +25,15 @@ The contract is the `Transport` interface in `plugins/remote/transports/index.ts
 - **Plug in a new one:** a folder with a factory, then `registerTransport`; config picks it. No hub change (tested with a fake third transport).
 - `/rc pair` shows the primary's link as a QR and lists the others; `/rc status` shows each transport's state. A phone-launched session gets `PHI_REMOTE_AUTOSTART=1`; it only talks to the hub over loopback.
 
+## Pages of servers on the Mac (/pin/<port>/)
+
+VS Code (code-server) and any dev server reach a paired device through the relay, with the same encryption and login as the rest.
+
+- **Files:** the service worker turns `/pin/<port>/<path>` into `POST /api/pin-proxy` (`hub/pin-proxy.ts`). A big file travels in pieces. The device keeps only files their server marks as unchanging for a month or more, never a page.
+- **Live connections:** the framed page's `WebSocket` to its own port is carried by the Phi page (`web/port-socket.ts`), the relay agent (`relay-ports.ts`) and the hub (`hub/port-door.ts`). The page names its open ones every 20 s; one not named for 90 s ends.
+- **Which ports:** one an action opened (`ctx.openPort`, as `/api/code` does), or one in a session's link of the last 24 hours. Never another local port, never the hub's own.
+- **What an action does on which device:** the table in `web/core/js/01c-device.ts`.
+
 ## Passkey sign-in (relay page)
 
 brook 12-07: a device signs in with Face ID / Touch ID instead of a pasted pairing link. The pairing link stays as the backup.

@@ -7,7 +7,7 @@ import { recordProbes } from "./path-probe.ts"; import { countUse } from "../../
 import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteQuestion, RemoteSnapshot } from "./types/remote.ts";
 const ACTIONS: readonly RemoteAction["action"][] = ["reload", "new", "compact", "close", "delete", "model", "cycleModel", "thinking", "answer", "rewind"];
 import { matchPageRoute, matchSessionRoute } from "../api/session-routes.ts"; import { frameCheck } from "../preview/remote-frame.ts"; import { body, multiQuestions, validQuestion, type Body } from "./hub-input.ts";
-import { pinProxy, sessionPorts } from "./pin-proxy.ts"; import { termProxy } from "./term-proxy.ts"; import { parentField } from "../../core/session-parent.ts";
+import { termProxy } from "./term-proxy.ts"; import { portAccess } from "./port-door.ts"; import { parentField } from "../../core/session-parent.ts";
 import { timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -251,7 +251,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       wake(live)
       return true;
     },
-    refreshSession: id => { advance(id); publish("sessions", summary()); },
+    refreshSession: id => { advance(id); publish("sessions", summary()); }, openPort: port => ports.open(port),
   };
   const transports = enabledTransports(undefined, options.transports), hubPlugins = (options.plugins ?? registeredHubPlugins()).map(p => p(ctx));
   const extras = () => hubPlugins.flatMap(p => p.initial?.() ?? []);
@@ -500,7 +500,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (page("getTransports")) return send(res, 200, await Promise.all(transports.map(async t => ({ name: t.name, label: t.label, ...await t.status().catch(e => ({ state: "down", detail: String(e?.message ?? e) })) }))));
       if (page("getPingConfig")) return send(res, 200, { paths: await probePaths(transports) });
       if (page("postUsage")) return send(res, 200, { ok: countUse((await body(req))?.name, Date.now(), options.phiHome) }); if (page("postPingLog")) return send(res, 200, { ok: true, n: recordProbes(await body(req), options.phiHome) });
-      if (page("postPinProxy")) { const r = await pinProxy(await body(req), { autoPorts: () => new Set([...sessionPorts([...sessions.values()].flatMap(x => x.messages), Date.now(), [Number((server.address() as AddressInfo | null)?.port)])]), blocked: [Number((server.address() as AddressInfo | null)?.port)] }); return send(res, r.status, r.body); }
+      if (page("postPinProxy")) { const r = await ports.files(await body(req)); return send(res, r.status, r.body); }
       if (page("getFrameCheck")) return send(res, 200, await frameCheck(url.searchParams.get("url") ?? "")); // the web pane: may this link show in a frame
       // Mac files and links on the phone: the folder list, album thumbnails, and every preview through preview/core.ts.
       const fileKey = (["files", "thumb", "preview"] as const).find(k => route(k)); const fileMatch = fileKey && route(fileKey);
@@ -653,7 +653,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     } catch (error) {
       if (!res.headersSent) send(res, error instanceof Error && error.message === "body too large" ? 413 : 400, { error: error instanceof Error ? error.message : String(error) });
     }
-  })); const term = termProxy({ socket: options.termSocket, session: id => sessions.get(id) }); term.sockets(server, async (req, t) => !!(await trustedBy(transports, req)) || sameToken(t, token)); // tab sockets: the same login
+  })); const ports = portAccess(() => Number((server.address() as AddressInfo | null)?.port), () => [...sessions.values()].flatMap(x => x.messages)); const term = termProxy({ socket: options.termSocket, session: id => sessions.get(id) }); term.sockets(server, async (req, t) => !!(await trustedBy(transports, req)) || sameToken(t, token), ports.door); // tab and port sockets: the same login
 
   try {
     await new Promise<void>((resolve, reject) => {

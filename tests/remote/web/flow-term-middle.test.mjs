@@ -312,7 +312,8 @@ test("mac: two windows on one session scroll apart; typing in one leaves the oth
 	await one.locator(".term-one:not([hidden]) canvas").hover();
 	await wheel(one, -4000);
 	await until(async () => /line 1\d\d\./.test(await onScreen(one)), "the first window scrolled back", 5000);
-	const place = await onScreen(one);
+	// The wheel goes on for a few frames: the place counts once it stands still (12-27: 2 of 12 runs were one line off).
+	let place; await until(async () => { const was = place; place = await onScreen(one); await new Promise(r => setTimeout(r, 150)); return place === was && place === await onScreen(one); }, "the wheel stands still", 5000);
 	assert.doesNotMatch(await onScreen(two), /line 1\d\d\./, "the second window did not scroll");
 	await two.evaluate(() => window.__termView.focus());
 	await typed(() => two.keyboard.type("two"), "two", "keys from the second window");
