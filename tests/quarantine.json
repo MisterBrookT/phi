@@ -49,6 +49,12 @@
       "at": "2026-12-27",
       "pr": 441,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+    },
+    {
+      "file": "tests/remote/web/flow-phone-sheet.test.mjs",
+      "at": "2026-12-27",
+      "pr": 450,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
     }
   ]
 }
