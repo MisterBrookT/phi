@@ -53,6 +53,8 @@ export default String.raw`:root{--acct-h:36px;--set-fs:var(--otty-font);--set-fs
 .set-card>*,#shortcutRows>*{position:relative}
 .set-card>*+*::before,#shortcutRows>*+*::before{content:"";position:absolute;top:0;left:16px;right:16px;height:1px;background:var(--set-sep);pointer-events:none}
 .set-root .set-row,.set-root .setting-row{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;min-height:44px;padding:10px 16px;border:0;border-radius:0;background:none;color:var(--text);font-size:var(--set-fs-lbl);line-height:15px;text-align:left}
+/* Background shows only where one is painted: a wide page outside the Mac app, in a see-through theme (--wide-choice, 00-theme.ts). */
+.set-bg{display:none}@media(min-width:761px){:where(html:not(.is-mac-app)) .set-bg{display:var(--wide-choice)}}
 .set-root .set-row>p,.set-lbl p{font-size:var(--set-fs-lbl);line-height:15px;color:var(--text)}
 .set-lbl{display:flex;flex-direction:column;gap:4px;min-width:0;max-width:68ch}
 .set-desc,.set-root .bh-help,.set-root .setting-row small{display:block;font-size:var(--set-fs-desc);line-height:15px;color:var(--set-2nd);margin:0}

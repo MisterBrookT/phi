@@ -11,6 +11,8 @@
 // - with a finger, every target of the chat, the sidebar and the Info panel takes a tap over 44 px, Copy and the message box too;
 // - under 1000 px, where the Info panel lies over the chat, it is opaque, also in the Mac app; at 402 px none of this applies;
 // - in a split the half with the focus is the card, as in the Mac app, and the other half ends where the Info panel begins;
+// - brook, 2026-12-27, on the two backgrounds: "the background becomes a setting; both stay, B is the default" (via phi). Settings >
+//   Appearance > Background changes it at once, for this device; the row is there only where a background is painted;
 // - the dark theme names Menlo after Monaco, which iPadOS does not have.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
@@ -89,6 +91,30 @@ test("1180px: a split has the Mac app's card, and its other half ends at the Inf
 test("402px: the phone has no painted background and no picker", async t => {
 	const page = await open(t, { width: 402, height: 874, finger: true });
 	assert.deepEqual(await page.evaluate(() => [getComputedStyle(document.querySelector(".app")).backgroundImage, getComputedStyle(document.querySelector(".insp-pick")).display]), ["none", "none"]);
+});
+
+const painted = page => page.evaluate(() => getComputedStyle(document.querySelector(".app")).backgroundImage);
+const choice = page => page.getByRole("combobox", { name: "Background" });
+for (const [width, height, finger] of [[1180, 820, true], [1920, 1080, false]]) for (const scheme of ["light", "dark"]) test(`${width}px ${scheme}: Settings changes the background at once, and a reload keeps it`, async t => {
+	const page = await open(t, { width, height, scheme, finger }), soft = await painted(page);
+	await page.evaluate(() => { window.same = 1; showSettings(); });
+	assert.equal(await choice(page).inputValue(), "fields"); assert.deepEqual(await choice(page).locator("option").allTextContents(), ["Soft colours", "Quiet"]);
+	await choice(page).selectOption("wash");
+	const quiet = await painted(page);
+	assert.match(soft, /radial-gradient/); assert.match(quiet, /linear-gradient/); assert.doesNotMatch(quiet, /radial/);
+	assert.equal(await page.evaluate(() => window.same), 1, "no reload");
+	await page.reload(); await page.waitForFunction(() => current?.id === "work"); await settle(page);
+	assert.equal(await painted(page), quiet);
+	await page.evaluate(() => showSettings()); assert.equal(await choice(page).inputValue(), "wash");
+	await choice(page).selectOption("fields"); assert.equal(await painted(page), soft);
+	// A theme that paints no background has no choice, also while Settings is open.
+	await page.getByRole("combobox", { name: "Theme" }).selectOption("floating-card");
+	assert.equal(await painted(page), "none"); assert.equal(await choice(page).count(), 0);
+});
+for (const [name, o] of [["the Mac app at 1180", { width: 1180, height: 820, mac: true }], ["402px", { width: 402, height: 874, finger: true }]]) test(`${name}: Settings has no Background`, async t => {
+	const page = await open(t, o);
+	await page.evaluate(() => showSettings()); await page.getByRole("combobox", { name: "Font size" }).waitFor();
+	assert.equal(await choice(page).count(), 0);
 });
 
 test("the dark theme's mono font: Monaco, then Menlo", () => {
