@@ -3,7 +3,7 @@
 // (core/js/08-sessions.ts applySync) embeds this function's source, so the page runs the very same code.
 // Plain JS in the body (no inner named bindings): the page embeds String(syncState).
 
-export interface SyncAnswer { cursor: number; /** The oldest message the hub still holds. */ first?: number; n: number; reset?: boolean; meta?: Record<string, unknown>; changed: [number, unknown][] }
+export interface SyncAnswer { cursor: number; /** The oldest message the hub still holds. */ first?: number; n: number; reset?: boolean; /** Only for what came from the Pi itself (?ahead=): more is left; no Pi to ask; it does not know the message asked about. */ more?: boolean; away?: boolean; gone?: boolean; meta?: Record<string, unknown>; changed: [number, unknown][] }
 export interface SyncedSession { id: string; messages: unknown[]; older: number; first?: number; cursor: number; [k: string]: unknown }
 
 /** The next state: `have` (null on a reset or first open) patched with the answer. Messages before `older` were left out. */

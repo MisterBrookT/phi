@@ -38,7 +38,7 @@ import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../cor
 import { LEARN_ID, learnSession } from "./learn-session.ts";
 import { queuedCids, sendQueue } from "./send-queue.ts";
 import { controls } from "./controls.ts";
-import { nextPoll } from "./next-poll.ts";
+import { nextPoll } from "./next-poll.ts"; import { olderAsks } from "./older-ask.ts";
 import { remoteHost, remoteDefaultPort, remoteUploadsDir, readRemoteLinks } from "../../core/hub-paths.ts";
 
 import { cleanHelpers, cleanJobs, helperTranscript, jobLog, publicHelpers, publicJobs, type HubHelper, type HubJob } from "./workspace-routes.ts";
@@ -110,7 +110,7 @@ export interface RemoteHubOptions {
   /** Event-stream ping period (default 5 s); injectable for tests. */
   eventPingMs?: number;
   stopped?: Partial<StoppedDeps>; // tests: stand-ins for tmux and the wait
-  timing?: { staleMs?: number; sweepMs?: number; confirmMs?: number; warmMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s; a control confirmed within 5 s
+  timing?: { staleMs?: number; sweepMs?: number; confirmMs?: number; warmMs?: number; askMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s; a control confirmed within 5 s
   /** Features that add their own routes, phone events and session fields (4u, …). */
   plugins?: HubPlugin[];
   /** Told the open sessions whenever they change and once a minute (kept for the reopen after a Mac restart). */
@@ -235,6 +235,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   // the queue outlives a stale drop (Pi reconnecting) and the hub process (send-queue.ts).
   type Prompt = string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand;
   const queue = sendQueue<Prompt>(options.phiHome);
+  const older = olderAsks(id => sessions.get(id)?.waiter?.([]), options.timing);
   const wake = (session: Registered) => {
     if (session.waiter && session.prompts.length) { const w = session.waiter; session.waiter = undefined; w(queue.next(session)); }
     queue.save(session);
@@ -246,7 +247,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     queue.hold(session);
     sessions.delete(id);
     mediaBySession.delete(id);
-    dropReads(id);
+    dropReads(id); older.drop(id);
   };
   /** `closed`: brook closed it on purpose; any other end keeps it as stopped (stopped.ts). */
   const end = (s: Registered, closed = false, quit = false) => { forget(s.id); stopped.ended({ id: s.id, name: s.name, named: !!s.named, parent: s.parent, role: s.role, run: s.run, cwd: s.cwd, pid: s.pid, started: began.at(s.id), createdAt: s.createdAt, ...(quit ? { quit } : {}) }, closed); began.delete(s.id); };
@@ -409,7 +410,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (mediaGet) {
         const id = decodeURIComponent(mediaGet[1]);
         if (!sessions.has(id)) return send(res, 404, { error: "session is no longer connected" });
-        const media = mediaBySession.get(id)?.get(mediaGet[2]);
+        const media = mediaBySession.get(id)?.get(mediaGet[2]) ?? await older.media(id, mediaGet[2]);
         if (!media) return send(res, 404, { error: "image unavailable" });
         // The chat shows a small copy (~640 px JPEG); the full image loads only when brook opens it.
         if (url.searchParams.get("thumb") === "1") return send(res, 200, { ...media, ...(await mediaThumbnail(media)) });
@@ -476,16 +477,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         const away = !session && sessionKey === "prompt" ? queue.away(decodeURIComponent(sessionMatch[1])) : undefined;
         if (away) { const r = queue.add({ id: decodeURIComponent(sessionMatch[1]), prompts: away.prompts }, await body(req), false); if (r[0] < 300) away.at = Date.now(); return send(res, ...r); }
         if (!session) return send(res, 404, { error: "session is no longer connected" });
-        if (sessionKey === "read") {
-          // Field selector: ?tool=<id> is one tool row's full input and output (the read shows Pi's short preview), or one whole thought.
-          const toolId = url.searchParams.get("tool");
-          if (toolId) {
-            // A block message (a subagent notice) is read the same way, by its message id.
-            const tool = session.messages.flatMap((m): { id: string; input?: string; output?: string }[] => m.role === "system" && m.block ? [{ id: m.id, input: "", output: m.block.full }] : m.role === "assistant" ? [...(m.thinking ? [{ id: m.thinking.id, input: "", output: m.thinking.text }] : []), ...(m.tools ?? [])] : []).find(t => t.id === toolId);
-            return tool ? send(res, 200, { id: tool.id, input: tool.input, output: tool.output }) : send(res, 404, { error: "tool not found" });
-          }
-          return send(res, 200, since(session.id, url.searchParams));
-        }
+        if (sessionKey === "read") return send(res, ...await older.read(session, url.searchParams, since));
         if (sessionKey === "abort") {
           await body(req);
           return send(res, ...await control.send(session, { abort: true }));
@@ -541,6 +533,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         return send(res, 200, { ok: true });
       }
       if (req.method === "POST" && /^\/agent\/[^/]+\/taken$/.test(path)) return send(res, 200, { run: control.taken((await body(req)).ids) });
+      if (await older.answered(path, () => body(req))) return send(res, 200, { ok: true });
       const agentMatch = path.match(/^\/agent\/([^/]+)(\/next)?$/);
       if (agentMatch) {
         const id = decodeURIComponent(agentMatch[1]);
@@ -589,8 +582,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           if (!session) return send(res, 404, { error: "not registered" });
           if (session.restored) return send(res, 404, { error: "not registered" }); // restored (hub restart): its Pi must PUT first
           seen(session);
-          control.polled(id, url.searchParams.has("controls"));
-          return nextPoll({ session, url, res, queue, row: key => sessions.get(key), answer: prompts => send(res, 200, { prompts }) });
+          control.polled(id, url.searchParams.has("controls")); older.polled(id, url.searchParams.has("asks"));
+          return nextPoll({ session, url, res, queue, row: key => sessions.get(key), asked: () => older.has(id), answer: prompts => { send(res, 200, { prompts, ...older.take(id) }); } });
         }
       }
       send(res, 404, { error: "not found" });

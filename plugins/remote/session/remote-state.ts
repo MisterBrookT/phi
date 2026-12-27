@@ -325,3 +325,15 @@ export function lightMessage(m: RemoteMessage, chars: number): RemoteMessage {
   if (Array.isArray(m.tools) && m.tools.some(t => big(t, chars))) light.tools = m.tools.map(t => big(t, chars) ? { ...t, input: "", output: t.output == null ? t.output : "", cut: true } : t);
   return light.thinking !== m.thinking || light.tools !== m.tools ? light : m;
 }
+
+/** How long each thought and step took, as this Pi saw it; a step still running has its start. */
+export function withTimes(messages: readonly RemoteMessage[], thoughtFor: (timestamp: number) => number | undefined, times: ReadonlyMap<string, { ms?: number; startedAt?: number; live?: string }>): void {
+  for (const m of messages) {
+    if (m.role !== "assistant") continue;
+    if (m.thinking) m.thinking.ms = thoughtFor(m.timestamp);
+    for (const t of m.tools ?? []) {
+      const x = times.get(t.id); if (!x) continue;
+      if (x.ms !== undefined) t.ms = x.ms; else if (t.output == null) { t.startedAt = x.startedAt; if (x.live) t.live = x.live; }
+    }
+  }
+}

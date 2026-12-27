@@ -81,10 +81,10 @@ test("earlier messages that do not load say so in one line; Try again brings the
 	await page.waitForFunction(n => current.older < n, before); assert.equal(await page.locator(".older-row").count(), 0);
 });
 
-test("the first message Pi sends is not the session's first: one line says so", async t => {
+test("older messages than the hub holds, and no Pi that answers: one line says so", async t => {
 	await fetch(`${base}/agent/cut`, { method: "PUT", headers, body: JSON.stringify({ name: "cut", named: true, pid: process.pid, cwd: dir, busy: false, cut: true, messages: [message(50, true), message(51, true)] }) });
-	const { page } = await open(t, "cut", { width: 402, height: 874 });
-	assert.equal(await page.locator("#messages .older-row").innerText(), "Older messages are not here.");
+	const { page, wheel } = await open(t, "cut", { width: 402, height: 874 }); assert.equal(await page.locator("#messages .older-row").count(), 0); await wheel(-300);
+	assert.equal(await page.locator("#messages .older-row").innerText(), "Older messages show once this session runs again.");
 });
 
 test("Find looks in the chat, goes on from the last match, and says when it is not among the loaded messages", async t => {
