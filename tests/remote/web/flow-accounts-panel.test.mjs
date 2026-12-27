@@ -97,7 +97,13 @@ each("Claude: open its page, paste the code, checking, signed in, then the next 
 	await box.getByRole("button", { name: "Continue" }).click(); await box.getByText("Checking the sign-in").waitFor(); assert.deepEqual(fake.asked("input"), [code]);
 	// A code that is not whole comes back as "open" with a word about it, above the field, and he pastes again.
 	await move(page, "two", { step: "open", url: provider.url, paste: true, error: "That code is not whole" }); await box.getByText("That code is not whole").waitFor({ timeout: 8000 }); assert.equal(await box.getByRole("textbox").inputValue(), "");
-	await move(page, "two", { step: "open", url: provider.url, paste: true }); await box.getByRole("textbox").fill(code); await box.getByRole("button", { name: "Continue" }).click(); await box.getByText("Checking the sign-in").waitFor(); assert.deepEqual(fake.asked("input"), [code, code]);
+	// The words around the field change while he is in it: it stays the same field, with its focus (a new one loses a paste in progress and closes the iPad's keyboard).
+	const inField = async when => assert.deepEqual(await page.evaluate(() => [window.__field.isConnected, document.activeElement === window.__field, window.__field.value]), [true, true, "ma"], when);
+	await box.getByRole("textbox").fill("ma"); await page.evaluate(() => { window.__field = document.querySelector("#accountsPanel input"); });
+	await move(page, "two", { step: "open", url: provider.url, paste: true }); await box.getByText("That code is not whole").waitFor({ state: "detached" }); await inField("the error went");
+	await page.evaluate(() => { signin.note = "No answer from the Mac. Trying again."; paintAccounts(); }); await box.getByText("No answer from the Mac").waitFor(); await inField("a note came");
+	await page.evaluate(() => { signin.note = ""; paintAccounts(); }); await box.getByText("No answer from the Mac").waitFor({ state: "detached" }); assert.equal(await box.locator(".acct-foot, .acct-paste, .acct-paste button").count(), 3, "and nothing is there twice");
+	await box.getByRole("textbox").fill(code); await box.getByRole("button", { name: "Continue" }).click(); await box.getByText("Checking the sign-in").waitFor(); assert.deepEqual(fake.asked("input"), [code, code]);
 	// A pasted code is never kept: not in this browser's storage, not in the page's own markup.
 	assert.equal(await page.evaluate(c => (JSON.stringify({ ...localStorage, ...sessionStorage }) + document.documentElement.outerHTML).includes(c), code), false);
 	fake.passed("two"); await page.evaluate(() => window.dispatchEvent(new Event("pageshow"))); await box.getByText("Signed in", { exact: true }).waitFor({ timeout: 8000 });
