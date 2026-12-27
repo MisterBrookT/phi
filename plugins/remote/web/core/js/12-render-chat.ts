@@ -41,5 +41,5 @@ const askOpen=document.querySelector('.ask-write:not([hidden])'),askTa=askOpen?.
 /* Never leave the page blank: if the list changed under the reader (a send, the window sliding, iOS momentum) and no message is in view, jump to the newest. */
 /* Whatever resizes the chat (keyboard, attachments, helper rows, rotation), it must never end up showing nothing. */
 if(window.ResizeObserver)new ResizeObserver(()=>{if(!$('chat').hidden)showSomething()}).observe($('chat'));
-function showSomething(){const c=$("chat"),m=$("messages");if(!m.children.length)return;const r=c.getBoundingClientRect();if([...m.children].some(e=>{const b=e.getBoundingClientRect();return b.height&&b.bottom>r.top&&b.top<r.bottom}))return;setFollow(true);toBottom()}
+function showSomething(){const c=$("chat"),m=$("messages");/* Behind a file tab it has no size: that is not blank, and he comes back to the place he read. */if(!c.clientHeight||!m.children.length)return;const r=c.getBoundingClientRect();if([...m.children].some(e=>{const b=e.getBoundingClientRect();return b.height&&b.bottom>r.top&&b.top<r.bottom}))return;setFollow(true);toBottom()}
 `;
