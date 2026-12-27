@@ -155,7 +155,7 @@ test("frames are compressed before encryption and the phone opens them", async (
 });
 
 test("tailSession keeps whole turns and leaves short sessions alone", async () => {
-  const { tailSession } = await import("../../../../plugins/remote/hub/remote-hub.ts");
+  const { tailSession } = await import("../../../../plugins/remote/hub/session-read.ts");
   const roles = ["user", "assistant", "assistant", "user", "assistant", "user", "assistant", "user"];
   const s = { messages: roles.map((role, i) => ({ id: i, role })) };
   assert.deepEqual(tailSession(s, 2).messages.map(m => m.id), [5, 6, 7]);

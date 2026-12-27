@@ -37,6 +37,7 @@ import j13 from "./core/js/09c-chat-lines.ts";
 import j14 from "./features/ask-cards/js/10-ask-cards.ts";
 import j16 from "./core/js/12-render-chat.ts";
 import j17 from "./core/js/13-chat-images.ts";
+import j17b from "./core/js/13b-older.ts";
 import j18 from "./features/image-viewer/js/14-image-viewer.ts";
 import j19 from "./core/js/15-shell-ui.ts";
 import j21 from "./core/js/17-sheets-memory.ts";
@@ -143,6 +144,7 @@ export const jsPieces: [string, string, string][] = [
 	["ask-cards", "features/ask-cards/js/10-ask-cards.ts", j14],
 	["core", "core/js/12-render-chat.ts", j16],
 	["core", "core/js/13-chat-images.ts", j17],
+	["core", "core/js/13b-older.ts", j17b],
 	["image-viewer", "features/image-viewer/js/14-image-viewer.ts", j18],
 	["core", "core/js/15-shell-ui.ts", j19],
 	["core", "core/js/17-sheets-memory.ts", j21],

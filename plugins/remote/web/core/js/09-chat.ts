@@ -2,7 +2,7 @@
 export default String.raw`/* brook 12-03: one block for every tool call and every Pi-rendered message (subagent notices), like Pi's ToolExecutionComponent:
    the call line as Pi draws it on the Mac (t.call, its renderCall; else name + key args), then Pi's collapsed result (t.preview);
    Ctrl+O (a tap on iPhone) expands every block to the full text (t.output), as on the Mac. No per-tool views. */
-/* A long tool arrives cut (output "", hub lightSession): its preview stands in until the full text loads. */
+/* A long tool arrives cut (output "", hub session-read.ts): its preview stands in until the full text loads. */
 function blockBody(preview,full){return expandAll?full||preview:preview}
 /* brook 12-03 (like Otty/Pi): the bold call line on top, the collapsed result (Pi's tail for bash: "... (N earlier lines, ctrl+o to expand)"), and Pi's "Took 2.8s" (running: "Elapsed 4s") at the bottom; the tint says ok, error or running. */
 /* going false: its result never came, its Pi went away in the middle. Then the call line is all there is, as in Pi's terminal. */
