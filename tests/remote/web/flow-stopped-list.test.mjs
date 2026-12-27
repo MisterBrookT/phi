@@ -110,3 +110,24 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await width(180); assert.equal((await seen("long")).text, "1 h ago", "and narrow again");
 	});
 }
+
+// brook 2026-12-27: "When I put my mouse on it, it shows, or not": with a mouse, Resume shows on hover and with the keyboard, and nothing
+// moves; for a finger it is always there, grey.
+for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
+	test(`Resume shows with the mouse or the keyboard, always for a finger (${layout} ${viewport.width})`, async t => {
+		const hub = await startFakeHub(html), now = new Date(STATE.now).getTime(), finger = layout !== "monitor";
+		hub.extra = { "/api/groups": () => ({ sessions: hub.state.sessions.map(s => ({ id: s.id, name: s.name, cwd: s.cwd, kind: "session", busy: false, waiting: 0 })), groups: [], runs: [], needs: [], stopped: [{ id: "old", name: "old notes", cwd: "/Users/b/phi", stopped: now - 3600_000 }] }) };
+		const browser = await launch(); t.after(async () => { await browser.close(); await hub.close(); });
+		const page = await (await browser.newContext({ viewport, hasTouch: finger, isMobile: finger, reducedMotion: "reduce", locale: "en-US" })).newPage();
+		await page.clock.setFixedTime(new Date(STATE.now)); await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
+		await page.goto(`${hub.base}/#token=${"t".repeat(32)}`); await settle(page); if (viewport.width < 761) await page.evaluate(() => setDrawer(true));
+		hub.send("groups", hub.extra["/api/groups"]()); const go = page.locator("[data-stopped-go=old]"); await go.waitFor(); await page.mouse.move(viewport.width - 5, 5); await settle(page);
+		const look = () => go.evaluate(b => { const s = getComputedStyle(b), e = document.body.appendChild(document.createElement("i")); e.style.color = "var(--muted)"; const grey = getComputedStyle(e).color === s.color; e.remove(); return [+s.opacity, grey]; });
+		const places = () => page.$$eval("#stopped *", all => all.map(e => { const r = e.getBoundingClientRect(); return [r.x, r.y, r.width, r.height].join(); })), rest = await places();
+		if (finger) return assert.deepEqual(await look(), [1, true]);
+		assert.equal((await look())[0], 0);
+		await page.locator("[data-stopped-menu=old]").hover({ position: { x: 20, y: 20 } }); await settle(page); assert.equal((await look())[0], 1); assert.deepEqual(await places(), rest, "nothing moves");
+		await page.mouse.move(viewport.width - 5, 5); await settle(page); assert.equal((await look())[0], 0);
+		await page.keyboard.press("Shift"); await page.locator("[data-stopped-menu=old]").focus(); await settle(page); assert.equal((await look())[0], 1, "with the keyboard"); assert.deepEqual(await places(), rest);
+	});
+}
