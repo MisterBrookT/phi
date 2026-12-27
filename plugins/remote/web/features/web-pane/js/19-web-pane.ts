@@ -32,6 +32,9 @@ const webHost=u=>{try{return new URL(u).host.replace(/^www\./,'')}catch{return u
 const webOutText=webApple&&!/CriOS|FxiOS|EdgiOS/.test(navigator.userAgent)?'Open in Safari':'Open in browser',webOutside=webOutText.slice(8).replace(/^browser/,'your browser');
 /* The Mac port of an address: through the relay (/pin/<port>/), or this Mac's own localhost. */
 const webPin=url=>url.startsWith(location.origin+'/pin/')?url.slice(location.origin.length+5).split('/')[0]:'';
+/* A Mac page at an address of its own (web/port-page.ts), when the relay has them; '' when not, or the Mac is older: then /pin/.
+   It holds the ticket, so it goes into the frame's src and a new browser tab, nowhere else: the tab keeps its /pin/ address, shown as localhost. */
+const webOwn=url=>paired&&webPin(url)&&globalThis.phiPortAddress?phiPortAddress('http://localhost:'+url.slice(location.origin.length+5)).catch(e=>{if(e.status===404)return '';throw e}):Promise.resolve('');
 const webLocal=url=>webPin(url)?'':/^http:\/\/(?:localhost|127\.0\.0\.1):(\d+)/i.exec(url)?.[1]||'';
 const webDocs=new Map(),webChecks=new Map();
 const webSame=(a,b)=>{try{return new URL(a).href===new URL(b).href}catch{return a===b}};
@@ -60,12 +63,16 @@ async function probeTailnet(url,orig,title){const ok=await Promise.race([fetch(u
 /* The document of a tab, made when its tab is first on screen. id '' is the empty tab. */
 function webDoc(sid,tab){const key=sid+'|'+tab.id;let d=webDocs.get(key);if(d)return d;const el=document.createElement('div');el.className='web-doc';const b=(k,icon,label)=>'<button type="button" class="web-btn" data-web="'+k+'" aria-label="'+label+'" title="'+label+'">'+lucideSvg(icon,16)+'</button>';
 el.innerHTML='<header class="web-bar">'+b('back','arrow-left','Back')+b('forward','arrow-right','Forward')+b('reload','rotate-cw','Reload')+'<form><input type="text" inputmode="url" enterkeyhint="go" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="Address" placeholder="Address, or a port of the Mac"></form><a class="web-out" target="_blank" rel="noopener" aria-label="'+webOutText+'" title="'+webOutText+'"><span>'+webOutText+'</span>'+lucideSvg('square-arrow-out-up-right',16)+'</a></header><p class="web-say" role="status" hidden></p><div class="web-body" hidden></div>';
-d={sid,id:tab.id,el,input:el.querySelector('input'),frame:null,note:null,say:'',busy:false,moved:false,job:null,trail:[],pos:-1,step:undefined,ready:Promise.resolve(),used:0};webDocs.set(key,d);
+d={sid,id:tab.id,el,input:el.querySelector('input'),frame:null,note:null,say:'',own:'',busy:false,moved:false,job:null,trail:[],pos:-1,step:undefined,ready:Promise.resolve(),used:0};webDocs.set(key,d);
 el.querySelector('form').onsubmit=e=>{e.preventDefault();webGo(d,d.input.value)};
 d.input.onfocus=()=>d.input.select();d.input.onblur=()=>webBar(d);
 d.input.onkeydown=e=>{if(e.key!=='Escape')return;e.preventDefault();e.stopPropagation();d.say='';d.input.value='';d.input.blur()};
 el.addEventListener('click',e=>{const k=e.target.closest('[data-web]')?.dataset.web,go=e.target.closest('[data-web-go]');if(go)webMove(d,mapTailnet(go.dataset.webGo),go.dataset.title);else if(k==='reload')void webLoad(d,{again:true});else if(k)webGoBy(d,k==='back'?-1:1)});
+el.querySelector('.web-out').onclick=e=>{if(!d.own)return;e.preventDefault();void webOutOwn(d)};
 return d}
+/* The new tab opens inside the tap (Safari blocks one opened later), and goes to a fresh address once the Mac gave it. */
+async function webOutOwn(d){const url=webAt(d),w=newTab('','_blank'),say=t=>{d.say=t;webBar(d)};if(!w)return say('The browser did not open a new tab.');w.opener=null;
+try{const own=await webOwn(url);w.location.replace(own||url)}catch(e){w.close();say(webAddr(url).split('/')[0]+' did not open: '+(e.message||e)+'.')}}
 const webAt=d=>webDocTab(d).at||d.id;
 /* What Phi knows of the page inside a tab: its address, its title, step (its place in the frame's history; undefined before Safari 26.2) and
    how to move it. null: nothing. The one place that looks into a frame; only a page on our own address tells. */
@@ -87,16 +94,22 @@ const s=d.el.querySelector('.web-say');s.hidden=!d.say;if(s.textContent!==d.say)
 /* Load the tab's address: the Mac is asked first, so a page that cannot show says why. tap: it was typed or tapped just now. */
 function webLoad(d,o={}){return d.ready=webLoadNow(d,o)}
 async function webLoadNow(d,{url=webAt(d),tap=false,again=false}={}){const job=d.job={};d.note=null;d.say='';d.busy=true;d.moved=false;webBar(d);
-let note=null,line='';const port=webPin(url)||webLocal(url);
-if(port)note=await webMacNote(d,url,port);
+let note=null,line='',own='';const port=webPin(url)||webLocal(url);
+if(port){/* Both at once: without such addresses nothing waits longer than before. */const is=webMacNote(d,url,port);let bad;own=await webOwn(url).catch(e=>{bad=e;return ''});
+if(!own)note=await is||(bad?{head:'The Mac did not answer.',text:'Reload this tab in a moment.'}:null)}
 else if(location.protocol==='https:'&&/^http:/i.test(url))note=webRefused(url,tap&&webAway(url));
 else{const check=webChecks.get(url)||await webCheck(url);webChecks.delete(url);if(d.job!==job)return;
 if(tap&&webIsPdf(check,url)){ws.close(wsKey('web',d.id));void openLink(url,webHost(url));return}
 if(check?.ok===false)note=webRefused(url,tap&&webAway(url));
 else if(/could not check/.test(check?.reason||''))line='The Mac could not reach '+webHost(url)+', so it may stay blank.'}
-if(d.job!==job)return;d.note=note;d.say=line;
-const body=d.el.querySelector('.web-body');body.hidden=!note;body.innerHTML=note?'<div class="web-note"><b>'+esc(note.head)+'</b>'+(note.text?'<p>'+esc(note.text)+'</p>':'')+(note.out?'<a class="web-link" target="_blank" rel="noopener" href="'+esc(url)+'">'+webOutText+'</a>':'')+'</div>':'';
-if(note){d.busy=false;d.frame?.remove();d.frame=null;d.trail=[];d.pos=-1}else webFrame(d,url,job,again);webBar(d)}
+if(d.job!==job)return;d.say=line;if(note)webNote(d,note,url);else{d.note=null;d.el.querySelector('.web-body').hidden=true;webFrame(d,url,job,again,own);webBar(d)}}
+/* Words in place of the page. */
+function webNote(d,note,url=webAt(d)){d.note=note;const body=d.el.querySelector('.web-body');body.hidden=false;body.innerHTML='<div class="web-note"><b>'+esc(note.head)+'</b>'+(note.text?'<p>'+esc(note.text)+'</p>':'')+(note.out?'<a class="web-link" target="_blank" rel="noopener" href="'+esc(url)+'">'+webOutText+'</a>':'')+'</div>';
+d.busy=false;d.frame?.remove();d.frame=null;d.trail=[];d.pos=-1;d.own='';webBar(d)}
+/* The ticket of a page at its own address is over. whole: the frame shows only that. Otherwise the page is still there: it stays when
+   the Mac gives the same address (it was away) or none. Twice in ten seconds is a fault. */
+async function webEnded(d,f,whole){if(d.frame!==f)return;if(Date.now()-(d.renewed||0)<10000){if(whole)webNote(d,{head:webAddr(webAt(d)).split('/')[0]+' did not open: its link ended.',text:'Reload this tab to try again.'});return}
+d.renewed=Date.now();if(!whole){const had=d.own,now=await webOwn(webAt(d)).catch(e=>e.status===403);if(d.frame!==f||d.own!==had||!now||now===had)return}void webLoad(d)}
 async function webMacNote(d,url,port){const typed=!!webDocTab(d).typed,mac=!webPin(url);
 if(mac&&(paired||!/^(localhost|127\.0\.0\.1)$/.test(location.hostname)))return{head:'Not open yet',text:'This device is not connected through the relay, so it cannot reach localhost:'+port+' on the Mac.'};
 if(!mac&&!await pinReady())return{head:'Phi is still starting up',text:'Reload this tab in a moment.'};
@@ -104,13 +117,16 @@ const is=await macPort(port);
 if(is==='gone'&&typed)return{head:'Not open yet',text:'No session posted localhost:'+port+' in the last day. Ask Pi for its link, and it opens here.'};
 /* On the Mac itself the browser reaches a tapped link's port without the hub. */if(is==='gone'&&!mac)return{head:'This link expired: a session posted localhost:'+port+' more than a day ago.',text:'Ask it for the link again.'};
 return is==='dead'?{head:'Nothing is running on the Mac at localhost:'+port+'.',text:'Start it there, then reload.'}:null}
-function webFrame(d,url,job,again){const page=webPin(url)?webInside(d):null;
+function webFrame(d,url,job,again,own){const page=!own&&webPin(url)?webInside(d):null;d.own=own;
 const slow=setTimeout(()=>{if(d.job===job&&d.busy){d.say='No answer from '+webAddr(url)+' yet.';webBar(d)}},15000);
 d.done=()=>{clearTimeout(slow);d.busy=false;if(/^No answer/.test(d.say))d.say=''};
 /* Inside our own address the same frame goes on, so back works; another site gets a new frame, which adds no step to the page's history. */
 if(page){if(again)page.reload();else page.load(url);return}
-d.frame?.remove();d.trail=[];d.pos=-1;d.step=undefined;const f=d.frame=document.createElement('iframe');f.className='ws-web';f.title=webDocTab(d).title||webHost(url);f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads');f.referrerPolicy='no-referrer-when-downgrade';
-let loads=0;f.onload=()=>{if(d.frame!==f)return;d.done();if(webPin(d.id))webFollow(d,true);else if(loads++)d.moved=true;webBar(d)};f.src=url;d.el.append(f)}
+d.frame?.remove();d.trail=[];d.pos=-1;d.step=undefined;const f=d.frame=document.createElement('iframe');f.className='ws-web';f.title=webDocTab(d).title||webHost(url);f.referrerPolicy='no-referrer-when-downgrade';
+let loads=0;
+/* The first page it tells of is the tab's; one after that is where he went in it. */if(own){f.allow='clipboard-write; fullscreen';phiPortFrame(f,{ended:whole=>void webEnded(d,f,whole),page:()=>{if(d.frame===f&&loads++){d.moved=true;webBar(d)}}})}
+else f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads');
+f.onload=()=>{if(d.frame!==f)return;d.done();if(!own){if(webPin(d.id))webFollow(d,true);else if(loads++)d.moved=true}webBar(d)};f.src=own||url;d.el.append(f)}
 /* A page on our own address: the tab follows where he goes in it, and its title. Its links stay on its port. */
 function webFollow(d,loaded){const page=webInside(d);if(!page)return;
 const port=webPin(webAt(d)),own=u=>{const x=new URL(u);return x.origin===location.origin&&!x.pathname.startsWith('/pin/')?location.origin+'/pin/'+port+x.pathname+x.search+x.hash:''};

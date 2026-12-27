@@ -23,12 +23,22 @@ globalThis.phiPortSocket=(port,path,protocols,on,win)=>{const sid=crypto.randomU
     close:()=>{put({kind:"port-close"});line.finally(()=>{if(relayPorts.delete(sid))on.close(1000)}).catch(()=>{})}}};
 `;
 
-/** In the framed page, before its own scripts. A socket to another host stays the browser's own. */
-export const portSocketShim = String.raw`(()=>{const port=location.pathname.split("/")[2],Native=WebSocket;
-let host=null;try{for(let w=window;w!==w.parent;){w=w.parent;if(w.phiPortSocket){host=w;break}}}catch{}if(!host)return;
+/** In the Phi page: a page of the Mac at an address of its own (port-page.ts). phiPortAddress(url) -> its address, "" when the
+ *  relay has none (then /pin/ as before). phiPortFrame(frame, on): call before setting src. The sandbox keeps the page from
+ *  moving Phi away; on.ended(whole) = its ticket is over, ask for a new address (whole: the frame shows only that);
+ *  on.page() = a page began in it (the start page does not count); see(selector) resolves once the page has drawn it. */
+export const portFramePage = String.raw`
+globalThis.phiPortAddress=async url=>{const u=new URL(url);const r=await relayApi("/api/port-ticket",{method:"POST",body:JSON.stringify({port:Number(u.port),path:u.pathname+u.search+u.hash})});return r.address||""};
+globalThis.phiPortFrame=(f,on)=>{f.setAttribute("sandbox","allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox");
+  let seen,shown=false;const hear=e=>{if(f.isConnected)shown=true;else if(shown)return removeEventListener("message",hear);if(e.source!==f.contentWindow||e.origin!==new URL(f.src).origin)return;const m=e.data?.phiPort;if(m==="ended")on?.ended?.(!!e.data.whole);else if(m==="page")on?.page?.();else if(m==="seen")seen?.()};addEventListener("message",hear);
+  return{see:css=>new Promise(ok=>{seen=ok;const ask=()=>{if(!f.isConnected)return;try{f.contentWindow.postMessage({phiPortSee:css},new URL(f.src).origin)}catch{}};f.addEventListener("load",ask);ask()})}};
+`;
+
+/** In the framed page, before its own scripts. A socket to another host stays the browser's own. `find` sets port, Native and host. */
+const socketShim = (find: string, pre: string) => String.raw`(()=>{${find}
 class PortSocket extends EventTarget{
   constructor(url,protocols){super();const u=new URL(url,location.href);this.url=u.href.replace(/^http/,"ws");this.readyState=0;this.binaryType="blob";this.protocol="";this.extensions="";this.bufferedAmount=0;
-    const pre="/pin/"+port,path=(u.pathname.startsWith(pre+"/")?u.pathname.slice(pre.length):u.pathname)+u.search;
+    const pre=${pre},path=(u.pathname.startsWith(pre+"/")?u.pathname.slice(pre.length):u.pathname)+u.search;
     const fire=(name,e)=>{this.dispatchEvent(e);this["on"+name]?.(e)};
     this.link=host.phiPortSocket(Number(port),path,[].concat(protocols||[]),{open:p=>{if(this.readyState)return;this.readyState=1;this.protocol=p;fire("open",new Event("open"))},
       message:(b,t)=>{if(this.readyState!==1)return;const own=new Uint8Array(b);fire("message",new MessageEvent("message",{data:t?new TextDecoder().decode(own):this.binaryType==="blob"?new Blob([own]):own.buffer,origin:u.origin}))},
@@ -41,3 +51,7 @@ class PortSocket extends EventTarget{
 for(const[k,v]of Object.entries({CONNECTING:0,OPEN:1,CLOSING:2,CLOSED:3})){PortSocket[k]=v;PortSocket.prototype[k]=v}
 const ours=h=>h===location.host||h==="localhost:"+port||h==="127.0.0.1:"+port;
 window.WebSocket=new Proxy(Native,{construct(_,[url,protocols]){const u=new URL(url,location.href);return ours(u.host)?new PortSocket(url,protocols):protocols===undefined?new Native(url):new Native(url,protocols)},get:(t,k)=>t[k]})})()`;
+export const portSocketShim = socketShim(String.raw`const port=location.pathname.split("/")[2],Native=WebSocket;
+let host=null;try{for(let w=window;w!==w.parent;){w=w.parent;if(w.phiPortSocket){host=w;break}}}catch{}if(!host)return;`, `"/pin/"+port`);
+/** The same in a page at an address of its own (port-page.ts): its service worker carries the sockets. */
+export const portPageShim = (host: string) => socketShim(String.raw`const port=location.hostname.match(/^\d+/)[0],Native=WebSocket;${host}`, `""`);

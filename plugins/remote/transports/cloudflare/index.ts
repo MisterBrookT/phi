@@ -2,9 +2,11 @@
 // frames; the hub holds one agent socket per slot (relay-agent.ts) plus the share-link agents (share-links.ts).
 // Pairing = `<origin>/#key=<relay key>`; the key never leaves the QR link. Settings: config `remote.cloudflare.origin`.
 import { existsSync } from "node:fs";
+import { dirname } from "node:path";
 import { readConfig } from "../../../core/config.ts";
 import type { Transport } from "../types.ts";
 import { readRelayKey, relayKeyPath, relayOrigin, startRelayAgents } from "./relay-agent.ts";
+import { portTickets, type PortTickets } from "./port-tickets.ts";
 import { startShareAgents } from "./share-links.ts";
 
 /** Files the phone page is built from: a PR that touches one runs the phone-page browser tests (scripts/test-run.mjs). */
@@ -12,7 +14,7 @@ export const RELAY_INPUTS = /^(plugins\/remote\/transports\/cloudflare\/worker\/
 
 
 export function cloudflare(settings: Record<string, unknown>, keyPath = (settings.keyPath as string | undefined) ?? relayKeyPath): Transport {
-  let agents: ReturnType<typeof startRelayAgents> | undefined, shares: ReturnType<typeof startShareAgents> | undefined, last = "";
+  let agents: ReturnType<typeof startRelayAgents> | undefined, shares: ReturnType<typeof startShareAgents> | undefined, tickets: PortTickets | undefined, last = "";
   const origin = () => { try { return relayOrigin(settings); } catch { return ""; } };
   return {
     name: "cloudflare", label: "encrypted relay",
@@ -20,12 +22,15 @@ export function cloudflare(settings: Record<string, unknown>, keyPath = (setting
       const o = relayOrigin(settings);
       if (!o) { hub.log("cloudflare: no remote.cloudflare.origin; relay off"); return; }
       if (!existsSync(keyPath)) { hub.log("cloudflare: no relay key yet (run /rc pair); relay off"); return; }
-      agents = startRelayAgents({ origin: o, secret: await readRelayKey(keyPath), localBase: `http://127.0.0.1:${hub.port}`, localToken: hub.token, onState: s => { last = s; hub.log(`relay ${s}`); } });
+      const mac = { origin: o, localBase: `http://127.0.0.1:${hub.port}`, localToken: hub.token };
+      const secret = await readRelayKey(keyPath);
+      tickets = portTickets({ ...mac, dir: dirname(keyPath), log: hub.log });
+      agents = startRelayAgents({ ...mac, secret, tickets, onState: s => { last = s; hub.log(`relay ${s}`); } });
       agents.ready.catch(() => {});
       shares = startShareAgents({ origin: o, log: hub.log });
     },
-    retire: () => agents?.retire(),
-    stop: () => { agents?.stop(); shares?.stop(); agents = shares = undefined; },
+    retire: () => { agents?.retire(); tickets?.retire(); },
+    stop: () => { agents?.stop(); shares?.stop(); tickets?.stop(); agents = shares = tickets = undefined; },
     async linked(maxMs = 15_000) { if (!agents) return; const end = Date.now() + maxMs; while (Date.now() < end && !agents.allUp()) await new Promise(r => setTimeout(r, 100)); },
     async status() {
       const o = origin();
