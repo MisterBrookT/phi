@@ -90,5 +90,7 @@ test("Find reaches a message that is not loaded yet", async t => {
 	await box.fill("number 21."); await page.keyboard.press("Enter"); await inView(21);
 	assert.ok((await held())[0] <= 21); assert.equal(await box.inputValue(), "number 21.");
 	assert.ok(await box.evaluate(e => e === document.activeElement), "he can go on typing");
-	await box.fill("number 6"); await page.keyboard.press("Enter"); await inView(6); await page.keyboard.press("Enter"); await inView(60); await page.keyboard.press("Shift+Enter"); await inView(6);
+	// ↩ goes on from the last match, ⇧↩ back.
+	await box.fill("number 3"); const at = []; for (const k of ["Enter", "Enter", "Enter", "Shift+Enter"]) { await page.keyboard.press(k); await page.waitForTimeout(150); at.push(await page.evaluate(() => keyFindAt.startContainer.textContent.match(/number \d+/)[0])); }
+	assert.deepEqual(at, ["number 30", "number 31", "number 32", "number 31"]);
 });
