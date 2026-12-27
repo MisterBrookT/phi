@@ -873,10 +873,10 @@ test("⌥↓/⌥↑ scroll the chat a page while typing in the box", async (t) =
   await page.waitForSelector("#messages .msg");
   await page.locator("#input").focus();
   await page.waitForTimeout(300);
-  const before = await page.evaluate(() => document.getElementById("chat").scrollTop);
+  const fromEnd = () => page.evaluate(() => { const c = document.getElementById("chat"); return c.scrollHeight - c.scrollTop; }), before = await fromEnd(); // earlier messages come in above
   await page.keyboard.press("Alt+ArrowUp");
   await page.waitForTimeout(700);
-  assert.ok(await page.evaluate(() => document.getElementById("chat").scrollTop) < before - 200);
+  assert.ok(await fromEnd() > before + 200);
   assert.equal(await page.evaluate(() => document.activeElement.id), "input");
 });
 

@@ -100,3 +100,18 @@ test("Find looks in the chat, goes on from the last match, and says when it is n
 	await go("number 199.", "Enter"); assert.deepEqual(at.splice(0), ["number 199"]); assert.equal(await page.locator(".find-none").innerText(), "");
 	if (process.env.SHOT) { await page.screenshot({ path: process.env.SHOT }); await go("number 21.", "Enter"); await page.screenshot({ path: process.env.SHOT.replace(".png", "-none.png") }); }
 });
+
+// 12-28: earlier messages came in just as ⌥↑ began to scroll, and put him back at the end: the first press did nothing.
+test("a page key and the ↓ button go all the way, also when earlier messages come in meanwhile", async t => {
+	await put("keys", 0, 200);
+	const { page, asked } = await open(t, "keys", { width: 1180, height: 820 });
+	const fromEnd = () => page.evaluate(() => { const c = document.querySelector("#chat"); return c.scrollHeight - c.scrollTop - c.clientHeight; }), high = await page.evaluate(() => document.querySelector("#chat").clientHeight);
+	const rests = async () => { for (let last = -1, same = 0; same < 6;) { await page.waitForTimeout(40); const now = await fromEnd(); same = Math.abs(now - last) < 1 ? same + 1 : 0; last = now; } await page.waitForFunction(() => !olderRead); };
+	await page.evaluate(() => { const c = document.querySelector("#chat"); setFollow(false); c.scrollTop = 3 * c.clientHeight + 200; }); await rests(); await page.locator("#input").focus();
+	const pageUp = async what => { const at = await fromEnd(); await page.keyboard.press("Alt+ArrowUp"); await rests(); const went = await fromEnd() - at; assert.ok(Math.abs(went - high * 0.85) < 3, `${what}: ${went} of ${high * 0.85}`); };
+	const reads = asked.length; await pageUp("one page up"); assert.ok(asked.length > reads, "earlier ones were asked for during the scroll");
+	await page.click("#toBottom"); await rests(); assert.ok(await fromEnd() < 4, "down to the end");
+	// Right after a letter, with a new message on its way: he still scrolls, and is not taken back to the end.
+	await page.locator("#input").pressSequentially("a"); await pageUp("from the end, right after typing");
+	const at = await fromEnd(); await put("keys", 1, 201); await page.waitForFunction(() => current.messages.at(-1).id === "m200"); assert.ok(await fromEnd() >= at, "a new message leaves him there");
+});

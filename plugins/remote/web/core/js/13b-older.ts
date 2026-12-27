@@ -10,7 +10,7 @@ const olderFrom=s=>s&&s===current&&!follow&&s.messages[0]?.id?'&from='+encodeURI
 /* Pi's window slides and the phone keeps what left it. At the end nobody reads those: a chat left open for days stays small. */
 const olderTrim=s=>{const cut=s.messages.length-200;return cut<200?s:{...s,messages:s.messages.slice(cut),older:s.older+cut}};
 function olderCheck(){const c=$('chat'),h=c.clientHeight,room=c.scrollHeight-h;if(!h||olderRead||olderOff||newChat||!hasOlder(current)||olderBad===current.id)return;if(room<=4||room-c.scrollTop>4&&c.scrollTop<3*h)olderLoad()}
-/* Safari drops a place set under a moving finger or its momentum, so rows go in once the chat rests. A finger that never reported its end counts for 3 s. */
+/* A place set while the chat glides (a page key, the ↓ button) ends the glide, and Safari drops one set under a moving finger or its momentum: rows go in once the chat rests. A finger that never reported its end counts for 3 s. */
 const olderRest=()=>new Promise(ok=>{const look=()=>Date.now()-olderStir>(olderFinger?3000:140)?ok():setTimeout(look,40);look()});
 /* now: he asked for them (Try again), so they do not wait for the chat to rest. */
 function olderLoad(now){if(olderRead)return;const s=current,id=s?.id;if(!hasOlder(s))return;const resets=olderResets;
