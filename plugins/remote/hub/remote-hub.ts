@@ -415,7 +415,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         const prompt = typeof b?.prompt === "string" && b.prompt.trim() ? b.prompt.slice(0, 100_000) : undefined;
         const model = typeof b?.model === "string" && /^[\w.:/-]{1,120}$/.test(b.model) ? b.model : undefined;
         const r = await pageStart(b?.id, sessionId => sessionId || prompt || model ? options.launch!(dir, undefined, { prompt, model, ...(sessionId ? { sessionId } : {}) }) : options.launch!(dir));
-        return send(res, r.status, r.error ? { error: r.error } : { started: true, path: dir });
+        return send(res, r.status, r.error ? { error: r.error } : { started: true, path: dir, ...(b?.id ? { id: b.id } : {}) });
       }
       // brook 11-15: the learn session (hub/learn-session.ts) opens idle in ~, learn skill on; a live one is just shown.
       if (page("postLearn")) {

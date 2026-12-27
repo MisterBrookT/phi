@@ -8,7 +8,7 @@ const shortName=p=>shortPath(p).split('/').filter(Boolean).pop()||'/';
 /* The newest session this browser knows that lists its models. */
 const modelsFrom=()=>[current,...[...seenSessions.values()].reverse()].find(s=>s?.models?.length)||ncStored('phiSIdx',[]).map(cacheGet).find(s=>s?.models?.length);
 function newFolders(){const seen=new Set();return [newChat?.path,...ncStored('phiFolders',[]),...sessions.map(s=>s.cwd)].filter(p=>p&&!seen.has(p)&&seen.add(p))}
-function paintNewChat(){document.body.classList.toggle('new-chat',!!newChat);document.body.classList.toggle('new-chat-ask',!!newChat&&!newChat.sent);if(!newChat)ncMenuClose();renderPiFooter()}
+function paintNewChat(){document.body.classList.toggle('new-chat',!!newChat);document.body.classList.toggle('new-chat-ask',!!newChat&&!newChat.sent);if(!newChat)ncMenuClose();renderPiFooter();hooks.run('newChat')}
 /* The last chosen model while it is offered, else Auto; '' = no Auto on that Mac, or no session told this browser its models: Pi takes its own default. */
 const newModelId=models=>models.some(m=>m.id===localStorage.phiLastModel)?localStorage.phiLastModel:models.some(m=>m.id===autoModelId(models))?autoModelId(models):'';
 function newSession(){setDrawer(false);sheet('');if(newChat&&!newChat.sent){$('input').focus({preventScroll:true});return}
@@ -16,7 +16,7 @@ if(active){saveDraft(active);previousSession=active}const from=modelsFrom(),mode
 newChat={path:localStorage.phiLastFolder||current?.cwd||'',sent:'',models,model:newModelId(models),level:localStorage.phiLastLevel||'',from};newChat.path||=newFolders()[0]||'';
 current=null;active='';restoreDraft(NEW_DRAFT);$('input').focus({preventScroll:true});renderChat();renderList();if(!newChat.path)void readFolders('')}
 function newChatHtml(){const n=newChat;if(n.sent)return '<div class="msg user pending"><div class="bubble">'+esc(n.sent)+'</div><span class="send-state" data-state="starting">Starting Pi in '+esc(shortName(n.path))+'</span></div>';
-return '<div class="nc"><h1>What do you want to do?</h1><p class="nc-in">Work in <button type="button" class="nc-pick" data-nc="folder" aria-haspopup="dialog" title="'+esc(shortPath(n.path))+'"><b>'+(n.path?esc(shortName(n.path)):'Choose a folder')+'</b>'+lucideSvg('chevron-down',16)+'</button></p>'+(n.why?'<p class="nc-why" role="alert"><span>Pi did not start: '+esc(n.why)+'</span><button type="button" class="nc-pick" data-nc="again"><b>Try again</b></button></p>':'')+'</div>'}
+return '<div class="nc"><h1>What do you want to do?</h1><p class="nc-in">Work in <button type="button" class="nc-pick" data-nc="folder" aria-haspopup="dialog" title="'+esc(n.path)+'"><b>'+(n.path?esc(shortName(n.path)):'Choose a folder')+'</b>'+lucideSvg('chevron-down',16)+'</button></p>'+(n.why?'<p class="nc-why" role="alert"><span>Pi did not start: '+esc(n.why)+'</span><button type="button" class="nc-pick" data-nc="again"><b>Try again</b></button></p>':'')+'</div>'}
 const newModelName=()=>!newChat.model?'Default model':newChat.models.find(m=>m.id===newChat.model)?.name||autoModelName(newChat);
 /* On its way: what it starts with, no longer a choice. */
 const newChatFoot=()=>newChat.sent?'<div class="pf-row nc-foot nc-set"><span>'+esc(newModelName())+'</span>'+(newChat.level?'<span>Thinking: '+esc(newChat.level)+'</span>':'')+'</div>':'<div class="pf-row nc-foot"><button type="button" class="nc-pick" data-nc="model" aria-haspopup="dialog">'+esc(newModelName())+lucideSvg('chevron-down',16)+'</button>'+(newChat.model?'<button type="button" class="nc-pick" data-nc="level" aria-haspopup="dialog">Thinking: '+esc(newChat.level||'default')+lucideSvg('chevron-down',16)+'</button>':'')+'</div>';
@@ -30,19 +30,19 @@ function newId(){const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15
 const startWatch=s=>{s.timer=setTimeout(()=>startFailed(s,'no answer from it in 30 seconds'),Math.max(0,s.at+(window.__phiStartMs||30000)-Date.now()))};
 async function startNewChat(text){const n=newChat;if(!n.path){ncMenu('folder');return}
 const model=n.model&&n.model+(n.level?':'+n.level:''),was=n.failed,again=was&&was.text===text&&was.path===n.path&&was.model===model,s={id:again?was.id:newId(),text,path:n.path,model,at:Date.now()};if(was)starts.delete(was.id);
-starts.set(s.id,s);n.start=s;n.sent=text;n.failed=null;n.why='';ncKeep('phiLastFolder',n.path);$('input').value='';$('input').style.height='auto';dropDraft(NEW_DRAFT);startsKeep();composerStatus('');ncMenuClose();renderChat();startWatch(s);
-try{await pageApi('postLaunch',[],'',{body:JSON.stringify({id:s.id,path:s.path,prompt:text,...(model?{model}:{})})})}catch(err){startFailed(s,String(err?.message||'the Mac did not answer').replace(/^Could not start Pi: /,''))}}
+s.known=new Set(sessions.map(x=>x.id));starts.set(s.id,s);n.start=s;n.sent=text;n.failed=null;n.why='';ncKeep('phiLastFolder',n.path);$('input').value='';$('input').style.height='auto';dropDraft(NEW_DRAFT);startsKeep();composerStatus('');ncMenuClose();renderChat();startWatch(s);
+try{const r=await pageApi('postLaunch',[],'',{body:JSON.stringify({id:s.id,path:s.path,prompt:text,...(model?{model}:{})})});/* A hub from before the ids (during a release) names the session itself: then it is the new one in this folder. */if(!r?.id){s.near=r?.path||s.path;startsUp()}}catch(err){startFailed(s,String(err?.message||'the Mac did not answer').replace(/^Could not start Pi: /,''))}}
 function startFailed(s,why){if(starts.get(s.id)!==s||s.failed)return;clearTimeout(s.timer);s.failed=true;startsKeep();const back=v=>v.trim()&&v.trim()!==s.text?s.text+'\n\n'+v:s.text;
 if(newChat?.start===s)Object.assign(newChat,{start:null,sent:'',failed:s,why});
 if(newChat&&!newChat.sent){$('input').value=back($('input').value);$('input').dispatchEvent(new Event('input'));renderChat();$('input').focus({preventScroll:true});if(newChat.failed===s)return}
 else{const d=drafts();d[NEW_DRAFT]={t:back(d[NEW_DRAFT]?.t||''),at:Date.now()};ncKeep('phiDrafts',d)}
 composerStatus('A new chat did not start ('+why+'). Its message is kept in New session.')}
 /* The list has changed: a session of ours in it is up. Opens it when its page is still shown. */
-function startsUp(){for(const s of [...starts.values()]){if(!sessions.some(x=>x.id===s.id))continue;clearTimeout(s.timer);starts.delete(s.id);startsKeep();const d=drafts()[NEW_DRAFT];
+function startsUp(){for(const s of [...starts.values()]){const up=sessions.find(x=>x.id===s.id||s.near&&!x.parent&&x.cwd===s.near&&!s.known.has(x.id));if(!up)continue;clearTimeout(s.timer);starts.delete(s.id);startsKeep();const d=drafts()[NEW_DRAFT];
 const box=$('input').value.trim(),shown=newChat&&(newChat.start===s||newChat.failed===s&&(!box||box===s.text));
 if(!shown){if(s.failed&&d?.t.trim()===s.text){dropDraft(NEW_DRAFT);if(newChat)$('input').value=''}continue}
-newChat=null;active=s.id;ncKeep('phiRemoteSession',s.id);if(box===s.text)$('input').value='';dropDraft(NEW_DRAFT);saveDraft(s.id);
-/* Shown until the session's own copy of it arrives. */pendingPrompts.push({id:++promptSequence,cid:s.id,session:s.id,text:s.text,image:false,known:new Set(),failed:false,steer:false,sentAt:Date.now()});paintNewChat();composerStatus('')}}
+newChat=null;active=up.id;ncKeep('phiRemoteSession',up.id);if(box===s.text)$('input').value='';dropDraft(NEW_DRAFT);saveDraft(up.id);
+/* Shown until the session's own copy of it arrives. */pendingPrompts.push({id:++promptSequence,cid:s.id,session:up.id,text:s.text,image:false,known:new Set(),failed:false,steer:false,sentAt:Date.now()});paintNewChat();composerStatus('')}}
 setTimeout(()=>{for(const s of ncStored('phiStarts',[]))if(!starts.has(s.id)&&!s.failed){starts.set(s.id,s);startWatch(s)}});
 /* One small menu for the folder, the model and the thinking level, at the thing that was pressed. */
 const ncBox=document.createElement('div');ncBox.className='nc-menu';ncBox.id='ncMenu';ncBox.hidden=true;ncBox.setAttribute('role','dialog');ncBox.innerHTML='<input type="search" class="nc-search" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="nc-list" role="listbox"></div>';document.body.append(ncBox);
@@ -54,7 +54,9 @@ if(ncKind==='level')return [ncRow('level','','default','',!newChat.level),...new
 const inside=(ncDir?.folders||[]).map(f=>ncRow('go',f.path,f.name));
 if(ncDir&&!ncDir.home)return [...(q?[]:[ncRow('go',ncDir.parent||'','‹ '+(ncDir.parent?shortName(ncDir.parent):'Recent')),ncRow('path',ncDir.path,'Use '+shortName(ncDir.path),shortPath(ncDir.path))]),...inside.filter(hit)];
 return [...newFolders().map(p=>ncRow('path',p,shortName(p),shortPath(p),p===newChat.path)).filter(hit),...(q?inside.filter(hit):[ncRow('go','~','Browse folders')])]}
-function ncPaint(){const rows=ncRows();ncAt=Math.min(ncAt,Math.max(0,rows.length-1));ncList.innerHTML=rows.map((r,i)=>'<button type="button" tabindex="-1" role="option" class="nc-row" id="nc'+i+'" data-act="'+r.act+'" data-v="'+esc(r.v)+'" aria-selected="'+(i===ncAt)+'"'+(r.on?' data-on':'')+'><span>'+esc(r.label)+'</span>'+(r.sub?'<small>'+esc(r.sub)+'</small>':'')+(r.on?lucideSvg('check',16):r.act==='go'&&!r.label.startsWith('‹')?lucideSvg('chevron-right',16):'')+'</button>').join('')+(ncNote||!rows.length?'<p class="nc-note">'+esc(ncNote||'Nothing matches')+'</p>':'');
+/* A path in a row: the part before its last folder gives way first, so that folder is always there to read. */
+const ncPath=p=>{const s=shortPath(p),i=s.lastIndexOf('/');return '<small><i>'+esc(i<1?'':s.slice(0,i))+'</i><em>'+esc(i<1?s:s.slice(i))+'</em></small>'};
+function ncPaint(){const rows=ncRows();ncAt=Math.min(ncAt,Math.max(0,rows.length-1));ncList.innerHTML=rows.map((r,i)=>'<button type="button" tabindex="-1" role="option" class="nc-row" id="nc'+i+'" data-act="'+r.act+'" data-v="'+esc(r.v)+'" aria-selected="'+(i===ncAt)+'"'+(r.v.startsWith('/')?' title="'+esc(r.v)+'"':'')+(r.on?' data-on':'')+'><span>'+esc(r.label)+'</span>'+(r.sub?ncPath(r.v):'')+(r.on?lucideSvg('check',16):r.act==='go'&&!r.label.startsWith('‹')?lucideSvg('chevron-right',16):'')+'</button>').join('')+(ncNote||!rows.length?'<p class="nc-note">'+esc(ncNote||'Nothing matches')+'</p>':'');
 ncFind.setAttribute('aria-activedescendant','nc'+ncAt);ncList.children[ncAt]?.scrollIntoView({block:'nearest'});ncPlace()}
 /* Under the pressed thing, or over it where there is more room; never under the keyboard. */
 function ncPlace(){const b=document.querySelector('[data-nc="'+ncKind+'"]')?.getBoundingClientRect(),vv=window.visualViewport,h=vv?vv.height+vv.offsetTop:innerHeight;if(!b)return;const w=ncBox.offsetWidth,below=h-b.bottom,up=below<Math.min(320,b.top);

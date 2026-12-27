@@ -29,7 +29,7 @@ test("one id starts one Pi: at once, after a lost answer and after a hub handove
 	await one.close();
 	const two = await hub(); t.after(() => two.close());
 	const later = await launchOn(two.port)(body);
-	for (const r of [...both, again, later]) assert.deepEqual(r, { status: 202, body: { started: true, path: cwd } });
+	for (const r of [...both, again, later]) assert.deepEqual(r, { status: 202, body: { started: true, path: cwd, id: ID } });
 	for (let i = 0; i < 200 && !existsSync(pis); i++) await new Promise(r => setTimeout(r, 50));
 	assert.equal(server.tmux("list-sessions", "-F", "#{session_name}"), ID, "one session in tmux");
 	assert.deepEqual(readFileSync(pis, "utf8").trim().split("\n"), [`--session-id ${ID} --model faux/m:high hello`]);

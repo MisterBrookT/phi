@@ -10,7 +10,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { chromium } from "playwright";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 
@@ -163,4 +163,43 @@ test("Auto is offered and asked for only where Pi has it; a last choice of it fa
 	await page.locator("[data-nc=model]").click(); assert.deepEqual(await page.locator("#ncMenu .nc-row span").allTextContents(), ["Default model", "Opus"]); await page.keyboard.press("Escape");
 	await r.send("plain"); for (let i = 0; i < 100 && !r.launched.length; i++) await new Promise(ok => setTimeout(ok, 20));
 	assert.equal(r.launched[0].model, undefined);
+});
+
+test("a hub from before the ids (during a release): its new session in that folder opens, a helper's or another folder's does not", async t => {
+	const r = await rig(t, layouts[2]), { page } = r;
+	await page.route("**/api/launch", route => route.fulfill({ status: 202, json: { started: true, path: join(r.home, "alpha") } }));
+	await r.plus(); await r.send("to an old hub"); await page.getByText("Starting Pi in").waitFor();
+	await r.put("helper", { parent: "s1" }); await r.put("elsewhere", { cwd: join(r.home, "beta") }); await page.waitForFunction(() => sessions.length === 3);
+	assert.equal(await page.evaluate(() => newChat?.sent), "to an old hub");
+	await r.put("named-by-pi", { messages: [{ id: "u-1", role: "user", text: "to an old hub" }] });
+	await page.waitForFunction(() => current?.id === "named-by-pi"); assert.equal(await r.box(), "");
+});
+
+test("a hub from before the ids whose Pi never comes up: the page says so", async t => {
+	const r = await rig(t, layouts[2], { init: () => { window.__phiStartMs = 400; } }), { page } = r;
+	await page.route("**/api/launch", route => route.fulfill({ status: 202, json: { started: true, path: join(r.home, "alpha") } }));
+	await r.plus(); await r.send("to an old hub"); await page.locator(".nc-why").getByText("30 seconds").waitFor(); assert.equal(await r.box(), "to an old hub");
+});
+
+for (const l of layouts.slice(1)) test(`${l[0]}: Info beside a new chat shows its folder and no session's rows`, async t => {
+	const r = await rig(t, l), { page } = r;
+	await page.evaluate(() => { wsState.insp = true; wsChanged(); });
+	await page.getByText("Copy Session ID").waitFor(); await r.plus();
+	const info = page.locator("#inspInfoBox"); await info.getByText("Copy Path").waitFor();
+	assert.equal(await page.getByText("Copy Session ID").count(), 0);
+	await page.evaluate(p => setNew("path", p), join(r.home, "beta")); assert.equal(await info.locator(".insp-path").getAttribute("title"), join(r.home, "beta"));
+	await r.send("go"); await page.waitForFunction(() => starts.size === 1); assert.equal(await page.getByText("Copy Session ID").count(), 0);
+	await r.put(await page.evaluate(() => [...starts.keys()][0]), { cwd: join(r.home, "beta") }); await page.getByText("Copy Session ID").waitFor();
+	assert.deepEqual(r.errors, []);
+});
+
+test("a folder's path starts at ~ and is cut before its last folder, with the whole path as its title", async t => {
+	const r = await rig(t, layouts[0]), { page } = r, long = "/Users/x/workspace/a-very-long-folder-name/another-very-long-folder-name/new-session";
+	await r.plus(); await page.evaluate(p => { newChat.path = p; renderChat(); }, long); await r.folder.click();
+	const row = page.locator(`#ncMenu [data-v="${long}"]`); await row.waitFor();
+	assert.equal(await row.getAttribute("title"), long); assert.equal(await row.locator("small").textContent(), "~" + long.slice("/Users/x".length));
+	const cut = await row.evaluate(b => [...b.querySelectorAll("small > *")].map(e => e.scrollWidth > e.clientWidth)); assert.deepEqual(cut, [true, false]);
+	await page.getByText("Browse folders").click(); const inner = page.locator("#ncMenu .nc-row", { hasText: "beta" }); await inner.waitFor(); assert.equal(await inner.getAttribute("title"), join(r.home, "beta"));
+	await inner.click(); const use = page.locator("#ncMenu .nc-row", { hasText: "Use beta" }); await use.waitFor(); assert.equal(await use.getAttribute("title"), join(r.home, "beta"));
+	assert.equal(await use.locator("em").textContent(), "/beta"); assert.equal(dirname(await use.getAttribute("title")), r.home);
 });
