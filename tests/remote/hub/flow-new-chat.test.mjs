@@ -172,6 +172,16 @@ test("a reload forgets the pictures and says so; the words stay, unsent", async 
 	await page.getByText("Attach the picture again").waitFor(); assert.equal(await r.box(), "after a reload"); assert.equal(sent.length, 0); assert.deepEqual(r.errors, []);
 });
 
+test("a reload while the Mac still answers the start: the message is on its way, not back in the box to be sent twice", async t => {
+	const r = await rig(t, layouts[2]), { page } = r;
+	await page.route("**/api/launch", async route => { await route.fetch(); }); // Pi starts; the page is never told
+	await r.plus(); await r.send("once only"); await until("the start", () => r.launched.length);
+	await page.reload(); await page.waitForFunction(() => typeof starts !== "undefined" && starts.size === 1);
+	assert.equal(await page.evaluate(() => drafts().new), undefined); assert.equal(await r.box(), "");
+	await r.put(r.launched[0].sessionId, { messages: [{ id: "u-1", role: "user", text: "once only" }] }); await page.waitForFunction(() => starts.size === 0);
+	assert.equal(r.launched.length, 1); assert.deepEqual(r.errors, []);
+});
+
 test("the answer to the start is lost: Try again starts no second Pi, and a late session still opens", async t => {
 	const r = await rig(t, layouts[2]), { page } = r; let n = 0;
 	await page.route("**/api/launch", async route => { if (n++) return route.continue(); await route.fetch(); await route.abort(); });

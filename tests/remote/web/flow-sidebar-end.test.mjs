@@ -34,7 +34,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const many = [...base, ...Array.from({ length: 40 }, (_, i) => ({ ...base[0], id: `more-${i}`, name: `more ${i}`, busy: false }))];
 		const stopped = ["one", "two", "three", "four"].map((id, i) => ({ id, name: id, cwd: "/Users/b/w/phi", stopped: now - (i + 1) * 3600_000 }));
 		const board = () => ({ sessions: hub.state.sessions.map(s => ({ id: s.id, name: s.name, cwd: s.cwd, kind: "session", busy: false, waiting: 0 })), groups: [], runs: [], needs: [], stopped });
-		hub.extra = { "/api/groups": board, "/api/accounts": () => accounts };
+		hub.extra = { "/api/groups": board, "/api/accounts": () => signedIn ? accounts : { accounts: [], providers: [], add: [] } }; let signedIn = true;
 		const page = await (await browser.newContext({ viewport, hasTouch: viewport.width < 1900, reducedMotion: "reduce", colorScheme: "light", locale: "en-US" })).newPage(), errors = [];
 		page.on("pageerror", e => errors.push(e.message));
 		await page.clock.setFixedTime(new Date(STATE.now));
@@ -66,7 +66,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 			await lastRow(`${colorScheme}, a short list`);
 		}
 		await page.click("#stopped [data-stopped-menu=four]"); await page.locator("#sheetBody [data-stopped-archive]").waitFor(); await page.evaluate(() => sheet(""));
-		await page.evaluate(() => { document.getElementById("acctLine").hidden = true; });
+		signedIn = false; await page.evaluate(() => loadAccounts(true)); await page.locator("#acctLine").waitFor({ state: "hidden" });
 		assert.deepEqual(await page.$eval(".list-scroll", l => { const s = getComputedStyle(l); return [s.maskImage, s.paddingBottom, s.scrollPaddingBottom]; }), ["none", "0px", "auto"], "no accounts row: the list as it was");
 		assert.deepEqual(errors, []);
 	});
