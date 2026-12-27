@@ -21,7 +21,7 @@ const newModelName=()=>!newChat.model?'Default model':newChat.models.find(m=>m.i
 /* On its way: what it starts with, no longer a choice. */
 const newChatFoot=()=>newChat.sent?'<div class="pf-row nc-foot nc-set"><span>'+esc(newModelName())+'</span>'+(newChat.level?'<span>Thinking: '+esc(newChat.level)+'</span>':'')+'</div>':'<div class="pf-row nc-foot"><button type="button" class="nc-pick" data-nc="model" aria-haspopup="dialog"><span>'+esc(newModelName())+'</span>'+lucideSvg('chevron-down',16)+'</button>'+(newChat.model?'<button type="button" class="nc-pick" data-nc="level" aria-haspopup="dialog" aria-label="Thinking: '+esc(newChat.level||'default')+'">'+(newChat.level?'<span><i>Thinking: </i>'+esc(newChat.level)+'</span>':'<span>Thinking<i>: default</i></span>')+lucideSvg('chevron-down',16)+'</button>':'')+'</div>';
 const newLevels=()=>newChat.from?.selectedModel===newChat.model&&newChat.from.thinkingLevels?.length?newChat.from.thinkingLevels:ALL_LEVELS;
-function setNew(k,v){newChat[k]=v;ncKeep({path:'phiLastFolder',model:'phiLastModel',level:'phiLastLevel'}[k],v);if(k==='model'&&newChat.level&&!newLevels().includes(newChat.level))newChat.level='';renderChat()}
+function setNew(k,v){newChat[k]=v;ncKeep({path:'phiLastFolder',model:'phiLastModel',level:'phiLastLevel'}[k],v);if(k==='model'&&newChat.level&&!newLevels().includes(newChat.level))newChat.level='';renderChat();warmUp()}
 function stepNewLevel(){const l=['',...newLevels()];setNew('level',l[(l.indexOf(newChat.level)+1)%l.length])}
 /* Starts on their way, by session id. A failed one stays until its text is sent again: its Pi may still come up late. */
 const starts=new Map();const startsKeep=()=>ncKeep('phiStarts',[...starts.values()].map(({id,text,at,failed,pics})=>({id,text,at,failed,pics})));
@@ -30,8 +30,15 @@ function newId(){const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15
 /* A reload cuts the request off, which is no answer: Pi may well have started. The page that comes next waits for it (phiStarts). */
 let leaving=0;for(const ev of ['beforeunload','pagehide'])addEventListener(ev,()=>{leaving=Date.now()});
 const startWatch=s=>{s.timer=setTimeout(()=>startFailed(s,'no answer from it in 30 seconds'),Math.max(0,s.at+(window.__phiStartMs||30000)-Date.now()))};
+/* Pi starts with the first letter, so it is up when the message is sent (hub/warm-start.ts). Another folder, model or level starts another;
+   the hub closes the one before, and any not used in 5 minutes: after 4 a new one is asked for. */
+const newModelArg=n=>n.model&&n.model+(n.level?':'+n.level:''),warmKey=n=>n.path+' '+newModelArg(n);
+const warmId=n=>n.warm?.key===warmKey(n)&&Date.now()-n.warm.at<240000?n.warm.id:'';
+function warmUp(){const n=newChat;if(!n||n.sent||n.failed||!n.path||!$('input').value.trim()||n.warm?.key===warmKey(n)&&Date.now()-n.warm.at<240000)return;const w=n.warm={key:warmKey(n),id:newId(),at:Date.now()};
+/* It did not start: the send starts one as ever, and says why if that fails too. */pageApi('postLaunch',[],'',{body:JSON.stringify({id:w.id,path:n.path,...(newModelArg(n)?{model:newModelArg(n)}:{}),warm:true})}).catch(()=>{w.id=''})}
+$('input').addEventListener('input',warmUp);
 async function startNewChat(text,images){const n=newChat;if(!n.path){ncMenu('folder');return}
-const model=n.model&&n.model+(n.level?':'+n.level:''),was=n.failed,again=was&&was.text===text&&was.path===n.path&&was.model===model,s={id:again?was.id:newId(),text,path:n.path,model,at:Date.now(),...(images.length?{images,pics:images.length}:{})};if(was)starts.delete(was.id);
+const model=newModelArg(n),was=n.failed,again=was&&was.text===text&&was.path===n.path&&was.model===model,s={id:again?was.id:warmId(n)||newId(),text,path:n.path,model,at:Date.now(),...(images.length?{images,pics:images.length}:{})};if(was)starts.delete(was.id);
 s.known=new Set(sessions.map(x=>x.id));starts.set(s.id,s);n.start=s;n.sent=text;n.failed=null;n.why='';ncKeep('phiLastFolder',n.path);$('input').value='';$('input').style.height='auto';selectedImages=[];paintAttachments();dropDraft(NEW_DRAFT);startsKeep();composerStatus('');ncMenuClose();renderChat();startWatch(s);
 try{const r=await pageApi('postLaunch',[],'',{body:JSON.stringify({id:s.id,path:s.path,/* Pi's first message on its command line is text only: with pictures Pi starts first (sendStart). */...(images.length?{}:{prompt:text}),...(model?{model}:{})})});/* A hub from before the ids (during a release) names the session itself: then it is the new one in this folder. */if(!r?.id){s.near=r?.path||s.path;startsUp()}}catch(err){if(!err?.status&&Date.now()-leaving<3000)return;startFailed(s,String(err?.message||'the Mac did not answer').replace(/^Could not start Pi: /,''))}}
 function startFailed(s,why){if(starts.get(s.id)!==s||s.failed)return;clearTimeout(s.timer);s.failed=true;startsKeep();

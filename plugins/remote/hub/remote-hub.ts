@@ -32,7 +32,7 @@ import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
-import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts"; import { pageStarter } from "./page-start.ts";
+import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts"; import { pageStarter } from "./page-start.ts"; import { warmStarts } from "./warm-start.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
@@ -110,7 +110,7 @@ export interface RemoteHubOptions {
   /** Event-stream ping period (default 5 s); injectable for tests. */
   eventPingMs?: number;
   stopped?: Partial<StoppedDeps>; // tests: stand-ins for tmux and the wait
-  timing?: { staleMs?: number; sweepMs?: number; confirmMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s; a control confirmed within 5 s
+  timing?: { staleMs?: number; sweepMs?: number; confirmMs?: number; warmMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s; a control confirmed within 5 s
   /** Features that add their own routes, phone events and session fields (4u, …). */
   plugins?: HubPlugin[];
   /** Told the open sessions whenever they change and once a minute (kept for the reopen after a Mac restart). */
@@ -261,7 +261,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const seen = (session: Registered) => { session.seenAt = Date.now(); if (session.stale) { session.stale = false; if (advance(session.id)) publish("sessions", summary()); } return undefined; };
   // brook 12-19 (hub-stability, session-tree.ts): a restarted hub starts with the last tree, stale until each Pi PUTs.
   const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, began = processStarts(() => tree.persist());
-  const resume = resumer(options), pageStart = pageStarter({ live: id => sessions.has(id), panes: options.stopped?.panes, sessionsDir: options.sessionsDir });
+  const resume = resumer(options), pageStart = pageStarter({ live: id => sessions.has(id), panes: options.stopped?.panes, sessionsDir: options.sessionsDir }), warm = warmStarts({ phiHome: options.phiHome, keepMs: timing.warmMs });
   const stopped = stoppedSessions({ live: id => sessions.has(id), launch: r => resume({ ...r, parent: r.parent ?? "" }), changed: () => { tree.persist(); publish("sessions", summary()); }, ...options.stopped });
   const tree = sessionTree(sessions, options.phiHome, timing.staleMs, { stopped: stopped.saved, started: began.at, startOf });
   const gone = tree.restore((r, now) => ({ ...r, named: !!r.named, busy: false, messages: [], seenAt: now, updatedAt: r.createdAt, prompts: queue.restore(r.id) }));
@@ -277,7 +277,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     }
     changed = stopped.sweep() || changed;
     if (changed) { tree.persist(); publish("sessions", summary()); }
-    queue.sweep(); recordOpen();
+    queue.sweep(); warm.sweep(); recordOpen();
   }), timing.sweepMs);
   sweep.unref();
   // GuardWatchdog (brook 11-27, spec/PhoneSync.tla): a data-only "ping" block every 5 s. EventSource drops ": comments", so the page's
@@ -353,7 +353,13 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         // New chat: the first message (and model) start Pi, so nothing runs until brook sends. The page picks the session's id (page-start.ts).
         const prompt = typeof b?.prompt === "string" && b.prompt.trim() ? b.prompt.slice(0, 100_000) : undefined;
         const model = typeof b?.model === "string" && /^[\w.:/-]{1,120}$/.test(b.model) ? b.model : undefined;
-        const r = await pageStart(b?.id, sessionId => sessionId || prompt || model ? options.launch!(dir, undefined, { prompt, model, ...(sessionId ? { sessionId } : {}) }) : options.launch!(dir));
+        // Typing has begun: its Pi starts, and is no session until the send, which comes with the same id (warm-start.ts) and waits in the queue.
+        const id = typeof b?.id === "string" ? b.id : "";
+        if (b?.warm === true) warm.start(id);
+        else if (warm.release(id) && prompt) { const t = { id, prompts: [] }; queue.add(t, { text: prompt, cid: id }, false); queue.hold(t); }
+        const waits = !!queue.away(id); // the message is in the queue, also when that Pi is gone and another starts below
+        const r = await pageStart(b?.id, sessionId => sessionId || prompt || model ? options.launch!(dir, undefined, { prompt: waits ? undefined : prompt, model, ...(sessionId ? { sessionId } : {}) }) : options.launch!(dir));
+        if (r.error) warm.gone(id);
         return send(res, r.status, r.error ? { error: r.error } : { started: true, path: dir, ...(b?.id ? { id: b.id } : {}) });
       }
       // brook 11-15: the learn session (hub/learn-session.ts) opens idle in ~, learn skill on; a live one is just shown.
@@ -538,6 +544,12 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       const agentMatch = path.match(/^\/agent\/([^/]+)(\/next)?$/);
       if (agentMatch) {
         const id = decodeURIComponent(agentMatch[1]);
+        // The Pi of a chat that is still being written: answered, not registered.
+        if (warm.has(id)) {
+          if (req.method === "GET") return warm.poll(id, res, (status, value) => send(res, status, value));
+          await body(req); if (req.method === "DELETE") warm.gone(id);
+          return send(res, 200, { ok: true });
+        }
         if (req.method === "PUT" && !agentMatch[2]) {
           const snapshot = (await body(req)) as Partial<RemoteSnapshot> & Body;
           const old = sessions.get(id);
