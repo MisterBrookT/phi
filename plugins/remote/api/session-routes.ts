@@ -66,6 +66,7 @@ export const pageRoutes = {
   postInspector: ["POST", "/api/inspector"],
   postDensity: ["POST", "/api/density"],
   postModelRolesId: ["POST", "/api/model-roles/:id"],
+  postAccountsAdd: ["POST", "/api/accounts/add"],
   postAccountsRemove: ["POST", "/api/accounts/remove"],
   postReveal: ["POST", "/api/reveal"],
   postMac: ["POST", "/api/mac"],
