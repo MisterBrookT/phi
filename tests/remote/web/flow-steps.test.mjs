@@ -91,6 +91,25 @@ test("precise: what stays in the chat", async t => {
 	assert.deepEqual(errors, []);
 });
 
+// brook 2026-12-27: "the steps block should align with the other block on width". The line was 12 px wider on each side.
+for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`${width}px: the steps line and the red line have the edges of the other blocks, at rest, hovered and selected`, async t => {
+	tabs(STEPS);
+	const card = { id: "u0", role: "system", text: "", html: '<div class="msgcard mc-chat"><div class="mc-head"><b>tools</b></div><div class="mc-body plain">a card</div></div>' };
+	chats.A.unshift(card); await send("A"); t.after(async () => { chats.A.shift(); await send("A"); });
+	const { page, errors } = await open(t, { width, height });
+	const edges = sel => page.locator(sel).evaluateAll(els => [...new Set(els.map(e => { const r = e.getBoundingClientRect(); return `${r.left} to ${r.right}`; }))]);
+	const want = await edges("#messages .msgcard"); assert.equal(want.length, 1);
+	// A phone's own message is a bubble at the right, not a full block.
+	if (width > 760) assert.deepEqual(await edges("#messages .msg.user .bubble"), want, "his message");
+	const line = page.locator("#messages .step-run:not(.step-bad)").first();
+	assert.ok(await page.locator("#messages .step-bad").count() > 0);
+	assert.deepEqual(await edges("#messages .step-run"), want, "at rest");
+	await line.hover(); assert.deepEqual(await edges("#messages .step-run"), want, "hovered");
+	if (width > 760) { await line.click(); await page.locator('#messages .step-run[aria-pressed="true"]').first().waitFor(); assert.deepEqual(await edges("#messages .step-run"), await edges("#messages .msgcard"), "selected"); }
+	assert.equal(await page.evaluate(() => { const c = document.getElementById("chat"); return c.scrollWidth - c.clientWidth; }), 0, "nothing sticks out sideways");
+	assert.deepEqual(errors, []);
+});
+
 test("a change on one page shows at once on the other, without a reload, and keeps what is read in place", async t => {
 	await setDensity("verbose");
 	const a = await open(t, MONITOR), b = await open(t, { width: 402, height: 420 });
