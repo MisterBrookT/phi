@@ -43,12 +43,13 @@ for (const vp of Object.keys(LAYOUTS)) test(`composer (${vp} ${LAYOUTS[vp].width
 		// timer after the frame could see a later key's layout before it was painted.
 		await page.evaluate(() => { window.__f = []; window.__on = true; const form = document.getElementById("form"), tick = () => { if (!__on) return;
 			const io = new IntersectionObserver(es => { io.disconnect(); const ft = es.find(e => e.target === form).boundingClientRect.top, ms = es.filter(e => e.target !== form), top = ms.find(e => e.boundingClientRect.bottom > 5);
-				__f.push({ gap: Math.round(ft - ms[ms.length - 1].boundingClientRect.bottom), key: top.target.dataset.key, y: Math.round(top.boundingClientRect.top), ft: Math.round(ft) }); });
+				__f.push({ at: es[0].time, gap: Math.round(ft - ms[ms.length - 1].boundingClientRect.bottom), key: top.target.dataset.key, y: Math.round(top.boundingClientRect.top), ft: Math.round(ft) }); });
 			for (const e of document.querySelectorAll("#messages [data-key]")) io.observe(e); io.observe(form); requestAnimationFrame(tick); }; requestAnimationFrame(tick); });
 		for (let k = 0; k < 6; k++) { await page.keyboard.type("line " + k, { delay: 15 }); await page.keyboard.press("Shift+Enter"); await page.waitForTimeout(50); }
 		await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
 		await page.waitForFunction(() => __f.length > 3, null, { timeout: 30_000 }); // brook 12-01: frames, not time (rAF slows under load)
-		const f = await page.evaluate(() => { __on = false; return __f; });
+		// Under load an older frame's report can come after a newer one's: read as painted, the box and the text seemed to jump back a line (12-28).
+		const f = (await page.evaluate(() => { __on = false; return __f; })).sort((a, b) => a.at - b.at);
 		assert.ok(f.length > 3, `frames sampled ${f.length}`);
 		if (mode === "end") { const gaps = new Set(f.map(x => x.gap)); assert.equal(gaps.size, 1, `end: one fixed gap above the composer on every frame (${[...gaps]})`); assert.ok([...gaps][0] >= 0, "the end sits above the composer"); assert.equal(await page.locator("#toBottom").isHidden(), true, "still following: no ↓"); }
 		else assert.equal(await page.evaluate(() => follow), false, "reading: still where the reader scrolled, not following the end");
