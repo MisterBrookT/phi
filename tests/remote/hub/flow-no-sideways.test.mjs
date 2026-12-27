@@ -21,7 +21,9 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		t.after(async () => { await browser.close(); await hub.close(); });
 		const base = `http://127.0.0.1:${hub.port}`;
 		const messages = [{ id: "m", role: "user", text: "steady fixture" }, { id: "a", role: "assistant", text: long }, { id: "b", role: "assistant", text: code },
-			...Array.from({ length: 30 }, (_, i) => ({ id: "r" + i, role: i % 2 ? "assistant" : "user", text: "row " + i }))];
+			...Array.from({ length: 30 }, (_, i) => ({ id: "r" + i, role: i % 2 ? "assistant" : "user", text: "row " + i })),
+			// a chat card on the live page, 12-27: its link was cut off at 402
+			{ id: "c", role: "system", text: "", html: `<div class="msgcard mc-chat"><div class="mc-head"><b>tools</b></div><div class="mc-body rich"><p><a href="${long}">${long}</a></p></div></div>` }];
 		await fetch(`${base}/agent/s1`, { method: "PUT", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ name: "w", named: true, cwd: "/tmp", busy: false, messages }) });
 		const page = await (await browser.newContext({ viewport, hasTouch: true, isMobile: viewport.width < 800 })).newPage();
 		await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
@@ -30,8 +32,9 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 			const vw = document.documentElement.clientWidth, wide = [];
 			for (const el of document.body.querySelectorAll("*")) { const b = el.getBoundingClientRect(); if (!b.width || !el.getClientRects().length) continue; if (el.closest(".list,.files-panel,[hidden]")) continue; if (b.right > vw + 0.5 || b.left < -0.5) { let clipped = false; for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const ox = getComputedStyle(p).overflowX; if (ox !== "visible") { const pb = p.getBoundingClientRect(); if (pb.left >= -0.5 && pb.right <= vw + 0.5) { clipped = true; break; } } } if (!clipped) wide.push(el.tagName + "." + el.className + " " + Math.round(b.left) + ".." + Math.round(b.right)); } }
 			const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body);
-			const c = document.querySelector("#chat"); return { chatOX: getComputedStyle(c).overflowX, chatW: c.scrollWidth - c.clientWidth, wide: wide.slice(0, 5), scrollW: document.documentElement.scrollWidth, vw, hx: h.overflowX, bx: b.overflowX, ho: h.overscrollBehaviorX, bo: b.overscrollBehaviorX };
+			const c = document.querySelector("#chat"); return { links: c.querySelectorAll(".msgcard a").length, cut: [...c.querySelectorAll(".bubble a, .msgcard a")].filter(x => x.getBoundingClientRect().right > c.getBoundingClientRect().right).length, chatOX: getComputedStyle(c).overflowX, chatW: c.scrollWidth - c.clientWidth, wide: wide.slice(0, 5), scrollW: document.documentElement.scrollWidth, vw, hx: h.overflowX, bx: b.overflowX, ho: h.overscrollBehaviorX, bo: b.overscrollBehaviorX };
 		});
+		assert.equal(r.links, 1, "the card is drawn"); assert.equal(r.cut, 0, "a long link wraps, in an answer and in a card");
 		assert.deepEqual(r.wide, [], "nothing pokes out past the viewport");
 		assert.match(r.chatOX, /hidden|clip/, "the chat scrolls only vertically"); assert.ok(r.chatW <= 0, `chat has ${r.chatW}px sideways range`);
 		assert.ok(r.scrollW <= r.vw, `page scrollWidth ${r.scrollW} > ${r.vw}`);
