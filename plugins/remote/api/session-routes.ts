@@ -63,7 +63,6 @@ export const pageRoutes = {
   postPingLog: ["POST", "/api/ping/log"],
   postPinProxy: ["POST", "/api/pin-proxy"],
   postGroupsParent: ["POST", "/api/groups/parent"],
-  postGroupsSpace: ["POST", "/api/groups/space"],
   postInspector: ["POST", "/api/inspector"],
   postDensity: ["POST", "/api/density"],
   postModelRolesId: ["POST", "/api/model-roles/:id"],
