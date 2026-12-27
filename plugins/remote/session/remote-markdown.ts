@@ -113,9 +113,12 @@ const fileIcons: Record<string, string> = { folder: "📁", pdf: "📕", word: "
 /** A Mac file or folder mentioned in chat becomes a tappable chip, only if it exists and may be served. */
 function fileChip(raw: string): string | undefined {
   if (!mentionContext) return undefined;
-  const file = resolveMention(raw, mentionContext);
+  // path:line (also path:line:column, path:10-20) opens the file at that line.
+  const at = raw.trim().match(/^(.+?):(\d+)(?:[-:]\d+)?$/);
+  let file = resolveMention(raw, mentionContext), line = "";
+  if (!file && at) { file = resolveMention(at[1], mentionContext); if (file && !file.dir) line = `:${at[2]}`; }
   if (!file) return undefined;
-  return `<button type="button" class="file-chip" data-file="${escapeHtml(file.path)}" data-kind="${file.kind}"><span class="file-icon" aria-hidden="true">${fileIcons[file.kind]}</span><span class="file-name">${escapeHtml(file.name)}</span>${file.dir ? "" : `<small>${formatSize(file.size)}</small>`}</button>`;
+  return `<button type="button" class="file-chip" data-file="${escapeHtml(file.path)}${line}" data-kind="${file.kind}"><span class="file-icon" aria-hidden="true">${fileIcons[file.kind]}</span><span class="file-name">${escapeHtml(file.name)}${line}</span>${file.dir ? "" : `<small>${formatSize(file.size)}</small>`}</button>`;
 }
 
 // The rendered HTML is inserted into the phone UI. Never let Markdown supply raw HTML,
@@ -129,7 +132,7 @@ const makeParser = () => new (marked().Marked)({ renderer: {
     let url: URL;
     try { url = new URL(token.href); } catch { let path = token.href; try { path = decodeURIComponent(path); } catch {} return fileChip(path) ?? label; }
     if (url.protocol === "file:") return fileChip(token.href) ??  `<span class="local-link">${label}<small>Mac only</small></span>`;
-    if (!["http:", "https:", "mailto:"].includes(url.protocol)) return label;
+    if (!["http:", "https:", "mailto:"].includes(url.protocol)) return fileChip(token.href) ?? label; // "a.ts:12" parses as a URL
     return `<a href="${escapeHtml(url.href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
   },
   codespan(token) {

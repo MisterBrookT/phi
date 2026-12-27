@@ -4,6 +4,7 @@
 // page wobbles horizontally. Make it behave like the ChatGPT app." The content never drags or rubber-bands horizontally,
 // vertical scrolling stays, and the only horizontal gesture is the swipe that opens the sidebar.
 // Rules: no element is wider than the viewport; html and body clip horizontal overflow and stop horizontal overscroll;
+// (#chat is the conversation; a wide file in its own tab may scroll sideways)
 // a horizontal touch drag on the chat leaves scrollX at 0 and the chat in place; a right swipe still opens the sidebar.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -45,7 +46,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 			for (let i = 1; i <= 10; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + (x1 - x0) * i / 10, y }] });
 			await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 		};
-		const chatBox = () => page.evaluate(() => { const c = document.querySelector(".chat").getBoundingClientRect(); return { x: c.left, w: c.width, sx: scrollX, cx: document.querySelector(".chat").scrollLeft }; });
+		const chatBox = () => page.evaluate(() => { const c = document.querySelector("#chat").getBoundingClientRect(); return { x: c.left, w: c.width, sx: scrollX, cx: document.querySelector("#chat").scrollLeft }; });
 		const before = await chatBox(), y = viewport.height / 2;
 		await drag(viewport.width * 0.8, viewport.width * 0.2, y); // leftward: on iPhone it drags the inspector in (#151, brook 12-08); the chat itself must not move
 		await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));

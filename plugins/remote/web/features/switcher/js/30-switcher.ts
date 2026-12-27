@@ -59,7 +59,7 @@ if(scrollKey(e))return;
 if(typing||mod||e.altKey||e.isComposing)return;
 const onButton=document.activeElement&&document.activeElement!==document.body&&document.activeElement.closest('button,a,summary,details');
 // iPad/Mac: like Pi, any printable key types straight into the message box (no Enter or i first).
-if(wide()&&e.key.length===1&&!onButton&&$('sheet').hidden&&$('imageViewer').hidden){e.preventDefault();const ta=$('input');ta.focus({preventScroll:true});ta.setRangeText(e.key,ta.selectionStart,ta.selectionEnd,'end');ta.dispatchEvent(new Event('input',{bubbles:true}));return}
+if(wide()&&$('fileView').hidden&&e.key.length===1&&!onButton&&$('sheet').hidden&&$('imageViewer').hidden){e.preventDefault();const ta=$('input');ta.focus({preventScroll:true});ta.setRangeText(e.key,ta.selectionStart,ta.selectionEnd,'end');ta.dispatchEvent(new Event('input',{bubbles:true}));return}
 const k=keyMatch(e,'read');
 const act={
   readType:keyCode(e)==='Enter'&&onButton?null:()=>{$('input').focus()},

@@ -7,6 +7,7 @@
 // no page counter." And: "after a few seconds only page 1 rendered, other pages never loaded … Fetch the file once,
 // render pages progressively, retry a failed fetch once", target first page < ~1 s, all 6 pages < ~2 s.
 // Rules, through the local relay (real page, agent, hub), one case per layout (iPhone 402, iPad 1180, monitor 1920):
+// brook 12-27: the header has the page number again ("3 / 30"), and from 601 px the file is a tab: its x is in the tab bar, Keep makes it stay.
 // all 6 pages of the 6-page PDF render as images without scrolling (the times are printed, not judged: a busy machine misses them); the file view has no
 // .file-meta / caption / hint text and no visible Feed pill over the header.
 import test from 'node:test';
@@ -31,8 +32,9 @@ for (const W of [402, 1180, 1920]) {
     const text = (await page.locator('#fileBody').innerText()).trim();
     assert.equal(text, '', `no text around the pages, got: ${JSON.stringify(text)}`);
     assert.equal(await page.locator('#fileBody .file-meta:visible, #fileBody figcaption:visible').count(), 0);
-    // Header: Close, title, Download only.
+    // Header: title, page number, Download; Close on the iPhone, Keep in a tab.
     const words = (await page.locator('#fileView header button:visible').allInnerTexts()).map(s => s.trim()).filter(Boolean);
-    assert.deepEqual(words, ['Close', 'Download original']);
+    assert.deepEqual(words, [W < 601 ? 'Close' : 'Keep', 'Download original']);
+    assert.equal(await page.locator('#filePage').innerText(), '1 / 6');
   });
 }
