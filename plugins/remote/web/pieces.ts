@@ -2,6 +2,7 @@ import c00 from "./core/css/00-theme.ts";
 import c01 from "./core/css/01-base.ts";
 import c04 from "./core/css/02-sessions.ts";
 import c05 from "./core/css/03-chat.ts";
+import cBlocks from "./core/css/04-blocks.ts";
 import c07 from "./features/files/css/05-files-images.ts";
 import c08 from "./core/css/06-composer.ts";
 import cTree from "./core/css/07-board-tree.ts";
@@ -91,6 +92,7 @@ export const cssPieces: [string, string, string][] = [
 	["core", "core/css/01-base.ts", c01],
 	["core", "core/css/02-sessions.ts", c04],
 	["core", "core/css/03-chat.ts", c05],
+	["core", "core/css/04-blocks.ts", cBlocks],
 	["files", "features/files/css/05-files-images.ts", c07],
 	["core", "core/css/06-composer.ts", c08],
 	["core", "core/css/07-board-tree.ts", cTree],

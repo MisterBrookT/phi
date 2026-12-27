@@ -11,7 +11,7 @@ interface TodoPartItem { id: string; text: string; status: "pending" | "active" 
 /** The status row (idle only; while working, Pi's Working line carries the same words). kind picks its look. */
 export interface StatusPart { text: string; kind: "wait" | "jobs" | "other"; spin: boolean; onWorking?: boolean }
 /** Pi's Working row / the phone's Thinking row: the one live line (core/live-line.ts) and where each status item goes.
- * Every screen shows `text` as given (decided 11-10, one wording: "Thinking...", "Waiting on phi (x)"). */
+ * Every screen shows `text` as given (decided 11-10, one wording: "Working", as Pi says on the Mac). */
 export interface WorkingPart { text: string; place: Record<PlaceItem, Slot> }
 /** The footer, computed by the footer plugin from events and cached here; render() and the phone only read it (brook 11-10).
  * Fixed slots (brook 11-11): line 1 path; line 2 metrics | notices
@@ -79,7 +79,7 @@ export function statusPart(text: string | undefined, working = false): StatusPar
 }
 
 /** The working part for one live session: its live line, with the placement table. */
-/* brook 12-03: the spinner keeps Pi's own style, only its working text ("Thinking..."); waits, helpers and checks live
+/* brook 12-03: the spinner keeps Pi's own style, only its working text ("Working"); waits, helpers and checks live
  * in the one strip under the messages (phone wsStrip, Mac status row), never here. */
 export function workingPart(s: LiveSession): WorkingPart {
 	return { text: liveLine(s), place: PLACE() };

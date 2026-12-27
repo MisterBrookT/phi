@@ -82,7 +82,7 @@ test("concise: what stays in the chat", async t => {
 	assert.deepEqual(await shape(page), ["first ask", "line", "picture", "a note on the way", "line", "first answer", "second ask", "line", "red", "tool t6", "second answer"], "the failed npm test was repaired by a later one; npm publish was not");
 	await noOutput(page);
 	assert.equal((await lineTexts(page))[0], "Read 1 file, ran 1 command, made 1 edit");
-	const failed = page.locator(".step-run small .failed"), color = l => l.evaluate(el => getComputedStyle(el).color);
+	const failed = page.locator(".step-run .failed"), color = l => l.evaluate(el => getComputedStyle(el).color);
 	assert.deepEqual(await failed.allInnerTexts(), ["1 failed"], "a failure is said once: the run with the red line has no count");
 	assert.doesNotMatch(await page.locator("#messages").innerText(), /\d steps?/);
 	assert.equal(await color(failed.first()), await color(page.locator(".step-run small").first()), "the count is grey: red is only the line of a failure nothing repaired");
@@ -205,7 +205,7 @@ for (const [device, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		assert.deepEqual(await labels(page), ["t1", "t2", "t3"]);
 		assert.deepEqual(savedTabs(), [...all, { name: "Steps", icon: "list-tree", sections: ["steps"] }], "one tab more, Info as it was");
 		assert.equal(await page.evaluate(() => wsState.inspTab), "steps");
-		assert.deepEqual(await pressed(page), [["t1", undefined]]);
+		assert.deepEqual(await pressed(page), [["ru1", undefined]]);
 		setInspTabs([], all); await page.reload(); await page.getByText("second answer").waitFor();
 		if (viewport.width < 1000) await page.evaluate(() => ws.toggleInspector(false));
 		await page.locator(".step-bad").click();

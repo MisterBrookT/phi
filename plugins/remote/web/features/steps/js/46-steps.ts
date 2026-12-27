@@ -6,7 +6,7 @@
 // failures nothing repaired: core/chat-blocks.ts.
 //
 // The line, a run's words (its tools in the order they were first called) and the steps view follow Pi's Roam
-// (apps/roam/plugins/transcript: rows.ts, cards.ts, rows/activity-row.tsx, steps-view.tsx), ported from React:
+// (apps/roam/plugins/transcript: rows.ts, cards.ts, messages.ts, rows/activity-row.tsx, steps-view.tsx), ported from React:
 // MIT License. Copyright (c) 2026 Earendil Inc. Permission is hereby granted, free of charge, to any person obtaining a copy of this
 // software and associated documentation files (the "Software"), to deal in the Software without restriction, including without
 // limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
@@ -22,26 +22,35 @@ const stepsBox=document.createElement('div');stepsBox.className='steps';inspSect
    stepsPick is the run brook clicked; '' follows the newest. */
 let stepsRuns=new Map(),stepsElse=new Map(),stepsPick='',stepsSid='',stepsLit='';
 const stepsOpen=new Set(),stepsFull=new Map(),stepsAsked=new Set();
-/* No guess from the text that it was only stopped: a red "npm test" prints "cancelled 0". */const stepBad=t=>t.output!=null&&!!t.isError;
+/* No guess from the text that it was only stopped: a red "npm test" prints "cancelled 0". */const stepBad=t=>!!t.isError;
+/* Why it did not work: its result never came (Roam's word), or it failed. */const stepEnd=t=>t.output==null?'interrupted':'failed';
 const stepLabel=t=>String(t.skill?t.skill.name:t.label||'');
-const stepWhat=t=>!t.skill&&['read','edit','write'].includes(t.name)?stepLabel(t).replace(/^.*\/(?=.)/,''):stepLabel(t);
-const stepName=t=>t.skill?'Skill':['grep','find'].includes(t.name)?'Search':t.name.charAt(0).toUpperCase()+t.name.slice(1).replace(/_/g,' ');
+const isThought=t=>t.thought!==undefined;
+const stepWhat=t=>isThought(t)?'':!t.skill&&['read','edit','write'].includes(t.name)?stepLabel(t).replace(/^.*\/(?=.)/,''):stepLabel(t);
+const stepName=t=>isThought(t)?'Thought':t.skill?'Skill':['grep','find'].includes(t.name)?'Search':t.name.charAt(0).toUpperCase()+t.name.slice(1).replace(/_/g,' ');
 const STEP_WORDS={read:['Reading','Read'],edit:['Editing','Edited'],write:['Writing','Wrote'],bash:['Running','Ran'],grep:['Searching','Searched'],find:['Searching','Searched']};
-const stepNow=t=>(((t.skill?0:STEP_WORDS[t.name]?.[t.output==null?0:1])||stepName(t))+' '+stepWhat(t)).trim();
+const stepVerb=(t,going)=>{const now=going&&t.output==null;return isThought(t)?now?'Thinking…':'Thought':(t.skill?0:STEP_WORDS[t.name]?.[now?0:1])||stepName(t)};
+/* A step in words, as html: what it does, then to what. */const stepNow=(t,going)=>{const w=stepWhat(t);return'<b>'+esc(stepVerb(t,going))+'</b>'+(w?' <span class="step-of'+(t.name==='bash'?' cmd':'')+'">'+esc(w)+'</span>':'')};
+/* A line counts whole seconds (Roam). */const lineDur=ms=>toolDur(Math.floor(ms/1000)*1000).replace(/\.0s$/,'s');
 const stepEl=t0=>'<span class="tool-el" data-t0="'+t0+'">'+toolDur(Math.max(0,Date.now()-t0)).replace(/\.\ds$/,'s')+'</span>';
-const stepTime=t=>t.output==null?(t.startedAt?stepEl(t.startedAt):''):t.ms!=null?toolDur(t.ms):'';
+const stepTime=t=>isThought(t)?t.ms>=1000?lineDur(t.ms):'':t.output==null?(t.startedAt?stepEl(t.startedAt):''):t.ms!=null?toolDur(t.ms):'';
 /* A run's summary: each kind of tool in the order it was first called. */
 const stepKind=t=>t.skill?'skill':t.name==='write'?'edit':t.name==='find'?'grep':t.name;
 const STEP_SUMS={bash:n=>'ran '+n+' command'+(n===1?'':'s'),edit:n=>'made '+n+' edit'+(n===1?'':'s'),read:(n,ts)=>{const f=new Set(ts.map(stepLabel)).size;return'read '+f+' file'+(f===1?'':'s')},
   grep:n=>'searched'+(n===1?'':' '+n+' times'),skill:n=>'loaded '+n+' skill'+(n===1?'':'s'),web_search:n=>'searched the web'+(n===1?'':' '+n+' times'),fetch_content:n=>'opened '+n+' page'+(n===1?'':'s')};
-function stepsWords(ts){const by=new Map();for(const t of ts){const k=stepKind(t);if(by.has(k))by.get(k).push(t);else by.set(k,[t])}
+function stepsWords(all){const ts=all.filter(t=>!isThought(t)),by=new Map();/* Named only when it is all the run did: nearly every model thinks before it acts. */if(!ts.length)return'Thought';for(const t of ts){const k=stepKind(t);if(by.has(k))by.get(k).push(t);else by.set(k,[t])}
   const s=[...by].map(([k,l])=>STEP_SUMS[k]?.(l.length,l)??'used '+k+(l.length===1?'':' '+l.length+' times')).join(', ');return s.charAt(0).toUpperCase()+s.slice(1)}
-hooks.on('run',(b,mine)=>{if(b.work.length)(mine?stepsRuns:stepsElse).set(b.key,b.work)});
-/* The run Pi works on now says its newest step, then the same line sums the run up. The red line below says the failures nothing repaired. */
-runLooks.line=b=>{if(!b.work.length)return'';const id=esc(b.key);
-  return'<button type="button" class="step-run'+(b.going?' live':'')+'" data-key="r'+id+'" data-step-run="'+id+'" aria-pressed="'+(b.key===stepsLit)+'">'+(b.going?'<i class="spin" aria-hidden="true">'+SPIN[spinK]+'</i>':'')+'<span>'+esc(b.going?stepNow(b.now):stepsWords(b.work))+'</span>'
-    +'<small>'+(b.going?b.since?stepEl(b.since):'':(b.repaired?'<span class="failed">'+b.repaired+' failed</span>':'')+(b.ms?'<span>'+toolDur(b.ms)+'</span>':''))+'</small>'+lucideSvg('chevron-right',14,'step-go')+'</button>'};
-function failLine(b){const t=b.step;return'<button type="button" class="step-run step-bad" data-key="'+esc(b.key)+'" data-step-run="'+esc(b.run)+'" data-step-open="'+esc(t.id)+'"><span>'+esc(((t.name==='bash'?'':stepName(t)+' ')+stepWhat(t)).trim()||stepName(t))+'</span><small>failed'+(b.more?', and '+b.more+' more':'')+'</small></button>'}
+hooks.on('run',(b,mine)=>{if(b.steps.length)(mine?stepsRuns:stepsElse).set(b.key,b)});
+/* The line of a run: one element from its turn's start to its summary, always of one height. It says the step it is at or what Pi waits
+   for, then sums the run up. The red line below says the failures nothing repaired. */
+const stepsLine=(key,o)=>'<button type="button" class="step-run'+(o.going?' live':'')+(o.gone?' gone':'')+'" data-key="'+esc(key)+'"'+(o.steps?' data-step-run="'+esc(key)+'" aria-pressed="'+(key===stepsLit)+'"':' disabled')+'>'+(o.going?'<i class="step-mark" aria-hidden="true"></i>':'')+'<span>'+o.words+'</span>'+(o.more||'')+'<small>'+(o.end||'')+'</small>'+(o.steps?lucideSvg('chevron-right',14,'step-go'):'')+'</button>';
+runLooks.line=b=>stepsLine(b.key,{going:b.going,steps:b.steps.length,words:!b.going?esc(stepsWords(b.steps)):b.cause?esc(b.cause.text):b.now?stepNow(b.now,true):'Working…',
+  more:b.repaired?'<em class="failed">'+b.repaired+' failed</em>':'',end:b.going?b.since?stepEl(b.since):'':b.ms>=1000?lineDur(b.ms):''});
+function failLine(b){const t=b.step;return'<button type="button" class="step-run step-bad" data-key="'+esc(b.key)+'" data-step-run="'+esc(b.run)+'" data-step-open="'+esc(t.id)+'"><span>'+esc(((t.name==='bash'?'':stepName(t)+' ')+stepWhat(t)).trim()||stepName(t))+'</span><em>'+stepEnd(t)+(b.more?', and '+b.more+' more':'')+'</em></button>'}
+/* A line that goes without a step (a stop, a wait that ended) leaves its room until something comes or the reader scrolls away, so nothing slides. */
+let stepsSlot='';
+function lineRoom(blocks){const b=blocks.findLast(b=>b.kind==='run');if(b?.going&&!b.steps.length){stepsSlot=b.key;return''}
+  if(stepsSlot&&stepsSlot==='r'+(current.messages.at(-1)?.id||current.id)&&!current.streaming&&!current.question&&nearBottom())return stepsLine(stepsSlot,{gone:true,words:''});stepsSlot='';return''}
 /* The Steps tab: every step closed (name, what, time); a click opens its input and output. */
 /* A call's input as a person reads it; JSON for a tool without a known shape, or one that cannot be read. Pi's text is cut at 2000
    characters (remote-state.ts): then the open strings and brackets are closed again, and the last value ends in "…". */
@@ -54,18 +63,22 @@ function stepInput(name,s){if(!s)return'';const a=stepArgs(s),pre=h=>'<pre>'+h+'
   if(at&&name==='edit'){const es=(Array.isArray(a.edits)?a.edits:[a]).map(e=>[lines(e?.oldText,'- ','del'),lines(e?.newText,'+ ','ins')].filter(Boolean).join('\n')).filter(Boolean);if(es.length)return pre(esc(at)+'\n'+es.join('\n\n'))}
   if((name==='grep'||name==='find')&&a&&str(a.pattern))return pre(esc([a.pattern,at,str(a.glob)].filter(Boolean).join('\n')));
   return pre(esc(s))}
-function stepRow(t){const bad=stepBad(t),open=stepsOpen.has(t.id),full=stepsFull.get(t.id)||t,out=t.output==null?t.live:full.output||t.preview;
-  return'<div class="step'+(bad?' bad':t.output==null?' live':'')+'" data-key="'+esc(t.id)+'"><button type="button" data-step="'+esc(t.id)+'" aria-expanded="'+open+'" title="'+esc(stepLabel(t))+'"><b>'+esc(stepName(t))+'</b><span>'+esc(stepWhat(t))+'</span><small>'+(bad?'<span>failed</span>':'')+stepTime(t)+'</small></button>'
-    +(open?stepInput(t.name,full.input)+'<pre class="step-out">'+esc(out||(t.output==null?'No output yet':'No output'))+'</pre>':'')+'</div>'}
+const STEP_ICONS={bash:'terminal',grep:'search',find:'search',web_search:'globe',fetch_content:'globe',read:'file',edit:'pencil',write:'pencil'};
+const stepIcon=t=>lucideSvg(isThought(t)?'sparkles':t.skill?'book-open':STEP_ICONS[t.name]||'wrench',16,'ic step-kind');
+/* A text's first line in plain words: a thought is Markdown. */const firstLine=s=>(String(s||'').split('\n').find(l=>l.trim())||'').replace(/^\s*(#+|[-*]|>)\s+/,'').replace(/\*\*|\x60/g,'').trim();
+/* One step: its icon, words and time; a thought's or a failure's first line below. Open: what went in and what came out. */
+function stepRow(t,going){const thought=isThought(t),live=going&&t.output==null,cut=!thought&&!live&&t.output==null,bad=stepBad(t)||cut,open=stepsOpen.has(t.id),full=stepsFull.get(t.id)||t,out=t.output==null?t.live:full.output||t.preview,more=open?'':thought?firstLine(t.thought):bad?firstLine(t.preview||t.output):'';
+  return'<div class="step'+(bad?' bad':live?' live':'')+'" data-key="'+esc(t.id)+'"><button type="button" data-step="'+esc(t.id)+'" aria-expanded="'+open+'"'+(thought?'':' title="'+esc(stepLabel(t))+'"')+'>'+stepIcon(t)+'<span class="step-title">'+stepNow(t,going)+'</span><span class="step-end">'+(bad?'<span>'+stepEnd(t)+'</span>':'')+(cut?'':stepTime(t))+'</span>'+lucideSvg('chevron-down',14,'ic step-fold')+(more?'<span class="step-more">'+esc(more)+'</span>':'')+'</button>'
+    +(!open?'':'<div class="step-body">'+(thought?'<p class="step-thought">'+thoughtHtml((full.output||t.full||t.thought||'')+(!full.output&&!t.full&&t.cut?'…':''))+'</p>':(full.input?'<h3>Input</h3>'+stepInput(t.name,full.input):'')+'<h3>'+(bad?'Error':'Output')+'</h3><pre class="step-out">'+esc(out||(live?'Running…':'No output.'))+'</pre>')+'</div>')+'</div>'}
 const stepsShown=()=>stepsRuns.has(stepsPick)||stepsElse.has(stepsPick)?stepsPick:[...stepsRuns.keys()].at(-1)||'';
-const stepsRun=()=>{const id=stepsShown();return stepsRuns.get(id)||stepsElse.get(id)||[]};
+const stepsRun=()=>{const id=stepsShown();return stepsRuns.get(id)||stepsElse.get(id)||{steps:[]}};
 function stepsPaint(){const sid=current?.id===active?active:'';if(sid!==stepsSid){stepsSid=sid;stepsPick='';stepsElse=new Map();stepsOpen.clear();stepsFull.clear();stepsAsked.clear()}
-  const ts=stepsRun(),box=$('inspSteps'),tab=inspTabOf('steps');box.hidden=stepsBox.hidden=!ts.length;
-  const seen=!!tab&&!insp.hidden&&!box.classList.contains('insp-off');stepsLit=seen?stepsShown():'';
+  const run=stepsRun(),ts=run.steps,box=$('inspSteps'),tab=inspTabOf('steps');box.hidden=stepsBox.hidden=!ts.length;
+  const seen=!!tab&&!insp.hidden&&!box.classList.contains('insp-off');/* Only a click selects a line (brook 12-27); until then the tab shows the newest run. */stepsLit=seen&&stepsPick===stepsShown()?stepsPick:'';
   for(const b of document.querySelectorAll('.step-run[aria-pressed]')){const v=String(b.dataset.stepRun===stepsLit);if(b.getAttribute('aria-pressed')!==v)b.setAttribute('aria-pressed',v)}
   if(!seen)return;/* A tab of its own already says Steps. */box.querySelector('h2').hidden=inspKeys(inspCfgTab(tab)).length===1;
-  const end=insp.scrollHeight-insp.scrollTop-insp.clientHeight<4,live=ts.some(t=>t.output==null),had=new Set(stepsBox.querySelectorAll('.step-out'));
-  morph(stepsBox,ts.map(stepRow).join(''));for(const p of stepsBox.querySelectorAll('.step.bad .step-out,.step.live .step-out'))if(!had.has(p))p.scrollTop=p.scrollHeight;
+  const end=insp.scrollHeight-insp.scrollTop-insp.clientHeight<4,live=!!run.going,had=new Set(stepsBox.querySelectorAll('.step-out'));
+  morph(stepsBox,ts.map(t=>stepRow(t,run.going)).join(''));for(const p of stepsBox.querySelectorAll('.step.bad .step-out,.step.live .step-out'))if(!had.has(p))p.scrollTop=p.scrollHeight;
   if(end&&live)insp.scrollTop=insp.scrollHeight;for(const t of ts)if(t.cut&&t.output!=null&&stepsOpen.has(t.id)&&!stepsAsked.has(t.id))void stepLoad(t)}
 /* The chat is drawn between this and the microtask, and fills stepsRuns. */
 hooks.on('beforeRender',()=>{stepsRuns=new Map();queueMicrotask(stepsPaint)});
@@ -74,10 +87,10 @@ hooks.on('list',()=>{if(stepsSid&&stepsSid!==active){stepsRuns=new Map();stepsPa
 wsWatch(stepsPaint);
 async function stepLoad(t){stepsAsked.add(t.id);const sid=current?.id;try{const f=await api(sessionPath('read',sid)+'?tool='+encodeURIComponent(t.id));if(current?.id!==sid)return;stepsFull.set(t.id,{input:f.input,output:f.output});stepsPaint()}catch(err){composerStatus(err.message||'Could not load this step')}}
 /* After the page's own click handlers: a click in the other half of a split moves the live chat there first. */
-document.addEventListener('click',e=>{const b=e.target.closest?.('[data-step-run]');if(!b)return;const id=b.dataset.stepRun,one=b.dataset.stepOpen;stepsPick=id===[...stepsRuns.keys()].at(-1)?'':id;if(one)stepsOpen.add(one);void stepsGo(one)});
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-step-run]');if(!b)return;const id=b.dataset.stepRun,one=b.dataset.stepOpen;/* The selected line again: back to the newest run. */stepsPick=id===stepsLit&&!one?'':id;if(one)stepsOpen.add(one);void stepsGo(one)});
 /* The tab is added when there is none; when that fails, inspAddTab says why. */
 async function stepsGo(one){await inspAddTab('steps');if(!inspOwn('steps'))return;
-  stepsPaint();const row=one&&stepsBox.querySelector('[data-step="'+CSS.escape(one)+'"]');if(row)row.scrollIntoView({block:'nearest'});else/* A live run opens at its newest step and follows from there. */insp.scrollTop=stepsRun().some(t=>t.output==null)?insp.scrollHeight:0}
+  stepsPaint();const row=one&&stepsBox.querySelector('[data-step="'+CSS.escape(one)+'"]');if(row)row.scrollIntoView({block:'nearest'});else/* A live run opens at its newest step and follows from there. */insp.scrollTop=stepsRun().going?insp.scrollHeight:0}
 stepsBox.addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)return;const id=b.dataset.step,on=!stepsOpen.has(id);
   if(on&&!stepsFull.has(id))stepsAsked.delete(id);stepsOpen[on?'add':'delete'](id);stepsPaint();stepsBox.querySelector('[data-step="'+CSS.escape(id)+'"]')?.focus({preventScroll:true})});
 /* The setting. */
