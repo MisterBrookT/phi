@@ -91,6 +91,7 @@ document.addEventListener('click',e=>{const b=e.target.closest?.('[data-step-run
 /* The tab is added when there is none; when that fails, inspAddTab says why. */
 async function stepsGo(one){await inspAddTab('steps');if(!inspOwn('steps'))return;
   stepsPaint();const row=one&&stepsBox.querySelector('[data-step="'+CSS.escape(one)+'"]');if(row)row.scrollIntoView({block:'nearest'});else/* A live run opens at its newest step and follows from there. */insp.scrollTop=stepsRun().going?insp.scrollHeight:0}
+/* An iPhone shows :active (the block while pressed) only where touches are listened to. */document.addEventListener('touchstart',()=>{},{passive:true});
 stepsBox.addEventListener('click',e=>{const b=e.target.closest('[data-step]');if(!b)return;const id=b.dataset.step,on=!stepsOpen.has(id);
   if(on&&!stepsFull.has(id))stepsAsked.delete(id);stepsOpen[on?'add':'delete'](id);stepsPaint();stepsBox.querySelector('[data-step="'+CSS.escape(id)+'"]')?.focus({preventScroll:true})});
 /* The setting. */
