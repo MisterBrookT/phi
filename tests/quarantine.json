@@ -21,12 +21,6 @@
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: reading: nothing moves down (-27 -> -8)"
     },
     {
-      "file": "tests/remote/web/flow-files-follow.test.mjs",
-      "at": "2026-12-27",
-      "pr": 416,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: the new list does not take the keyboard"
-    },
-    {
       "file": "tests/remote/web/flow-term-paste-image.test.mjs",
       "at": "2026-12-27",
       "pr": 428,
