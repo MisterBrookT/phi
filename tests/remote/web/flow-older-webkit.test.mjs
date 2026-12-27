@@ -79,18 +79,3 @@ test("earlier messages that do not load say so in one line; Try again brings the
 	await page.unroute("**/*before=*"); await page.getByRole("button", { name: "Try again" }).click();
 	await page.waitForFunction(n => current.older < n, before); assert.equal(await page.locator(".older-row").count(), 0);
 });
-
-test("Find reaches a message that is not loaded yet", async t => {
-	await put("find", 0, 200);
-	const { page, held } = await open(t, "find", { width: 1180, height: 820 });
-	const inView = n => page.waitForFunction(n => { const e = [...document.querySelectorAll("#messages > [data-key]")].find(e => e.textContent.includes(`number ${n}.`)), c = document.querySelector("#chat").getBoundingClientRect(), r = e?.getBoundingClientRect(); return r && r.bottom > c.top && r.top < c.bottom; }, n);
-	await page.evaluate(() => { keyRun.find(); }); const box = page.locator("#findBox input");
-	await box.fill("number 195."); await page.keyboard.press("Enter"); await inView(195); const opened = await held();
-	assert.ok(opened[0] > 100, "a loaded one needs no more");
-	await box.fill("number 21."); await page.keyboard.press("Enter"); await inView(21);
-	assert.ok((await held())[0] <= 21); assert.equal(await box.inputValue(), "number 21.");
-	assert.ok(await box.evaluate(e => e === document.activeElement), "he can go on typing");
-	// ↩ goes on from the last match, ⇧↩ back.
-	await box.fill("number 3"); const at = []; for (const k of ["Enter", "Enter", "Enter", "Shift+Enter"]) { await page.keyboard.press(k); await page.waitForTimeout(150); at.push(await page.evaluate(() => keyFindAt.startContainer.textContent.match(/number \d+/)[0])); }
-	assert.deepEqual(at, ["number 30", "number 31", "number 32", "number 31"]);
-});

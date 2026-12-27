@@ -22,15 +22,10 @@ keyRun.textReset=()=>setFontSize(0);
 let keyFindQ='';
 function keyFindBox(){let b=$('findBox');if(b)return b;b=document.createElement('div');b.id='findBox';b.className='find-box';b.hidden=true;
   b.style.cssText='position:fixed;top:calc(var(--safe-top,0px) + 8px);right:16px;z-index:60';b.innerHTML='<input style="width:240px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--text);font:inherit" type="search" placeholder="Find in chat" aria-label="Find in chat" autocomplete="off">';document.body.append(b);const i=b.firstChild;
-  i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();if(keyFindQ!==i.value)keyFindAt=null;keyFindQ=i.value;keyFindGo(e.shiftKey)}if(e.key==='Escape'){e.preventDefault();e.stopPropagation();b.hidden=true;$('input')?.focus({preventScroll:true})}};return b}
-/* One step from the last match, in the chat only: WebKit also finds the words in the find box itself, and the session list has text too. */
-let keyFindAt=null;
-function keyFindLook(back,wrap){const box=$('findBox').firstChild,words=box.value,sel=getSelection(),chat=$('messages');box.blur();box.value='';sel.removeAllRanges();if(keyFindAt&&chat.contains(keyFindAt.startContainer))sel.addRange(keyFindAt);else sel.collapse(chat,back?chat.childNodes.length:0);
-  let hit=false;try{for(let n=0;n<40&&!hit&&window.find(keyFindQ,false,back,wrap);n++)hit=chat.contains(sel.anchorNode)}catch{}if(hit){keyFindAt=sel.getRangeAt(0).cloneRange();if(!atBottom())setFollow(false)}box.value=words;return hit}
-/* Not in what is loaded (going back: not further up either): the messages before it come in and it looks again. */
-async function keyFindGo(back){if(!keyFindQ)return;const was=document.activeElement,id=current?.id;let hit=keyFindLook(back,!back);while(!hit&&current?.id===id&&await olderLoad(true))hit=keyFindLook(back,!back);if(!hit&&back)keyFindLook(true,true);if(was&&was.closest?.('#findBox'))was.focus({preventScroll:true})}
+  i.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();keyFindQ=i.value;keyFindGo(e.shiftKey)}if(e.key==='Escape'){e.preventDefault();e.stopPropagation();b.hidden=true;$('input')?.focus({preventScroll:true})}};return b}
+function keyFindGo(back){if(!keyFindQ)return false;const was=document.activeElement;try{window.find?.(keyFindQ,false,back,true)}catch{}if(was&&was.closest?.('#findBox'))was.focus({preventScroll:true})}
 keyRun.find=()=>{const b=keyFindBox(),i=b.firstChild;b.hidden=false;i.value=keyFindQ;i.focus();i.select()};
-keyRun.findNext=()=>keyFindQ&&$('findBox')?void keyFindGo(false):false;keyRun.findPrev=()=>keyFindQ&&$('findBox')?void keyFindGo(true):false;
+keyRun.findNext=()=>keyFindGo(false);keyRun.findPrev=()=>keyFindGo(true);
 /* ⌘K (Clear): the message box, like ⌃C in it. */
 keyRun.clear=()=>{const ta=$('input');if(!ta||!ta.value)return false;ta.value='';ta.dispatchEvent(new Event('input',{bubbles:true}))};
 `;

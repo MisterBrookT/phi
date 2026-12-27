@@ -23,6 +23,7 @@ test("iPad 1180: a session whose open request fails paints once the Mac answers,
 	const ctx = await browser.newContext({ viewport: { width: 1180, height: 820 }, hasTouch: true }), page = await ctx.newPage();
 	let fails = 3, inFlight = 0, maxInFlight = 0;
 	await ctx.route("**/api/sessions/phd?**", async r => {
+		if (r.request().url().includes("before=")) return r.continue(); // earlier messages, once it is painted: not an open
 		inFlight++; maxInFlight = Math.max(maxInFlight, inFlight);
 		await new Promise(res => setTimeout(res, 300));
 		inFlight--;
