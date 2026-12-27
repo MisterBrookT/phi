@@ -36,10 +36,11 @@ VS Code (code-server) and any dev server reach a paired device through the relay
 
 ### At an address of its own (off until the relay has a host name for it)
 
-With `PORT_PAGES` and `PHI_ORIGIN` set on the relay, a page can open at `https://<port>-pi.<domain>/` instead of `/pin/<port>/`. It then shares nothing with Phi or with another port's page. VS Code uses it by itself; a tab asks with `phiPortAddress(url)` and `phiPortFrame(frame)` (`web/port-socket.ts`).
+With `PORT_PAGES` and `PHI_ORIGIN` set on the relay, a page can open at `https://<port>-pi.<domain>/` instead of `/pin/<port>/`. It then shares nothing with Phi or with another port's page. VS Code and the browser tab use it by themselves (`phiPortAddress`, `phiPortFrame` in `web/port-socket.ts`). Phi shows and saves `localhost:<port>/path`, never this address.
 
 - **Ticket:** the Mac makes a secret for one port (`transports/cloudflare/port-tickets.ts`): 24 hours, or for VS Code until it ends. It opens a relay room of its own where the Mac answers that port's files and sockets only. The secret stands after `#` and leaves the address at once.
 - **At that address:** a start page and a service worker (`web/port-page.ts`), nothing of Phi. The worker opens the encrypted link and carries files and sockets.
+- **What the browser tab loses there**, because Phi cannot look into the page: back and forward, the address and title following him, and staying where he was after a reload (it opens the tab's own address). A link in the page to `http://localhost:<port>/` is not rewritten, so it does not open on another device. Links without a host work.
 - **Not carried, as under `/pin/`:** cookies, redirects, and a page's own service worker, so VS Code's inner views (Markdown preview) stay empty.
 
 ## Passkey sign-in (relay page)

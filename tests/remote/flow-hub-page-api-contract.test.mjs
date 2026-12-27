@@ -17,6 +17,9 @@ test("the remaining hub contract has handlers and browser literals remain only f
   const literals = files.flatMap(file => [...src(`web/${file}`).matchAll(/['"](\/api\/[\w/-]+)(?:['"?])/g)].map(m => m[1]));
   assert.deepEqual([...new Set(literals.filter(path => !delegated.test(path)))], []);
   for (const [, path] of Object.values(pageRoutes)) assert.equal(delegated.test(path), false, path);
+  // brook 12-27 (a separate address for Mac pages): the page asks the Mac's relay agent for a ticket, not the hub, so no route table covers it.
+  const agent = src("transports/cloudflare/relay-agent.ts");
+  for (const path of ["/api/phone-link", "/api/port-ticket"]) assert.ok(literals.includes(path) && agent.includes(`message.path === "${path}" && message.method === "POST"`), `${path}: asked by the page, answered by the relay agent`);
 });
 
 test("emitted routes enforce methods; ping stays before auth and all other contracts follow it", () => {

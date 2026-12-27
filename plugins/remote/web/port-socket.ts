@@ -26,11 +26,11 @@ globalThis.phiPortSocket=(port,path,protocols,on,win)=>{const sid=crypto.randomU
 /** In the Phi page: a page of the Mac at an address of its own (port-page.ts). phiPortAddress(url) -> its address, "" when the
  *  relay has none (then /pin/ as before). phiPortFrame(frame, on): call before setting src. The sandbox keeps the page from
  *  moving Phi away; on.ended(whole) = its ticket is over, ask for a new address (whole: the frame shows only that);
- *  see(selector) resolves once the page has drawn it. */
+ *  on.page() = a page began in it (the start page does not count); see(selector) resolves once the page has drawn it. */
 export const portFramePage = String.raw`
 globalThis.phiPortAddress=async url=>{const u=new URL(url);const r=await relayApi("/api/port-ticket",{method:"POST",body:JSON.stringify({port:Number(u.port),path:u.pathname+u.search+u.hash})});return r.address||""};
 globalThis.phiPortFrame=(f,on)=>{f.setAttribute("sandbox","allow-scripts allow-same-origin allow-forms allow-modals allow-downloads allow-popups allow-popups-to-escape-sandbox");
-  let seen,shown=false;const hear=e=>{if(f.isConnected)shown=true;else if(shown)return removeEventListener("message",hear);if(e.source!==f.contentWindow||e.origin!==new URL(f.src).origin)return;const m=e.data?.phiPort;if(m==="ended")on?.ended?.(!!e.data.whole);else if(m==="seen")seen?.()};addEventListener("message",hear);
+  let seen,shown=false;const hear=e=>{if(f.isConnected)shown=true;else if(shown)return removeEventListener("message",hear);if(e.source!==f.contentWindow||e.origin!==new URL(f.src).origin)return;const m=e.data?.phiPort;if(m==="ended")on?.ended?.(!!e.data.whole);else if(m==="page")on?.page?.();else if(m==="seen")seen?.()};addEventListener("message",hear);
   return{see:css=>new Promise(ok=>{seen=ok;const ask=()=>{if(!f.isConnected)return;try{f.contentWindow.postMessage({phiPortSee:css},new URL(f.src).origin)}catch{}};f.addEventListener("load",ask);ask()})}};
 `;
 

@@ -43,6 +43,7 @@ const host={phiPortSocket(_,path,protocols,on){const id=crypto.randomUUID(),c=ne
   return{send:(bytes,t)=>p.postMessage({data:bytes,t}),close:()=>p.postMessage({close:1})}}};
 if(window.parent!==window){const phi=${JSON.stringify(phi)};
   navigator.serviceWorker.addEventListener("message",e=>{if(e.data?.phiEnded)window.parent.postMessage({phiPort:"ended"},phi)});navigator.serviceWorker.startMessages?.();
+  window.parent.postMessage({phiPort:"page"},phi);
   addEventListener("message",e=>{if(e.origin!==phi||e.source!==window.parent||typeof e.data?.phiPortSee!=="string")return;const css=e.data.phiPortSee,look=()=>{if(document.querySelector(css)){window.parent.postMessage({phiPort:"seen"},phi);return true}};if(!look()){const t=setInterval(()=>{if(look())clearInterval(t)},50)}})}`);
 
 export const portWorker = (phi: string) => `const PHI=${JSON.stringify(phi)},IN_PAGE=${JSON.stringify(`<script>${inPage(phi)}</script>`).replace(/<\//g, "<\\/")},STYLE=${JSON.stringify(style)};` + keyStore + relayCryptoScript + portSocketPage + String.raw`
