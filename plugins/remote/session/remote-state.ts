@@ -159,12 +159,12 @@ export function shortenOldThoughts(messages: readonly RemoteMessage[], total = T
  *  the phone shows right away. `index`: its place in the branch, so the row has the id it will have once it is committed. */
 export function streamingRow(partial: PiMessage | undefined, messages: readonly RemoteMessage[], index: number): RemoteMessage | undefined {
   const parts = partsOf(partial?.content), calls = parts.filter(p => p.type === "toolCall"), timestamp = Number(partial?.timestamp) || 0;
-  const live = parts.at(-1)?.type === "thinking", text = thinkingOf(parts).slice(0, THINKING_SHORT);
+  const live = parts.at(-1)?.type === "thinking", whole = thinkingOf(parts), text = whole.slice(0, THINKING_SHORT);
   const known = new Set(messages.flatMap(m => (m.role === "assistant" ? m.tools ?? [] : []).map(t => t.id)));
   const tools: RemoteTool[] = calls.filter(c => !!c.id && !known.has(String(c.id)))
     .map(c => ({ id: String(c.id), name: String(c.name), label: toolLabel(String(c.name), c.arguments), streaming: true }));
   if (!tools.length && !live && !text) return undefined;
-  return { id: `${timestamp}-${index}`, role: "assistant", text: "", html: "", ...(tools.length ? { tools } : {}), ...(live || text ? { thinking: { id: thinkingId(timestamp, index), text, ...(live ? { live } : {}) } } : {}), timestamp };
+  return { id: `${timestamp}-${index}`, role: "assistant", text: "", html: "", ...(tools.length ? { tools } : {}), ...(live || text ? { thinking: { id: thinkingId(timestamp, index), text, ...(live ? { live } : {}), ...(whole.length > text.length ? { cut: true } : {}) } } : {}), timestamp };
 }
 
 const skillPath = /(?:^|\/)([^/]+)\/SKILL\.md$/;

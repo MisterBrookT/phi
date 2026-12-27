@@ -109,7 +109,7 @@ Settings > Appearance > Density (also in the command palette) alone decides what
 Both styles show the same content. A step is a call or Pi's thinking.
 
 - `verbose`, the default, looks like Pi's terminal: every step in place, a thought in italics, a call with its output. The row under the
-  chat says that Pi works.
+  chat says "Working", as Pi does.
 - `concise` looks like Pi's Roam: the steps between two texts are one line, there from the turn's start. It says the newest step while Pi
   works, then what was done and the time. There is no other sign of work. A click opens the run in the inspector's Steps tab, where each step
   is closed until it is clicked; a second click on the line lets go of it.

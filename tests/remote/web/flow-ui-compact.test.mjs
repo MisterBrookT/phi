@@ -77,14 +77,14 @@ test("/skill:name shows a Skill row plus what was typed, not the whole SKILL.md 
 // c2be895 (brook 11-09 "sidebar cannot show they are working"): the page's thinkingLine is core/live-line.ts liveLine,
 // embedded as source, so session list rows show the same text; the rule is checked on that one function.
 // brook 12-03: "the working spinner line keeps Pi's original style": Pi's text only, never a wait.
-test("the one Thinking line: Thinking... for the whole turn, never a wait, none while asking", async () => {
+test("the one Working line: Pi's word for the whole turn, never a wait, none while asking", async () => {
   const { liveLine: thinkingLine } = await import("../../../plugins/core/live-line.ts");
   /* one screen state step 2 (11-10): the page draws the screen model's working part (core workingPart = liveLine) as given */
   assert.match(script, /function thinkingLine\(c\)\{const w=[^}]*r\.kind==='working'/);
   const wait = [{ kind: "status", status: { text: "Waiting for news-running", kind: "wait" } }];
-  assert.equal(thinkingLine({ busy: true, screen: wait }, "Waiting for news-running"), "Thinking...", "a wait never replaces Pi's text");
+  assert.equal(thinkingLine({ busy: true, screen: wait }, "Waiting for news-running"), "Working", "a wait never replaces Pi's text");
   assert.equal(thinkingLine({ busy: false, screen: wait }), "", "idle: nothing, the wait is in the strip");
-  assert.equal(thinkingLine({ busy: true, streaming: "Hi" }), "Thinking...", "like the Mac loader: it runs the whole turn, streaming too");
+  assert.equal(thinkingLine({ busy: true, streaming: "Hi" }), "Working", "like the Mac loader: it runs the whole turn, streaming too");
   assert.equal(thinkingLine({ busy: true, question: { id: "q" } }), "");
   assert.equal(thinkingLine(undefined), "");
 });

@@ -1,15 +1,15 @@
 import { MARK_DARK, MARK_LIGHT } from "../../../themes/working-mark.ts";
 
 // Today's page, the steps of a run as a line (js/46-steps.ts): one quiet line per run in the chat, a timeline in the inspector.
-// Edge, inset, radius, gap, hover and selected colour: core/css/04-blocks.ts. The comet and the timeline follow Roam
+// Edge, gap, radius and hover colour: core/css/04-blocks.ts. The comet and the timeline follow Roam
 // (rows/working-mark.module.css, stand-ins/timeline.module.css; license in js/46-steps.ts).
 export default String.raw`:root{--mark-light:url(${MARK_LIGHT});--mark-dark:url(${MARK_DARK})}
 .density-wait #messages{opacity:0}
-.step-run{display:flex;align-items:center;gap:1ch;width:100%;height:var(--block-line);margin:0 0 var(--block-gap);padding:0 var(--block-inset);border:0;border-radius:var(--block-radius);background:none;color:var(--muted);font:inherit;font-size:var(--size);text-align:left}.step-run:disabled{cursor:default}
+.step-run{display:flex;align-items:center;gap:1ch;width:100%;height:var(--block-line);margin:0 0 var(--block-gap);padding:0;border:0;background:none;color:var(--muted);font:inherit;font-size:var(--size);text-align:left}.step-run:disabled{cursor:default}
 .step-run>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.step-run b,.step-title b{font-weight:650}
-.step-run em{flex:none;margin-left:1ch;font-style:normal;font-size:var(--size-sm)}.step-run small{flex:none;margin-left:auto;font-size:var(--size-sm);color:var(--muted);font-variant-numeric:tabular-nums}
-.step-run .step-go{flex:none;opacity:.6}.step-run[aria-pressed=true]{background:var(--block-selected);color:var(--text)}@media(hover:hover){.step-run:enabled:not([aria-pressed=true]):hover,.step>button:hover{background:var(--block-hover)}}
-.step-run.step-bad{color:var(--palette-error)}.step-run.live>span{color:var(--text)}.step-run:has(+.step-bad){margin-bottom:0}.step-run.gone{visibility:hidden}
+.step-run em{flex:none;margin-left:1ch;font-style:normal;font-size:var(--size-sm)}.step-run small{flex:none;margin-left:auto;font-size:var(--size-sm);color:inherit;font-variant-numeric:tabular-nums}
+/* A line without a box: its words start and its arrow ends where an answer's text does (the arrow's drawing stops 9/24 before its icon does). */.step-run .step-go{flex:none;opacity:.6;margin-right:calc(var(--icon)*-1/3)}.step-run[aria-pressed=true]{color:var(--text)}@media(hover:hover){.step-run:enabled:hover{color:var(--text)}.step>button:hover{background:var(--block-hover)}}
+.step-run.step-bad{color:var(--palette-error)}@media(hover:hover){.step-run.step-bad:hover{color:color-mix(in srgb,var(--palette-error),var(--text) 35%)}}.step-run.live>span{color:var(--text)}.step-run:has(+.step-bad){margin-bottom:0}.step-run.gone{visibility:hidden}
 .step-mark{flex:none;width:var(--icon);height:var(--icon);background:var(--palette-mark) 0 0/auto 100% no-repeat;animation:comet .8s steps(20) infinite}@keyframes comet{to{background-position-x:calc(var(--icon)*-20)}}@media(prefers-reduced-motion:reduce){.step-mark{animation:none!important}}
 /* An answer with no step before it stands where its line was: the same height, its first words where the line's were. */
 .msg.assistant.alone{min-height:var(--block-line)}.alone>.bubble{padding-top:calc((var(--block-line) - 1lh)/2)}

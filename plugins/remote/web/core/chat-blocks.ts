@@ -90,7 +90,7 @@ function saidBlock(m: BlockMessage): Block {
 
 /** An answer's thinking as a step. */
 function thoughtStep(t: BlockThinking): BlockStep {
-	return { id: t.id, name: "thinking", thought: t.text || "", full: t.full, cut: t.cut || t.live, ms: t.ms, output: t.live ? null : "" };
+	return { id: t.id, name: "thinking", thought: t.text || "", full: t.full, cut: t.cut, ms: t.ms, output: t.live ? null : "" };
 }
 
 /** One of Pi's answers into the list: its thinking, its text, its calls. `held`: its calls are written after a text that is still being

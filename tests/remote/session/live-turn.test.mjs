@@ -32,6 +32,8 @@ test("the answer being written has the id it will have, and is thinking only whi
 	const part = n => streamingRow({ ...answer, content: answer.content.slice(0, n) }, [], 0);
 	assert.equal(part(1).thinking.live, true); assert.equal(part(1).id, remoteMessages([answer])[0].id);
 	assert.equal(part(3).thinking.live, undefined); assert.equal(part(3).tools[0].id, "t");
+	assert.equal(part(1).thinking.cut, true, "only its start is sent");
+	assert.ok(!("cut" in streamingRow({ ...answer, content: [{ type: "thinking", thinking: "all of it." }] }, [], 0).thinking));
 	assert.equal(streamingRow(undefined, [], 0), undefined);
 });
 

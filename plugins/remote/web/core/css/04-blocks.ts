@@ -1,6 +1,7 @@
 // The blocks of the chat, from one source (brook 2026-12-27: "for style, one source of truth", "the steps block should align with the
-// other block on width"). His message, the steps line, the red line, cards, questions and the message box take these; no block has its
-// own number for them. tests/remote/web/flow-blocks.test.mjs measures every kind at 1920, 1180 and 402.
+// other block on width"). His message, cards, questions, calls and the message box take these; no block has its own number for them.
+// The steps line and the red line have no box: their words stand at the edge, as an answer's. tests/remote/web/flow-run-line.test.mjs
+// measures every kind at 1920, 1180 and 402.
 // Two exceptions brook asked to keep: on a phone his message is a bubble at the right (03-chat.ts), and the message box has its own
 // shape inside the shared edges (06-composer.ts).
 export default String.raw`:root{

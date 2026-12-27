@@ -3,7 +3,9 @@
 // "the steps block should align with the other block on width", "they are just two styles ... same content, just different showing style".
 // Rules, on the page: in concise the run's line is the only sign of work. It is one element from the turn's start, says the step or what Pi waits
 // for, and becomes the summary in place; nothing above it moves and an answer without steps takes its place. verbose shows the same
-// thought and the same wait as Pi's terminal does. Every kind of block has the same edges and text inset. Only a click selects a line.
+// thought and the same wait as Pi's terminal does. Every kind of block has the same edges and text inset.
+// tools 2026-12-27, for brook: the steps line and the red line have no box, so their words start and end where an answer's do ("nothing sticks
+// out, nothing is indented"), also under the pointer and selected: brighter words only. verbose ends in Pi's own word, "Working". Only a click selects a line.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -119,10 +121,36 @@ for (const style of ["concise", "verbose"]) for (const [width, height] of [[1920
 	const block = { id: "n1", role: "system", text: "", block: { preview: "a block", full: "a block" } };
 	await put([block, answer({ tools: [step("t1", "bash", "make"), step("t2", "question", "Which?"), step("t3", "bash", "publish", { isError: true })] })], { busy: false, question: { id: "q", question: "Which one?", options: ["a", "b"] } });
 	const { page, errors } = await open(t, style, [width, height]);
-	const kinds = { card: ".msgcard", block: ".note-row>.tool", question: ".steps-ask>.tool", ask: "#messages .ask", ...(style === "concise" ? { line: ".step-run:not(.step-bad)", red: ".step-bad" } : { call: "#messages .tools:not(.steps-ask,.note-row)>.tool" }), ...(width > 760 ? { his: ".msg.user .bubble" } : {}) };
+	const kinds = { card: ".msgcard", block: ".note-row>.tool", question: ".steps-ask>.tool", ask: "#messages .ask", ...(style === "verbose" ? { call: "#messages .tools:not(.steps-ask,.note-row)>.tool" } : {}), ...(width > 760 ? { his: ".msg.user .bubble" } : {}) };
 	const seen = await page.evaluate(kinds => Object.fromEntries(Object.entries(kinds).map(([k, sel]) => { const el = document.querySelector(sel); if (!el) return [k, "none"]; const r = el.getBoundingClientRect(), c = getComputedStyle(el); return [k, [r.left, r.right, parseFloat(c.paddingLeft) + parseFloat(c.borderLeftWidth), c.borderTopLeftRadius].join()]; })), kinds);
 	assert.deepEqual([...new Set(Object.values(seen))].length, 1, JSON.stringify(seen));
 	const box = await page.locator("#form .box").boundingBox(), [left, right] = Object.values(seen)[0].split(",").map(Number);
 	assert.deepEqual([box.x, box.x + box.width], [left, right], "the message box");
 	assert.deepEqual(errors, []);
+});
+
+for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`concise at ${width}: the words, the red line and the time end flush with an answer's text; pointer and selection only brighten them`, async t => {
+	await put([answer({ text: "ok", tools: [step("t1", "bash", "make"), step("t2", "bash", "publish", { isError: true })] }), { id: "z", role: "assistant", text: "long words ".repeat(60), timestamp: now }], { busy: false });
+	const { page } = await open(t, "concise", [width, height]);
+	const seen = await page.evaluate(() => {
+		const words = el => { const r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect(); }, q = s => document.querySelector(s);
+		const bubble = q('[data-key="z"] .bubble').getBoundingClientRect(), line = ".step-run:not(.step-bad)", go = q(`${line} .step-go`), box = go.getBoundingClientRect(), unit = box.width / go.viewBox.baseVal.width, ink = Math.max(...[...go.children].map(c => { const b = c.getBBox(); return b.x + b.width; }));
+		return { edges: [bubble.left, bubble.right], answer: words(q('[data-key="z"] .bubble')).left, line: words(q(`${line}>span`)).left, red: words(q(".step-bad>span")).left, end: box.left + ink * unit, time: q(`${line} small`).getBoundingClientRect().right, arrow: box.left };
+	});
+	if (width === 1920) assert.deepEqual(seen.edges, [260, 1620]);
+	assert.deepEqual([seen.line, seen.red], [seen.answer, seen.answer]); assert.equal(seen.answer, seen.edges[0]);
+	assert.ok(Math.abs(seen.end - seen.edges[1]) <= 1, `the time and its arrow end at ${seen.edges[1]}: ${JSON.stringify(seen)}`);
+	assert.ok(seen.time <= seen.arrow, "the time stands before its arrow");
+	const line = page.locator(".step-run:not(.step-bad)"), look = () => line.evaluate(el => { const c = getComputedStyle(el); return { back: c.backgroundColor, text: c.color }; });
+	const rest = await look(); assert.equal(rest.back, "rgba(0, 0, 0, 0)");
+	if (width === 1920) { await line.hover(); const over = await look(); assert.equal(over.back, rest.back); assert.notEqual(over.text, rest.text); }
+	if (width > 760) { await line.click(); await page.locator('.step-run[aria-pressed="true"]').waitFor(); await page.mouse.move(5, 5); const on = await look(); assert.equal(on.back, rest.back); assert.notEqual(on.text, rest.text); }
+});
+
+test("verbose: a thought being written has no dots of its own; the last row says Pi's word", async t => {
+	const { liveSession } = await import("../../../plugins/core/live-session.ts");
+	await put([answer({ thinking: { id: "h1", text: "compare the sizes.", live: true } })], liveSession({ busy: true, screen: [], footer: {}, subagents: [] }));
+	const { page } = await open(t, "verbose");
+	assert.equal(await page.locator("#messages .thought").innerText(), "compare the sizes.");
+	assert.equal((await page.locator("#thinking .tl-t").textContent()).trim(), "Working");
 });
