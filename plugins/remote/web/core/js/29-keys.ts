@@ -16,7 +16,7 @@ function scrollKey(e){const typingIn=e.target.closest?.('textarea,input,[content
 if(e.altKey&&!mod&&(e.key==='ArrowUp'||e.key==='ArrowDown')&&(!typingIn||typingIn===$('input'))&&$('sheet').hidden){const el=!$('fileView').hidden?$('fileScroll'):$('chat');e.preventDefault();if(el===$('chat'))userScrollUntil=Date.now()+1200;el.scrollBy({top:(e.key==='ArrowUp'?-1:1)*el.clientHeight*.85,behavior:'smooth'});return true}
 if(e.altKey)return false;
 const boxed=typingIn===$('input');if(typingIn&&!(boxed&&(mod&&(e.key==='ArrowUp'||e.key==='ArrowDown')||e.key==='PageUp'||e.key==='PageDown')))return false;
-if(!$('sheet').hidden||!$('imageViewer').hidden||!$('actions').hidden||!$('modelSheet').hidden)return false;
+if(!$('sheet').hidden||!$('imageViewer').hidden||!$('actions').hidden||!ncBox.hidden)return false;
 const el=!$('fileView').hidden?$('fileScroll'):document.body.classList.contains('files-open')?$('filesPanel'):$('chat');if(!el)return false;
 const page=el.clientHeight*.85,line=Math.round(el.clientHeight*.45),max=el.scrollHeight;let top=null,by=null;
 if(mod&&e.key==='ArrowUp'||e.key==='Home')top=0;else if(mod&&e.key==='ArrowDown'||e.key==='End')top=max;
@@ -30,7 +30,7 @@ function readingMode(){return kbd&&!document.activeElement?.closest?.('textarea,
 function markKeyboard(on){if(kbd===on)return;kbd=on;document.body.classList.toggle('kbd',on);updateSend()}
 addEventListener('pointerdown',e=>{if(e.pointerType==='touch')markKeyboard(false)},{passive:true});
 $('input').addEventListener('focus',()=>updateSend());$('input').addEventListener('blur',()=>setTimeout(updateSend));
-function openPanel(){for(const id of ['sheet','modelSheet','actions'])if(!$(id).hidden)return $(id);if(document.body.classList.contains('files-open')&&$('fileView').hidden&&($('filesPanel').contains(document.activeElement)||!document.activeElement?.closest?.('textarea,input')))return $('filesPanel');if(document.body.classList.contains('open'))return document.querySelector('aside.list');return null}
+function openPanel(){for(const id of ['sheet','actions'])if(!$(id).hidden)return $(id);if(document.body.classList.contains('files-open')&&$('fileView').hidden&&($('filesPanel').contains(document.activeElement)||!document.activeElement?.closest?.('textarea,input')))return $('filesPanel');if(document.body.classList.contains('open'))return document.querySelector('aside.list');return null}
 function panelButtons(el){return [...el.querySelectorAll('button')].filter(b=>!b.disabled&&!b.hidden&&b.offsetParent!==null&&!b.closest('[hidden]'))}
 function focusIn(el,pick){const items=panelButtons(el);const b=(pick&&el.querySelector(pick))||items[0];b?.focus();b?.scrollIntoView({block:'nearest'})}
 function moveFocus(el,dir){const items=el===$('filesPanel')?panelButtons(el).filter(b=>b.classList.contains('file-row')):el===document.querySelector('aside.list')?panelButtons(el).filter(b=>b.dataset.id):panelButtons(el);if(!items.length)return;const i=items.indexOf(document.activeElement);const n=i<0?(dir>0?0:items.length-1):Math.max(0,Math.min(items.length-1,i+dir));items[n].focus();items[n].scrollIntoView({block:'nearest'})}

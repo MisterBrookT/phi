@@ -101,11 +101,11 @@ for (const [vp, width] of Object.entries(LAYOUTS)) {
 		const item = page.locator('#actions [data-action="model"]');
 		assert.equal(await item.isVisible(), true, "Model in the + menu");
 		await item.click(); await settle(page);
-		assert.equal(await page.locator("#modelSheet").isVisible(), true, "model sheet opens");
-		assert.ok(await page.locator("#modelSheet [data-level]").count() > 0, "thinking levels there too");
-		await page.evaluate(() => showModel(false));
+		assert.equal(await page.locator("#ncMenu").isVisible(), true, "the model menu opens (brook 2026-12-28: one menu everywhere)");
+		assert.ok(await page.locator("#ncMenu [data-act=level]").count() > 0, "thinking levels there too");
+		await page.evaluate(() => ncMenuClose());
 		await page.locator("#piFooter .pf-model").click(); await settle(page);
-		assert.equal(await page.locator("#modelSheet").isVisible(), true, "the strip's model text opens it too");
+		assert.equal(await page.locator("#ncMenu").isVisible(), true, "the strip's model text opens it too");
 		assert.deepEqual(errors, []);
 	});
 }

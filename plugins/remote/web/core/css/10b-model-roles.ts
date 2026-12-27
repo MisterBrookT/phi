@@ -1,9 +1,6 @@
-// brook 12-19 (/model roles tab, page part): the Models | Roles tabs and the roles pane in the model sheet. Phone: one
-// column, 44px+ targets; Mac: the same inside the sheet's 720px.
+// brook 12-19 (/model roles tab, page part): the roles pane in the page's sheet. Phone: one column, 44px+ targets; Mac: the
+// same inside the sheet's 720px.
 export default String.raw`
-.mr-tabs[hidden]{display:none}.mr-tabs:not([hidden]){display:flex;gap:6px;padding:10px 12px 4px;position:sticky;top:0;background:var(--bg);z-index:1}
-.actions .mr-tabs button{display:inline-block;width:auto;min-height:40px;padding:6px 16px;border:1px solid var(--line);border-radius:16px;border-top:1px solid var(--line)}
-.actions .mr-tabs button[aria-selected="true"]{background:var(--accent);color:var(--bg);border-color:var(--accent)}
 #mrPane .mr-ent{display:block;overflow-wrap:anywhere}#mrPane .mr-act{color:var(--text)}#mrPane .mr-off{opacity:.5}#mrPane i{font-style:normal;color:var(--muted)}
 #mrPane .mr-row{display:flex;align-items:center;gap:6px;border-top:1px solid var(--line);padding-right:10px}
 #mrPane .mr-row .mr-pick{flex:1;min-width:0;border-top:0;overflow-wrap:anywhere}

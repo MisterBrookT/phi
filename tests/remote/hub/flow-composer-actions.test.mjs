@@ -20,7 +20,7 @@ const token = "composer-token-1234567890abcdef";
 // the photo attachments; a video goes up through the chunked video upload.
 // Each option has its own hidden input, so iOS goes straight to the right picker instead of showing its own chooser.
 // brook 2026-12-04 (#110): no ✦ model button; Model (and Voice, when on) sit at the end of the + menu.
-test("+ holds Photos, Videos, Files, Record, each with its own input, then Model and Voice; the model sheet holds model, thinking and session actions", () => {
+test("+ holds Photos, Videos, Files, Record, each with its own input, then Model and Voice", () => {
   const plus = remoteAppHtml.match(/<div class="actions" id="actions"[\s\S]*?<\/div>/)[0];
   assert.deepEqual([...plus.matchAll(/data-action="(\w+)"/g)].map(m => m[1]), ["photos", "videos", "files", "camera", "model", "voice"]);
   assert.deepEqual([...plus.matchAll(/<b>([^<]+)<\/b>/g)].map(m => m[1]), ["Photos", "Videos", "Files", "Record", "Model", "Voice"]);
@@ -31,9 +31,6 @@ test("+ holds Photos, Videos, Files, Record, each with its own input, then Model
   assert.match(input("cameraFile"), /accept="image\/\*,video\/\*"/); assert.match(input("cameraFile"), /capture="environment"/);
   const js = remoteAppHtml.match(/\$\('cameraFile'\)\.onchange=[^;]*;[^\n]*/)[0];
   assert.match(js, /video\//); assert.match(js, /sendLarge\(/); assert.match(js, /\$\('file'\)\.onchange/);
-  const sheet = remoteAppHtml.match(/id="modelSheet"[\s\S]*?<\/div><\/div>/)[0];
-  for (const a of ["rewind", "reload", "new", "compact"]) assert.match(sheet, new RegExp(`data-action="${a}"`));
-  assert.match(sheet, /id="modelList"/); assert.match(sheet, /id="levelList"/);
 });
 
 test("phone file upload saves under the uploads folder, never overwrites, and is relay-allowed", async t => {
