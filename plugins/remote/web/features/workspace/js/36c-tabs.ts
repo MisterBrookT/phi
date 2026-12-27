@@ -18,7 +18,7 @@ wsBar.addEventListener('click',e=>{const x=e.target.closest('[data-ws-close]');i
 /* brook 12-27: + adds a tab beside Chat. It stands after the last tab, and stays in sight when the tabs scroll; without a tab bar it is at the
    end of the title strip. (The inspector's + adds a tab to the inspector.) */
 const wsPlus=document.createElement('button'),wsAdd=document.createElement('div');wsPlus.type='button';wsPlus.className='ws-plus';wsPlus.title='New tab beside Chat';wsPlus.setAttribute('aria-label',wsPlus.title);wsPlus.setAttribute('aria-haspopup','menu');wsPlus.setAttribute('aria-expanded','false');wsPlus.innerHTML=lucideSvg('plus',16);
-wsAdd.className='insp-add ws-add';wsAdd.setAttribute('role','menu');wsAdd.hidden=true;wsAdd.innerHTML='<button type="button" role="menuitem" data-ws-new="web">'+lucideSvg('globe',16,'ic insp-lu')+'Browser</button>';$('card').before(wsAdd);
+wsAdd.className='ws-add';wsAdd.setAttribute('role','menu');wsAdd.hidden=true;wsAdd.innerHTML='<button type="button" role="menuitem" data-ws-new="web">'+lucideSvg('globe',16,'ic insp-lu')+'Browser</button>';$('card').before(wsAdd);
 function wsPlusAt(){if(wsBar.hidden){if(wsPlus.parentNode!==wsAdd.parentNode)wsAdd.before(wsPlus)}else if(wsBar.lastChild!==wsPlus)wsBar.append(wsPlus)}wsPlusAt();
 function wsAddShow(on){wsAdd.hidden=!on;wsPlus.setAttribute('aria-expanded',String(on));if(!on)return;const b=wsPlus.getBoundingClientRect(),m=wsAdd.parentNode.getBoundingClientRect();wsAdd.style.left=Math.max(8,Math.min(b.left-m.left,m.width-wsAdd.offsetWidth-8))+'px';wsAdd.style.top=b.bottom-m.top+'px'}
 wsPlus.onclick=()=>wsAddShow(wsAdd.hidden);wsAdd.onclick=e=>{if(e.target.closest('[data-ws-new]')){wsAddShow(false);webNew()}};
