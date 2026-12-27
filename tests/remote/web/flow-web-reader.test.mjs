@@ -6,6 +6,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { launch, settle, startFakeHub, STATE } from "../../helpers/ui-net.mjs";
+/** Close the file in front: Close on the iPhone, the x of its tab in wider windows. */
+const shut = async page => { await page.locator("#closeFile:visible, #wsTabs .ws-tab.on .ws-x:visible").last().click(); await page.locator("#fileView").waitFor({ state: "hidden" }); };
 
 const { remoteAppHtml } = await import("../../../plugins/remote/web/build.ts");
 const LAYOUTS = { iphone: { width: 402, height: 874, mobile: true }, ipad: { width: 1180, height: 820, mobile: true }, monitor: { width: 1920, height: 1080, mobile: false } };
@@ -63,21 +65,21 @@ for (const vp of Object.keys(LAYOUTS)) test(`web links (${vp} ${LAYOUTS[vp].widt
 	// Its PDF link opens the PDF viewer.
 	await page.click("#fileBody .reader-foot button");
 	await page.locator("#fileBody .document-page img").first().waitFor();
-	await page.click("#closeFile"); await settle(page, 100);
+	await shut(page);
 
 	// A PDF by URL (arXiv abs) and by content-type: straight to PDF pages.
 	for (const u of ["https://arxiv.org/abs/2401.01234", "https://x.test/download"]) {
 		await tap(u);
 		await page.locator("#fileBody .document-page img").first().waitFor();
 		assert.equal(await page.locator("#wsPane iframe").count(), 0, u);
-		await page.click("#closeFile"); await settle(page, 100);
+		await shut(page);
 	}
 
 	// Nothing readable: Safari, as the last fallback.
 	await view("https://app.test/");
 	await page.waitForFunction(() => (window.__opened || []).includes("https://app.test/"));
 	assert.match(await page.textContent("#fileBody"), /Open in Safari/);
-	await page.click("#closeFile"); await settle(page, 100);
+	await shut(page);
 
 	// A normal page still opens in the in-app pane.
 	await tap("https://ok.test/");
