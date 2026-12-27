@@ -37,43 +37,54 @@ export function repairedSteps(messages: BlockMessage[]): Set<string> {
 	return good;
 }
 
+/** A run's time in ms: from its first answer to what came after it, the next text, else its last call's end. Without the times, the calls' own. */
+export function runTook(work: BlockStep[], messages: BlockMessage[], from: number, to: number): number {
+	const start = messages[from].timestamp || 0, next = messages[to], last = messages[to - 1];
+	if (!(start > 0)) return work.reduce((a, t) => a + (t.ms || 0), 0);
+	const end = next?.role === "assistant" && next.timestamp ? next.timestamp : last.timestamp! + Math.max(0, ...(last.tools || []).map(t => t.ms || 0));
+	return Math.max(0, end - start);
+}
+
 /** One run (messages `from` up to `to`) and what of it stands on its own: open failures, questions, pictures. */
 export function runBlocks(steps: BlockStep[], messages: BlockMessage[], from: number, to: number, working: boolean, repaired: Set<string>): Block[] {
-	const work = steps.filter(t => t.name !== "question"), key = (work[0] || steps[0]).id, first = messages[from], next = messages[to], end = messages[to - 1];
-	const running = work.findLast(t => t.output == null), going = !!running || working, bad = going ? [] : work.filter(t => t.output != null && t.isError), open = bad.filter(t => !repaired.has(t.id));
-	// Its time: from its first answer to what came after it, the next text, else its last call's end. Without the times, the calls' own.
-	let ms = 0;
-	if (!going) ms = !(first.timestamp! > 0) ? work.reduce((a, t) => a + (t.ms || 0), 0)
-		: Math.max(0, (next?.role === "assistant" && next.timestamp ? next.timestamp : end.timestamp! + Math.max(0, ...(end.tools || []).map(t => t.ms || 0))) - first.timestamp!);
-	const out: Block[] = [{ kind: "run", key, group: first.id, steps, work, going, now: going ? running || work.at(-1) || null : null, since: first.timestamp || running?.startedAt || 0, ms, repaired: bad.length - open.length }];
+	const work = steps.filter(t => t.name !== "question"), asked = steps.filter(t => t.name === "question"), key = (work[0] || steps[0]).id, first = messages[from];
+	const running = work.findLast(t => t.output == null), going = !!running || working;
+	const bad = going ? [] : work.filter(t => t.output != null && t.isError), open = bad.filter(t => !repaired.has(t.id));
+	const out: Block[] = [{ kind: "run", key, group: first.id, steps, work, going, now: going ? running || work.at(-1) || null : null,
+		since: first.timestamp || running?.startedAt || 0, ms: going ? 0 : runTook(work, messages, from, to), repaired: bad.length - open.length }];
 	if (open.length) out.push({ kind: "failure", key: "f" + key, run: key, step: open.at(-1)!, more: open.length - 1 });
-	const asked = steps.filter(t => t.name === "question");
 	if (asked.length) out.push({ kind: "question", key: "q" + asked[0].id, steps: asked });
 	for (const t of steps) if (t.images?.length) out.push({ kind: "picture", key: "p" + t.id, step: t });
 	return out;
 }
 
-/** The blocks of a session. `wait` is what the Mac says it is at now (its Working line), empty when idle. */
-export function chatBlocks(s: BlockSession, wait = ""): Block[] {
-	const out: Block[] = [], messages = s.messages || [], repaired = repairedSteps(messages), n = messages.length;
-	let steps: BlockStep[] = [], from = 0, cont = false;
-	for (let i = 0; i < n; i++) {
-		const m = messages[i], mine = m.role === "assistant", says = !mine || !!(m.text || m.images?.length);
-		if (says && steps.length) { out.push(...runBlocks(steps, messages, from, i, false, repaired)); steps = []; }
-		if (!mine) {
-			cont = false;
-			const card = m.block || m.background || m.role === "system" && /^<(div class="(only-you"|msgcard )|details class="loop-ctx quiet")/.test(m.html || "");
-			out.push({ kind: card ? "card" : "message", key: m.id, message: m });
-			continue;
-		}
-		if (says) out.push({ kind: "text", key: m.id, message: m, cont });
-		cont = true;
-		if (m.tools?.length) { if (!steps.length) from = i; steps.push(...m.tools); }
-	}
-	if (steps.length) out.push(...runBlocks(steps, messages, from, n, !!s.busy && !s.question && !s.streaming, repaired));
+/** What someone other than Pi's answer put in the chat: a card (a notice, a job, another session's message), else a message. */
+export function saidBlock(m: BlockMessage): Block {
+	const card = m.block || m.background || m.role === "system" && /^<(div class="(only-you"|msgcard )|details class="loop-ctx quiet")/.test(m.html || "");
+	return { kind: card ? "card" : "message", key: m.id, message: m };
+}
+
+/** What goes on now, always last. `wait` is what the Mac says it is at (its Working line), empty when idle. */
+export function nowBlocks(s: BlockSession, wait: string, cont: boolean): Block[] {
+	const out: Block[] = [];
 	if (s.streaming) out.push({ kind: "text", key: "live", message: { id: "live", role: "assistant", text: s.streaming, html: s.streamingHtml }, cont, live: true });
 	else if (s.question) out.push({ kind: "question", key: "ask", steps: [], ask: s.question });
 	if (wait) out.push({ kind: "wait", key: "wait", text: wait, writing: !!s.streaming });
-	else if (s.card && !s.streaming && !s.question) out.push({ kind: "pagecard", key: "pagecard" });
+	else if (s.card && !out.length) out.push({ kind: "pagecard", key: "pagecard" });
 	return out;
+}
+
+/** The blocks of a session. */
+export function chatBlocks(s: BlockSession, wait = ""): Block[] {
+	const out: Block[] = [], messages = s.messages || [], repaired = repairedSteps(messages);
+	let steps: BlockStep[] = [], from = 0, cont = false;
+	for (const [i, m] of messages.entries()) {
+		const answer = m.role === "assistant", says = !answer || !!(m.text || m.images?.length);
+		if (says && steps.length) { out.push(...runBlocks(steps, messages, from, i, false, repaired)); steps = []; }
+		if (says) out.push(answer ? { kind: "text", key: m.id, message: m, cont } : saidBlock(m));
+		cont = answer;
+		if (answer && m.tools?.length) { if (!steps.length) from = i; steps.push(...m.tools); }
+	}
+	if (steps.length) out.push(...runBlocks(steps, messages, from, messages.length, !!s.busy && !s.question && !s.streaming, repaired));
+	return out.concat(nowBlocks(s, wait, cont));
 }

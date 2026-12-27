@@ -1,6 +1,6 @@
 
 // Phone page script, verbatim, in page order (split, brook 11-10).
-import { chatBlocks, repairedSteps, runBlocks } from "../chat-blocks.ts";
+import { chatBlocks, nowBlocks, repairedSteps, runBlocks, runTook, saidBlock } from "../chat-blocks.ts";
 import { FIRST_STYLE, STYLES } from "../chat-styles.ts";
 export default String.raw`/* The Mac's subagent lines, the Mac-built text in the same place: directly above the input (brook 11-09). */
 function renderHelpers(){/* Helpers are the subagents part only (core/screen-state.ts): the Mac-built line, glyph and stale, drawn as given (brook 11-17 step 5). */const box=$('helpers'),rows=hasScreen()?(scr('subagents')||[]):[];box.hidden=!rows.length;box.innerHTML=rows.map(r=>{const [a,...rest]=String(r.line||'').split('  ');return '<p class="sa-row'+(r.stale?' stale':'')+'" data-sa>'+/* brook 11-17: the Mac glyph; a running row spins with the Mac frames on the shared clock (02-stream.ts). */(r.running===false?'<span class="sa-g">'+esc(r.glyph||'')+'</span> ':'<span class="spin sa-g">'+SPIN[spinK]+'</span> ')+'<b>'+esc(a)+'</b>'+(rest.length?'  '+esc(rest[0]):'')+(rest.length>1?'  <span class="sa-dim">'+esc(rest.slice(1).join('  '))+'</span>':'')+'</p>'}).join('')}
@@ -8,9 +8,7 @@ function renderHelpers(){/* Helpers are the subagents part only (core/screen-sta
    Same width, radius, padding and left edge; only the tint differs. Older Macs still send the folded "quiet" form: rebuild it here. */
 function asCard(m){const h=m.html||'';if(/^<div class="msgcard /.test(h))return h;const t=m.text||'',summary=(h.match(/<summary>([\s\S]*?)<\/summary>/)||[])[1]||'';const c=t.match(/^\[chat \w+ from session "([^"]+)", thread (\w+)\]\n\n([\s\S]*?)(\n\n(?:Reply with chat send|Answer with chat send|This task is now yours|This answers your earlier)[\s\S]*)?$/);if(c)return '<div class="msgcard mc-chat"><div class="mc-head"><b>'+esc(c[1])+'</b><small>thread '+esc(c[2])+'</small></div><div class="mc-body plain">'+esc(c[3])+'</div>'+(c[4]?'<div class="mc-extra">'+esc(c[4].trim())+'</div>':'')+'</div>';return hooks.run('quietCard',t,summary)||'<div class="msgcard"><div class="mc-head"><small>'+summary+'</small></div><div class="mc-body plain">'+esc(t)+'</div></div>'}
 /* What the chat holds (core/chat-blocks.ts, embedded verbatim) and how each style shows it (core/chat-styles.ts). The last style is kept here too, so a page opens right before the Mac answers. */
-${String(repairedSteps)}
-${String(runBlocks)}
-${String(chatBlocks)}
+${[repairedSteps, runTook, runBlocks, saidBlock, nowBlocks, chatBlocks].map(String).join("\n")}
 const STYLES=${JSON.stringify(STYLES)};let density='${FIRST_STYLE}';try{if(Object.hasOwn(STYLES,localStorage.phiDensity))density=localStorage.phiDensity}catch{}
 /* One drawing per kind of block; the style's entry is the only thing that differs. 'line' and the failure are in features/steps. */
 const runLooks={open:b=>activity(b.steps,b.group)};
