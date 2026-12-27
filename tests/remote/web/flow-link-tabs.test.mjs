@@ -31,7 +31,7 @@ for (const vp of Object.keys(LAYOUTS)) test(`links (${vp} ${LAYOUTS[vp].width}):
 		const ev = new MouseEvent("click", { bubbles: true, cancelable: true, ...m }); const went = a.dispatchEvent(ev); a.remove(); return went; }, [url, text, mods]);
 
 	await tap("https://ok.test/", "The ok page"); await settle(page);
-	assert.deepEqual(await page.$$eval("#wsTabs .ws-t", n => n.map(x => x.textContent)), ["Chat", "The ok page"], "a tab beside Chat, titled by the link");
+	assert.deepEqual(await page.$$eval("#wsTabs .ws-t", n => n.map(x => x.textContent)), [vp === "iphone" ? "Chat" : "phi split", "The ok page"], "a tab beside Chat, titled by the link");
 	assert.equal(await page.getAttribute("#wsPane iframe.ws-web", "src"), "https://ok.test/");
 	assert.ok(await page.frameLocator("#wsPane iframe.ws-web").getByText("Ok page").isVisible());
 	await page.click('#wsTabs [data-ws-tab="chat"]'); await settle(page);

@@ -97,8 +97,16 @@ for (const [name, at] of [["Mac app", MAC], ["Mac app 1000", { ...MAC, width: 10
 	assert.equal(await drags(few.to - 40, y), true, "right of the tabs"); if (at.mac) assert.deepEqual([await drags(170, y), await drags(few.insp + 160, y)], [true, true], "the sidebar's and the inspector's part");
 	await page.evaluate(() => { for (let i = 0; i < 25; i++) ws.open("job", "j" + i, "a rather long name of a job, number " + i); }); await settle(page);
 	const check = async side => { const s = await strip(); assert.deepEqual([s.scrolls, s.high, s.wide], [true, true, true]); assert.ok(s.from >= s.side - 0.5 && s.to <= s.insp + 0.5 && s.plus <= s.insp, JSON.stringify(s)); assert.ok(s.on[0] >= s.from && s.on[1] <= s.plusFrom + 0.5, `the shown tab is in sight: ${JSON.stringify(s)}`); if (side) assert.ok(s.from >= 72, `right of the lights: ${s.from}`); };
-	await check(false);
+	await check(false); assert.notEqual(await page.evaluate(() => getComputedStyle(wsPlus).backgroundColor), "rgba(0, 0, 0, 0)", "no tab shows through the +");
 	await page.evaluate(() => document.body.classList.add("side-hidden")); await settle(page); await check(!!at.mac);
 	await page.evaluate(() => { $("wsTabs").scrollLeft = 300; }); if (at.mac) assert.equal(await page.evaluate(() => !!document.elementFromPoint(40, 16).closest(".ws-tab")), false, "no tab under the lights, scrolled too");
 	await page.evaluate(() => { document.body.classList.remove("side-hidden"); ws.toggleInspector(false); }); await settle(page); assert.ok((await strip()).to <= at.width);
+});
+
+// brook 2026-12-27: "When I put my mouse on it, it rendered a block": the page's one hover block, on everything in the line and on the rows.
+test("monitor 1920: the block under the mouse is the same everywhere", async t => {
+	const page = await open(t, MONITOR, true), fill = await page.evaluate(() => { const e = document.body.appendChild(document.createElement("i")); e.style.background = "var(--hover-fill)"; const c = getComputedStyle(e).backgroundColor; e.remove(); return c; });
+	for (const [over, block = over] of [["#newSession"], [".ws-tab:not(.on)"], [".ws-tabs .ws-plus"], [".insp-pick"], [".insp-plus"], ["#inspWork .insp-row"], ["#sessions .row-wrap:not(.on) .row", "#sessions .row-wrap:not(.on)"]]) {
+		await page.locator(over).first().hover(); await settle(page); const now = await page.locator(block).first().evaluate(e => getComputedStyle(e).backgroundColor + getComputedStyle(e).backgroundImage); assert.ok(now.includes(fill), `${over}: ${now}`);
+	}
 });
