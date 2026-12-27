@@ -43,6 +43,12 @@
       "at": "2026-12-27",
       "pr": 450,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+    },
+    {
+      "file": "tests/remote/hub/hub-handoff.test.mjs",
+      "at": "2026-12-27",
+      "pr": 459,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: max gap 2034 ms"
     }
   ]
 }
