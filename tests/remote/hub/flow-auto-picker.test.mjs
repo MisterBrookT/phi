@@ -27,7 +27,7 @@ test('real remote snapshot exposes available models and preserves effective mode
     s=(await r.json()).meta||{}; if(s.model)break;
     await new Promise(r=>setTimeout(r,50));
   }
-  assert.deepEqual(s.models[0],{id:'phi-auto/auto',name:'Auto: GPT-6.1 Sol'});
+  assert.deepEqual(s.models[0],{id:'phi-auto/auto',name:'Auto: GPT-6.1 Sol',missing:true},'this Pi has no Auto provider');
   assert.ok(s.models.length > 1, 'manual picks are available alongside Auto');
   assert.deepEqual(s.model,{id:'physical/current',name:'GPT-6.1 Sol'});
   assert.ok(s.modelLabel && !/\(auto/.test(s.modelLabel),'the Mac sends its one model label to the phone');

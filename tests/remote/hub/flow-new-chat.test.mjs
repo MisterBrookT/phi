@@ -154,3 +154,13 @@ test("a browser that knows no models asks for none, so Pi takes its own default"
 	await r.send("plain"); for (let i = 0; i < 100 && !r.launched.length; i++) await new Promise(ok => setTimeout(ok, 20));
 	assert.equal(r.launched[0].model, undefined);
 });
+
+test("Auto is offered and asked for only where Pi has it; a last choice of it falls back to Pi's default", async t => {
+	const r = await rig(t, layouts[2], { init: () => { localStorage.phiLastModel = "phi-auto/auto"; } }), { page } = r;
+	await r.plus(); assert.equal((await page.locator("[data-nc=model]").textContent()).trim(), "Auto");
+	await page.evaluate(() => open("s1")); await r.put("s1", { models: [{ ...MODELS[0], missing: true }, MODELS[1]] }); await page.waitForFunction(() => current?.models?.[0].missing);
+	await r.plus(); assert.equal((await page.locator("[data-nc=model]").textContent()).trim(), "Default model");
+	await page.locator("[data-nc=model]").click(); assert.deepEqual(await page.locator("#ncMenu .nc-row span").allTextContents(), ["Default model", "Opus"]); await page.keyboard.press("Escape");
+	await r.send("plain"); for (let i = 0; i < 100 && !r.launched.length; i++) await new Promise(ok => setTimeout(ok, 20));
+	assert.equal(r.launched[0].model, undefined);
+});

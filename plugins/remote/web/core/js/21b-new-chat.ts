@@ -9,10 +9,10 @@ const shortName=p=>shortPath(p).split('/').filter(Boolean).pop()||'/';
 const modelsFrom=()=>[current,...[...seenSessions.values()].reverse()].find(s=>s?.models?.length)||ncStored('phiSIdx',[]).map(cacheGet).find(s=>s?.models?.length);
 function newFolders(){const seen=new Set();return [newChat?.path,...ncStored('phiFolders',[]),...sessions.map(s=>s.cwd)].filter(p=>p&&!seen.has(p)&&seen.add(p))}
 function paintNewChat(){document.body.classList.toggle('new-chat',!!newChat);document.body.classList.toggle('new-chat-ask',!!newChat&&!newChat.sent);if(!newChat)ncMenuClose();renderPiFooter()}
-/* The last chosen model while it is offered, else Auto; '' = no session told this browser its models: Pi takes its own default. */
-const newModelId=models=>models.some(m=>m.id===localStorage.phiLastModel)?localStorage.phiLastModel:models.length?autoModelId(models):'';
+/* The last chosen model while it is offered, else Auto; '' = no Auto on that Mac, or no session told this browser its models: Pi takes its own default. */
+const newModelId=models=>models.some(m=>m.id===localStorage.phiLastModel)?localStorage.phiLastModel:models.some(m=>m.id===autoModelId(models))?autoModelId(models):'';
 function newSession(){setDrawer(false);sheet('');if(newChat&&!newChat.sent){$('input').focus({preventScroll:true});return}
-if(active){saveDraft(active);previousSession=active}const from=modelsFrom(),models=from?.models||[];if(current)seenSessions.set(current.id,current);
+if(active){saveDraft(active);previousSession=active}const from=modelsFrom(),models=(from?.models||[]).filter(m=>!m.missing);if(current)seenSessions.set(current.id,current);
 newChat={path:localStorage.phiLastFolder||current?.cwd||'',sent:'',models,model:newModelId(models),level:localStorage.phiLastLevel||'',from};newChat.path||=newFolders()[0]||'';
 current=null;active='';restoreDraft(NEW_DRAFT);$('input').focus({preventScroll:true});renderChat();renderList();if(!newChat.path)void readFolders('')}
 function newChatHtml(){const n=newChat;if(n.sent)return '<div class="msg user pending"><div class="bubble">'+esc(n.sent)+'</div><span class="send-state" data-state="starting">Starting Pi in '+esc(shortName(n.path))+'</span></div>';
@@ -48,7 +48,7 @@ const ncBox=document.createElement('div');ncBox.className='nc-menu';ncBox.id='nc
 const ncFind=ncBox.firstChild,ncList=ncBox.lastChild;let ncKind='',ncAt=0,ncDir=null,ncNote='',ncAsk=0;
 const ncRow=(act,v,label,sub,on)=>({act,v,label,sub:sub||'',on:!!on});
 function ncRows(){const q=ncFind.value.trim().toLowerCase(),hit=r=>!q||(r.label+' '+r.sub).toLowerCase().includes(q);
-if(ncKind==='model')return (newChat.models.length?newChat.models:[{id:newChat.model,name:newModelName()}]).map(m=>ncRow('model',m.id,m.name||m.id,'',m.id===newChat.model)).filter(hit);
+if(ncKind==='model')return [...(!newChat.models.some(m=>m.id===autoModelId(newChat.models))?[{id:'',name:'Default model'}]:[]),...newChat.models].map(m=>ncRow('model',m.id,m.name||m.id,'',m.id===newChat.model)).filter(hit);
 if(ncKind==='level')return [ncRow('level','','default','',!newChat.level),...newLevels().map(l=>ncRow('level',l,l,'',l===newChat.level))];
 const inside=(ncDir?.folders||[]).map(f=>ncRow('go',f.path,f.name));
 if(ncDir&&!ncDir.home)return [...(q?[]:[ncRow('go',ncDir.parent||'','‹ '+(ncDir.parent?shortName(ncDir.parent):'Recent')),ncRow('path',ncDir.path,'Use '+shortName(ncDir.path),shortPath(ncDir.path))]),...inside.filter(hit)];
