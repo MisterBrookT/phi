@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 12-27 the record is unchanged; only the part of a pixel above the first message is left out
 // brook 2026-12-26 (on his Mac, after #378 had restyled the chat): the look he had is the look. A change to it needs his yes with a picture first.
 // Recorded again 2026-12-27, approved by tools and phi (brook was told of the 4 px): the message box has the edges of the blocks, 4 px wider
 // on each side at 1180 and 1920, 6 px narrower on each side at 402 (new in the record); a call's text starts 15 px inside its box, not 8.
@@ -45,6 +46,8 @@ for (const [width, height] of [[402, 874], [1180, 820], [1920, 1080]]) for (cons
 		const got = await page.evaluate(([parts, props]) => Object.fromEntries(parts.map(s => { const e = document.querySelector(s), c = e && getComputedStyle(e); return [s, c && Object.fromEntries(props.map(p => [p, c.getPropertyValue(p)]))]; })), [PARTS, PROPS]);
 		for (const s of PARTS) assert.ok(got[s], `${s} is on the page`);
 		if (width < 760) for (const s of BY_WORDS) delete got[s].width;
+		// 12-27: at its end the chat adds what its height lacks to a whole pixel (toBottom, 09c-chat-lines.ts), always less than 1 px. That is no look; 1 px or more is.
+		got["#messages"].padding = got["#messages"].padding.replace(/^0\.\d+px 0px 0px$/, "0px");
 		if (record) want[`${width} ${scheme}`] = got; else assert.deepEqual(whole(got), whole(want[`${width} ${scheme}`]));
 	});
 }
