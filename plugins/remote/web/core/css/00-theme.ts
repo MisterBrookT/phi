@@ -29,6 +29,7 @@ const DEFAULTS: Record<string, [string, string]> = {
 	"palette-shadow": ["#000000", "#000000"], "palette-white": ["#FFFFFF", "#FFFFFF"], "palette-gray": ["#7F7F7F", "#7F7F7F"], "palette-media": ["#000000", "#000000"],
 	"palette-info": ["#1D9BF0", "#1D9BF0"], "palette-live": ["#0A84FF", "#0A84FF"], "palette-avatar-from": ["#9AA7FF", "#9AA7FF"], "palette-avatar-to": ["#5856D6", "#5856D6"],
 	"palette-warn": ["#B7791F", "#E8C778"], "palette-msg-chat": ["#E8ECF3", "#232A36"], "palette-msg-note": ["#F7F1E2", "#2E2A20"], "palette-msg-note-edge": ["#C9A24A", "#B08D3C"],
+	"palette-mark": ["var(--mark-light)", "var(--mark-dark)"], // the sign of a run that goes on (features/steps/css)
 	"palette-msg-note-head": ["#8A7A52", "#CDB47A"],
 	"palette-composer-shadow": ["0 1px 2px rgba(40,30,10,.04),0 6px 24px rgba(40,30,10,.07)", "0 1px 0 rgba(255,255,255,.04) inset,0 8px 28px rgba(0,0,0,.35)"],
 	"palette-card-shadow": ["0 1px 2px rgba(0,0,0,.04),0 8px 24px -12px rgba(0,0,0,.12)", "none"], "palette-scrim": ["rgba(20,16,10,.28)", "rgba(0,0,0,.55)"],

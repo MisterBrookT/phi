@@ -34,7 +34,7 @@ import { remoteAppHtml } from "../../../plugins/remote/web/build.ts";
 
 const fixture = parseTheme(readFileSync(new URL("../../fixtures/themes/plain-paper.ottytheme", import.meta.url), "utf8"));
 const declared = css => new Set([...css.matchAll(/(--[a-z0-9-]+):/g)].map(m => m[1]));
-const roles = cssPieces.find(p => p[1] === "core/css/00-theme.ts")[2].match(/:root\{[^}]*\}/)[0];
+const rootOf = file => cssPieces.find(p => p[1] === file)[2].match(/:root\{[^}]*\}/)[0], roles = rootOf("core/css/00-theme.ts") + rootOf("core/css/04-blocks.ts"); // the chat's blocks: sizes, the same in every theme
 // brook 2026-12-10 (repo split PR 1b): a plugin defines its own colours in a :root block of its CSS piece (4u: palette-src-*, hues).
 const pluginRoots = cssPieces.filter(p => !p[1].startsWith("core/")).map(p => p[2].match(/^:root\{[^}]*\}/)?.[0] || "").join("");
 // var(--x) in the CSS, and var(--x-'+i+') built in scripts (job hues, gradients): every index the loader must define.

@@ -14,7 +14,7 @@ import type { AddressInfo } from "node:net";
 import { execFile, execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { logAccess } from "./access-log.ts";
-import { imageRef, remoteMessagesIn, type RemoteMedia, type RemoteMessage, type RemoteTool } from "../session/remote-state.ts";
+import { imageRef, lightMessage, remoteMessagesIn, type RemoteMedia, type RemoteMessage } from "../session/remote-state.ts";
 import { validSubscription, type PushSender } from "../push/remote-push.ts";
 import { remoteServiceWorker } from "../web/remote-sw.ts";
 import { launchableFolder, listFolders, pastSessions, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
@@ -72,16 +72,9 @@ export function tailSession<T extends { messages: unknown[] }>(session: T, turns
 /** For the phone's first view: a tool (or a block message) carries Pi's collapsed preview; long input and full output are
  *  left out and load when Ctrl+O (or a tap on iPhone) expands every block. */
 const toolPreviewChars = 240;
-const big = (t: RemoteTool, chars: number) => (t.input?.length ?? 0) > chars || (t.output?.length ?? 0) > chars;
 function lightSession<T extends { messages: RemoteMessage[] }>(session: T, chars = toolPreviewChars): T {
-  let changed = false;
-  const messages = session.messages.map(m => {
-    if (m?.role === "system" && m.block && m.block.full.length > chars) { changed = true; return { ...m, block: { preview: m.block.preview, full: "" }, cut: true }; }
-    if (m?.role !== "assistant" || !Array.isArray(m.tools) || !m.tools.some(t => big(t, chars))) return m;
-    changed = true;
-    return { ...m, tools: m.tools.map(t => big(t, chars) ? { ...t, input: "", output: t.output == null ? t.output : "", cut: true } : t) };
-  });
-  return changed ? { ...session, messages } : session;
+  const messages = session.messages.map(m => lightMessage(m, chars));
+  return messages.some((m, i) => m !== session.messages[i]) ? { ...session, messages } : session;
 }
 // Callers outside the extension (hub service, relay agent, tests) keep importing these from the hub.
 
@@ -539,11 +532,11 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (away) { const r = queue.add({ id: decodeURIComponent(sessionMatch[1]), prompts: away.prompts }, await body(req), false); if (r[0] < 300) away.at = Date.now(); return send(res, ...r); }
         if (!session) return send(res, 404, { error: "session is no longer connected" });
         if (sessionKey === "read") {
-          // Field selector: ?tool=<id> is one tool row's full input and output (the read shows Pi's short preview).
+          // Field selector: ?tool=<id> is one tool row's full input and output (the read shows Pi's short preview), or one whole thought.
           const toolId = url.searchParams.get("tool");
           if (toolId) {
             // A block message (a subagent notice) is read the same way, by its message id.
-            const tool = session.messages.flatMap((m): { id: string; input?: string; output?: string }[] => m.role === "system" && m.block ? [{ id: m.id, input: "", output: m.block.full }] : m.role === "assistant" ? m.tools ?? [] : []).find(t => t.id === toolId);
+            const tool = session.messages.flatMap((m): { id: string; input?: string; output?: string }[] => m.role === "system" && m.block ? [{ id: m.id, input: "", output: m.block.full }] : m.role === "assistant" ? [...(m.thinking ? [{ id: m.thinking.id, input: "", output: m.thinking.text }] : []), ...(m.tools ?? [])] : []).find(t => t.id === toolId);
             return tool ? send(res, 200, { id: tool.id, input: tool.input, output: tool.output }) : send(res, 404, { error: "tool not found" });
           }
           return send(res, 200, since(session, Number(url.searchParams.get("after")) || 0, url.searchParams.get("all") === "1"));

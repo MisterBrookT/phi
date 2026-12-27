@@ -46,9 +46,9 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.waitForFunction(s => /40\/100/.test(document.querySelector(s)?.textContent || ""), row);
 		assert.match(await page.locator(row).textContent(), /^rerun 40\/100, next check \d\d:\d\d$/);
 		await put({ busy: true, status: "Waiting on news-infra" });
-		// brook 12-03: the spinner keeps Pi's own text ("Thinking..."); the wait rides the one strip under the messages.
+		// brook 12-03: the spinner keeps Pi's own text ("Working"); the wait rides the one strip under the messages.
 		await page.waitForFunction(() => /news-infra/.test(document.getElementById("wsStrip")?.textContent || ""));
-		assert.equal((await page.locator("#thinking .tl-t").textContent()).trim(), "Thinking...");
+		assert.equal((await page.locator("#thinking .tl-t").textContent()).trim(), "Working");
 		assert.equal(await page.locator("#phoneWaits").evaluate(e => e.classList.contains("idle")), true, "no second spinner row");
 		assert.equal(await page.locator(".spin:visible").count(), 1, "one spinner");
 		assert.equal(await page.locator("#messages .peer-wait-line").count(), 0);

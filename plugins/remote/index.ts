@@ -21,8 +21,8 @@ import { multiQuestions } from "./hub/hub-input.ts";
 import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
 import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
-import { branchMessages, remoteMedia, remoteMessages, streamingToolRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
-import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "./session/dialog.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
+import { branchMessages, remoteMedia, remoteMessages, shortenOldThoughts, streamingRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
+import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "./session/dialog.ts"; import { trackTurn } from "./session/live-turn.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { confirmed } from "./session/confirm-controls.ts";
 import { takenIds } from "./session/taken-ids.ts";
@@ -157,7 +157,6 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     return true;
   };
   let streaming = "";
-  let streamingCalls: PiPart[] = [];
   let sessionId = ""; const agentEnv = startAgentEnv(); // PHI_AGENT, PHI_RUN, read before the agents extension removes them
   let polling: AbortController | undefined;
   let heartbeat: ReturnType<typeof setInterval> | undefined;
@@ -220,14 +219,16 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     // Render only the tail: markdown for a whole long session took ~1 s per push and froze typing (2026-10-31).
     // A margin of messages keeps tool calls paired with their results; ids stay full-branch indexes.
     const messages = remoteMessages(branch, { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }, Math.max(0, branch.length - messageLimit * 3), ctx.cwd).slice(-messageLimit);
+    shortenOldThoughts(messages);
+    for (const m of messages) if (m.role === "assistant" && m.thinking) m.thinking.ms = turn.thoughtFor(m.timestamp);
     for (const m of messages) for (const t of m.role === "assistant" ? m.tools ?? [] : []) {
       const x = toolTimes.get(t.id); if (!x) continue;
       if (x.ms !== undefined) t.ms = x.ms; else if (t.output == null) { t.startedAt = x.startedAt; if (x.live) t.live = x.live; }
     }
-    const pending = streamingToolRow(streamingCalls, messages); if (pending) messages.push(pending);
+    const pending = streamingRow(turn.partial(), messages, branch.length); if (pending) messages.push(pending);
     const visibleStream = streaming.slice(-12_000);
     const named = pi.getSessionName?.() || manager.getSessionName(), parent = sessionParent(manager.getSessionFile?.(), sessionId);
-    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, ...taken?.snapshot(), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), ...(pendingNow() ? {} : { dialog: dialog() }), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), outputs: sessionOutputs(branch, ctx.cwd), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
+    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, ...taken?.snapshot(), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), ...(pendingNow() ? {} : { dialog: dialog() }), ...turn.fields(), messages, ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), outputs: sessionOutputs(branch, ctx.cwd), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
   };
 
   // The same / list Pi shows on the Mac: built-ins the phone can run, plus extension commands, prompts and skills.
@@ -476,18 +477,16 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   const track = (_event: unknown, next: ExtensionContext) => { ctx = next; };
   const toolTimes = new Map<string, { startedAt: number; ms?: number; live?: string }>();
   const trimTimes = () => { while (toolTimes.size > 600) toolTimes.delete(toolTimes.keys().next().value!); };
-  const dialog = trackDialog(pi, next => { ctx = next; schedulePush(); }); // our own questions have a card on the page instead
+  const turn = trackTurn(pi, delay => schedulePush(delay)), dialog = trackDialog(pi, next => { ctx = next; schedulePush(); }); // our own questions have a card on the page instead
   pi.on("agent_start", (_e, next) => { ctx = next; busy = true; streaming = ""; schedulePush(); });
   pi.on("agent_settled", (_e, next) => { ctx = next; busy = false; streaming = ""; schedulePush(); if (connected) autoReload?.tick(); });
   pi.on("message_update", (event, next) => {
     ctx = next;
     const delta = event.assistantMessageEvent;
     if (delta.type === "text_delta") { streaming += delta.delta; scheduleStream(); }
-    // brook 11-09: a call still streaming its arguments already shows its key detail (queries, url, command), like the Mac row.
-    if (delta.type === "toolcall_start" || delta.type === "toolcall_delta" || delta.type === "toolcall_end") { streamingCalls = ((delta.partial?.content ?? []) as PiPart[]).filter(p => p?.type === "toolCall"); schedulePush(150); }
   });
   pi.on("message_end", (event, next) => {
-    ctx = next; streaming = ""; streamingCalls = []; clearTimeout(streamTimer); streamTimer = undefined; streamDirty = false; schedulePush();
+    ctx = next; streaming = ""; clearTimeout(streamTimer); streamTimer = undefined; streamDirty = false; schedulePush();
     const message = event.message;
     if (message.role === "user" && taken) {
       const text = typeof message.content === "string" ? message.content : (message.content as PiPart[]).filter(p => p.type === "text").map(p => p.text).join("\n");

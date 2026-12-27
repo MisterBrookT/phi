@@ -23,7 +23,7 @@ const WANT = { busy: "Thinking...", wait: WAIT, workers: "2 workers running", id
 // brook 12-03: the spinner keeps Pi's own text; the list row (liveActivity) still says the wait or the workers.
 test("liveActivity: the list row's text; liveLine: the spinner's, Pi's text only", () => {
 	for (const [k, s] of Object.entries(SESSIONS)) assert.equal(liveActivity(s), WANT[k], k);
-	for (const [k, s] of Object.entries(SESSIONS)) assert.equal(liveLine(s), k === "busy" ? "Thinking..." : "", `spinner ${k}`);
+	for (const [k, s] of Object.entries(SESSIONS)) assert.equal(liveLine(s), k === "busy" ? "Working" : "", `spinner ${k}`);
 	assert.equal(liveActivity({ busy: false, screen: [{ kind: "subagents", subagents: [sub("w")] }] }), "1 worker running");
 	assert.equal(liveActivity({ busy: true, question: { id: "q" } }), "", "asking: nothing");
 });
@@ -62,7 +62,7 @@ for (const [layout, viewport] of [["Mac", { width: 1920, height: 1080 }], ["iPad
 			await page.evaluate(id => document.querySelector(`#sessions .row[data-id="${id}"]`).click(), k);
 			await page.getByText(`hello ${k}`).first().waitFor();
 			await page.waitForTimeout(300);
-			assert.match(await page.locator("#thinking .tl-t").textContent(), /^(Thinking\.\.\.)?$/, `${k}: the spinner holds only Pi's text`);
+			assert.match(await page.locator("#thinking .tl-t").textContent(), /^(Working)?$/, `${k}: the spinner holds only Pi's text`);
 			if (layout === "iPhone") { await page.evaluate(() => document.body.classList.add("open")); await page.waitForTimeout(400); }
 		}
 		await page.screenshot({ path: `.shots/sidebar-live-${viewport.width}.png` });

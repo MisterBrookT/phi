@@ -6,38 +6,68 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { chatBlocks } from "../../../plugins/remote/web/core/chat-blocks.ts";
+import { chatBlocks, chatBlocksSource } from "../../../plugins/remote/web/core/chat-blocks.ts";
 import { FIRST_STYLE, STYLES } from "../../../plugins/remote/web/core/chat-styles.ts";
 import { configDefaults } from "../../../plugins/core/config.ts";
 import { SCHEMA } from "../../../plugins/core/config-schema.ts";
 
 const web = join(import.meta.dirname, "../../../plugins/remote/web");
 const step = (id, name, label, more = {}) => ({ id, name, label, call: `${name} ${label}`, output: "o", ms: 1000, ...more });
+const thinking = (id, text, more = {}) => ({ id, text, ...more });
 const messages = [
 	{ id: "u1", role: "user", text: "ask", timestamp: 1000 },
-	{ id: "a1", role: "assistant", text: "a note", timestamp: 2000, tools: [step("t1", "bash", "npm test", { isError: true }), step("t2", "question", "Which?")] },
-	{ id: "a2", role: "assistant", text: "", timestamp: 5000, tools: [step("t3", "bash", "npm test", { images: [{ id: "im" }] }), step("t4", "bash", "publish", { isError: true })] },
+	{ id: "a1", role: "assistant", text: "a note", timestamp: 2000, thinking: thinking("h1", "first the tests"), tools: [step("t1", "bash", "npm test", { isError: true }), step("t2", "question", "Which?")] },
+	{ id: "a2", role: "assistant", text: "", timestamp: 5000, thinking: thinking("h2", "once more"), tools: [step("t3", "bash", "npm test", { images: [{ id: "im" }] }), step("t4", "bash", "publish", { isError: true })] },
 	{ id: "a3", role: "assistant", text: "answer", timestamp: 9000 },
 	{ id: "c1", role: "system", text: "", html: '<div class="msgcard mc-chat">hi</div>' },
 ];
-const kinds = s => chatBlocks(s).map(b => `${b.kind} ${b.key}`);
+const kinds = (s, line) => chatBlocks(s, line).map(b => `${b.kind} ${b.key}`);
+const run = (s, line) => chatBlocks(s, line).findLast(b => b.kind === "run");
 
-test("a session is one list of blocks in reading order, each with a key of its own", () => {
+test("a session is one list of blocks in reading order, each with a key of its own; thinking is a step, a question stands in its place", () => {
 	const blocks = chatBlocks({ messages });
-	assert.deepEqual(blocks.map(b => `${b.kind} ${b.key}`), ["message u1", "text a1", "run t1", "failure ft1", "question qt2", "picture pt3", "text a3", "card c1"]);
-	const run = blocks[2];
-	assert.deepEqual([run.steps.length, run.work.length, run.repaired, run.going, run.ms], [4, 3, 1, false, 7000], "one npm test was repaired; from the first answer to the next text");
-	assert.deepEqual([blocks[3].step.id, blocks[3].more], ["t4", 0]);
+	assert.deepEqual(kinds({ messages }), ["message u1", "run ru1", "text a1", "run ra1", "question qt2", "run rt2", "failure ft2", "picture pt3", "text a3", "card c1"]);
+	assert.equal(new Set(blocks.map(b => b.key)).size, blocks.length);
+	assert.deepEqual(blocks.filter(b => b.kind === "run").map(b => b.steps.map(t => t.id)), [["h1"], ["t1"], ["h2", "t3", "t4"]]);
+	assert.deepEqual([blocks[3].repaired, blocks[6].step.id, blocks[6].more], [1, "t4", 0], "npm test worked later in the turn, publish did not");
 });
 
-test("what goes on now is a block too, and a key stays when the turn goes on", () => {
-	const busy = { busy: true, messages: messages.slice(0, 3) };
-	const now = chatBlocks(busy, "Thinking...");
-	assert.deepEqual(now.map(b => b.key), ["u1", "a1", "t1", "qt2", "pt3", "wait"]);
-	assert.equal(now[2].going, true); assert.equal(now[2].now.id, "t4");
-	assert.deepEqual(kinds({ ...busy, streaming: "ans" }).slice(-1), ["text live"]);
-	assert.equal(chatBlocks({ ...busy, streaming: "ans" })[2].going, false, "the text being written ends the run");
+// brook 2026-12-27: "there shouldn't still be 'thinking..' when this style, thinking is just one step". A run is the same block from the
+// turn's start, through thinking, a call and a wait, to its end.
+test("the run of a turn has one key from before its first step to after its last, and says what it is at", () => {
+	const user = messages[0], base = { busy: true, messages: [user] }, at = (more, m) => run({ ...base, ...more, messages: m ? [user, m] : base.messages });
+	const answer = more => ({ id: "x", role: "assistant", text: "", timestamp: 2000, ...more });
+	const states = [
+		[at({}), true, undefined],
+		[at({ wait: { text: "Rate limit. Retrying…", since: 5 } }), true, undefined],
+		[at({}, answer({ thinking: thinking("h", "so", { live: true }) })), true, "h"],
+		[at({}, answer({ thinking: thinking("h", "so"), tools: [step("t", "bash", "ls", { output: undefined })] })), true, "t"],
+		[at({}, answer({ thinking: thinking("h", "so"), tools: [step("t", "bash", "ls")] })), true, "t"],
+		[at({ busy: false }, answer({ thinking: thinking("h", "so"), tools: [step("t", "bash", "ls")] })), false, "t"],
+	];
+	for (const [b, going, now] of states) assert.deepEqual([b.key, b.going, b.now?.id], ["ru1", going, now]);
+	assert.equal(states[1][0].cause.text, "Rate limit. Retrying…");
+	assert.equal(at({ streaming: "ans" }, answer({ tools: [step("t", "bash", "ls")] })).going, false, "the text being written ends the run");
+	assert.equal(run({ busy: true, messages: [user, answer({ text: "done" })] }), undefined, "an answer is no reason for a line under it");
+});
+
+test("what goes on now comes last: the text being written, then the calls written after it; a question; the wait", () => {
+	const busy = { busy: true, messages: [messages[0], { id: "x", role: "assistant", text: "", tools: [{ id: "t", name: "bash", label: "ls", streaming: true }] }] };
+	assert.deepEqual(kinds({ ...busy, streaming: "I look" }), ["message u1", "text live", "run rx"]);
 	assert.deepEqual(kinds({ ...busy, question: { id: "q" } }).slice(-1), ["question ask"]);
+	assert.deepEqual(kinds(busy, "Thinking...").slice(-1), ["wait wait"]);
+	assert.equal(chatBlocks({ ...busy, wait: { text: "Compacting the context…", since: 1 } }, "Thinking...").at(-1).text, "Compacting the context…", "a wait's cause is a block too, so every style can say it");
+});
+
+// tools 2026-12-27: an idle session showed "Chat 1446m": a reload had cut the call, and a step without a result counted as running for ever.
+// Rule: a step runs only while its session works and it is in the last run; else it was cut.
+test("a step whose result never came is cut once its session is idle or something came after it", () => {
+	const cut = [messages[0], { id: "x", role: "assistant", text: "", timestamp: 2000, tools: [step("t", "bash", "ls", { output: undefined })] }];
+	assert.equal(run({ busy: true, messages: cut }).going, true);
+	assert.deepEqual(chatBlocks({ busy: false, messages: cut }).slice(1).map(b => [b.kind, b.going, b.step?.id]), [["run", false, undefined], ["failure", undefined, "t"]]);
+	const later = [...cut, { id: "u2", role: "user", text: "go on", timestamp: 9000 }];
+	assert.deepEqual(chatBlocks({ busy: true, messages: later }).filter(b => b.kind === "run").map(b => [b.key, b.going]), [["ru1", false], ["ru2", true]]);
+	assert.equal(run({ busy: true, question: { id: "q" }, messages: cut }).going, true, "a call beside an open question still runs");
 });
 
 test("the styles are the setting's values, with the same fields; no other file of the page names one", () => {
@@ -48,5 +78,11 @@ test("the styles are the setting's values, with the same fields; no other file o
 	assert.ok(files.length > 50);
 	const names = new RegExp(`(["'\`])(${Object.keys(STYLES).join("|")})\\1`);
 	assert.deepEqual(files.filter(f => names.test(readFileSync(join(web, f), "utf8"))), [], "a style is read from STYLES, never compared by name");
-	assert.doesNotMatch(chatBlocks.toString(), /density|STYLES/);
+	assert.doesNotMatch(chatBlocksSource, /density|STYLES/);
+});
+
+// brook 2026-12-27: "for style, one source of truth". Rule: the steps' css has no number and no colour of its own, only tokens.
+test("the steps' css takes every size and colour from the tokens", () => {
+	const css = readFileSync(join(web, "features", "steps", "css", "46-steps.ts"), "utf8").split("String.raw`")[1].replace(/@media\([^)]*\)/g, "");
+	assert.deepEqual(css.match(/\d+px|#[0-9a-f]{3,8}\b|rgba?\(/gi), null);
 });
