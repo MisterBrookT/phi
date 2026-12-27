@@ -48,6 +48,8 @@ test("an add runs the command and answers with the list and the new id; a refusa
 	const r = await call("POST", "/add", { provider: "codex", name });
 	assert.equal(r.status, 200); assert.equal(r.body.added, "new"); assert.deepEqual(ids(await call("GET", "")), ["cc", "slow-key", "cx", "new"]);
 	assert.deepEqual(fake.calls()[1], ["add", "--provider", "codex", "--name", name]);
+	// A name that begins with "-" is a name, not an option: it goes right behind --name.
+	assert.equal((await call("POST", "/add", { provider: "codex", name: "-x" })).status, 200); assert.deepEqual(fake.calls().at(-1), ["add", "--provider", "codex", "--name", "-x"]);
 	const before = fake.calls().length;
 	for (const bad of [{ provider: "codex" }, { name: "x" }, { provider: "codex", name: "" }, { provider: "codex", name: 7 }, { provider: "codex", name: "x".repeat(201) }, undefined]) assert.equal((await call("POST", "/add", bad)).status, 400);
 	assert.equal(fake.calls().length, before);

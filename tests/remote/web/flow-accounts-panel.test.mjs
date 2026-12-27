@@ -157,11 +157,16 @@ each("the line at the bottom of the sidebar: a provider each, amber when one nee
 	const oneLine = async () => assert.ok(await line.evaluate(b => b.scrollWidth <= b.clientWidth && new Set([...b.children].map(p => p.offsetTop)).size === 1 && [...b.children].every(p => p.getBoundingClientRect().right <= b.getBoundingClientRect().right)), "one line, nothing cut off");
 	await oneLine(); assert.deepEqual(await line.locator(".acct-p").evaluateAll(all => all.map(p => p.title)), ["Claude: two accounts are signed out", "Codex: one account is signed out", "Google: one login ends in 3 days"]);
 	assert.equal(await line.getAttribute("aria-label"), "Accounts. Claude: 100% left, two accounts are signed out. Codex: 100% left, one account is signed out. Google: 100% left, one login ends in 3 days");
-	await draw([row("one", "Work", "claude", { status: "used", text: "Used up", left: 0, backAt: Date.now() + 5 * 3_600_000 }), row("two", "Home", "claude", out), row("cx", "Team", "codex", out), row("g", "Google", "google", { ...full, ...soon })]); await page.waitForTimeout(50); await oneLine();
-	// Whatever the width of the sidebar and the words, nothing is cut off.
-	const wide = [row("one", "Work", "claude", { status: "used", text: "Used up", left: 0, backAt: Date.now() + 5 * 3_600_000 }), row("cx", "Team", "codex", { status: "signedOut", text: "Signed out", act: true, left: undefined }), row("g", "Google", "google")];
-	for (const w of viewport.width < 760 ? [""] : ["187px" /* the Mac app */, "240px", "420px", ""]) for (const rows of [wide, fake.rows]) { await page.evaluate(v => v ? document.documentElement.style.setProperty("--side-w", v) : document.documentElement.style.removeProperty("--side-w"), w); await draw(rows); await page.waitForTimeout(50); assert.ok(await line.evaluate(b => b.scrollWidth <= b.clientWidth), `cut off at ${w}`); }
-	await draw([row("one", "Work", "claude")]); assert.deepEqual(await words(), [["Claude 80% left", false]], "calm when nothing needs him");
+	// And in the Mac app's sidebar, 187 px (--otty-side-w): every size is one row, whole. Used up is "0%", all signed out is "out".
+	const claude = more => [row("one", "Work", "claude", more), row("two", "Home", "claude", out)], codexOut = row("cx", "Team", "codex", out), google = left => row("g", "Google", "google", { left, text: `${left}% left` }), used = { status: "used", text: "Used up", left: 0, backAt: Date.now() + 5 * 3_600_000 };
+	const cases = [[[...claude(full), row("cx", "Team", "codex", full), row("cy", "Own", "codex", out), row("g", "Google", "google", { ...full, ...soon })], ["100%", "100%", "100%"]], [[...claude({ left: 33, text: "33% left" }), codexOut, google(65)], ["33%", "out", "65%"]], [[...claude(used), codexOut, google(65)], ["0%", "out", "65%"]]];
+	const short = () => line.locator(".acct-s").allInnerTexts();
+	for (const w of viewport.width < 760 ? ["phone"] : ["app", "187px", "240px", "420px"]) {
+		await page.evaluate(v => { document.documentElement.classList.toggle("is-mac-app", v === "app"); if (/px/.test(v)) document.documentElement.style.setProperty("--side-w", v); }, w);
+		if (w === "app") assert.equal((await page.locator("aside.list").boundingBox()).width, 187);
+		for (const [rows, say] of cases) { await draw(rows); await page.waitForTimeout(300); await oneLine(); if (w === "app" || w === "187px") assert.deepEqual(await short(), say); }
+	}
+	await page.evaluate(() => document.documentElement.style.removeProperty("--side-w"));
 	await draw([row("one", "Work", "claude", out), row("cx", "Team", "codex", out)]); assert.deepEqual(await words(), [["Claude: Sign in", true], ["Codex: Sign in", true]].map(w => [viewport.width < 760 ? w[0] : w[0].split(": ")[1], w[1]]));
 	await draw([row("one", "Work", "claude")]); await line.click(); await account(box, "Work").waitFor(); await page.keyboard.press("Escape"); assert.equal(await box.isVisible(), false);
 });
