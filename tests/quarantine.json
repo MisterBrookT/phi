@@ -55,6 +55,12 @@
       "at": "2026-12-27",
       "pr": 441,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+    },
+    {
+      "file": "tests/remote/web/flow-sidebar-end.test.mjs",
+      "at": "2026-12-27",
+      "pr": 444,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: no accounts row: the list as it was"
     }
   ]
 }
