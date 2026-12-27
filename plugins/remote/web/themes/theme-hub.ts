@@ -13,7 +13,7 @@ export function autoThemes(config: Record<string, any> = readConfig(), files = t
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { phiHome } from "../../../core/phi-home.ts";
-import { configProblem } from "../../../core/config.ts";
+import { configLookWarnings, configProblem } from "../../../core/config.ts";
 import { merge } from "../../../core/config-nodes.ts";
 import { themeCss, themeLabel, themeMode, themeVars } from "../core/css/00-theme.ts";
 import { parseTheme, type OttyTheme } from "./index.ts";
@@ -38,7 +38,7 @@ function readThemes(dir: string) {
 
 export function uiAppearance(home = phiHome()) {
 	const dir = join(home, "config", "themes"), config = readConfig(home);
-	let themes: Record<string, OttyTheme>, problem = configProblem(home);
+	let themes: Record<string, OttyTheme>, problem = configProblem(home) ?? configLookWarnings(home)[0];
 	try { themes = readThemes(dir); lastThemes.set(dir, themes); }
 	catch (e) { themes = lastThemes.get(dir) ?? themeFiles; problem ??= (e as Error).message; }
 	return { ...autoThemes(config, themes), sidebar: config.sidebar?.layout ?? null, problem,
