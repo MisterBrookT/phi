@@ -18,5 +18,5 @@ function wsWorkLine(c){return stripParts(wsCounts(c))}
 function renderWsStrip(){const p=current&&!newChat?wsWorkLine(current):[],t=p.map(x=>x[1]).join('  ');wsStrip.hidden=!p.length;
 const h=p.map(x=>'<button type="button" data-insp-go="'+x[0]+'" aria-label="'+esc(x[1])+', open in the inspector">'+esc(x[1])+'</button>').join('');if(wsStrip.innerHTML!==h)wsStrip.innerHTML=h;document.body.classList.toggle('ws-strip-on',!!p.length);
 const n=wsCounts(current);$('inspTodo').hidden=!n.todo;for(const [s,el] of inspAdded)s.hidden=el.hidden;/* One helper list: the Mac rows only when the hub sent none. */$('helpers').classList.toggle('insp-dup',!!(current?.helpers||[]).length)}
-wsWatch(renderWsStrip);
+wsWatch(renderWsStrip);hooks.on('newChat',renderWsStrip);
 `;
