@@ -96,15 +96,20 @@ const tabVars = ({ d }: Ctx, s: S, text: RGBA) => ({
 	"--tab-active-font-weight": str(s.active["font-weight"], d("tab-active-font-weight")), "--tab-hover-background": str(s.hover.background, d("tab-hover-background")),
 });
 // What the wide page paints behind its panels where there is no desktop to see (iPad, browser): still gradients of the theme's own
-// colours, no blur and no animation (GPU). brook picks one: "wash" is A in the pictures of 12-27, "fields" is B.
-const WIDE_BACKGROUND: keyof typeof BACKGROUNDS = "fields";
+// colours, no blur and no animation (GPU). Each device picks one (Settings > Appearance > Background,
+// core/js/18-theme-links.ts); this is the default.
+export const WIDE_BACKGROUND: keyof typeof BACKGROUNDS = "fields";
 const tint = (name: string, pct: number) => `color-mix(in srgb,var(--${name}) ${pct}%,transparent)`;
 const BACKGROUNDS = {
 	wash: (dark: boolean) => `linear-gradient(155deg,${tint("accent", dark ? 16 : 20)},transparent 48%,${tint("palette-link", 12)})`,
 	fields: (dark: boolean) => [["60% 70% at 0% 8%", "accent", 42, 46], ["55% 65% at 100% 0%", "palette-link", 34, 30], ["60% 60% at 100% 100%", "palette-ok", 26, 28], ["50% 55% at 0% 100%", "palette-link", 26, 24]]
 		.map(([at, name, d, l]) => `radial-gradient(${at},${tint(String(name), Number(dark ? d : l))},transparent)`).join(","),
 };
-const wideBackground = (material: boolean, mode: Mode) => (material ? `${BACKGROUNDS[WIDE_BACKGROUND](mode === "dark")},var(--window-surface)` : "var(--window-surface)");
+// A theme that is not see-through has its plain window colour, and no choice in Settings (--wide-choice: the row's display).
+const wideVars = (material: boolean, mode: Mode) => ({
+	...Object.fromEntries(Object.entries(BACKGROUNDS).map(([name, paint]) => [`--wide-${name}`, `${material ? `${paint(mode === "dark")},` : ""}var(--window-surface)`])),
+	"--wide-choice": material ? "flex" : "none",
+});
 // [mac-app] (phi's own section): the glass look of every wide page (docs/mac-app.md): side panels get a faint tint over
 // what is behind them, and the chat is a floating card.
 const macVars = (m: Record<string, unknown>, sideBg: unknown) => ({
@@ -153,7 +158,7 @@ export function themeVars(t: OttyTheme): Record<string, string> {
 		"--line": str(t.divider?.color, `color-mix(in srgb,${hex(text)} 10%,transparent)`), "--bg": hex(bg),
 		"--panel-background": hex(over(colour(s.panel.background) ?? rgba(d("panel-background"))!, surface)), "--panel-surface": hex(over(colour(s.panel.surface) ?? bg, surface)),
 		"--panel-border": str(s.panel.border, d("panel-border")), "--token-radius": px(s.tok.radius ?? Number(d("radius"))), "--token-shadow": str(s.tok.shadow, "none"),
-		...tabVars(c, s, text), ...boxVars(s, card), "--wide-background": wideBackground(material, mode), ...macVars((t["mac-app"] ?? {}) as Record<string, unknown>, s.side.background),
+		...tabVars(c, s, text), ...boxVars(s, card), ...wideVars(material, mode), ...macVars((t["mac-app"] ?? {}) as Record<string, unknown>, s.side.background),
 		"--font-ui-list": fontList(s.tok["font-ui"], d("font-ui"), "sans-serif"), "--font-mono-list": fontList(s.tok["font-mono"], d("font-mono"), "monospace"), "--font-math-list": d("font-math"),
 		// token.font-size is not mapped: Otty's own config font-size overrides it, and the page has one size (14, Settings).
 		"--font-size": `${d("font-size")}px`, "--ui-font-sm": d("ui-font-sm"), "--reader-min-size": d("reader-min-size"), // the reader's long-form floor (#120)
@@ -178,6 +183,7 @@ const derived = [
 	// One font size for the whole page, like Otty's single font-size (brook 12-04): the theme's token.font-size, or the device's
 	// pick (Settings > Font size sets --size on <html>). Only headings in rendered markdown scale from it (em).
 	"--size:var(--font-size)",
+	`--wide-background:var(--wide-${WIDE_BACKGROUND})`,
 	// brook 12-08 (Otty-compact side panels): secondary text (session paths, inspector rows) is one step below the chat size.
 	"--size-sm:calc(var(--size) - 1px)",
 	// brook 12-10 (Otty look, wide only): three steps from --size. Rows (sidebar, inspector) a step down, group headers and
