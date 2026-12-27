@@ -46,9 +46,9 @@ for (const l of layouts) {
 		await page.locator(".nc h1").waitFor();
 		assert.match(await r.folder.textContent(), /alpha/);
 		assert.equal(await page.locator("#sheet").isHidden(), true);
-		const at = await page.evaluate(() => { const y = q => document.querySelector(q).getBoundingClientRect(); return { h1: y(".nc h1").top, folder: y("[data-nc=folder]").top, box: y("#form .box"), foot: y("[data-nc=model]").top, level: y("[data-nc=level]").top, high: innerHeight }; });
+		const at = await page.evaluate(() => { const y = q => document.querySelector(q).getBoundingClientRect(); return { h1: y(".nc h1").top, folder: y("[data-nc=folder]").top, box: y("#form .box"), wide: y("#form .box").width, foot: y("[data-nc=model]").top, level: y("[data-nc=level]").top, high: innerHeight }; });
 		assert.ok(at.h1 < at.folder && at.folder < at.box.top && at.box.bottom <= at.foot && at.foot === at.level, JSON.stringify(at));
-		if (l[0] === "iPhone") assert.ok(at.high - at.box.bottom < 120, "the box stays at the bottom"); else assert.ok(at.box.top < at.high * 0.62 && at.box.top - at.folder < 90, `all of it in the middle ${JSON.stringify(at)}`);
+		if (l[0] === "iPhone") assert.ok(at.high - at.box.bottom < 120, "the box stays at the bottom"); else assert.ok(at.wide <= 720 && at.box.top < at.high * 0.62 && at.box.top - at.folder < 90, `all of it in the middle ${JSON.stringify(at)}`);
 		// Folder: the known ones at once, then the Mac's recent ones, then its folders.
 		await r.folder.click();
 		const rows = page.locator("#ncMenu .nc-row"), row = name => rows.filter({ has: page.locator("span", { hasText: new RegExp(`^${name}$`) }) });
