@@ -126,7 +126,7 @@ test("long Markdown transcripts fit encrypted relay frames without dropping the 
   const fitted = fitRemoteSnapshot(snapshot);
   assert.ok(Buffer.byteLength(JSON.stringify(fitted)) <= 1_300_000);
   assert.equal(fitted.messages.at(-1).id, "199");
-  assert.ok(fitted.messages.length < 200);
+  assert.ok(fitted.messages.length < 200 && fitted.cut, "shorter, and the page can say so");
   assert.equal(snapshot.messages.length, 200, "the live snapshot is not mutated");
 });
 

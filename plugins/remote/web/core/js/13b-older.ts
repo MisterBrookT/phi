@@ -2,7 +2,9 @@
 // three screens below the first one held, as in Roam's list; opening a chat asks for none, unless what it opens with cannot be scrolled.
 export default String.raw`let olderRead=null,olderBad='',olderOff=false,olderResets=0,olderStir=0,olderFinger=false;
 const hasOlder=s=>!!s&&(s.older||0)>(s.first||0);
-const olderRow=()=>olderBad===current.id&&hasOlder(current)?'<div class="older-row" data-key="older">Earlier messages did not load.<button type="button" class="older">Try again</button></div>':'';
+/* At the top: nothing, unless a load failed or the session goes further back than Pi sends. */
+const olderLine=html=>'<div class="older-row" data-key="older">'+html+'</div>';
+const olderRow=()=>hasOlder(current)?(olderBad===current.id?olderLine('Earlier messages did not load.<button type="button" class="older">Try again</button>'):''):current.cut||current.first?olderLine('Older messages are not here.'):'';
 /* A read that starts over (the hub restarted) while he reads further up starts at the first message he holds, not at the last turns. */
 const olderFrom=s=>s&&s===current&&!follow&&s.messages[0]?.id?'&from='+encodeURIComponent(s.messages[0].id):'';
 /* Pi's window slides and the phone keeps what left it. At the end nobody reads those: a chat left open for days stays small. */
