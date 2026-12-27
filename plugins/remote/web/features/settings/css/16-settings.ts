@@ -35,7 +35,7 @@ export default String.raw`:root{--acct-h:36px;--set-fs:var(--otty-font);--set-fs
 /* The popover's accounts: the name and what is left, then a thin bar and when it is full again. */
 .acct .acct-b{padding:7px 12px}.acct .acct-b>p{display:flex;align-items:center;gap:6px;min-height:18px}.acct .acct-b>p+p{min-height:16px;gap:10px;font-size:var(--size-sm);color:var(--muted)}
 .acct .acct-b b{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400}.acct .acct-mine{display:flex;flex:none;color:var(--muted)}.acct .acct-pct{margin-left:auto;padding-left:12px;font-variant-numeric:tabular-nums}
-.acct .acct-bar{flex:1;height:3px;border-radius:2px;background:var(--set-ctl);overflow:hidden}.acct .acct-bar i{display:block;height:100%;border-radius:2px;background:color-mix(in srgb,var(--text) 55%,transparent)}.acct .acct-at{flex:none;min-width:38px;text-align:right;font-variant-numeric:tabular-nums}
+.acct .acct-bar{flex:1;height:3px;border-radius:2px;background:var(--set-ctl);overflow:hidden}.acct .acct-bar i{display:block;height:100%;border-radius:2px;background:color-mix(in srgb,var(--text) 55%,transparent)}.acct .acct-at{flex:none;min-width:4.7em;text-align:right;font-variant-numeric:tabular-nums}
 .acct .acct-b .acct-btn{margin-left:auto}.acct .acct-b .acct-quiet{min-height:24px;color:var(--palette-warn)}.acct-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 @media(max-width:760px),(pointer:coarse){.acct .acct-b .acct-btn::after{content:"";position:absolute;inset:-4px 0}.acct .acct-b .acct-quiet{min-height:44px}}
 /* The accounts line at the bottom of the sidebar: a button per provider. */
