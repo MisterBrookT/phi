@@ -32,7 +32,8 @@ async function start(width, session = 'fx') {
   await page.locator('#messages .file-chip').nth(3).waitFor();
   return { page, f, state, chip: n => page.locator('#messages .file-chip').nth(n) };
 }
-const tabs = page => page.locator('#wsTabs .ws-t').allInnerTexts();
+/** The tabs' names; the chat's own tab is 'Chat' here: on a wide page it has the session's name (flow-top-line.test.mjs). */
+const tabs = page => page.locator('#wsTabs .ws-tab').evaluateAll(all => all.map(b => b.dataset.wsTab === 'chat' ? 'Chat' : b.querySelector('.ws-t').innerText));
 const pane = page => page.evaluate(() => ({ file: !fileView.hidden, chat: document.getElementById('chat').offsetParent !== null }));
 const reading = page => page.evaluate(() => document.getElementById('fileScroll').scrollTop);
 const scroll = async (page, y) => { await page.evaluate(y => { const s = document.getElementById('fileScroll'); s.dispatchEvent(new Event('wheel')); s.scrollTop = y; }, y); await page.waitForFunction(y => Math.abs(fileFront.scroll - y) < 2, y); };
@@ -154,7 +155,7 @@ test('unsaved text stays in its tab behind other tabs, comes back after a reload
 
 for (const W of [1180, 1920]) test(`${W}px: with a file in front the Chat tab says that Pi asks something, or is done`, { timeout: 60000 }, async () => {
   const { page, f, state } = await start(W), chat = page.locator('#wsTabs [data-ws-tab=chat]'), says = text => page.waitForFunction(t => (document.querySelector('.ws-news')?.textContent || '') === t, text);
-  await page.evaluate(p => openFile(p), f('notes.md')); assert.equal((await chat.innerText()).trim(), 'Chat');
+  await page.evaluate(p => openFile(p), f('notes.md')); assert.equal((await chat.innerText()).trim(), 'fixtures');
   await R.put('fx', { ...state, busy: true }); await page.waitForFunction(() => current.busy); await says('');
   await R.put('fx', { ...state, busy: true, question: { id: 'q1', question: 'Which one?', options: ['A', 'B'] } }); await says('Pi asks');
   await R.put('fx', { ...state, busy: true, question: null }); await says('');

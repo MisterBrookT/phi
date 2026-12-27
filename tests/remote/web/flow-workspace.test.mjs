@@ -92,7 +92,7 @@ for (const vp of Object.keys(LAYOUTS)) test(`workspace tabs (${vp} ${LAYOUTS[vp]
 	await openInspector(page, vp);
 	await page.click('[data-insp-helper="run-a"]'); await settle(page, 300);
 	assert.equal(await page.isVisible("#wsTabs"), true);
-	assert.deepEqual(await page.$$eval("#wsTabs .ws-t", els => els.map(e => e.textContent)), ["Chat", "worker"], "the chat is always first");
+	assert.deepEqual(await page.$$eval("#wsTabs .ws-t", els => els.map(e => e.textContent)), [vp === "iphone" ? "Chat" : "phi split", "worker"], "the chat is always first");
 	assert.match(await page.textContent("#wsPane"), /Split the CSS[\s\S]*Done splitting/, "the helper's conversation, by the chat renderer");
 	assert.ok(await page.locator("#wsPane .msg.user").count() >= 1);
 	assert.equal(await page.isVisible("#input"), false, "read-only: no input box");

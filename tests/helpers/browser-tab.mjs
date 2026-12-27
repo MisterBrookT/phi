@@ -20,7 +20,7 @@ export function browserTabRules(newPage, { width, height, finger }) {
 		await page.locator("#messages a", { hasText: "Garden shop" }).waitFor();
 		return { page, at, p1: page1, p2: page2 };
 	}
-	const tabs = page => page.$$eval("#wsTabs .ws-tab", n => n.map(x => x.querySelector(".ws-t").textContent + (x.classList.contains("preview") ? " (preview)" : "") + (x.classList.contains("on") ? " *" : "")));
+	const tabs = page => page.$$eval("#wsTabs .ws-tab", n => n.map(x => (x.dataset.wsTab === "chat" ? "Chat" : x.querySelector(".ws-t").textContent) + (x.classList.contains("preview") ? " (preview)" : "") + (x.classList.contains("on") ? " *" : "")));
 	const chat = page => page.locator('#wsTabs [data-ws-tab="chat"]').click();
 	const tap = (page, text) => page.locator("#messages a", { hasText: text }).click();
 	const inside = page => page.frameLocator(`${TAB} iframe.ws-web`);
