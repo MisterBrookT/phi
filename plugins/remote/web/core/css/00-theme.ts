@@ -183,6 +183,10 @@ const derived = [
 	// One font size for the whole page, like Otty's single font-size (brook 12-04): the theme's token.font-size, or the device's
 	// pick (Settings > Font size sets --size on <html>). Only headings in rendered markdown scale from it (em).
 	"--size:var(--font-size)",
+	// Everything that can be clicked shows a quiet block behind it under the mouse, on keyboard focus and while pressed; what is open
+	// keeps a fainter one (brook 12-27). At rest no box, and nothing moves: a line without a box reaches --hover-reach past its text.
+	"--hover-fill:color-mix(in srgb,var(--text) 8%,transparent)", "--hover-open:color-mix(in srgb,var(--text) 5%,transparent)",
+	"--hover-radius:var(--tab-radius)", "--hover-reach:14px", "--hover-time:.1s",
 	`--wide-background:var(--wide-${WIDE_BACKGROUND})`,
 	// brook 12-08 (Otty-compact side panels): secondary text (session paths, inspector rows) is one step below the chat size.
 	"--size-sm:calc(var(--size) - 1px)",
