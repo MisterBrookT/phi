@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base 2026-12-27: only the stand-in for when a process started is new; what is counted and logged is unchanged
 // brook 2026-12-25 (milestone 2, "merge to live in 3 min"; proof = median of real merges until idle sessions run the new
 // code, from the log). Rule: the watch after a flip logs once when every alive Pi loads from the new release, timed from
 // the run files' loadedAt, and records {sha, merged, live, allOn, n} (last 20); one that never moves is named and allOn is

@@ -245,7 +245,7 @@ test("released packages: dependencies the base lacks are installed into the pack
 // failed with ERR_MODULE_NOT_FOUND. Rule: prune never deletes a release a running process uses (a live session's pid
 // file names its code root; lsof adds open files and cwds), nor a link placed in releases/ by hand.
 test("prune keeps releases a running process uses and hand-made links; deletes the other old ones", async t => {
-	const { prune, releasesInUse } = await import("../../scripts/release.mjs");
+	const { prune } = await import("../../scripts/release.mjs"), { releasesInUse } = await import("../../scripts/release-run-files.mjs");
 	const { rmSync, existsSync, utimesSync } = await import("node:fs");
 	const h = mkdtempSync(join(tmpdir(), "phi-prune-")); t.after(() => rmSync(h, { recursive: true, force: true }));
 	const dir = join(h, "releases"), run = join(h, "run");
@@ -257,7 +257,7 @@ test("prune keeps releases a running process uses and hand-made links; deletes t
 	writeFileSync(join(run, "102.json"), JSON.stringify({ pid: 102, sessionId: "s-gone", root: join(dir, "r2") }));  // exited
 	const used = releasesInUse(dir, { runDir: run, processes: { alive: pid => pid === 101, starts: () => new Map() }, scan: () => ({ status: 0, stdout: `p101\nfcwd\nn/elsewhere/x\nf3\nn${join(dir, "r3/plugins/remote/hub/hub-service.ts")}\n` }) });
 	assert.deepEqual([...used].sort(), [join(dir, "r1"), join(dir, "r3")]);
-	prune([join(dir, "r7"), join(dir, "r6")], { dir, inUse: () => used });
+	await prune([join(dir, "r7"), join(dir, "r6")], { dir, inUse: () => used });
 	const left = names.filter(n => existsSync(join(dir, n)));
 	assert.deepEqual(left, ["r1", "r3", "r5", "r6", "r7"], "kept: in use (r1 session, r3 open file), newest (r5), live and previous (r7, r6)");
 	assert.ok(existsSync(join(dir, "stopgap")), "a hand-made link is never pruned");
@@ -266,7 +266,7 @@ test("prune keeps releases a running process uses and hand-made links; deletes t
 // 2026-12-24: a pid file from Oct 31 without a root, its pid now assistantd's, stopped every cleanup (7 releases, 2.8 GB).
 // Rule: a pid file last written before the process with that pid started is a dead session's. Unsure = still the session's.
 test("a pid file older than its process is skipped; a live session's without a root still stops the cleanup", async () => {
-	const { releasesInUse } = await import("../../scripts/release.mjs");
+	const { releasesInUse } = await import("../../scripts/release-run-files.mjs");
 	const h = mkdtempSync(join(tmpdir(), "rel-")), dir = join(h, "releases"), runDir = join(h, "run"); mkdirSync(runDir);
 	const wrote = Date.parse("2026-10-31T19:00:00Z") / 1000, file = join(runDir, "48608.json");
 	writeFileSync(file, JSON.stringify({ pid: 48608, sessionId: "loop" })); utimesSync(file, wrote, wrote);
@@ -290,7 +290,7 @@ test("a live pi without a run file is logged once; one with a file or just start
 	assert.deepEqual(run(known, { status: 1, stdout: "" }), known, "ps failed: nothing forgotten");
 });
 test("prune skips incomplete process scans without failing the release", async t => {
-	const { prune, releasesInUse } = await import("../../scripts/release.mjs");
+	const { prune } = await import("../../scripts/release.mjs"), { releasesInUse } = await import("../../scripts/release-run-files.mjs");
 	const { readdirSync, rmSync } = await import("node:fs");
 	const h = mkdtempSync(join(tmpdir(), "prune-scan-"));
 	t.after(() => rmSync(h, { recursive: true, force: true }));
@@ -299,29 +299,29 @@ test("prune skips incomplete process scans without failing the release", async t
 	const names = ["a", "b", "c", "d"];
 	for (const name of names) mkdirSync(join(dir, name), { recursive: true });
 	const snapshot = { status: 0, stdout: "p12\nfcwd\nn/elsewhere\nf3\nn" + join(dir, "a/file") + "\n", stderr: "" };
-	const scan = result => releasesInUse(dir, { runDir, scan: () => result });
-	const keepAll = result => {
-		prune([], { dir, inUse: () => scan(result) });
+	const scan = result => releasesInUse(dir, { runDir, processes: { alive: () => true, starts: () => new Map() }, scan: () => result });
+	const keepAll = async result => {
+		await prune([], { dir, inUse: () => scan(result) });
 		assert.deepEqual(readdirSync(dir).sort(), names);
 	};
 	for (const issue of [
 		{ status: 1 }, { status: null, signal: "SIGTERM" }, { error: Error("timeout") },
 		{ stderr: "warning" }, { stdout: "" }, { stdout: "p12\nfcwd\n" },
 		{ stdout: "p12\nn/foo" }, { stdout: "warning\np12\nn/foo\n" },
-	]) keepAll({ ...snapshot, ...issue });
+	]) await keepAll({ ...snapshot, ...issue });
 	assert.deepEqual([...scan(snapshot)], [join(dir, "a")]);
 	// 2026-12-24: macOS lsof prints a bare "n" for a descriptor without a name (162 of 20387). Read as a broken scan, it
 	// skipped every prune: 10 releases, 4 GB.
 	const unnamed = { ...snapshot, stdout: snapshot.stdout.replace("f3\n", "f30\nn\nf3\n") };
 	assert.deepEqual([...scan(unnamed)], [join(dir, "a")]);
-	keepAll({ ...snapshot, stdout: "p12\nf30\nn\n" });
+	await keepAll({ ...snapshot, stdout: "p12\nf30\nn\n" });
 	const record = join(runDir, "12.json");
 	for (const value of ["{", '{"pid":12}', '{"pid":13,"root":"/other"}']) {
 		writeFileSync(record, value);
-		keepAll(snapshot);
+		await keepAll(snapshot);
 	}
 	rmSync(runDir, { recursive: true });
-	keepAll(snapshot);
+	await keepAll(snapshot);
 });
 
 // brook 12-12: the watch ran from the release before the flip, so #280 (a failure must hold 2 checks) never ran and one
