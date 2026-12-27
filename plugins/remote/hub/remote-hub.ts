@@ -14,7 +14,8 @@ import type { AddressInfo } from "node:net";
 import { execFile, execFileSync } from "node:child_process";
 import { homedir } from "node:os";
 import { logAccess } from "./access-log.ts";
-import { imageRef, lightMessage, remoteMessagesIn, type RemoteMedia, type RemoteMessage } from "../session/remote-state.ts";
+import { imageRef, remoteMessagesIn, type RemoteMedia, type RemoteMessage } from "../session/remote-state.ts";
+import { sessionReads } from "./session-read.ts";
 import { validSubscription, type PushSender } from "../push/remote-push.ts";
 import { remoteServiceWorker } from "../web/remote-sw.ts";
 import { launchableFolder, listFolders, pastSessions, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
@@ -54,28 +55,6 @@ interface Registered extends RemoteSnapshot {
   cids?: string[];
 }
 
-/** A fresh open shows the last 5 whole turns; "Show earlier" asks for all. */
-const relayTurns = 5;
-// A relay frame base64-encodes the encrypted JSON again; leave room for that wrapper.
-/**
- * Only the last `turns` turns (0 = all): from the `turns`-th last user message on. Tool calls and results
- * are messages too, so counting messages would cut a single turn. `older` counts what was left out.
- */
-export function tailSession<T extends { messages: unknown[] }>(session: T, turns: number): T & { older?: number } {
-  if (!(turns > 0)) return session;
-  let start = session.messages.length, seen = 0;
-  while (start > 0 && seen < turns) if ((session.messages[--start] as { role?: string })?.role === "user") seen++;
-  if (seen < turns) start = 0;
-  if (start === 0) return session;
-  return { ...session, messages: session.messages.slice(start), older: start };
-}
-/** For the phone's first view: a tool (or a block message) carries Pi's collapsed preview; long input and full output are
- *  left out and load when Ctrl+O (or a tap on iPhone) expands every block. */
-const toolPreviewChars = 240;
-function lightSession<T extends { messages: RemoteMessage[] }>(session: T, chars = toolPreviewChars): T {
-  const messages = session.messages.map(m => lightMessage(m, chars));
-  return messages.some((m, i) => m !== session.messages[i]) ? { ...session, messages } : session;
-}
 // Callers outside the extension (hub service, relay agent, tests) keep importing these from the hub.
 
 function sameToken(given: string | null | undefined, token: string): boolean {
@@ -250,47 +229,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const extras = () => hubPlugins.flatMap(p => p.initial?.() ?? []);
   function extraSummary(id: string): Record<string, unknown> { return Object.assign({}, ...hubPlugins.map(p => p.summary?.(id) ?? {})) as Record<string, unknown>; }
   function extraSession(id: string, snapshot?: RemoteSnapshot): Record<string, unknown> { return Object.assign({}, ...hubPlugins.map(p => p.session?.(id, snapshot) ?? {})) as Record<string, unknown>; }
-  // brook 11-25 (one-cursor protocol): every change to a session moves a hub-wide clock; the phone asks "after N".
-  // The clock starts at wall time, so a cursor from an earlier hub is older than any session registered here (=> fresh open).
-  let clock = Date.now();
-  const tick = () => (clock = Math.max(clock + 1, Date.now()));
-  type Track = { cursor: number; resetAt: number; metaAt: number; meta: string; ids: string[]; json: string[]; at: number[] };
-  const tracks = new Map<string, Track>();
-  /** Record what a session looks like now; returns true when it moved (and nudges phones). */
-  const advance = (id: string) => {
-    const s = sessions.get(id);
-    if (!s) return false;
-    const { messages, updatedAt: _u, ...meta } = publicSession(s);
-    const json = messages.map(m => JSON.stringify(m)), metaJson = JSON.stringify(meta), old = tracks.get(id);
-    if (!old || (old.ids.length && json.length && old.ids[0] !== messages[0]?.id)) {
-      const c = tick();
-      tracks.set(id, { cursor: c, resetAt: c, metaAt: c, meta: metaJson, ids: messages.map(m => m.id), json, at: json.map(() => c) });
-      if (old) publish("cursor", { id, cursor: c });
-      return true;
-    }
-    let c = 0;
-    const now = () => (c ||= tick());
-    const at = json.map((j, i) => (old.json[i] === j ? old.at[i] : now()));
-    if (json.length < old.json.length) now();
-    const metaAt = metaJson === old.meta ? old.metaAt : now();
-    if (!c) return false;
-    tracks.set(id, { cursor: c, resetAt: json.length < old.json.length ? c : old.resetAt, metaAt, meta: metaJson, ids: messages.map(m => m.id), json, at });
-    publish("cursor", { id, cursor: c });
-    return true;
-  };
-  /** The one read: what changed after cursor N. after=0 (or a cursor this hub cannot answer) is a fresh open of the last 5 turns,
-   long tool text cut to Pi's preview; all=1 is every message, whole ("Show earlier", scripts). */
-  const since = (s: Registered, after: number, all: boolean) => {
-    const t = tracks.get(s.id)!;
-    const { messages, updatedAt: _u, ...meta } = publicSession(s);
-    if (!(after > 0) || after < t.resetAt || after > t.cursor || all) {
-      const tail = all ? 0 : messages.length - tailSession({ messages }, relayTurns).messages.length;
-      return { cursor: t.cursor, n: messages.length, reset: true, meta, changed: (all ? messages : lightSession({ messages: messages.slice(tail) }).messages).map((m, i) => [tail + i, m]) };
-    }
-    const changed: [number, unknown][] = [];
-    t.at.forEach((c, i) => { if (c > after) changed.push([i, messages[i]]); });
-    return { cursor: t.cursor, n: messages.length, ...(t.metaAt > after ? { meta } : {}), changed: lightSession({ messages: changed.map(x => x[1]) as RemoteMessage[] }).messages.map((m, k) => [changed[k][0], m]) };
-  };
+  const { advance, since, drop: dropReads } = sessionReads(id => { const s = sessions.get(id); return s && publicSession(s); }, (id, cursor) => publish("cursor", { id, cursor }));
   const publicSession = ({ prompts: _p, handed: _h, waiter: _w, seenAt: _s, cids: _c, restored: _r, createdAt: _ca, ...s }: Registered) => ({ ...s, queued: queuedCids([..._h ?? [], ..._p]), helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
   // brook 12-19 (v2 audit, lost sends): a phone message waits in its session's queue until the session's poll takes it;
   // the queue outlives a stale drop (Pi reconnecting) and the hub process (send-queue.ts).
@@ -307,7 +246,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     queue.hold(session);
     sessions.delete(id);
     mediaBySession.delete(id);
-    tracks.delete(id);
+    dropReads(id);
   };
   /** `closed`: brook closed it on purpose; any other end keeps it as stopped (stopped.ts). */
   const end = (s: Registered, closed = false, quit = false) => { forget(s.id); stopped.ended({ id: s.id, name: s.name, named: !!s.named, parent: s.parent, role: s.role, run: s.run, cwd: s.cwd, pid: s.pid, started: began.at(s.id), createdAt: s.createdAt, ...(quit ? { quit } : {}) }, closed); began.delete(s.id); };
@@ -539,7 +478,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
             const tool = session.messages.flatMap((m): { id: string; input?: string; output?: string }[] => m.role === "system" && m.block ? [{ id: m.id, input: "", output: m.block.full }] : m.role === "assistant" ? [...(m.thinking ? [{ id: m.thinking.id, input: "", output: m.thinking.text }] : []), ...(m.tools ?? [])] : []).find(t => t.id === toolId);
             return tool ? send(res, 200, { id: tool.id, input: tool.input, output: tool.output }) : send(res, 404, { error: "tool not found" });
           }
-          return send(res, 200, since(session, Number(url.searchParams.get("after")) || 0, url.searchParams.get("all") === "1"));
+          return send(res, 200, since(session.id, url.searchParams));
         }
         if (sessionKey === "abort") {
           await body(req);

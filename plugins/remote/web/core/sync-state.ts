@@ -3,8 +3,8 @@
 // (core/js/08-sessions.ts applySync) embeds this function's source, so the page runs the very same code.
 // Plain JS in the body (no inner named bindings): the page embeds String(syncState).
 
-export interface SyncAnswer { cursor: number; n: number; reset?: boolean; meta?: Record<string, unknown>; changed: [number, unknown][] }
-export interface SyncedSession { id: string; messages: unknown[]; older: number; cursor: number; [k: string]: unknown }
+export interface SyncAnswer { cursor: number; /** The oldest message the hub still holds. */ first?: number; n: number; reset?: boolean; meta?: Record<string, unknown>; changed: [number, unknown][] }
+export interface SyncedSession { id: string; messages: unknown[]; older: number; first?: number; cursor: number; [k: string]: unknown }
 
 /** The next state: `have` (null on a reset or first open) patched with the answer. Messages before `older` were left out. */
 export function syncState(id: string, have: SyncedSession | null | undefined, r: SyncAnswer): SyncedSession {
@@ -12,5 +12,11 @@ export function syncState(id: string, have: SyncedSession | null | undefined, r:
 	for (const [i, m] of r.changed) if (i >= base) messages[i - base] = m;
 	messages.length = Math.max(0, r.n - base);
 	const { messages: _m, older: _o, cursor: _c, ...was } = have || ({} as Partial<SyncedSession>);
-	return { ...(r.meta || was), id, messages, older: base, cursor: r.cursor };
+	return { ...(r.meta || was), id, messages, older: base, first: r.first || 0, cursor: r.cursor };
+}
+
+/** The turns before `have.older` (?before=), put in front. The cursor stays: what changed since comes with the next read. */
+export function olderState(have: SyncedSession, r: SyncAnswer): SyncedSession {
+	const at = r.changed[0]?.[0] ?? have.older, fits = at + r.changed.length === have.older;
+	return { ...have, first: r.first || 0, ...(fits ? { messages: [...r.changed.map(x => x[1]), ...have.messages], older: at } : {}) };
 }

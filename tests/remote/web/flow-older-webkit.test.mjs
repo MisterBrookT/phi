@@ -1,0 +1,94 @@
+// @area relay/pins @speed nightly
+// brook 2026-12-28, the "Show N earlier" button: "remove this, no need". Earlier messages come by themselves while he scrolls up, some turns at a
+// time, before he reaches the first one, and the row he reads stays where it is. WebKit, as Safari has no scroll anchoring that would hide a jump.
+import "../../helpers/hermetic.mjs";
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const dir = realpathSync(mkdtempSync(join(tmpdir(), "older-")));
+process.env.PHI_HOME = join(dir, "p"); process.env.STATE_EVENTS = join(dir, "events");
+const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
+const { newPage, useBrowser } = await import("../../helpers/browser.mjs");
+useBrowser("webkit");
+const token = "o".repeat(32), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+let hub, base;
+const message = (i, long) => ({ id: `m${i}`, role: i % 2 ? "assistant" : "user", timestamp: 1e12 + i * 1000, text: `number ${i}. ${i % 2 && long ? "Some words to read here. ".repeat(70 + i % 7) : ""}` });
+const put = (id, from, to, long = true) => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name: id, named: true, pid: process.pid, cwd: dir, busy: false, messages: Array.from({ length: to - from }, (_, i) => message(from + i, long)) }) });
+test.before(async () => { hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: join(dir, "p"), plugins: [] }); base = `http://127.0.0.1:${hub.port}`; });
+test.after(() => hub?.close());
+
+async function open(t, id, viewport) {
+	const page = await newPage(t, { viewport, serviceWorkers: "block", hasTouch: viewport.width < 1500 }), asked = [];
+	page.setDefaultTimeout(8000);
+	page.on("request", r => { if (r.url().includes("before=")) asked.push(r.url()); });
+	await page.addInitScript(id => { localStorage.phiRemoteSession = id; }, id);
+	await page.goto(`${base}/v1/#token=${token}`); await page.locator("#messages [data-key]").first().waitFor(); await page.waitForTimeout(400);
+	return { page, asked, held: () => page.evaluate(() => [current.older, current.messages.length]), wheel: async dy => { const b = await page.locator("#chat").boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.wheel(0, dy); } };
+}
+/** The row at the top of the view and where it stands. */
+const reading = page => page.evaluate(() => { const top = document.querySelector("#chat").getBoundingClientRect().top, el = [...document.querySelectorAll("#messages > [data-key]")].find(e => e.getBoundingClientRect().bottom > top + 1); return { key: el.dataset.key, at: el.getBoundingClientRect().top - top }; });
+const stands = (page, key) => page.evaluate(k => { const el = document.querySelector(`#messages > [data-key="${k}"]`); return el ? el.getBoundingClientRect().top - document.querySelector("#chat").getBoundingClientRect().top : null; }, key);
+
+for (const [name, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["Mac", { width: 1920, height: 1080 }]]) test(`${name}: scrolling up brings earlier messages in steps, and what he reads stays put`, async t => {
+	await put(name, 0, 200);
+	const { page, asked, held, wheel } = await open(t, name, viewport);
+	assert.deepEqual([asked.length, (await held())[0] > 100], [0, true], "opening loads nothing extra");
+	assert.equal(await page.locator("#messages .older-row").count(), 0, "nothing at the top");
+	// Each time rows come in: the row at the top of the view before and after, in the same task as the change.
+	await page.evaluate(() => { window.moved = []; const draw = renderChat; renderChat = stick => { const n = current.messages.length, was = window.lastN; window.lastN = n; const top = document.querySelector("#chat").getBoundingClientRect().top, el = [...document.querySelectorAll("#messages > [data-key]")].find(e => e.getBoundingClientRect().bottom > top + 1), a = el?.getBoundingClientRect().top; draw(stick); if (was !== undefined && n > was) window.moved.push(Math.round(Math.abs((el.isConnected ? el.getBoundingClientRect().top : 1e6) - a))); }; window.lastN = current.messages.length; });
+	let sawTop = 0;
+	for (let i = 0; i < 400 && (await held())[0] > 0; i++) { await wheel(-500); await page.waitForTimeout(40); if (await page.evaluate(() => document.querySelector("#chat").scrollTop <= 0 && current.older > 0)) sawTop++; }
+	assert.equal((await held())[0], 0, "all of them came");
+	const moved = await page.evaluate(() => window.moved);
+	assert.ok(asked.length >= 3 && moved.length === asked.length, `in steps: ${asked.length} reads, ${moved.length} times rows came in`);
+	assert.ok(Math.max(...moved) <= 1, `the row he reads moved by ${moved} px`);
+	assert.equal(sawTop, 0, "he never reached the top while there was more");
+	// A new message pushes the oldest out of Pi's window: he goes on reading.
+	const at = await reading(page); await put(name, 1, 201); await page.waitForFunction(() => current.messages.at(-1).id === "m200");
+	assert.ok(Math.abs(await stands(page, at.key) - at.at) <= 1, "still there after a new message");
+});
+
+test("a finger on the chat: rows wait until it is gone and the chat rests", async t => {
+	await put("finger", 0, 200);
+	const { page, asked, held } = await open(t, "finger", { width: 402, height: 874 }), before = await held();
+	const finger = (type, n) => page.evaluate(([type, n]) => { const e = new Event(type, { bubbles: true }); Object.defineProperty(e, "touches", { value: Array(n).fill({}) }); document.querySelector("#messages").dispatchEvent(e); }, [type, n]);
+	await finger("touchstart", 1); await finger("touchmove", 1); await page.evaluate(() => { document.querySelector("#chat").scrollTop = 900; });
+	await page.waitForTimeout(700); assert.equal(asked.length, 1, "asked for at once"); assert.deepEqual(await held(), before, "not under the finger");
+	const at = await reading(page); await finger("touchend", 0);
+	await page.waitForFunction(n => current.older < n, before[0]);
+	assert.ok(Math.abs(await stands(page, at.key) - at.at) <= 1, "and the row stays");
+});
+
+test("a chat too short to scroll fills up by itself", async t => {
+	await put("short", 0, 200, false);
+	const { page, held } = await open(t, "short", { width: 1920, height: 1080 });
+	await page.waitForFunction(() => { const c = document.querySelector("#chat"); return c.scrollHeight > c.clientHeight + 4; });
+	assert.ok((await held())[0] > 0, "only as many as it needs");
+	assert.ok(await page.evaluate(() => { const c = document.querySelector("#chat"); return c.scrollHeight - c.scrollTop - c.clientHeight < 4; }), "at its end");
+});
+
+test("earlier messages that do not load say so in one line; Try again brings them", async t => {
+	await put("fail", 0, 200);
+	const { page, wheel, held, asked } = await open(t, "fail", { width: 402, height: 874 }), before = (await held())[0];
+	await page.route("**/*before=*", r => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"no"}' }));
+	for (let i = 0; i < 60 && !await page.locator(".older-row").count(); i++) { await wheel(-600); await page.waitForTimeout(40); }
+	await page.getByText("Earlier messages did not load.").waitFor(); const tries = asked.length; await page.waitForTimeout(500); assert.equal(asked.length, tries, "it does not go on asking");
+	await page.unroute("**/*before=*"); await page.getByRole("button", { name: "Try again" }).click();
+	await page.waitForFunction(n => current.older < n, before); assert.equal(await page.locator(".older-row").count(), 0);
+});
+
+test("Find reaches a message that is not loaded yet", async t => {
+	await put("find", 0, 200);
+	const { page, held } = await open(t, "find", { width: 1180, height: 820 });
+	const inView = n => page.waitForFunction(n => { const e = [...document.querySelectorAll("#messages > [data-key]")].find(e => e.textContent.includes(`number ${n}.`)), c = document.querySelector("#chat").getBoundingClientRect(), r = e?.getBoundingClientRect(); return r && r.bottom > c.top && r.top < c.bottom; }, n);
+	await page.evaluate(() => { keyRun.find(); }); const box = page.locator("#findBox input");
+	await box.fill("number 195."); await page.keyboard.press("Enter"); await inView(195); const opened = await held();
+	assert.ok(opened[0] > 100, "a loaded one needs no more");
+	await box.fill("number 21."); await page.keyboard.press("Enter"); await inView(21);
+	assert.ok((await held())[0] <= 21); assert.equal(await box.inputValue(), "number 21.");
+	assert.ok(await box.evaluate(e => e === document.activeElement), "he can go on typing");
+	await box.fill("number 6"); await page.keyboard.press("Enter"); await inView(6); await page.keyboard.press("Enter"); await inView(60); await page.keyboard.press("Shift+Enter"); await inView(6);
+});

@@ -189,7 +189,7 @@ function fallbackPreview(text: string): string {
   const lines = text.split("\n"), more = lines.length - FALLBACK_PREVIEW_LINES;
   return more > 0 ? `${lines.slice(0, FALLBACK_PREVIEW_LINES).join("\n")}\n... (${more} more lines, ctrl+o to expand)` : text;
 }
-/** Full tool text sent to the hub; the phone's first read gets only the preview (remote-hub lightSession). */
+/** Full tool text sent to the hub; the phone's first read gets only the preview (hub session-read.ts). */
 const FULL_CHARS = 200_000;
 
 const escapeText = (v: string) => v.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

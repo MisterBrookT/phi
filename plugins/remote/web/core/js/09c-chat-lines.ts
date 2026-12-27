@@ -47,8 +47,9 @@ let followOff="";function setFollow(on){if(follow&&!on)followOff=Math.round(perf
    ToBottom) is one line here (last 50), and phiDiag reports the last 8 as "tr…". spec/README.md "Trace" lists them. */
 function phiTrace(name){const l=window.phiTraceLog||(window.phiTraceLog=[]);l.push(name+'@'+Math.round(performance.now()/100)/10);if(l.length>50)l.splice(0,l.length-50)}window.phiTraceLog=window.phiTraceLog||[];
 let layoutUntil=0;function userScrolling(){touching=true;userScrollUntil=Date.now()+1200;layoutUntil=0}
-function anchor(){const c=$("chat"),top=c.getBoundingClientRect().top;for(const el of $("messages").children){const r=el.getBoundingClientRect();if(r.bottom>top+1&&el.dataset.key)return{key:el.dataset.key,offset:r.top-top}}return null}
-function restore(a){if(!a)return;const el=[...$("messages").children].find(e=>e.dataset.key===a.key);if(!el)return;const c=$("chat");c.scrollTop+=el.getBoundingClientRect().top-c.getBoundingClientRect().top-a.offset}
+/* The rows in view and where they stand. The first one still there afterwards holds the place: the top one can join its neighbour or leave. */
+function anchor(){const r=$("chat").getBoundingClientRect(),rows=[];for(const el of $("messages").children){const b=el.getBoundingClientRect();if(b.top>=r.bottom)break;if(b.bottom>r.top+1&&el.dataset.key&&el.dataset.key!=='older')rows.push({key:el.dataset.key,offset:b.top-r.top})}return rows.length?rows:null}
+function restore(rows){if(!rows)return;const at=new Map([...$("messages").children].map(e=>[e.dataset.key,e])),a=rows.find(x=>at.has(x.key));if(!a)return;const c=$("chat");c.scrollTop+=at.get(a.key).getBoundingClientRect().top-c.getBoundingClientRect().top-a.offset}
 function askCtx(c){return c?'<div class="ask-ctx">'+esc(String(c).replace(/\*\*|__|\x60/g,'')).replace(/^\s*[-*]\s+/gm,'• ')+'</div>':''}
 /* Several questions = one card: one question at a time, ‹ › to move, answers kept in mqState (survive re-renders), one Submit. */
 `;
