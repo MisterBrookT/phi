@@ -55,6 +55,8 @@ for (const [name, at] of [["Mac app", MAC], ["monitor 1920", MONITOR]]) test(`${
 	for (const [s, want] of [["#appearanceButton", side], [".insp-pick", [".insp-plus"]], [".ws-tab:has(.ws-x)", [".ws-plus", X]]]) {
 		await page.keyboard.press("Shift"); await page.locator(s).first().focus(); await settle(page); assert.deepEqual(await shown(page), want, `${s}: with the keyboard`); assert.deepEqual(await places(page), rest); await page.evaluate(() => document.activeElement.blur());
 	}
+	// A browser's open row has a menu button (the Mac app has none): it comes the same way.
+	if (!at.mac) { const more = () => page.locator("#sessions .on .row-more").evaluate(e => +getComputedStyle(e).opacity); await page.mouse.move(at.width / 2, at.height / 2); await settle(page); assert.equal(await more(), 0); await page.locator("#sessions .on .row").hover(); await settle(page); assert.ok(await more() > 0); assert.deepEqual(await places(page), rest); await page.mouse.move(at.width / 2, at.height / 2); }
 	// The x has no room kept for it: the tab is even at both ends, and it lies over the name's end.
 	assert.deepEqual(await page.locator(".ws-tab:has(.ws-x)").first().evaluate(b => { const r = b.getBoundingClientRect(), n = b.querySelector(".ws-t").getBoundingClientRect(), x = b.querySelector(".ws-x").getBoundingClientRect(); return [Math.round(n.left - r.left), Math.round(r.right - n.right), x.left < n.right && x.right <= r.right]; }), [10, 10, true]);
 	// While its menu is open the + stays.

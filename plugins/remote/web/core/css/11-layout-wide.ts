@@ -45,7 +45,8 @@ html.is-mac-app .list{width:var(--otty-side-w)}html.is-mac-app body.ws-split.ins
 /* brook 12-27 ("When I put my mouse on it, it shows, or not"): with a mouse these are hidden until it is over the sidebar, the top line's
    middle or the inspector, whichever has them, or the keyboard is there. They keep their room, so nothing moves. Touch has no hover: there they always show. */
 @media(min-width:761px) and (hover:hover) and (pointer:fine){:is(.list-head .head-btn,.ws-plus,.ws-x,.insp-plus){opacity:0;transition:opacity .1s}
-:is(.list:is(:hover,:has(.list-head :focus-visible)) .head-btn,.title-tabs:hover~.ws-plus,.ws-tabs:is(:hover,:has(:focus-visible)) .ws-plus,.ws-plus:is(:hover,:focus-visible,[aria-expanded="true"]),.ws-tab:is(:hover,:focus-visible) .ws-x,.inspector:is(:hover,:has(.insp-head :focus-visible)) .insp-plus,.insp-plus[aria-expanded="true"]){opacity:1}}
+:is(.list:is(:hover,:has(.list-head :focus-visible)) .head-btn,.title-tabs:hover~.ws-plus,.ws-tabs:is(:hover,:has(:focus-visible)) .ws-plus,.ws-plus:is(:hover,:focus-visible,[aria-expanded="true"]),.ws-tab:is(:hover,:focus-visible) .ws-x,.inspector:is(:hover,:has(.insp-head :focus-visible)) .insp-plus,.insp-plus[aria-expanded="true"]){opacity:1}
+/* the open row's menu, in a browser */html:root #sessions .row-wrap:not(:hover,:has(:focus-visible)) .row-more{opacity:0}}
 /* A finger gets 44 px on each target. The drawn thing keeps its size: its tap area (::before) grows, and rows stand further apart. */
 @media(min-width:761px) and (pointer:coarse){:root{--top-h:var(--touch)}
 html:root #sessions .row-wrap{position:relative;margin-top:0;margin-bottom:8px}html:root #sessions .row-group{display:flex;align-items:center;min-height:var(--touch);margin-bottom:var(--space);padding:0 10px}
