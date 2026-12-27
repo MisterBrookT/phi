@@ -19,11 +19,12 @@ body.files-open .shade{opacity:0;pointer-events:none}
 @media(min-width:761px){.list h2,.list h3,.list [role=heading]{font-size:var(--size-header);font-weight:600;color:var(--muted)}
 html:root .app{background:var(--wide-background)}html:root .list{background:var(--mac-side-tint)}
 html:root .card{background:var(--bg);border-radius:var(--mac-card-radius);box-shadow:var(--mac-card-shadow);margin:var(--mac-card-margin);margin-left:0}html:root body.side-hidden .card{margin-left:var(--mac-card-margin)}
+/* The two halves of a split are alike, so no text moves when the focus does: opaque, no card. */html:root .ws-other-pane{background:var(--bg)}html:root body.ws-split .card{margin:0;border-radius:0;box-shadow:none}
 html:root .list{font-size:var(--otty-font)}
 html:root .inspector{font-size:var(--otty-font);line-height:var(--otty-line)}
 /* Under 1000 px the inspector lies over the chat, so there it stays opaque. */@media(min-width:1000px){html:root .inspector{background:var(--mac-side-tint)}}
 /* brook 12-13 (Otty's window): the page's own top strip shows the session name centred, 33 px like Otty's. */
-html:root #titleTabs{min-height:calc(var(--safe-top) + 33px);padding:var(--safe-top) 12px 0}html:root .title-tab{color:var(--titlebar-foreground);font-weight:500}
+html:root .title-tabs{min-height:calc(var(--safe-top) + 33px);padding:var(--safe-top) 12px 0}html:root .title-tab{color:var(--titlebar-foreground);font-weight:500}
 html:root .list-head{min-height:33px}
 html:root #sessions .row{min-height:0;height:var(--otty-row-h);padding:var(--otty-row-pad);gap:6px}html:root #sessions .row b{font-size:var(--otty-font);line-height:var(--otty-line);font-weight:400}
 /* A row is its name; the open one also has its menu button (holding any row opens the same menu). */
@@ -43,5 +44,5 @@ html:root #sessions .row-wrap{position:relative;margin-top:0;margin-bottom:8px}h
 html:root :is(.row,.row-more,.insp-pick,.insp-plus,.attach){position:relative}
 :is(.row,.row-more)::before{inset:-4px 0}.insp-pick::before{inset:-8px 0}.insp-plus::before{inset:-8px}.attach::before{inset:-5px}
 /* Down and to the left: the code block cuts off what is above it. */.rich .copy-btn::before{inset:-4px -4px -18px -8px}
-html:root :is(.insp-row,.insp-tabs button,.insp-add button){min-height:var(--touch)}html:root .insp-tabs .insp-x{width:var(--touch)}}
+html:root :is(.insp-row,.insp-tabs button,.insp-add button,.file-action,.crumbs button){min-height:var(--touch)}html:root .insp-tabs .insp-x{width:var(--touch)}}
 `;

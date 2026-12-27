@@ -110,7 +110,7 @@ const wideBackground = (material: boolean, mode: Mode) => (material ? `${BACKGRO
 const macVars = (m: Record<string, unknown>, sideBg: unknown) => ({
 	"--mac-side-tint": colour(sideBg) ? String(sideBg) : "transparent", "--mac-card-radius": px(m["card-radius"] ?? 12),
 	"--mac-card-shadow": m["card-shadow"] === undefined || m["card-shadow"] === "" ? "0 2px 12px rgba(0,0,0,0.12)" : String(m["card-shadow"]), "--mac-card-margin": px(m["card-margin"] ?? 8),
-	// Otty's measured sidebar and inspector (docs/mac-app.md "Mac look").
+	// Otty's measured sidebar and inspector (docs/mac-app.md "Wide look").
 	"--otty-side-w": px(m["sidebar-width"] ?? 187), "--otty-insp-w": px(m["details-width"] ?? 188), "--otty-font": px(m["font-size"] ?? 13),
 	"--otty-header": px(m["header-size"] ?? 12), "--otty-line": str(m["line-height"], "1.3"), "--otty-row-h": px(m["row-height"] ?? 36),
 	"--otty-row-pad": str(m["row-padding"], "0 10px"), "--otty-act-h": px(m["action-height"] ?? 28),

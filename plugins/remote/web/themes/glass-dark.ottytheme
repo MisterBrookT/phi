@@ -67,7 +67,7 @@ padding = 8
 card-radius = 0
 card-shadow = "none"
 card-margin = 8
-# Otty's measured sidebar and inspector (docs/mac-app.md "Mac look").
+# Otty's measured sidebar and inspector (docs/mac-app.md "Wide look").
 sidebar-width = 187
 details-width = 188
 font-size     = 13

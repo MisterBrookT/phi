@@ -9,7 +9,8 @@
 // - only the Mac app keeps room for the window buttons and has a see-through page; elsewhere a still background is painted, without blur;
 // - a row is its name; the open one has "..." (not in the Mac app); every action in Info shows all its words;
 // - with a finger, every target of the chat, the sidebar and the Info panel takes a tap over 44 px, Copy and the message box too;
-// - under 1000 px, where the Info panel lies over the chat, it is opaque; at 402 px none of this applies;
+// - what has text of a chat behind or on it is opaque: the Info panel under 1000 px, and the other half of a split, which ends where the
+//   Info panel begins; at 402 px none of this applies;
 // - the dark theme names Menlo after Monaco, which iPadOS does not have.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
@@ -72,6 +73,13 @@ for (const [width, height] of [[1180, 820], [1366, 1024]]) test(`${width}px: a f
 for (const mac of [false, true]) test(`820px${mac ? ", Mac app" : ""}: the Info panel over the chat is opaque`, async t => {
 	const page = await open(t, { width: 820, height: 1180, scheme: "dark", mac, finger: !mac });
 	assert.match(await page.evaluate(() => getComputedStyle(document.querySelector("#inspector")).backgroundColor), /^rgb\(/);
+});
+
+for (const mac of [false, true]) test(`1180px${mac ? ", Mac app" : ""}: a split's other half is opaque and ends at the Info panel`, async t => {
+	const page = await open(t, { width: 1180, height: 820, mac, finger: !mac });
+	await page.keyboard.press("Meta+D"); await page.locator("#wsOtherPane").waitFor(); await settle(page);
+	const seen = await page.evaluate(() => { const pane = $("wsOtherPane"), panes = [pane, document.querySelector(".main")]; return { back: getComputedStyle(pane).backgroundColor, end: Math.max(...panes.map(p => p.getBoundingClientRect().right)), info: insp.getBoundingClientRect().left }; });
+	assert.match(seen.back, /^rgb\(/); assert.equal(seen.end, seen.info);
 });
 
 test("402px: the phone has no painted background and no picker", async t => {
