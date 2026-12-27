@@ -19,13 +19,17 @@ body.files-open .shade{opacity:0;pointer-events:none}
 @media(min-width:761px){.list h2,.list h3,.list [role=heading]{font-size:var(--size-header);font-weight:600;color:var(--muted)}
 html:root .app{background:var(--wide-background)}html:root .list{background:var(--mac-side-tint)}
 html:root .card{background:var(--bg);border-radius:var(--mac-card-radius);box-shadow:var(--mac-card-shadow);margin:var(--mac-card-margin);margin-left:0}html:root body.side-hidden .card{margin-left:var(--mac-card-margin)}
-/* In a split the half with the focus is the card and the other half is see-through. Its content starts as far down, so no text moves with the focus. */html:not(.is-mac-app) .ws-other-pane>.title-tabs{margin-bottom:calc(var(--mac-card-margin) - 1px)}
+/* In a split the half with the focus is the card and the other half is see-through. Its content starts as far down, so no text moves with the focus. */html:root .ws-other-pane>.ws-tabs{margin-bottom:var(--mac-card-margin)}
 html:root .list{font-size:var(--otty-font)}
 html:root .inspector{font-size:var(--otty-font);line-height:var(--otty-line)}
 /* Under 1000 px the inspector lies over the chat, so there it stays opaque. */@media(min-width:1000px){html:root .inspector{background:var(--mac-side-tint)}}
-/* brook 12-13 (Otty's window): the page's own top strip shows the session name centred, 33 px like Otty's. */
-html:root #titleTabs{min-height:calc(var(--safe-top) + 33px);padding:var(--safe-top) 12px 0}html:root .title-tab{color:var(--titlebar-foreground);font-weight:500}
-html:root .list-head{min-height:33px}
+/* brook 12-27 ("the height alignment of sidebar, main page, and inspector"): one top line. Its height is --top-h, here and nowhere
+   else: the sidebar's head, the title or the tabs, and the inspector's head are each that high with everything centred in it, and what
+   is under them starts at one height too (the card's margin). 32: the centre is at 16, where Otty and the Mac app have their lights. */
+:root{--top-h:32px}html:root .list{padding-top:var(--safe-top)}
+html:root :is(.title-tabs,.ws-tabs){min-height:0;height:calc(var(--safe-top) + var(--top-h));padding-top:var(--safe-top)}
+html:root #titleTabs{padding:var(--safe-top) 12px 0}html:root .title-tab{padding-top:0;padding-bottom:0;color:var(--titlebar-foreground);font-weight:500}
+html:root .list-head{flex:none;min-height:0;height:var(--top-h);margin-bottom:var(--mac-card-margin);padding:0 0 0 5px;justify-content:flex-start}html:root .list-head .ic{width:15px;height:15px;stroke-width:1.7}
 html:root #sessions .row{min-height:0;height:var(--otty-row-h);padding:var(--otty-row-pad);gap:6px}html:root #sessions .row b{font-size:var(--otty-font);line-height:var(--otty-line);font-weight:400}
 /* A row is its name; the open one also has its menu button (holding any row opens the same menu). */
 html:root #sessions .row small,html:root #sessions .row-wrap:not(.on) .row-more{display:none}html:root #sessions .row-more{height:var(--otty-row-h)}
@@ -36,10 +40,14 @@ html:root .insp-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;o
    float over the sidebar's top, so its own start after them; the sidebar has Otty's fixed width and no menu button. The split's gap
    beside the Info panel (280 against 188) is the look brook has; it changes with his yes. */
 html.is-mac-app{background:transparent!important}html.is-mac-app body,html.is-mac-app .app{background:transparent}
-html.is-mac-app .list-head{padding-left:72px}html.is-mac-app #sessions .row-more{display:none!important}
+html:root.is-mac-app .list-head{padding-left:72px}html.is-mac-app #sessions .row-more{display:none!important}
 html.is-mac-app .list{width:var(--otty-side-w)}html.is-mac-app body.ws-split.insp-open:not(.ws-split-b) .ws-other-pane{margin-right:var(--insp-w,280px)}html.is-mac-app body.side-hidden .list{margin-left:calc(-1 * var(--otty-side-w))}}
+/* brook 12-27 ("When I put my mouse on it, it shows, or not"): with a mouse these are hidden until it is over their part of the top line,
+   or the keyboard is there. They keep their room, so nothing moves. Touch has no hover: there they always show. */
+@media(min-width:761px) and (hover:hover) and (pointer:fine){:is(.list-head .head-btn,.ws-plus,.ws-x,.insp-plus){opacity:0;transition:opacity .1s}
+:is(.list-head:is(:hover,:has(:focus-visible)) .head-btn,.title-tabs:hover~.ws-plus,.ws-tabs:is(:hover,:has(:focus-visible)) .ws-plus,.ws-plus:is(:hover,:focus-visible,[aria-expanded="true"]),.ws-tab:is(:hover,:focus-visible) .ws-x,.insp-head:is(:hover,:has(:focus-visible)) .insp-plus,.insp-plus[aria-expanded="true"]){opacity:1}}
 /* A finger gets 44 px on each target. The drawn thing keeps its size: its tap area (::before) grows, and rows stand further apart. */
-@media(min-width:761px) and (pointer:coarse){html:root .list-head{min-height:var(--touch);margin-bottom:var(--space)}
+@media(min-width:761px) and (pointer:coarse){:root{--top-h:var(--touch)}
 html:root #sessions .row-wrap{position:relative;margin-top:0;margin-bottom:8px}html:root #sessions .row-group{display:flex;align-items:center;min-height:var(--touch);margin-bottom:var(--space);padding:0 10px}
 :is(.row,.row-more,.insp-pick,.insp-plus,.attach,.rich .copy-btn)::before{content:"";position:absolute}
 html:root :is(.row,.row-more,.insp-pick,.insp-plus,.attach){position:relative}
