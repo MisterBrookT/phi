@@ -120,7 +120,7 @@ for (const [name, width, height] of [["iPad portrait", 820, 1180], ["iPad", 1180
 	const { page, errors, box } = await open(t, width, height);
 	await page.locator("[data-step-run=ru11]").click(); await page.locator('#inspSteps [data-step="r11s0"]').waitFor();
 	const b = await box();
-	assert.deepEqual([b.y, b.height, b.x + b.width, b.width], [0, height, width, 280]);
+	assert.deepEqual([b.y, b.height, b.x + b.width, b.width], [0, height, width, 188]);
 	assert.deepEqual(await page.evaluate(() => { const s = getComputedStyle($("inspector")), q = getComputedStyle($("inspector").querySelector(".insp-head")); return [s.borderTopLeftRadius, q.position === "sticky", getComputedStyle($("shade")).backgroundColor === "rgba(0, 0, 0, 0)"]; }), ["0px", false, false]);
 	await shot(page, width);
 	assert.deepEqual(errors, []);
@@ -181,7 +181,7 @@ test("iPhone 402: the Sessions button is under the drawer, the sheet, the inbox 
 
 for (const [width, height] of [[1180, 820], [1920, 1080]]) test(`${width}: no Sessions button, also in a split; the bar keeps its height`, async t => {
 	const { page, errors } = await open(t, width, height);
-	const check = async () => { assert.equal(await page.locator("#openSessions").count(), 1); assert.equal(await back(page).count(), 0); assert.equal((await page.locator("#titleTabs").boundingBox()).height, 34); };
+	const check = async () => { assert.equal(await page.locator("#openSessions").count(), 1); assert.equal(await back(page).count(), 0); assert.equal((await page.locator("#titleTabs").boundingBox()).height, 33); };
 	await check(); await shot(page, `back-${width}`);
 	await page.keyboard.press("Meta+KeyD"); await page.locator("#wsOtherPane").waitFor(); await check(); await shot(page, `back-${width}-split`);
 	assert.deepEqual(errors, []);

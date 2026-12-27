@@ -18,7 +18,8 @@ accent     = "#9fd49a"
 radius     = 12
 shadow     = "0 22px 60px rgba(0,0,0,0.34)"
 font-ui    = ["-apple-system", "BlinkMacSystemFont", "SF Pro", "sans-serif"]
-font-mono  = "Monaco"
+# Menlo where there is no Monaco (iPad, iPhone).
+font-mono  = ["Monaco", "Menlo"]
 font-size  = 13
 
 [panel]
@@ -66,7 +67,7 @@ padding = 8
 card-radius = 0
 card-shadow = "none"
 card-margin = 8
-# Otty's measured sidebar and inspector (docs/mac-app.md "Mac look").
+# Otty's measured sidebar and inspector (docs/mac-app.md "Wide look").
 sidebar-width = 187
 details-width = 188
 font-size     = 13

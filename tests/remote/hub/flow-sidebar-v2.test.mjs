@@ -54,9 +54,9 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		// The ⋯ menu: no Pin.
 		// The drawer slides in on iPhone: wait until it rests at the left edge.
 		await page.waitForFunction(() => { const r = document.querySelector("aside.list").getBoundingClientRect(); return r.left >= 0 && r.left < 1; });
-		await page.locator('#sessions [data-more="s2"]').click({ force: true });
+		await page.locator(`#sessions [data-more="${layout === "iPhone" ? "s2" : "s1"}"]`).click({ force: true }); // 12-27: on a wide page only the open row has it
 		const menu = await page.locator("#sheetBody").innerText();
-		assert.doesNotMatch(menu, /\bPin\b|Unpin/);
+		assert.match(menu, /Close/); assert.doesNotMatch(menu, /\bPin\b|Unpin/);
 		// ⌘1–9: the visible order.
 		if (layout === "monitor") {
 			const ids = await page.$$eval("#sessions .row[data-id]", r => r.map(x => x.dataset.id));

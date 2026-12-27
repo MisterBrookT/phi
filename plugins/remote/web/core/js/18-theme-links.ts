@@ -1,4 +1,4 @@
-import { AUTO_DARK, AUTO_LIGHT, themeLabel, themeMode } from "../css/00-theme.ts";
+import { AUTO_DARK, AUTO_LIGHT, WIDE_BACKGROUND, themeLabel, themeMode } from "../css/00-theme.ts";
 import { themeFiles } from "../../themes/index.ts";
 
 // Phone page script, verbatim, in page order (split, brook 11-10).
@@ -12,6 +12,10 @@ function setFontSize(v){try{if(v)localStorage.phiFontSize=String(v);else delete 
 const themeFontSize=()=>parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--font-size'))||14;
 function stepText(down){const now=fontSizeValue()||themeFontSize(),i=fontSizes.indexOf(now);setFontSize(fontSizes[Math.max(0,Math.min(fontSizes.length-1,(i<0?2:i)+(down?-1:1)))])}
 keyRun.textBigger=()=>stepText(false);keyRun.textSmaller=()=>stepText(true);
+/* What a wide page paints behind its panels (--wide-*, 00-theme.ts), per device in localStorage phiBackground. */
+const backgrounds=[['fields','Soft colours'],['wash','Quiet']];
+function backgroundValue(){try{const v=localStorage.phiBackground;return backgrounds.some(b=>b[0]===v)?v:'${WIDE_BACKGROUND}'}catch{return '${WIDE_BACKGROUND}'}}
+function setBackground(v){try{localStorage.phiBackground=v}catch{}applyAppearance()}
 /* Theme (brook 12-05): Auto (system light/dark -> the Mac's remote.theme.light / remote.theme.dark, default glass-light /
    glass-dark, from GET /api/theme) or one .ottytheme by name. Stored per device in localStorage phiTheme. */
 let phiThemes=${JSON.stringify(Object.entries(themeFiles).map(([n,t])=>[n,themeLabel(n,t),themeMode(t)]))};

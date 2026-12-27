@@ -50,7 +50,7 @@ for (const vp of Object.keys(LAYOUTS)) test(`top bar (${vp}): title and inspecto
 		}) };
 	});
 	assert.equal(r.safe, INSET);
-	assert.equal(r.items.length, vp === "monitor" ? 2 : 4, vp === "monitor" ? "title + the picker" : "title + Info, Board, Files (4u adds Feed)");
+	assert.equal(r.items.length, 2, "title + the picker (12-27: on the iPad too)");
 	for (const i of r.items) {
 		assert.ok(i.hit, `${i.name}: elementFromPoint hits the label`);
 		assert.ok(i.top >= INSET, `${i.name}: starts below the safe-area inset (${i.top})`);

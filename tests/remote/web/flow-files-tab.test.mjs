@@ -60,11 +60,11 @@ for (const vp of Object.keys(LAYOUTS)) test(`Files is an inspector tab (${vp} ${
 	}
 
 	// The other tab, then back; ⌘E closes it again.
-	if (vp === "monitor") await page.click("#inspector .insp-pick"); // brook 12-10: wide + mouse shows the tabs in a popup picker
+	if (vp !== "iphone") await page.click("#inspector .insp-pick"); // wide: the tabs are in a popup picker (12-27: on the iPad too)
 	await page.click('#inspector [data-insp-tab="info"]'); await page.waitForFunction(() => document.body.classList.contains("files-open") === false);
 	assert.equal(await filesOpen(), false, "the Info tab hides Files");
 	assert.equal(await page.isVisible("#inspWork"), true);
-	if (vp === "monitor") await page.click("#inspector .insp-pick"); // brook 12-10: wide + mouse shows the tabs in a popup picker
+	if (vp !== "iphone") await page.click("#inspector .insp-pick"); // wide: the tabs are in a popup picker (12-27: on the iPad too)
 	await page.click('#inspector [data-insp-tab="files"]'); await page.waitForFunction(() => document.body.classList.contains("files-open") === true);
 	assert.equal(await filesOpen(), true);
 	await page.keyboard.press("Meta+KeyE"); await page.waitForFunction(() => document.body.classList.contains("files-open") === false);

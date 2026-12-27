@@ -2,6 +2,7 @@
 // brook 2026-12-10: "Otty's glass look for the Phi Mac app. The sidebar and the inspector are see-through, showing the desktop
 // blurred behind the window (macOS vibrancy); the chat in the middle is a rounded card (radius ~12px, soft shadow, small margin
 // from the window edge) on top. The phone and the plain browser page must look exactly as today."
+// brook's wish, 2026-12-27: one wide look. A browser has the same panels and card over a painted page (flow-wide-one-look); the phone is unchanged.
 // The app marks the page with <html class="is-mac-app"> (apps/phi-mac init script); only then, on wide screens, is the glass on.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -35,7 +36,7 @@ async function measure(browser, hub, c, scheme, theme) {
 	return { m, page, ctx };
 }
 
-for (const scheme of ["light", "dark"]) test(`mac glass (${scheme}): see-through panels and a chat card only in the Mac app on wide screens`, async t => {
+for (const scheme of ["light", "dark"]) test(`mac glass (${scheme}): a see-through page only in the Mac app on wide screens`, async t => {
 	const hub = await startFakeHub(remoteAppHtml);
 	const browser = await launch();
 	t.after(async () => { await browser.close(); await hub.close(); });
@@ -60,7 +61,7 @@ for (const scheme of ["light", "dark"]) test(`mac glass (${scheme}): see-through
 			if (scheme === "light") { mkdirSync(".shots", { recursive: true }); await page.screenshot({ path: ".shots/glass.png" }); }
 		} else {
 			assert.equal(m.body, 1, `${c.name}: body stays opaque`);
-			assert.equal(m.side, 1, `${c.name}: sidebar stays opaque`);
+			if (c.width < 761) assert.equal(m.side, 1, `${c.name}: sidebar stays opaque`);
 			const key = c.width;
 			if (plain[key]) assert.deepEqual(m, plain[key], `${c.name}: the Mac class changes nothing off wide screens`);
 			else plain[key] = m;

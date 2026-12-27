@@ -70,7 +70,7 @@ for (const [vp, width] of Object.entries(LAYOUTS)) {
 		// The text wraps: text on top, a bottom row with + left and send right. Typing one character at a time across the wrap
 		// point switches once and never flips back (the wider two-row text area would fit the line again).
 		const states = [];
-		for (let i = 0; i < 160; i++) { await page.keyboard.type("w"); states.push(await page.evaluate(() => { const b = document.querySelector("#form .box"), a = b.classList.contains("grow"); updateSend(); updateSend(); return a === b.classList.contains("grow") ? a : "flip"; })); if (states.length > 10 && states.slice(-10).every(Boolean)) break; }
+		for (let i = 0; i < 200; i++) { await page.keyboard.type("w"); states.push(await page.evaluate(() => { const b = document.querySelector("#form .box"), a = b.classList.contains("grow"); updateSend(); updateSend(); return a === b.classList.contains("grow") ? a : "flip"; })); if (states.length > 10 && states.slice(-10).every(Boolean)) break; }
 		assert.ok(!states.includes("flip"), "the layout is stable on its own (no flip-flop on re-measure)");
 		const first = states.indexOf(true);
 		assert.ok(first > 0, "the box grows once the text wraps");

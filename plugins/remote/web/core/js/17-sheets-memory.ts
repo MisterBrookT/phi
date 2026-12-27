@@ -7,5 +7,5 @@ $('sheetShade').onclick=()=>sheet('');
 const settingsHost={open(html){sheet('Settings',html);$('sheet').classList.add('appearance-sheet','set-dialog');return $('sheetBody')},close(){sheet('')},apply(){applyAppearance()}};
 $('appearanceButton').onclick=()=>{if(typeof showSettings==='function')showSettings()};
 // Appearance, per device: the theme (themes/*.ottytheme via core/css/00-theme.ts; Auto follows the system) and the font size.
-function applyAppearance(){const root=document.documentElement;root.dataset.theme=themeNow();const fs=fontSizeValue();if(fs)root.style.setProperty('--size',fs+'px');else root.style.removeProperty('--size');syncThemeColor()}
+function applyAppearance(){const root=document.documentElement;root.dataset.theme=themeNow();const fs=fontSizeValue();if(fs)root.style.setProperty('--size',fs+'px');else root.style.removeProperty('--size');root.style.setProperty('--wide-background','var(--wide-'+backgroundValue()+')');syncThemeColor()}
 `;

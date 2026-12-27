@@ -106,15 +106,15 @@ test("inspAddTab: made once, saved, shown, the inspector opened; a late answer n
 
 for (const device of Object.keys(DEVICES)) test(`${device} ${DEVICES[device].width}: + adds a tab and shows it, then it is closed where it is`, async t => {
 	// Several sections in one tab, as in configs until now: loads unchanged, and what Info lists can still get a tab of its own.
-	const info = [{ name: "Info", icon: "info", sections: ["info", "helpers", "cron", "todo"] }], mac = device === "monitor";
+	const info = [{ name: "Info", icon: "info", sections: ["info", "helpers", "cron", "todo"] }], mac = device !== "iPhone"; // wide: the tabs are in the picker's list, each with its x
 	setInspTabs([["Files", "files"]], info);
 	const { page, errors } = await open(t, device);
 	// A plugin's section comes by itself, with the icon it gives.
 	await page.evaluate(() => { const d = document.createElement("div"); d.textContent = "drawn"; inspSection("notes", "Notes", "inspNotes", document.createElement("div"), "globe"); inspSection("canvas", "Canvas", "inspCanvas", d); $("inspCanvas").hidden = false; ws.toggleInspector(true); });
-	const press = l => mac ? l.click() : l.tap(), plus = page.locator("[data-insp-add]"), items = page.locator(".insp-add [data-insp-new]");
+	const press = l => device === "monitor" ? l.click() : l.tap(), plus = page.locator("[data-insp-add]"), items = page.locator(".insp-add [data-insp-new]");
 	if (mac) {
 		await page.click(".insp-pick"); assert.ok(await page.locator('[data-insp-close="files"]').isVisible(), "x in the row");
-		await page.hover('[data-insp-close="files"]'); await shot(page, "close-1920");
+		await page.hover('[data-insp-close="files"]'); await shot(page, `close-${DEVICES[device].width}`);
 		await press(plus); assert.ok(await page.locator(".insp-tabs").isHidden(), "one menu at a time");
 		await page.keyboard.press("Escape"); assert.ok(await items.first().isHidden());
 	} else {
@@ -152,7 +152,7 @@ for (const device of Object.keys(DEVICES)) test(`${device} ${DEVICES[device].wid
 });
 
 const SIX = [["Files", "files"], ["Feed", "feed"], ["Steps", "steps"], ["Terminal", "terminal"], ["Canvas", "canvas"]];
-for (const device of ["iPhone", "iPad"]) test(`${device} ${DEVICES[device].width}: six tabs: the row scrolls, the + stays at its right with its list under it`, async t => {
+for (const device of ["iPhone"]) test(`${device} ${DEVICES[device].width}: six tabs: the row scrolls, the + stays at its right with its list under it`, async t => {
 	setInspTabs(SIX);
 	const { page, errors } = await open(t, device), plus = page.locator("[data-insp-add]"), left = () => page.evaluate(() => document.querySelector(".insp-tabs").scrollLeft);
 	const inside = async () => { const p = await plus.boundingBox(), i = await page.locator("#inspector").boundingBox(); assert.ok(p.x + p.width <= i.x + i.width && p.x > i.x + i.width - 70, `the + is at ${p.x}`); return p; };
@@ -178,6 +178,17 @@ for (const device of ["iPhone", "iPad"]) test(`${device} ${DEVICES[device].width
 	await shot(page, `six-${DEVICES[device].width}`);
 	await page.keyboard.press("Escape");
 	if (device === "iPhone") { await drag(2, 330); await page.locator("#inspector").waitFor({ state: "hidden" }); }
+	assert.deepEqual(errors, []);
+});
+
+for (const device of ["iPad", "monitor"]) test(`${device} ${DEVICES[device].width}: six tabs: all in the picker's list, inside the panel`, async t => {
+	setInspTabs(SIX);
+	const { page, errors } = await open(t, device);
+	await page.evaluate(() => { for (const [k, n] of [["feed", "Feed"], ["canvas", "Canvas"]]) inspSection(k, n, "insp" + n, document.createElement("div")); ws.toggleInspector(true); });
+	await page.click(".insp-pick");
+	assert.equal(await page.locator("[data-insp-tab]:visible").count(), 6);
+	assert.ok(await page.evaluate(() => { const l = document.querySelector(".insp-tabs").getBoundingClientRect(), p = $("inspector").getBoundingClientRect(); return l.left >= p.left && l.right <= p.right && l.bottom <= p.bottom && $("inspector").scrollWidth <= $("inspector").clientWidth; }));
+	await page.click('[data-insp-tab="canvas"]'); await page.waitForFunction(() => wsState.inspTab === "canvas");
 	assert.deepEqual(errors, []);
 });
 

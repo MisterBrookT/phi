@@ -2,6 +2,8 @@
 // brook 2026-12-26 (on his Mac, after #378 had restyled the chat): the look he had is the look. A change to it needs his yes with a picture first.
 // Recorded again 2026-12-27, approved by tools and phi (brook was told of the 4 px): the message box has the edges of the blocks, 4 px wider
 // on each side at 1180 and 1920, 6 px narrower on each side at 402 (new in the record); a call's text starts 15 px inside its box, not 8.
+// Recorded a third time 2026-12-27, approved by tools on pictures (one wide look, flow-wide-one-look): at 1180 and 1920 the chat is 137 px wider,
+// as in the Mac app, and the dark theme's font list has Menlo after Monaco. Nothing else in the record changed.
 // Rule, on today's page:
 // - at 402, 1180 and 1920, light and dark, the chat, his message row, headings, lists, code, quote, table, Copy, a call and the message box have
 //   the recorded computed styles (fixtures/mac-chat-look.json; PHI_LOOK_RECORD=1 records again, after his yes);

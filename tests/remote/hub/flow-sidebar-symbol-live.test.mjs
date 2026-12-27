@@ -24,7 +24,7 @@ for (const [layout, viewport] of [["iPad", { width: 1180, height: 820 }], ["iPho
 		if (layout === "iPhone") await page.evaluate(() => document.body.classList.add("open"));
 		await page.locator('#sessions .row[data-id="s1"] .state.working').waitFor();
 		const rows = await page.evaluate(() => [document.querySelector('#sessions .row[data-id="s1"]'), document.querySelector("#sessions .row[data-id=phi-foryou]")].map(r => ({ text: r.innerText.replace(/\s+/g, " ").trim(), symbols: r.querySelectorAll(".state.working svg").length, live: r.querySelectorAll(".row-live").length })));
-		assert.equal(rows[0].text, "phi /tmp/phi", `phi row: name and path only, got "${rows[0].text}"`);
+		assert.equal(rows[0].text, layout === "iPhone" ? "phi /tmp/phi" : "phi", `phi row: name only, on the iPhone also its path (12-27), got "${rows[0].text}"`);
 		assert.equal(rows[0].symbols, 1, "phi row: one spinner symbol");
 		assert.equal(rows[0].live, 0, "no live-text span");
 		assert.doesNotMatch(rows[1].text, /Thinking|Working|…|\.\.\./, `4u row: "${rows[1].text}"`);
