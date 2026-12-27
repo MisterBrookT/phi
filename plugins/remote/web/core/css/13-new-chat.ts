@@ -17,5 +17,5 @@ export default String.raw`.nc{display:flex;flex-direction:column;align-items:cen
 .nc-row span{flex:none;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.nc-row small{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted);font-size:var(--size-sm)}.nc-row svg{margin-left:auto}
 .nc-row[aria-selected=true]{background:var(--hover-open)}.nc-row:is(:focus-visible,:active){outline:0;background:var(--hover-fill)}@media(hover:hover){.nc-row:hover{background:var(--hover-fill)}}.nc-note{margin:0;padding:calc(var(--space)*2);color:var(--muted)}
 @media(pointer:coarse){.nc-pick,.nc-row,.nc-search{min-height:var(--touch)}}
-@media(min-width:761px){.new-chat-ask .card{justify-content:center;padding-bottom:12vh}.new-chat-ask #chat{flex:0 1 auto;height:auto;padding-bottom:calc(var(--space)*3)}.new-chat-ask #messages{height:auto}.new-chat-ask .composer{background:none}html:root .new-chat-ask .composer>:is(.box,.pi-footer){width:100%;max-width:720px;margin-left:auto;margin-right:auto}}
+@media(min-width:761px){.new-chat-ask .card{justify-content:center;padding-bottom:12vh}.new-chat-ask #chat{flex:0 1 auto;height:auto;padding-bottom:calc(var(--space)*3)}.new-chat-ask #messages{height:auto}.new-chat-ask .composer{background:none;padding-inline:max(var(--block-edge),calc((100% - 720px)/2))}}
 `;
