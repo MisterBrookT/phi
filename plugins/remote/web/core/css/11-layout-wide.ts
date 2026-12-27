@@ -19,12 +19,12 @@ body.files-open .shade{opacity:0;pointer-events:none}
 @media(min-width:761px){.list h2,.list h3,.list [role=heading]{font-size:var(--size-header);font-weight:600;color:var(--muted)}
 html:root .app{background:var(--wide-background)}html:root .list{background:var(--mac-side-tint)}
 html:root .card{background:var(--bg);border-radius:var(--mac-card-radius);box-shadow:var(--mac-card-shadow);margin:var(--mac-card-margin);margin-left:0}html:root body.side-hidden .card{margin-left:var(--mac-card-margin)}
-/* The two halves of a split are alike, so no text moves when the focus does: opaque, no card. */html:root .ws-other-pane{background:var(--bg)}html:root body.ws-split .card{margin:0;border-radius:0;box-shadow:none}
+/* In a split the half with the focus is the card and the other half is see-through. Its content starts as far down, so no text moves with the focus. */html:not(.is-mac-app) .ws-other-pane>.title-tabs{margin-bottom:calc(var(--mac-card-margin) - 1px)}
 html:root .list{font-size:var(--otty-font)}
 html:root .inspector{font-size:var(--otty-font);line-height:var(--otty-line)}
 /* Under 1000 px the inspector lies over the chat, so there it stays opaque. */@media(min-width:1000px){html:root .inspector{background:var(--mac-side-tint)}}
 /* brook 12-13 (Otty's window): the page's own top strip shows the session name centred, 33 px like Otty's. */
-html:root .title-tabs{min-height:calc(var(--safe-top) + 33px);padding:var(--safe-top) 12px 0}html:root .title-tab{color:var(--titlebar-foreground);font-weight:500}
+html:root #titleTabs{min-height:calc(var(--safe-top) + 33px);padding:var(--safe-top) 12px 0}html:root .title-tab{color:var(--titlebar-foreground);font-weight:500}
 html:root .list-head{min-height:33px}
 html:root #sessions .row{min-height:0;height:var(--otty-row-h);padding:var(--otty-row-pad);gap:6px}html:root #sessions .row b{font-size:var(--otty-font);line-height:var(--otty-line);font-weight:400}
 /* A row is its name; the open one also has its menu button (holding any row opens the same menu). */
@@ -33,10 +33,11 @@ html:root #sessions .row-group{font-size:var(--otty-header);font-weight:600;colo
 html:root .inspector *{font-size:var(--otty-font)!important}html:root .inspector h2{font-size:var(--otty-header)!important;color:var(--muted)}
 html:root .insp-path{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}html:root .insp-row{min-height:var(--otty-act-h);padding:0 8px;align-content:center}
 /* Only the Mac app: the window shows the blurred desktop (glass() in apps/phi-mac), so the page is see-through; the window's buttons
-   float over the sidebar's top, so its own start after them; a right click has the row's menu; the sidebar has Otty's fixed width. */
+   float over the sidebar's top, so its own start after them; the sidebar has Otty's fixed width and no menu button. The split's gap
+   beside the Info panel (280 against 188) is the look brook has; it changes with his yes. */
 html.is-mac-app{background:transparent!important}html.is-mac-app body,html.is-mac-app .app{background:transparent}
 html.is-mac-app .list-head{padding-left:72px}html.is-mac-app #sessions .row-more{display:none!important}
-html.is-mac-app .list{width:var(--otty-side-w)}html.is-mac-app body.side-hidden .list{margin-left:calc(-1 * var(--otty-side-w))}}
+html.is-mac-app .list{width:var(--otty-side-w)}html.is-mac-app body.ws-split.insp-open:not(.ws-split-b) .ws-other-pane{margin-right:var(--insp-w,280px)}html.is-mac-app body.side-hidden .list{margin-left:calc(-1 * var(--otty-side-w))}}
 /* A finger gets 44 px on each target. The drawn thing keeps its size: its tap area (::before) grows, and rows stand further apart. */
 @media(min-width:761px) and (pointer:coarse){html:root .list-head{min-height:var(--touch);margin-bottom:var(--space)}
 html:root #sessions .row-wrap{position:relative;margin-top:0;margin-bottom:8px}html:root #sessions .row-group{display:flex;align-items:center;min-height:var(--touch);margin-bottom:var(--space);padding:0 10px}

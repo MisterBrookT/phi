@@ -106,8 +106,8 @@ for (const device of ["ipad", "mac"]) for (const mode of ["chat", "terminal"]) {
 		await shows(page, mode, "alpha");
 		const id = `C-${device}-${mode}`; await add(id, id);
 		await page.locator(`#sessions [data-id="${id}"]`).waitFor();
-		await page.locator(`#sessions .row-wrap:has([data-id="${id}"])`).hover();
-		await page.locator(`#sessions [data-more="${id}"]`).click({ force: true });
+		// Held: a row that is not open has no menu button (12-27, flow-wide-one-look).
+		await page.locator(`#sessions [data-id="${id}"]`).dispatchEvent("touchstart");
 		await page.locator(`#sheetBody [data-close="${id}"]`).waitFor();
 		await page.evaluate(() => sheet(""));
 		live.delete(id); await fetch(`${base}/agent/${id}`, { method: "DELETE", headers }); tmux("kill-session", "-t", `=${id}`);
