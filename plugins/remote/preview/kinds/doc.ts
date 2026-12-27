@@ -52,8 +52,8 @@ async function convertSlides(runner: Runner, directory: string, source: string) 
   }
 }
 const maxImageBytes = 740_000;
-const cache = new Map<string, { directory: string; pdf: string; pages: number }>();
-const pending = new Map<string, Promise<{ directory: string; pdf: string; pages: number }>>();
+const cache = new Map<string, { directory: string; pdf: string; pages: number; ratio?: number }>();
+const pending = new Map<string, Promise<{ directory: string; pdf: string; pages: number; ratio?: number }>>();
 const activeRenders = new Map<string, number>();
 process.once("exit", quietly(() => { for (const entry of cache.values()) rmSync(entry.directory, { recursive: true, force: true }); }));
 
@@ -92,7 +92,10 @@ async function prepare(path: string, slides: boolean, runner: Runner) {
     const pages = Number(text.match(/^Pages:\s*(\d+)\s*$/m)?.[1]);
     if (!Number.isInteger(pages) || pages < 1) throw Error("Cannot preview this document: invalid PDF page count");
     if (pages > maxPages) throw Error(`Document has too many pages to preview (maximum ${maxPages})`);
-    return { directory, pdf, pages };
+    // The first page's shape, so its place on the phone has the right size before the picture.
+    const size = text.match(/^Page size:\s*([\d.]+) x ([\d.]+)/m), turned = /^Page rot:\s*(90|270)\s*$/m.test(text);
+    const ratio = size ? Math.round((turned ? Number(size[2]) / Number(size[1]) : Number(size[1]) / Number(size[2])) * 1000) / 1000 : undefined;
+    return { directory, pdf, pages, ratio };
   } catch (error) { await rm(directory, { recursive: true, force: true }); throw error; }
 }
 
@@ -131,23 +134,24 @@ export async function pdfPages(path: string, slides: boolean, page: unknown, run
         await rm(evicted.directory, { recursive: true, force: true });
       }
     }
-    if (page === null) return { status: 200, kind: "pages", pages: entry.pages, name: file.name, path: file.path };
+    if (page === null) return { status: 200, kind: "pages", pages: entry.pages, ratio: entry.ratio, name: file.name, path: file.path };
     const n = Number(page);
     if (n > entry.pages) return { status: 400, error: "Page is outside this document" };
     const prefix = join(entry.directory, `page-${n}-${randomUUID()}`);
     activeRenders.set(entry.directory, (activeRenders.get(entry.directory) ?? 0) + 1);
     try {
       // Width, not the longer side: a portrait page at 1100 "scale-to" was only 850px wide, blurry on a retina iPad.
+      // optimize and progressive cost a few ms on the Mac and take 14% off the same picture: the relay is the slow part.
       // A dense page that comes out too big is re-rendered smaller instead of failing.
       let data: Buffer | undefined;
       for (const [w, q] of [[pageWidth(width), 72], [1100, 60], [800, 55]] as const) {
-        await run(runner, "pdftoppm", ["-f", String(n), "-l", String(n), "-singlefile", "-scale-to-x", String(w), "-scale-to-y", "-1", "-jpeg", "-jpegopt", `quality=${q}`, entry.pdf, prefix]);
+        await run(runner, "pdftoppm", ["-f", String(n), "-l", String(n), "-singlefile", "-scale-to-x", String(w), "-scale-to-y", "-1", "-jpeg", "-jpegopt", `quality=${q},optimize=y,progressive=y`, entry.pdf, prefix]);
         data = await readFile(`${prefix}.jpg`);
         if (data.length <= maxImageBytes) break;
       }
       if (!data || data.length > maxImageBytes) return { status: 413, error: "Preview page is too large" };
       if (data[0] !== 0xff || data[1] !== 0xd8) throw Error("Invalid rendered JPEG");
-      return { status: 200, page: n, pages: entry.pages, mimeType: "image/jpeg", data: data.toString("base64") };
+      return { status: 200, page: n, pages: entry.pages, ratio: entry.ratio, mimeType: "image/jpeg", data: data.toString("base64") };
     } finally {
       await rm(`${prefix}.jpg`, { force: true });
       const remaining = (activeRenders.get(entry.directory) ?? 1) - 1;
@@ -217,7 +221,7 @@ export const doc: Handler = {
     if (t.fileKind === "pdf" || t.fileKind === "slides") {
       const r: any = await previewRemoteDocument(t.path, ctx.page ? String(ctx.page) : null, ctx.roots, undefined, String(ctx.width));
       if (r.status !== 200) return { view: "error", error: r.error };
-      return ctx.page ? { view: "page", page: r.page, pages: r.pages, image: r.data, mime: r.mimeType } : { view: "pages", pages: r.pages, label: t.fileKind === "slides" ? "Slide" : "Page" };
+      return ctx.page ? { view: "page", page: r.page, pages: r.pages, ratio: r.ratio, image: r.data, mime: r.mimeType } : { view: "pages", pages: r.pages, ratio: r.ratio, label: t.fileKind === "slides" ? "Slide" : "Page" };
     }
     if (t.fileKind === "sheet") { const r: any = await previewSheet(t.path, ctx.roots); return r.status === 200 ? { view: "html", html: r.html, sheet: true } : { view: "error", error: r.error }; }
     if (t.size > 10 * 1024 * 1024) return { view: "error", error: "Too large to preview on the phone" };

@@ -11,10 +11,13 @@ const wsKey=(kind,id)=>kind+':'+id;
 /* The session's tabs: its chat always first, then what was opened. */function wsTabs(sid=current?.id,sk=wsSk(sid)){return [{kind:'chat',id:'',key:'chat'}].concat((wsState.tabs[sk]||[]).map(t=>({...t,key:wsKey(t.kind,t.id)})))}
 function wsFocused(sid=current?.id,sk=wsSk(sid)){const k=wsState.focus[sk],l=wsTabs(sid,sk);return l.find(t=>t.key===k)||l[0]}
 const ws={
-/* Opening something already open focuses its tab; no duplicates. */
-open(kind,id,title){const sid=current?.id;if(!sid)return;const sk=wsSk(sid),list=wsState.tabs[sk]||(wsState.tabs[sk]=[]);if(!list.some(t=>t.kind===kind&&t.id===id))list.push({kind,id,title:String(title||id).slice(0,60)});wsState.focus[sk]=wsKey(kind,id);if(inspOverlay())wsState.insp=false;wsChanged()},
+/* Opening something already open focuses its tab; no duplicates. preview: the one tab that the next file reuses, in its place, until
+   it is kept. On an iPhone a file covers the inspector, so the inspector stays open under it. */
+open(kind,id,title,preview){const sid=current?.id;if(!sid)return;const sk=wsSk(sid),list=wsState.tabs[sk]||(wsState.tabs[sk]=[]);if(!list.some(t=>t.kind===kind&&t.id===id)){const tab={kind,id,title:String(title||id).slice(0,60)},at=preview?list.findIndex(t=>t.preview):-1;if(preview)tab.preview=true;if(at<0)list.push(tab);else list[at]=tab}wsState.focus[sk]=wsKey(kind,id);if(inspOverlay()&&!(kind==='file'&&filePhone()))wsState.insp=false;wsChanged()},
+keep(key,sid=current?.id){let any=false;for(const sk of [sid,'b:'+sid])for(const t of wsState.tabs[sk]||[])if(t.preview&&wsKey(t.kind,t.id)===key){delete t.preview;any=true}if(any)wsChanged()},
 focus(key){const sid=current?.id;if(!sid)return;wsState.focus[wsSk(sid)]=key;wsChanged()},
-close(key){const sid=current?.id;if(!sid||key==='chat')return;const sk=wsSk(sid);wsState.tabs[sk]=(wsState.tabs[sk]||[]).filter(t=>wsKey(t.kind,t.id)!==key);if(!wsState.tabs[sk].length)delete wsState.tabs[sk];if(wsState.focus[sk]===key)delete wsState.focus[sk];wsChanged()},
+/* false: what is in the tab asked and was told to stay (hook tabClose). */
+close(key){const sid=current?.id;if(!sid||key==='chat')return;if(hooks.run('tabClose',sid,key)===false)return false;const sk=wsSk(sid);wsState.tabs[sk]=(wsState.tabs[sk]||[]).filter(t=>wsKey(t.kind,t.id)!==key);if(!wsState.tabs[sk].length)delete wsState.tabs[sk];if(wsState.focus[sk]===key)delete wsState.focus[sk];wsChanged();return true},
 toggleInspector(on){inspGo(on===undefined?{type:'inspector'}:on?{type:'open'}:{type:'close'})}};
 /* brook 12-04 ("the panel/inspector state as a small explicit state machine"): state = closed | open(tab); tab = one of
    INSP_TABS, the configured tabs (inspector.tabs, 36b) in order; an unknown or old tab ('work') is the first one. Events: inspector (⌘⇧I: show the last tab, or close), toggle(tab) (⌘⇧F Files: open on that tab, or close

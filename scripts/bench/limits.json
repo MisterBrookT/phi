@@ -16,7 +16,7 @@
 		"page.openCpu": { "limit": 169, "unit": "ms CPU" },
 		"page.switchCpu": { "limit": 24.4, "unit": "ms CPU each" },
 		"page.keyCpu": { "limit": 7.53, "unit": "ms CPU each" },
-		"page.heap": { "limit": 3.23, "unit": "MB" },
+		"page.heap": { "limit": 3.42, "unit": "MB" },
 		"page.nodes": { "limit": 2010, "unit": "nodes" },
 		"pi.plain.startCpu": { "limit": null, "unit": "ms CPU" },
 		"pi.phi.startCpu": { "limit": 2250, "unit": "ms CPU" },

@@ -4,6 +4,7 @@
 // page wobbles horizontally. Make it behave like the ChatGPT app." The content never drags or rubber-bands horizontally,
 // vertical scrolling stays, and the only horizontal gesture is the swipe that opens the sidebar.
 // Rules: no element is wider than the viewport; html and body clip horizontal overflow and stop horizontal overscroll;
+// (#chat is the conversation; a wide file in its own tab may scroll sideways)
 // a horizontal touch drag on the chat leaves scrollX at 0 and the chat in place; a right swipe still opens the sidebar.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -29,7 +30,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 			const vw = document.documentElement.clientWidth, wide = [];
 			for (const el of document.body.querySelectorAll("*")) { const b = el.getBoundingClientRect(); if (!b.width || !el.getClientRects().length) continue; if (el.closest(".list,.files-panel,[hidden]")) continue; if (b.right > vw + 0.5 || b.left < -0.5) { let clipped = false; for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) { const ox = getComputedStyle(p).overflowX; if (ox !== "visible") { const pb = p.getBoundingClientRect(); if (pb.left >= -0.5 && pb.right <= vw + 0.5) { clipped = true; break; } } } if (!clipped) wide.push(el.tagName + "." + el.className + " " + Math.round(b.left) + ".." + Math.round(b.right)); } }
 			const h = getComputedStyle(document.documentElement), b = getComputedStyle(document.body);
-			const c = document.querySelector(".chat"); return { chatOX: getComputedStyle(c).overflowX, chatW: c.scrollWidth - c.clientWidth, wide: wide.slice(0, 5), scrollW: document.documentElement.scrollWidth, vw, hx: h.overflowX, bx: b.overflowX, ho: h.overscrollBehaviorX, bo: b.overscrollBehaviorX };
+			const c = document.querySelector("#chat"); return { chatOX: getComputedStyle(c).overflowX, chatW: c.scrollWidth - c.clientWidth, wide: wide.slice(0, 5), scrollW: document.documentElement.scrollWidth, vw, hx: h.overflowX, bx: b.overflowX, ho: h.overscrollBehaviorX, bo: b.overscrollBehaviorX };
 		});
 		assert.deepEqual(r.wide, [], "nothing pokes out past the viewport");
 		assert.match(r.chatOX, /hidden|clip/, "the chat scrolls only vertically"); assert.ok(r.chatW <= 0, `chat has ${r.chatW}px sideways range`);
@@ -42,7 +43,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 			for (let i = 1; i <= 10; i++) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x: x0 + (x1 - x0) * i / 10, y }] });
 			await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 		};
-		const chatBox = () => page.evaluate(() => { const c = document.querySelector(".chat").getBoundingClientRect(); return { x: c.left, w: c.width, sx: scrollX, cx: document.querySelector(".chat").scrollLeft }; });
+		const chatBox = () => page.evaluate(() => { const c = document.querySelector("#chat").getBoundingClientRect(); return { x: c.left, w: c.width, sx: scrollX, cx: document.querySelector("#chat").scrollLeft }; });
 		const before = await chatBox(), y = viewport.height / 2;
 		await drag(viewport.width * 0.8, viewport.width * 0.2, y); // leftward: on iPhone it drags the inspector in (#151, brook 12-08); the chat itself must not move
 		await page.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
