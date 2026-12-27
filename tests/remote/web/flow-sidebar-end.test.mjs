@@ -14,6 +14,9 @@ const { remoteAppHtml: html } = await import("../../../plugins/remote/web/build.
 const account = { id: "one", label: "Work", provider: "claude", status: "ok", text: "80% left", left: 80, act: false, windows: [] };
 const accounts = { accounts: [account], providers: [{ provider: "claude", name: "Claude", status: "ok", text: "80% left", left: 80 }], add: [] };
 
+// A mask without a fade, not no mask: on Linux any mask changes how the text is smoothed (CI, 12-27).
+const OPAQUE = ".list-scroll{-webkit-mask-image:linear-gradient(#000,#000)!important;mask-image:linear-gradient(#000,#000)!important}";
+
 /** The most any color channel differs (0-255) in the box when `css` is on. */
 async function differs(page, clip, css) {
 	const a = await page.screenshot({ clip }), style = await page.addStyleTag({ content: css }), b = await page.screenshot({ clip });
@@ -46,7 +49,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const lastRow = async what => {
 			const { row, bottom } = await box();
 			assert.ok(row.y + row.height <= bottom, `${what}: the last row is inside the list`);
-			assert.equal(await differs(page, row, ".list-scroll{mask-image:none!important;-webkit-mask-image:none!important}"), 0, `${what}: the last row is not faded`);
+			assert.equal(await differs(page, row, OPAQUE), 0, `${what}: the last row is not faded`);
 			assert.equal(await page.evaluate(r => document.elementFromPoint(r.x + 30, r.y + r.height - 2)?.closest("[data-stopped-menu]")?.dataset.stoppedMenu, row), "four", `${what}: a tap at its bottom edge is its own`);
 		};
 		for (const colorScheme of ["light", "dark"]) {
