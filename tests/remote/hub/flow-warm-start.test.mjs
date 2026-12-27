@@ -20,12 +20,12 @@ function fakePi(base, id, cwd) {
 	const pi = { id, took: [], closed: false }, at = `${base()}/agent/${id}`;
 	const put = () => fetch(`${base()}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name: "chat", named: false, pid: process.pid, cwd, busy: false, messages: [] }) });
 	void (async () => {
-		for (let first = true; !pi.closed;) try { // like a real Pi: what fails is tried again
+		for (let first = true, pause = 0; !pi.closed; await new Promise(r => setTimeout(r, pause)), pause = 0) try { // like a real Pi: what fails is tried again
 			if (first) { await put(); first = false; }
 			const r = await fetch(`${base()}/agent/${id}/next?controls=1&got=${pi.took.map(p => p.cid).join(",")}`, { headers });
 			if (pi.closed) return; if (r.status === 404) { await put(); continue; }
 			for (const p of (await r.json()).prompts) if (p.action === "close") { pi.closed = true; await fetch(at, { method: "DELETE", headers }); } else pi.took.push(p);
-		} catch { await new Promise(r => setTimeout(r, 20)); }
+		} catch { pause = 20; }
 	})();
 	return pi;
 }
