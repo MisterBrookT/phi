@@ -26,7 +26,7 @@ test.beforeEach(() => fake.reset());
 
 const LAYOUTS = [["iPhone", 402, 874], ["iPad", 1180, 820], ["monitor", 1920, 1080]].slice(0, kind === "webkit" ? 2 : 3);
 const each = (name, run) => { for (const [layout, width, height] of LAYOUTS) test(`${layout} ${width}: ${name}`, { timeout: 60_000 }, t => run(t, { width, height })); };
-const ready = page => page.waitForFunction(() => typeof accountsData !== "undefined" && accountsData?.accounts.length > 0, null, { timeout: 20_000 });
+const ready = async page => { await page.waitForFunction(() => typeof loadAccounts === "function" && !!token, null, { timeout: 20_000 }); await page.evaluate(() => loadAccounts(true)); await page.waitForFunction(() => accountsData?.accounts.length > 0, null, { timeout: 20_000 }); };
 async function open(t, viewport, where = "panel") {
 	const page = await newPage(t, { viewport, serviceWorkers: "block", hasTouch: viewport.width < 1900, timezoneId: "Asia/Tokyo", ...(kind === "chromium" && viewport.width < 1900 ? { isMobile: true } : {}) }), errors = [];
 	page.on("pageerror", e => { if (!/due to access control checks/.test(e.message)) errors.push(e.message); }); t.after(() => assert.deepEqual(errors, []));

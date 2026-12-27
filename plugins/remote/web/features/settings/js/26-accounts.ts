@@ -98,5 +98,5 @@ function showAccounts(){let p=document.getElementById('accountsPanel');if(!p){co
   if(p.hidden||!acctBefore)acctBefore=document.activeElement;p.hidden=p.previousElementSibling.hidden=false;paintAccounts();if(!p.contains(document.activeElement))p.focus({preventScroll:true});void loadAccounts(true);void signinRead()}
 function hideAccounts(){const p=document.getElementById('accountsPanel');if(!p||p.hidden)return;p.hidden=p.previousElementSibling.hidden=true;signinKept.set(null);if(signin&&!['starting','open','checking'].includes(signin.st.step))signin=null;const b=acctBefore;acctBefore=null;if(b?.isConnected&&b!==document.body)b.focus?.({preventScroll:true})}
 window.addEventListener('keydown',e=>{const p=document.getElementById('accountsPanel');if(e.key!=='Escape'||e.isComposing||!p||p.hidden)return;e.preventDefault();e.stopImmediatePropagation();hideAccounts()},true);
-setInterval(()=>loadAccounts(),60000);setTimeout(()=>loadAccounts(true),1500);
+setInterval(()=>loadAccounts(),60000);setTimeout(()=>loadAccounts(true),/* back in the middle of a sign-in: no wait */signinKept.get()?0:1500);
 `;
