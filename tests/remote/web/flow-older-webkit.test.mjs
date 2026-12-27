@@ -25,7 +25,7 @@ async function open(t, id, viewport) {
 	page.setDefaultTimeout(8000);
 	page.on("request", r => { if (r.url().includes("before=")) asked.push(r.url()); });
 	await page.addInitScript(id => { localStorage.phiRemoteSession = id; }, id);
-	await page.goto(`${base}/v1/#token=${token}`); await page.locator("#messages [data-key]").first().waitFor(); await page.waitForTimeout(400);
+	await page.goto(`${base}/v1/#token=${token}`); await page.locator("#messages [data-key]").first().waitFor(); await page.waitForFunction(() => !syncing.size && !olderRead);
 	return { page, asked, held: () => page.evaluate(() => [current.older, current.messages.length]), wheel: async dy => { const b = await page.locator("#chat").boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.wheel(0, dy); } };
 }
 /** The row at the top of the view and where it stands. */
@@ -56,7 +56,8 @@ test("a finger on the chat: rows wait until it is gone and the chat rests", asyn
 	const { page, asked, held } = await open(t, "finger", { width: 402, height: 874 }), before = await held();
 	const finger = (type, n) => page.evaluate(([type, n]) => { const e = new Event(type, { bubbles: true }); Object.defineProperty(e, "touches", { value: Array(n).fill({}) }); document.querySelector("#messages").dispatchEvent(e); }, [type, n]);
 	await finger("touchstart", 1); await finger("touchmove", 1); await page.evaluate(() => { document.querySelector("#chat").scrollTop = 900; });
-	await page.waitForTimeout(700); assert.equal(asked.length, 1, "asked for at once"); assert.deepEqual(await held(), before, "not under the finger");
+	for (let i = 0; i < 15; i++) { await page.waitForTimeout(40); assert.deepEqual(await held(), before, "not under the finger"); }
+	assert.equal(asked.length, 1, "asked for at once");
 	const at = await reading(page); await finger("touchend", 0);
 	await page.waitForFunction(n => current.older < n, before[0]);
 	assert.ok(Math.abs(await stands(page, at.key) - at.at) <= 1, "and the row stays");
@@ -75,7 +76,7 @@ test("earlier messages that do not load say so in one line; Try again brings the
 	const { page, wheel, held, asked } = await open(t, "fail", { width: 402, height: 874 }), before = (await held())[0];
 	await page.route("**/*before=*", r => r.fulfill({ status: 500, contentType: "application/json", body: '{"error":"no"}' }));
 	for (let i = 0; i < 60 && !await page.locator(".older-row").count(); i++) { await wheel(-600); await page.waitForTimeout(40); }
-	await page.getByText("Earlier messages did not load.").waitFor(); const tries = asked.length; await page.waitForTimeout(500); assert.equal(asked.length, tries, "it does not go on asking");
+	await page.getByText("Earlier messages did not load.").waitFor(); const tries = asked.length; for (let i = 0; i < 12; i++) { await page.waitForTimeout(40); assert.equal(asked.length, tries, "it does not go on asking"); }
 	await page.unroute("**/*before=*"); await page.getByRole("button", { name: "Try again" }).click();
 	await page.waitForFunction(n => current.older < n, before); assert.equal(await page.locator(".older-row").count(), 0);
 });
