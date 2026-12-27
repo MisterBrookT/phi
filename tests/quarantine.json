@@ -25,6 +25,12 @@
       "at": "2026-12-27",
       "pr": 416,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: the new list does not take the keyboard"
+    },
+    {
+      "file": "tests/remote/web/flow-term-paste-image.test.mjs",
+      "at": "2026-12-27",
+      "pr": 428,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: The input did not match the regular expression /echo iPad-1180:\\S+shot(-\\d+)?\\.png/. Input:"
     }
   ]
 }
