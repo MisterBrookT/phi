@@ -49,6 +49,12 @@
       "at": "2026-12-27",
       "pr": 435,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: opened as a normal tab"
+    },
+    {
+      "file": "tests/remote/hub/flow-phone-sync-guards.test.mjs",
+      "at": "2026-12-27",
+      "pr": 441,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
     }
   ]
 }
