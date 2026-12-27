@@ -9,14 +9,16 @@ const shortName=p=>shortPath(p).split('/').filter(Boolean).pop()||'/';
 const modelsFrom=()=>[current,...[...seenSessions.values()].reverse()].find(s=>s?.models?.length)||ncStored('phiSIdx',[]).map(cacheGet).find(s=>s?.models?.length);
 function newFolders(){const seen=new Set();return [newChat?.path,...ncStored('phiFolders',[]),...sessions.map(s=>s.cwd)].filter(p=>p&&!seen.has(p)&&seen.add(p))}
 function paintNewChat(){document.body.classList.toggle('new-chat',!!newChat);document.body.classList.toggle('new-chat-ask',!!newChat&&!newChat.sent);if(!newChat)ncMenuClose();renderPiFooter()}
+/* The last chosen model while it is offered, else Auto; '' = no session told this browser its models: Pi takes its own default. */
+const newModelId=models=>models.some(m=>m.id===localStorage.phiLastModel)?localStorage.phiLastModel:models.length?autoModelId(models):'';
 function newSession(){setDrawer(false);sheet('');if(newChat&&!newChat.sent){$('input').focus({preventScroll:true});return}
-if(active){saveDraft(active);previousSession=active}const from=modelsFrom(),models=from?.models||[],last=localStorage.phiLastModel;if(current)seenSessions.set(current.id,current);
-newChat={path:localStorage.phiLastFolder||current?.cwd||'',sent:'',models,model:models.some(m=>m.id===last)?last:autoModelId(models),level:localStorage.phiLastLevel||'',from};newChat.path||=newFolders()[0]||'';
+if(active){saveDraft(active);previousSession=active}const from=modelsFrom(),models=from?.models||[];if(current)seenSessions.set(current.id,current);
+newChat={path:localStorage.phiLastFolder||current?.cwd||'',sent:'',models,model:newModelId(models),level:localStorage.phiLastLevel||'',from};newChat.path||=newFolders()[0]||'';
 current=null;active='';restoreDraft(NEW_DRAFT);$('input').focus({preventScroll:true});renderChat();renderList();if(!newChat.path)void readFolders('')}
 function newChatHtml(){const n=newChat;if(n.sent)return '<div class="msg user pending"><div class="bubble">'+esc(n.sent)+'</div><span class="send-state" data-state="starting">Starting Pi in '+esc(shortName(n.path))+'</span></div>';
 return '<div class="nc"><h1>What do you want to do?</h1><p class="nc-in">Work in <button type="button" class="nc-pick" data-nc="folder" aria-haspopup="dialog" title="'+esc(shortPath(n.path))+'"><b>'+(n.path?esc(shortName(n.path)):'Choose a folder')+'</b>'+lucideSvg('chevron-down',16)+'</button></p>'+(n.why?'<p class="nc-why" role="alert"><span>Pi did not start: '+esc(n.why)+'</span><button type="button" class="nc-pick" data-nc="again"><b>Try again</b></button></p>':'')+'</div>'}
-const newModelName=()=>newChat.models.find(m=>m.id===newChat.model)?.name||autoModelName(newChat);
-const newChatFoot=()=>'<div class="pf-row nc-foot"><button type="button" class="nc-pick" data-nc="model" aria-haspopup="dialog">'+esc(newModelName())+lucideSvg('chevron-down',16)+'</button><button type="button" class="nc-pick" data-nc="level" aria-haspopup="dialog">Thinking: '+esc(newChat.level||'default')+lucideSvg('chevron-down',16)+'</button></div>';
+const newModelName=()=>!newChat.model?'Default model':newChat.models.find(m=>m.id===newChat.model)?.name||autoModelName(newChat);
+const newChatFoot=()=>'<div class="pf-row nc-foot"><button type="button" class="nc-pick" data-nc="model" aria-haspopup="dialog">'+esc(newModelName())+lucideSvg('chevron-down',16)+'</button>'+(newChat.model?'<button type="button" class="nc-pick" data-nc="level" aria-haspopup="dialog">Thinking: '+esc(newChat.level||'default')+lucideSvg('chevron-down',16)+'</button>':'')+'</div>';
 const newLevels=()=>newChat.from?.selectedModel===newChat.model&&newChat.from.thinkingLevels?.length?newChat.from.thinkingLevels:ALL_LEVELS;
 function setNew(k,v){newChat[k]=v;ncKeep({path:'phiLastFolder',model:'phiLastModel',level:'phiLastLevel'}[k],v);if(k==='model'&&newChat.level&&!newLevels().includes(newChat.level))newChat.level='';renderChat()}
 function stepNewLevel(){const l=['',...newLevels()];setNew('level',l[(l.indexOf(newChat.level)+1)%l.length])}
@@ -26,9 +28,9 @@ const starts=new Map();const startsKeep=()=>ncKeep('phiStarts',[...starts.values
 function newId(){const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15|64;b[8]=b[8]&63|128;return [...b].map((x,i)=>([4,6,8,10].includes(i)?'-':'')+x.toString(16).padStart(2,'0')).join('')}
 const startWatch=s=>{s.timer=setTimeout(()=>startFailed(s,'no answer from it in 30 seconds'),Math.max(0,s.at+(window.__phiStartMs||30000)-Date.now()))};
 async function startNewChat(text){const n=newChat;if(!n.path){ncMenu('folder');return}
-const model=n.model+(n.level?':'+n.level:''),was=n.failed,again=was&&was.text===text&&was.path===n.path&&was.model===model,s={id:again?was.id:newId(),text,path:n.path,model,at:Date.now()};if(was)starts.delete(was.id);
+const model=n.model&&n.model+(n.level?':'+n.level:''),was=n.failed,again=was&&was.text===text&&was.path===n.path&&was.model===model,s={id:again?was.id:newId(),text,path:n.path,model,at:Date.now()};if(was)starts.delete(was.id);
 starts.set(s.id,s);n.start=s;n.sent=text;n.failed=null;n.why='';ncKeep('phiLastFolder',n.path);$('input').value='';$('input').style.height='auto';dropDraft(NEW_DRAFT);startsKeep();composerStatus('');ncMenuClose();renderChat();startWatch(s);
-try{await pageApi('postLaunch',[],'',{body:JSON.stringify({id:s.id,path:s.path,prompt:text,model})})}catch(err){startFailed(s,String(err?.message||'the Mac did not answer').replace(/^Could not start Pi: /,''))}}
+try{await pageApi('postLaunch',[],'',{body:JSON.stringify({id:s.id,path:s.path,prompt:text,...(model?{model}:{})})})}catch(err){startFailed(s,String(err?.message||'the Mac did not answer').replace(/^Could not start Pi: /,''))}}
 function startFailed(s,why){if(starts.get(s.id)!==s||s.failed)return;clearTimeout(s.timer);s.failed=true;startsKeep();const back=v=>v.trim()&&v.trim()!==s.text?s.text+'\n\n'+v:s.text;
 if(newChat?.start===s)Object.assign(newChat,{start:null,sent:'',failed:s,why});
 if(newChat&&!newChat.sent){$('input').value=back($('input').value);$('input').dispatchEvent(new Event('input'));renderChat();$('input').focus({preventScroll:true});if(newChat.failed===s)return}

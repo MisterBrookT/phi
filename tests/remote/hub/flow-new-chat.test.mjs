@@ -145,3 +145,12 @@ test("going away keeps the draft of each chat and leaves no session; the key and
 	await page.locator("[data-nc=level]").click(); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); assert.match(await page.locator("[data-nc=level]").textContent(), /off/);
 	assert.deepEqual(r.errors, []);
 });
+
+test("a browser that knows no models asks for none, so Pi takes its own default", async t => {
+	const r = await rig(t, layouts[2]), { page } = r;
+	await r.put("s1", { models: undefined, model: undefined, selectedModel: undefined }); await page.waitForFunction(() => !current?.models);
+	await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("phiS:")) delete localStorage[k]; seenSessions.clear(); });
+	await r.plus(); assert.equal((await page.locator("[data-nc=model]").textContent()).trim(), "Default model"); assert.equal(await page.locator("[data-nc=level]").count(), 0);
+	await r.send("plain"); for (let i = 0; i < 100 && !r.launched.length; i++) await new Promise(ok => setTimeout(ok, 20));
+	assert.equal(r.launched[0].model, undefined);
+});
