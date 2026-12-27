@@ -20,6 +20,9 @@ import { fileURLToPath } from "node:url";
 import { kvGet, kvSet } from "../plugins/core/phidb.ts";
 import { releaseStatus } from "./release-status.ts";
 import { NO_RELEASE, releaseId } from './release.mjs';
+
+/** As in test-run.mjs, which needs a checkout; this script runs from a release too. */
+const RED_TWICE = "Quarantined test red twice";
 const phiHome = process.env.PHI_HOME ?? join(homedir(), ".phi");
 const sh = (cmd, args, opt = {}) => execFileSync(cmd, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"], ...opt }).trim();
 
@@ -39,6 +42,13 @@ export function prState(pr, repo, run = sh) {
 	const j = JSON.parse(run("gh", ["pr", "view", String(pr), ...(repo ? ["-R", repo] : []), "--json", "state,statusCheckRollup,url,mergeCommit,mergeStateStatus,autoMergeRequest"]));
 	const failed = failedChecks(j).map(c => c.name ?? c.context);
 	return { state: j.state, failed, url: j.url, ...(isGreen(j) ? { green: true } : {}), ...(j.mergeCommit?.oid ? { merge: j.mergeCommit.oid } : {}) };
+}
+
+/** The PR's warnings: quarantined tests that were red twice (test-run.mjs RED_TWICE). They do not block, so whoever merges reads them here. */
+export function prWarnings(pr, repo, run = sh) {
+	const { url, headRefOid } = JSON.parse(run("gh", ["pr", "view", String(pr), ...(repo ? ["-R", repo] : []), "--json", "url,headRefOid"])), at = `repos/${slug(url)}`;
+	const ids = run("gh", ["api", "--paginate", `${at}/commits/${headRefOid}/check-runs`, "--jq", ".check_runs[] | select(.output.annotations_count > 0) | .id"]).split("\n").filter(Boolean);
+	return [...new Set(ids.flatMap(id => JSON.parse(run("gh", ["api", `${at}/check-runs/${id}/annotations`]))).filter(a => a.title === RED_TWICE).map(a => a.message))];
 }
 
 /** -> "wait" | "ok" | "green, not merged: ..." | "fail: <why>" for a set of PR states. A failed check fails only when nothing reruns it (auto-merge off). */
@@ -128,6 +138,11 @@ function releasePackages() {
 }
 const manifest = () => JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"));
 
+function sayWarnings(prs, repo, say) {
+	for (const p of prs) try { for (const w of prWarnings(p, repo)) say(`WARNING #${basename(p)} ${w}`); }
+	catch (e) { say(`warnings of ${p} not read (${String(e.message).split("\n")[0]})`); }
+}
+
 async function main(argv) {
 	const [what, ...rest] = argv, opt = {}, prs = [];
 	for (let i = 0; i < rest.length; i++) {
@@ -154,6 +169,7 @@ async function main(argv) {
 			say(merged.map(x => `${basename(x.url)} ${x.state}${x.failed.length ? " red" : x.green ? " green" : ""}`).join(", "));
 			return prVerdict(merged);
 		});
+		sayWarnings(prs, opt.repo, say);
 		if (v !== "ok") return done(v);
 		say(`merged: ${prs.join(" ")}`);
 	}

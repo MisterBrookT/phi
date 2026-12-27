@@ -166,16 +166,17 @@ test("the gate: a touched test file is red on its first failure; others rerun on
 	const dir = mkdtempSync(join(tmpdir(), "tr-")), log = join(dir, "t.jsonl");
 	const flip = n => { const mark = join(dir, `${n}.seen`); writeFileSync(join(dir, `${n}.test.mjs`), `import test from 'node:test'; import { existsSync, writeFileSync } from 'node:fs';
 test('flip', () => { if (!existsSync(${JSON.stringify(mark)})) { writeFileSync(${JSON.stringify(mark)}, '1'); throw Error('first run fails'); } });`); return `${n}.test.mjs`; };
-	const own = flip("own"), other = flip("other"), q = "q.test.mjs", bad = "bad.test.mjs";
+	const own = flip("own"), other = flip("other"), once = flip("once"), q = "q.test.mjs", said = [], bad = "bad.test.mjs";
 	writeFileSync(join(dir, q), "import test from 'node:test'; test('q', () => { throw Error('always'); });");
 	writeFileSync(join(dir, bad), "import test from 'node:test'; test('bad', () => { throw Error('always'); });");
-	const policy = gatePolicy([own, "plugins/x.ts"], [q, own]);
-	assert.deepEqual(policy.nonBlocking, [q], "the PR's own test file is never quarantined by its own PR");
-	const r = await runFiles([own, other, q, bad], { cwd: dir, log, ...policy, print: () => {} });
+	const policy = gatePolicy([own, "plugins/x.ts"], [q, once, own]);
+	assert.deepEqual(policy.nonBlocking, [q, once], "the PR's own test file is never quarantined by its own PR");
+	const r = await runFiles([own, other, q, once, bad], { cwd: dir, log, ...policy, print: s => said.push(s) });
 	assert.deepEqual(r.failed.sort(), [bad, own].sort(), "the touched file fails at once; a file failing twice is red");
 	assert.deepEqual(r.flaky, [other]);
 	assert.match(r.why[other], /first run fails/, "the failure line goes with the quarantine entry");
-	assert.deepEqual(r.reported, [q]);
+	assert.deepEqual([r.reported.toSorted(), r.redTwice], [[once, q], [q]]);
+	assert.deepEqual(said.filter(s => s.startsWith("::warning")).map(s => /file=([^,]+),title=Quarantined test red twice::.*always/.exec(s)?.[1]), [q], "red twice: a warning that names it; once: none");
 });
 
 // brook 12-14: a file flaky once is quarantined (scripts/quarantine.mjs); quarantined files leave local tier and area runs

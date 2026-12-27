@@ -197,8 +197,10 @@ export function shardOf(files, spec, seconds = {}) {
 /** brook 12-14 (testing.md rule 8, "one flaky test must not block everyone"): the gate's policy for a failing file.
  *  A file the change touched (its own test file) must pass: no rerun. Any other file was green on the base (main takes
  *  only green gates), so it gets one rerun alone; a pass = flaky (quarantined at once, the gate passes), two fails = red.
- *  Quarantined files run too, reported, never blocking, killed at QUARANTINED_HANG_MS instead of the hang timeout. */
+ *  Quarantined files run too, never blocking (red twice = a warning on the PR), killed at QUARANTINED_HANG_MS instead of the hang timeout. */
 export const QUARANTINED_HANG_MS = 60_000;
+/** The title of the warning for a quarantined file that is red twice. */
+export const RED_TWICE = "Quarantined test red twice";
 export function gatePolicy(changed, listed = quarantined()) {
   const own = new Set(changed.filter(p => TEST.test(p)));
   return { rerun: f => !own.has(f), nonBlocking: listed.filter(f => !own.has(f)) };
@@ -285,10 +287,15 @@ export async function runFiles(files, { cwd = root, timeoutMs = BUDGET.hangMs, j
   const pool = (list, n, needMb) => { const q = [...list]; return Promise.all(Array.from({ length: Math.min(n, q.length) }, async () => { while (q.length) { const f = q.shift(); await reserve(needMb); const r = await one(f).finally(() => release(needMb)); if (r.ok) rows.push(row(r)); else first.push(r); } })); };
   const browser = files.filter(f => isBrowserTest(f)), rest = files.filter(f => !browser.includes(f));
   await Promise.all([pool(rest, jobs, MEM_FILE_MB), pool(browser, browserJobs, MEM_BROWSER_MB)]);
-  const failed = [], flaky = [], timedOut = [], reported = [], why = {};
+  const failed = [], flaky = [], timedOut = [], reported = [], redTwice = [], why = {};
   for (const f of first) { // alone, one at a time; `rerun` false (or false for this file) takes the first result
     // brook 12-14: a quarantined file still runs in the gate; its failure is reported, never blocking.
-    if (nonBlocking.includes(f.file)) { reported.push(f.file); rows.push(row(f, { ok: false })); print(`QUARANTINED ${f.file} failed (not blocking; tests/quarantine.json)`); continue; }
+    // brook 12-28: #447 broke ⌥↑, red every time in flow-remote, and went through as "flaky". So it runs once more, alone: red twice is a
+    // warning on the PR that names it (a GitHub annotation; wait.mjs shows it).
+    if (nonBlocking.includes(f.file)) {
+      const twice = !(await one(f.file)).ok; reported.push(f.file); if (twice) redTwice.push(f.file); rows.push(row(f, { ok: false }));
+      print(twice ? `::warning file=${f.file},title=${RED_TWICE}::${f.file} failed twice (${failureLine(f.out, f.timedOut, f.ms)}). It is in quarantine, so it does not block. If main is green here, mend it before the merge.` : `QUARANTINED ${f.file} failed, passed alone (not blocking; tests/quarantine.json)`); continue;
+    }
     const r = again(f.file) ? await one(f.file) : f;
     if (r.ok) { flaky.push(f.file); why[f.file] = failureLine(f.out, f.timedOut, f.ms); rows.push(row(r, { flaky: true })); print(`FLAKY ${f.file}: failed in the batch (${f.timedOut ? "timed out" : `${f.ms} ms`}), passed alone`); continue; }
     if (r.timedOut) timedOut.push(f.file);
@@ -297,7 +304,7 @@ export async function runFiles(files, { cwd = root, timeoutMs = BUDGET.hangMs, j
   }
   logTiming(rows, log);
   rmSync(tmp, { recursive: true, force: true });
-  return { ok: !failed.length, failed, flaky, timedOut, reported, why, rows };
+  return { ok: !failed.length, failed, flaky, timedOut, reported, redTwice, why, rows };
 }
 /** The line that says why a file failed: the first assertion or error message in its output. */
 export function failureLine(out = "", timedOut = false, ms = 0) {

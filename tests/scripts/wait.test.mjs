@@ -5,7 +5,7 @@
 import "../helpers/hermetic.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkLive, liveVerdict, liveWant, prState, prVerdict, wantedId } from "../../scripts/wait.mjs";
+import { checkLive, liveVerdict, liveWant, prState, prVerdict, prWarnings, wantedId } from "../../scripts/wait.mjs";
 
 // A merged base PR is not live just because yesterday's pinned pair is still both latest and live.
 test("live PR waits use immutable merge SHAs, not moving heads, and require stability", () => {
@@ -86,4 +86,14 @@ test("the session that opened a PR is recorded once, under the lower-case repo",
 	assert.equal(kvGet("pr-owner:example/phi#7"), "first", "a later call does not take the PR over");
 	recordOwner("https://github.com/Example/Phi/issues/8", "first"); recordOwner("https://github.com/Example/Phi/pull/9", "");
 	assert.equal(kvGet("pr-owner:example/phi#8") ?? null, null); assert.equal(kvGet("pr-owner:example/phi#9") ?? null, null);
+});
+
+// tools 12-28: #447 merged with a real break, as its test was in quarantine. Rule: a quarantined test that is red twice is told to whoever waits on the PR.
+test("the PR's warnings name each quarantined test that was red twice, once", async () => {
+	const { RED_TWICE } = await import("../../scripts/test-run.mjs"), asked = [];
+	const gh = (cmd, args) => { const what = args.join(" "); asked.push(what);
+		if (args[0] === "pr") return JSON.stringify({ url: "https://github.com/o/r/pull/7", headRefOid: "abc" });
+		return what.includes("check-runs/") ? JSON.stringify([{ title: RED_TWICE, message: "tests/a.test.mjs failed twice" }, { title: "", message: "Node 20 is old" }]) : "11\n12"; };
+	assert.deepEqual(prWarnings(7, "o/r", gh), ["tests/a.test.mjs failed twice"]);
+	assert.match(asked[1], /repos\/o\/r\/commits\/abc\/check-runs/);
 });
