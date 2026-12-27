@@ -24,25 +24,32 @@ const newLevels=()=>newChat.from?.selectedModel===newChat.model&&newChat.from.th
 function setNew(k,v){newChat[k]=v;ncKeep({path:'phiLastFolder',model:'phiLastModel',level:'phiLastLevel'}[k],v);if(k==='model'&&newChat.level&&!newLevels().includes(newChat.level))newChat.level='';renderChat()}
 function stepNewLevel(){const l=['',...newLevels()];setNew('level',l[(l.indexOf(newChat.level)+1)%l.length])}
 /* Starts on their way, by session id. A failed one stays until its text is sent again: its Pi may still come up late. */
-const starts=new Map();const startsKeep=()=>ncKeep('phiStarts',[...starts.values()].map(({id,text,at,failed})=>({id,text,at,failed})));
+const starts=new Map();const startsKeep=()=>ncKeep('phiStarts',[...starts.values()].map(({id,text,at,failed,pics})=>({id,text,at,failed,pics})));
 /* randomUUID needs a secure page; over plain http in the tailnet there is only getRandomValues. */
 function newId(){const b=crypto.getRandomValues(new Uint8Array(16));b[6]=b[6]&15|64;b[8]=b[8]&63|128;return [...b].map((x,i)=>([4,6,8,10].includes(i)?'-':'')+x.toString(16).padStart(2,'0')).join('')}
 const startWatch=s=>{s.timer=setTimeout(()=>startFailed(s,'no answer from it in 30 seconds'),Math.max(0,s.at+(window.__phiStartMs||30000)-Date.now()))};
-async function startNewChat(text){const n=newChat;if(!n.path){ncMenu('folder');return}
-const model=n.model&&n.model+(n.level?':'+n.level:''),was=n.failed,again=was&&was.text===text&&was.path===n.path&&was.model===model,s={id:again?was.id:newId(),text,path:n.path,model,at:Date.now()};if(was)starts.delete(was.id);
-s.known=new Set(sessions.map(x=>x.id));starts.set(s.id,s);n.start=s;n.sent=text;n.failed=null;n.why='';ncKeep('phiLastFolder',n.path);$('input').value='';$('input').style.height='auto';dropDraft(NEW_DRAFT);startsKeep();composerStatus('');ncMenuClose();renderChat();startWatch(s);
-try{const r=await pageApi('postLaunch',[],'',{body:JSON.stringify({id:s.id,path:s.path,prompt:text,...(model?{model}:{})})});/* A hub from before the ids (during a release) names the session itself: then it is the new one in this folder. */if(!r?.id){s.near=r?.path||s.path;startsUp()}}catch(err){startFailed(s,String(err?.message||'the Mac did not answer').replace(/^Could not start Pi: /,''))}}
-function startFailed(s,why){if(starts.get(s.id)!==s||s.failed)return;clearTimeout(s.timer);s.failed=true;startsKeep();const back=v=>v.trim()&&v.trim()!==s.text?s.text+'\n\n'+v:s.text;
+async function startNewChat(text,images){const n=newChat;if(!n.path){ncMenu('folder');return}
+const model=n.model&&n.model+(n.level?':'+n.level:''),was=n.failed,again=was&&was.text===text&&was.path===n.path&&was.model===model,s={id:again?was.id:newId(),text,path:n.path,model,at:Date.now(),...(images.length?{images,pics:images.length}:{})};if(was)starts.delete(was.id);
+s.known=new Set(sessions.map(x=>x.id));starts.set(s.id,s);n.start=s;n.sent=text;n.failed=null;n.why='';ncKeep('phiLastFolder',n.path);$('input').value='';$('input').style.height='auto';selectedImages=[];paintAttachments();dropDraft(NEW_DRAFT);startsKeep();composerStatus('');ncMenuClose();renderChat();startWatch(s);
+try{const r=await pageApi('postLaunch',[],'',{body:JSON.stringify({id:s.id,path:s.path,/* Pi's first message on its command line is text only: with pictures Pi starts first (sendStart). */...(images.length?{}:{prompt:text}),...(model?{model}:{})})});/* A hub from before the ids (during a release) names the session itself: then it is the new one in this folder. */if(!r?.id){s.near=r?.path||s.path;startsUp()}}catch(err){startFailed(s,String(err?.message||'the Mac did not answer').replace(/^Could not start Pi: /,''))}}
+function startFailed(s,why){if(starts.get(s.id)!==s||s.failed)return;clearTimeout(s.timer);s.failed=true;startsKeep();
+/* The message goes back to the new chat's box with its pictures; what was written there meanwhile follows it, its labels counted on. */
+const here=newChat&&(newChat.start===s||!newChat.sent);if(here)saveDraft(NEW_DRAFT);const d=drafts(),v=d[NEW_DRAFT]?.t||'',pics=s.images||[],more=draftImages.get(NEW_DRAFT)||[],add=v.trim()&&v.trim()!==s.text;
+d[NEW_DRAFT]={t:add?s.text+'\n\n'+v.replace(imgLabelRe,(m,k)=>'[Image #'+(+k+pics.length)+']'):s.text,at:Date.now(),...(s.pics?{pics:1}:{})};ncKeep('phiDrafts',d);keepImages(NEW_DRAFT,add?[...pics,...more]:pics);
 if(newChat?.start===s)Object.assign(newChat,{start:null,sent:'',failed:s,why});
-if(newChat&&!newChat.sent){$('input').value=back($('input').value);$('input').dispatchEvent(new Event('input'));renderChat();$('input').focus({preventScroll:true});if(newChat.failed===s)return}
-else{const d=drafts();d[NEW_DRAFT]={t:back(d[NEW_DRAFT]?.t||''),at:Date.now()};ncKeep('phiDrafts',d)}
+if(newChat&&!newChat.sent){restoreDraft(NEW_DRAFT);renderChat();$('input').focus({preventScroll:true});if(newChat.failed===s)return}
 composerStatus('A new chat did not start ('+why+'). Its message is kept in New session.')}
 /* The list has changed: a session of ours in it is up. Opens it when its page is still shown. */
 function startsUp(){for(const s of [...starts.values()]){const up=sessions.find(x=>x.id===s.id||s.near&&!x.parent&&x.cwd===s.near&&!s.known.has(x.id));if(!up)continue;clearTimeout(s.timer);starts.delete(s.id);startsKeep();const d=drafts()[NEW_DRAFT];
 const box=$('input').value.trim(),shown=newChat&&(newChat.start===s||newChat.failed===s&&(!box||box===s.text));
-if(!shown){if(s.failed&&d?.t.trim()===s.text){dropDraft(NEW_DRAFT);if(newChat)$('input').value=''}continue}
-newChat=null;active=up.id;ncKeep('phiRemoteSession',up.id);if(box===s.text)$('input').value='';dropDraft(NEW_DRAFT);saveDraft(up.id);
-/* Shown until the session's own copy of it arrives. */pendingPrompts.push({id:++promptSequence,cid:s.id,session:up.id,text:s.text,image:false,known:new Set(),failed:false,steer:false,sentAt:Date.now()});paintNewChat();composerStatus('')}}
+if(!shown){if(s.failed){if(d?.t.trim()!==s.text)continue;dropDraft(NEW_DRAFT);if(newChat){$('input').value='';selectedImages=[];paintAttachments()}}if(s.pics)void sendStart(s,up.id);continue}
+newChat=null;active=up.id;ncKeep('phiRemoteSession',up.id);if(box===s.text)$('input').value='';if(s.failed){selectedImages=[];paintAttachments()}dropDraft(NEW_DRAFT);saveDraft(up.id);
+if(s.pics)void sendStart(s,up.id);else/* Shown until the session's own copy of it arrives. */pendingPrompts.push({id:++promptSequence,cid:s.id,session:up.id,text:s.text,image:false,known:new Set(),failed:false,steer:false,sentAt:Date.now()});paintNewChat();composerStatus('')}}
+/* A message with pictures: its session is up, so it is sent like any other, once however often it is tried. What cannot be sent goes into that session's box. */
+async function sendStart(s,sid){const box=()=>{const d=drafts();if(d[sid]?.t.trim())return;d[sid]={t:s.text,at:Date.now(),pics:1};ncKeep('phiDrafts',d);keepImages(sid,s.images||[]);if(active===sid&&!newChat)restoreDraft(sid)};
+if(!s.images){box();return}const p={id:++promptSequence,cid:s.id,session:sid,text:s.text,image:true,known:new Set(),failed:false,steer:false};pendingPrompts.push(p);
+const body=JSON.stringify({cid:s.id,text:s.text,images:s.images.map(({mimeType,data})=>({mimeType,data}))});
+for(let t=0;;t++)try{await sessionApi('prompt',[sid],'',{body});p.sentAt=Date.now();return}catch(err){if(err?.status&&err.status!==404||t>=20){p.failed=true;p.failedAt=Date.now();box();if(active===sid&&!newChat)renderChat(false);composerStatus('A new chat did not get its message. It is kept in that chat with its pictures.');return}await new Promise(r=>setTimeout(r,1500))}}
 setTimeout(()=>{for(const s of ncStored('phiStarts',[]))if(!starts.has(s.id)&&!s.failed){starts.set(s.id,s);startWatch(s)}});
 /* One small menu for the folder, the model and the thinking level, at the thing that was pressed. */
 const ncBox=document.createElement('div');ncBox.className='nc-menu';ncBox.id='ncMenu';ncBox.hidden=true;ncBox.setAttribute('role','dialog');ncBox.innerHTML='<input type="search" class="nc-search" autocomplete="off" autocapitalize="off" spellcheck="false"><div class="nc-list" role="listbox"></div>';document.body.append(ncBox);
