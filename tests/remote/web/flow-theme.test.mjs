@@ -34,14 +34,14 @@ import { remoteAppHtml } from "../../../plugins/remote/web/build.ts";
 
 const fixture = parseTheme(readFileSync(new URL("../../fixtures/themes/plain-paper.ottytheme", import.meta.url), "utf8"));
 const declared = css => new Set([...css.matchAll(/(--[a-z0-9-]+):/g)].map(m => m[1]));
-const rootOf = file => cssPieces.find(p => p[1] === file)[2].match(/:root\{[^}]*\}/)[0], roles = rootOf("core/css/00-theme.ts") + rootOf("core/css/04-blocks.ts"); // the chat's blocks: sizes, the same in every theme
+const rootOf = file => cssPieces.find(p => p[1] === file)[2].match(/:root\{[^}]*\}/)[0], roles = rootOf("core/css/00-theme.ts") + rootOf("core/css/04-blocks.ts") + rootOf("core/css/11-layout-wide.ts"); // the chat's blocks and the top line: sizes, the same in every theme
 // brook 2026-12-10 (repo split PR 1b): a plugin defines its own colours in a :root block of its CSS piece (4u: palette-src-*, hues).
 const pluginRoots = cssPieces.filter(p => !p[1].startsWith("core/")).map(p => p[2].match(/^:root\{[^}]*\}/)?.[0] || "").join("");
 // var(--x) in the CSS, and var(--x-'+i+') built in scripts (job hues, gradients): every index the loader must define.
 const pageVars = [...new Set([...cssPieces, ...jsPieces].flatMap(p => [...p[2].matchAll(/var\((--[a-z0-9-]+)/g)].map(m => m[1])))].filter(v => !v.endsWith("-"))
 	.concat(jsPieces.some(p => p[2].includes("--palette-hue-")) ? [0, 1, 2, 3, 4, 5, 6, 7].map(i => `--palette-hue-${i}`).concat([0, 1, 2, 3, 4, 5, 6].flatMap(i => [`--palette-grad-${i}-a`, `--palette-grad-${i}-b`])) : []);
 // Variables the page sets itself at run time (layout widths, keyboard, per-item hue), not theme values.
-const runtime = new Set(["--size", "--h", "--text-x", "--keyboard-offset", "--sheet-keyboard", "--sheet-part", "--side-w", "--files-w", "--insp-w", "--term-w", "--web-w", "--set-card", "--set-ctl", "--set-sep", "--you", "--doing", "--depth", "--ln"]); // --depth: a nested sidebar row (core/js/07-side-model.ts); --ln: digits of a code file's last line number
+const runtime = new Set(["--size", "--h", "--text-x", "--keyboard-offset", "--sheet-keyboard", "--sheet-part", "--side-w", "--files-w", "--insp-w", "--term-w", "--web-w", "--set-card", "--set-ctl", "--set-sep", "--you", "--doing", "--acct-x", "--depth", "--ln"]); // --depth: a nested sidebar row (core/js/07-side-model.ts); --ln: digits of a code file's last line number
 
 test("each theme (and an empty one, and the fixture) defines every theme variable the page reads; defaults come from one table", () => {
 	const need = pageVars.filter(v => !runtime.has(v));

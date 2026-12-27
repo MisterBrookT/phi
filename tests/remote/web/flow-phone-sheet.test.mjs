@@ -181,7 +181,7 @@ test("iPhone 402: the Sessions button is under the drawer, the sheet, the inbox 
 
 for (const [width, height] of [[1180, 820], [1920, 1080]]) test(`${width}: no Sessions button, also in a split; the bar keeps its height`, async t => {
 	const { page, errors } = await open(t, width, height);
-	const check = async () => { assert.equal(await page.locator("#openSessions").count(), 1); assert.equal(await back(page).count(), 0); assert.equal((await page.locator("#titleTabs").boundingBox()).height, 33); };
+	const check = async () => { assert.equal(await page.locator("#openSessions").count(), 1); assert.equal(await back(page).count(), 0); assert.equal((await page.locator("#titleTabs:visible,#wsTabs:visible").boundingBox()).height, width < 1900 ? 44 : 32); };
 	await check(); await shot(page, `back-${width}`);
 	await page.keyboard.press("Meta+KeyD"); await page.locator("#wsOtherPane").waitFor(); await check(); await shot(page, `back-${width}-split`);
 	assert.deepEqual(errors, []);

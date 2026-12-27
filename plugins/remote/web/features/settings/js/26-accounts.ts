@@ -1,5 +1,7 @@
 // Accounts (brook 2026-12-27: "current is very ugly, very big", "functional, simple, pretty like Pi Roam"): the list and the sign-in,
-// one component drawn in Settings > Accounts (#accountsRows) and in the panel (#accountsPanel: a popover, on the iPhone a sheet).
+// drawn in Settings > Accounts (#accountsRows), where everything about them is. The sidebar's line has a button per provider; it opens
+// #accountsPanel (a popover, on the iPhone a sheet) with only that provider's accounts and what each has left (brook 2026-12-27:
+// "click it should only show the accounts, like all Anthropic; adding an account I can do in Settings"). A sign-in is drawn in both.
 // pi-x writes the rows and words (GET /api/accounts), runs the login on the Mac and says its step (GET /api/accounts/signin/<id>);
 // the page writes the times, in this device's zone. The steps follow pi-roam's sign-in form.
 export default String.raw`/* accountsGone: the Mac answered 404, so no add-on has accounts. Any other error keeps what is on screen. */
@@ -31,6 +33,17 @@ function acctRowHtml(a){const on=acctOpen===a.id;
 function accountsHtml(){if(signin)return signinHtml();if(adding)return addHtml();if(!accountsData)return '<div class="acct-form">'+(accountsGone?'<p class="acct-note">No add-on on the Mac has accounts.</p>':acctSpin('Reading the accounts'))+'</div>';const list=accountsData?.accounts||[],by=[...new Set([...Object.keys(ACCT_NAMES),...list.map(a=>a.provider)])];
   return by.map(p=>[p,list.filter(a=>a.provider===p)]).filter(x=>x[1].length).map(([p,rows])=>'<h3 class="acct-provider">'+acctLogo(p)+esc(acctName(p))+'</h3><ul>'+rows.map(acctRowHtml).join('')+'</ul>').join('')+(accountsData.add?.length?'<button type="button" class="acct-add" data-acct="add">'+lucideSvg('plus',14)+'Add account</button>':'')}
 
+/* The popover: name, what is left at its tighter limit, when that comes back. Something to do is said and done here: a sign-in, or the
+   way to a login that ends soon. */
+const acctDay=t=>{const d=new Date(t);return d.toDateString()===new Date().toDateString()?d.toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'}):t-Date.now()<6*864e5?d.toLocaleString('en-GB',{weekday:'short',hour:'2-digit',minute:'2-digit'}).replace(',',''):d.toLocaleDateString('en-GB',{day:'numeric',month:'short'})};
+function acctLeft(a){const w=(a.windows||[]).filter(x=>x.left!=null).sort((x,y)=>x.left-y.left)[0],used=a.status==='used';return {left:used?0:w?.left??a.left,at:used&&a.backAt||w?.resetsAt}}
+function acctBriefHtml(a){const {left,at}=acctLeft(a),n=left==null?null:Math.round(left),act=a.act||a.signingIn,ends=a.endsSoon&&a.endsAt,when=at>Date.now()?(n?'resets ':'back ')+acctDay(at):'';
+  return '<li class="acct-b"><p><b>'+esc(a.label)+'</b>'+(current?.account===a.id?'<span class="acct-mine" title="This session">'+lucideSvg('check',13)+'<span class="acct-sr">this session</span></span>':'')+(act||n===null?'':'<span class="acct-pct">'+n+'%</span>')+'</p>'
+  +(act?'<p><span class="acct-amber">'+esc(a.text)+'</span><button type="button" class="acct-btn" data-acct="signin" data-id="'+esc(a.id)+'" aria-label="'+(a.signingIn?'Continue signing in to ':'Sign in to ')+esc(a.label)+'">'+(a.signingIn?'Continue':'Sign in')+'</button></p>'
+  :n===null?'<p>'+esc(a.text)+'</p>':'<p>'+(n?'<span class="acct-bar" role="meter" aria-label="'+esc(a.label)+' left" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+n+'" aria-valuetext="'+n+'% left"><i style="width:'+Math.min(100,n)+'%"></i></span>':'')+(when?'<span class="acct-at">'+when+'</span>':'')+'</p>')
+  +(ends&&!act?'<button type="button" class="acct-quiet acct-amber" data-acct="manage" data-id="'+esc(a.id)+'">Login ends '+acctDays(a.endsAt)+'</button>':'')+'</li>'}
+function acctBriefsHtml(){if(signin)return signinHtml();const rows=(accountsData?.accounts||[]).filter(a=>a.provider===acctShown);return rows.length?'<ul>'+rows.map(acctBriefHtml).join('')+'</ul>':'<p class="acct-form acct-note">No accounts</p>'}
+
 /* Add account: provider and name, then the same sign-in. pi-x makes the row; until he signs in it is one more signed-out account. */
 let adding=null;/* {provider, name, busy, err} */
 function addHtml(){const n=adding;return '<div class="acct-form"><div class="acct-head"><button type="button" class="acct-back" data-acct="back" aria-label="Back to accounts">'+lucideSvg('chevron-right',16)+'</button><b>Add account</b></div><div class="acct-step"><div class="acct-pick" role="group" aria-label="Provider">'
@@ -47,12 +60,12 @@ async function addSend(){const n=adding,name=n?.name.trim();if(!name||n.busy)ret
 function acctLineWords(p){const used=p.status==='used',back=used&&p.backAt>Date.now()?', back '+acctTime(p.backAt):'';return [p.text+back,used?'0%':p.left!=null?p.text.replace(' left',''):p.status==='unknown'?'':'out']}
 function acctNeeds(p){const own=accountsData.accounts.filter(a=>a.provider===p.provider),out=own.filter(a=>a.act),ends=own.filter(a=>a.endsSoon&&!a.act&&a.endsAt),many=(n,one,more)=>(['','one','two','three'][n]||n)+' '+(n===1?one:more),gone=out.every(a=>a.status==='signedOut');
   return [out.length&&many(out.length,'account ','accounts ')+(gone?(out.length===1?'is':'are')+' signed out':out.length===1?'needs a sign-in':'need a sign-in'),ends.length&&many(ends.length,'login ends ','logins end ')+(ends.length===1?'':'soon, the first ')+acctDays(Math.min(...ends.map(a=>a.endsAt)))].filter(Boolean).map(x=>x.replace(/ +/g,' ')).join(', ')}
-function acctLineHtml(){const ps=(accountsData?.providers||[]).filter(p=>p.status!=='unknown'||acctNeeds(p));if(!ps.length)return '<span class="acct-p">Accounts</span>';
-  return ps.map(p=>{const [full,short]=acctLineWords(p),needs=acctNeeds(p),out=p.status==='signedOut';return '<span class="acct-p'+(out?' acct-amber':'')+'" title="'+esc(p.name+': '+(needs||full))+'">'+'<span class="acct-l">'+acctLogo(p.provider)+(needs&&!out?'<i class="acct-dot"></i>':'')+'</span><span class="acct-n">'+esc(p.name)+(out?':':'')+'</span><span class="acct-f">'+esc(full)+'</span><span class="acct-s">'+esc(short)+'</span></span>'}).join('')}
-const acctSay=()=>'Accounts. '+(accountsData?.providers||[]).map(p=>[p.name+': '+acctLineWords(p)[0],acctNeeds(p)].filter(Boolean).join(', ')).join('. ');
+function acctLineHtml(){const ps=(accountsData?.providers||[]).filter(p=>p.status!=='unknown'||acctNeeds(p));if(!ps.length)return '<button type="button" class="acct-p" data-acct="manage">Accounts</button>';
+  return ps.map(p=>{const [full,short]=acctLineWords(p),needs=acctNeeds(p),out=p.status==='signedOut';return '<button type="button" class="acct-p'+(out?' acct-amber':'')+'" data-acct="show" data-id="'+esc(p.provider)+'" aria-haspopup="dialog" aria-expanded="'+(acctShown===p.provider)+'" aria-label="'+esc(p.name+' accounts: '+[full,needs].filter(Boolean).join(', '))+'" title="'+esc(p.name+': '+(needs||full))+'">'+'<span class="acct-l">'+acctLogo(p.provider)+(needs&&!out?'<i class="acct-dot"></i>':'')+'</span><span class="acct-n">'+esc(p.name)+(out?':':'')+'</span><span class="acct-f">'+esc(full)+'</span><span class="acct-s">'+esc(short)+'</span></button>'}).join('')}
 function fitAcctLine(){const b=$('acctLine');if(!b||b.hidden)return;for(const fit of ['full','logos','short','short tight']){b.dataset.fit=fit;if(b.scrollWidth<=b.clientWidth)return}}
-function paintAcctLine(){let b=$('acctLine');if(!b){b=document.createElement('button');b.type='button';b.id='acctLine';b.hidden=true;b.setAttribute('aria-haspopup','dialog');b.onclick=()=>showAccounts();$('deviceSettings').before(b);/* the sidebar, not the line: fitting can change the line's own size, a loop WebKit reports as an error */new ResizeObserver(fitAcctLine).observe(b.parentElement)}
-  b.hidden=accountsGone||!(accountsData?.accounts.length||accountsData?.add?.length);const h=b.hidden?'':acctLineHtml();if(b.phiHtml!==h){b.phiHtml=h;b.innerHTML=h}if(!b.hidden)b.setAttribute('aria-label',acctSay());fitAcctLine()}
+function paintAcctLine(){let b=$('acctLine');if(!b){b=document.createElement('div');b.id='acctLine';b.hidden=true;b.setAttribute('role','group');b.setAttribute('aria-label','Accounts');$('deviceSettings').before(b);/* the sidebar, not the line: fitting can change the line's own size, a loop WebKit reports as an error */new ResizeObserver(fitAcctLine).observe(b.parentElement)}
+  b.hidden=accountsGone||!(accountsData?.accounts.length||accountsData?.add?.length);const h=b.hidden?'':acctLineHtml();if(b.phiHtml!==h){const on=b.contains(document.activeElement)&&document.activeElement.dataset.id;b.phiHtml=h;b.innerHTML=h;if(on)acctButton(on)?.focus({preventScroll:true})}fitAcctLine()}
+const acctButton=p=>document.querySelector('#acctLine [data-id="'+CSS.escape(p)+'"]');
 
 /* The sign-in on screen: {id, st: the Mac's last answer, opened: he tapped Open, help, note, sent: when the code went, draft}. The code
    he pastes lives in the field and in draft, in memory only: never in storage, a log or the page's markup. What is kept for a
@@ -83,7 +96,7 @@ const acctHosts=()=>[document.getElementById('accountsRows'),document.querySelec
 const acctField=r=>r.querySelector('#acctCode,#acctName'),acctTyped=()=>signin?signin.draft:adding?.name||'';
 /* While the code's field stays, it is never made anew (a paste in progress would be lost, the iPad's keyboard would close): only what is around it. */
 function acctAround(was,now,field,to){if(was===field)return;const keep=[...was.childNodes].find(x=>x.contains(field)),at=[...now.childNodes].find(x=>x.contains(to));for(const x of [...was.childNodes])if(x!==keep)x.remove();let before=true;for(const x of [...now.childNodes]){if(x===at)before=false;else if(before)keep.before(x);else was.append(x)}acctAround(keep,at,field,to)}
-function paintAccounts(){const h='<div class="acct">'+accountsHtml()+'</div>',empty=!signin&&!!accountsData&&!accountsData.accounts.length&&!accountsData.add?.length;for(const r of acctHosts()){if(r.phiHtml===h&&r.firstChild)continue;r.phiHtml=h;const on=r.contains(document.activeElement)?document.activeElement:null,at=on?.dataset?.acct,typing=on?.tagName==='INPUT'||!r.querySelector('.acct-paste');const field=acctField(r),next=document.createElement('div');next.innerHTML=empty?'':h;const to=acctField(next);if(field&&to?.id===field.id){acctAround(r,next,field,to);if(on===field||!on)continue}else r.replaceChildren(...next.childNodes);
+function paintAccounts(){const all='<div class="acct">'+accountsHtml()+'</div>',few='<div class="acct">'+acctBriefsHtml()+'</div>',empty=!signin&&!!accountsData&&!accountsData.accounts.length&&!accountsData.add?.length;for(const r of acctHosts()){const h=r.id?all:few;if(r.phiHtml===h&&r.firstChild)continue;r.phiHtml=h;const on=r.contains(document.activeElement)?document.activeElement:null,at=on?.dataset?.acct,typing=on?.tagName==='INPUT'||!r.querySelector('.acct-paste');const field=acctField(r),next=document.createElement('div');next.innerHTML=empty?'':h;const to=acctField(next);if(field&&to?.id===field.id){acctAround(r,next,field,to);if(on===field||!on)continue}else r.replaceChildren(...next.childNodes);
   const i=acctField(r);if(i){i.value=acctTyped();if(typing)i.focus({preventScroll:true})}else if(at)(r.querySelector('[data-acct="'+at+'"]'+(on.dataset.id?'[data-id="'+CSS.escape(on.dataset.id)+'"]':''))||r.querySelector('button'))?.focus({preventScroll:true})}}
 const signinAsk=id=>api('/api/accounts/signin/'+encodeURIComponent(id));
 const signinEnd=id=>api('/api/accounts/signin/'+encodeURIComponent(id)+'/cancel',{method:'POST',body:JSON.stringify({})});
@@ -104,12 +117,12 @@ async function signinCancel(){const id=signin.id;signin=null;clearInterval(signi
 /* After a reload: the sign-in begun on this device comes back, if the Mac still has it open. */
 let signinAsked=false;
 async function signinBack(){if(signinAsked||signin)return;signinAsked=true;const k=signinKept.get();if(!k)return;const a=acctFind(k.id);let st;try{st=a&&await signinAsk(k.id)}catch{signinAsked=false;return}
-  if(signin)return;if(!st||!['starting','open','checking','done'].includes(st.step))return signinKept.set(null);signin={id:k.id,st:{step:'starting'},draft:'',opened:k.opened};signinTook(signin,st);signinWatch();showAccounts()}
+  if(signin)return;if(!st||!['starting','open','checking','done'].includes(st.step))return signinKept.set(null);signin={id:k.id,st:{step:'starting'},draft:'',opened:k.opened};signinTook(signin,st);signinWatch();showAccounts(a.provider)}
 async function signinSend(f){const s=signin,i=f.querySelector('input'),text=i.value.trim();if(!s||!text)return;const b=f.querySelector('button');b.disabled=true;
   try{await api('/api/accounts/signin/'+encodeURIComponent(s.id)+'/input',{method:'POST',body:JSON.stringify({text})});s.draft='';s.sent=Date.now();s.st={...s.st,error:''};s.note=''}catch(err){s.note=err.message||'Could not send the code'}b.disabled=false;if(signin===s)paintAccounts()}
 async function acctCopy(b,text){let ok=true;try{await navigator.clipboard.writeText(text)}catch{ok=false}const was=b.textContent;b.textContent=ok?'Copied':'Copy failed';setTimeout(()=>{b.textContent=was},1500)}
 async function acctRemove(b){b.disabled=true;acctErr='';try{await acctDone(pageApi('postAccountsRemove',[],'',{body:JSON.stringify({id:acctOpen,confirm:'unregister-only'})}));accountsGot=accountsAsk+1;acctOpen='';acctAsking=false;await loadAccounts(true)}catch(err){acctErr=err.message||'Could not remove it';b.disabled=false}paintAccounts()}
-const acctDo={more(b){acctOpen=acctOpen===b.dataset.id?'':b.dataset.id;acctAsking=false;acctErr=''},ask(){acctAsking=true},keep(){acctAsking=false;acctErr=''},remove:acctRemove,
+const acctDo={show:b=>acctShown===b.dataset.id?hideAccounts():showAccounts(b.dataset.id),manage:b=>accountsSettings(b.dataset.id),more(b){acctOpen=acctOpen===b.dataset.id?'':b.dataset.id;acctAsking=false;acctErr=''},ask(){acctAsking=true},keep(){acctAsking=false;acctErr=''},remove:acctRemove,
   add(){adding={provider:accountsData.add[0].provider,name:'',err:''}},provider(b){adding.provider=b.dataset.id;adding.err=''},
   signin:b=>signinStart(b.dataset.id),again:()=>signinStart(signin.id),back:signinLeave,cancel:signinCancel,help(){signin.help=true},have(){signin.opened=true;signinKept.set(signin)},copy:b=>acctCopy(b,signin.st.code),copylink:b=>acctCopy(b,signin.st.url),
   async restart(){const s=signin;s.st={step:'starting'};s.starting=true;paintAccounts();try{await signinEnd(s.id)}catch{/* nothing was open */}if(signin===s)await signinStart(s.id)},close:()=>hideAccounts()};
@@ -120,15 +133,18 @@ document.addEventListener('submit',e=>{if(e.target.matches?.('[data-add-form]'))
 document.addEventListener('input',e=>{if(signin&&e.target.id==='acctCode')signin.draft=e.target.value;else if(adding&&e.target.id==='acctName')adding.name=e.target.value});
 /* Back from Safari or another app: ask at once. */
 for(const [on,ev] of [[document,'visibilitychange'],[window,'pageshow'],[window,'focus']])on.addEventListener(ev,()=>{if(document.visibilityState==='visible'){void signinRead();void loadAccounts()}});
-/* A tapped notice (an account signed out, a login that ends): its view is "accounts". */
-hooks.on('openView',view=>{if(view!=='accounts')return;showAccounts();return true});
+/* Everything about the accounts, with one of them open. */
+function accountsSettings(id){hideAccounts();acctOpen=id||'';acctAsking=false;acctErr='';showSettings();setPage('accounts');document.getElementById('set-accounts')?.scrollIntoView({block:'start'})}
+/* A tapped notice (an account signed out, a login that ends): its view is "accounts". It names no provider. */
+hooks.on('openView',view=>{if(view!=='accounts')return;accountsSettings();return true});
 
-/* The panel. Closing it leaves an open sign-in as it is on the Mac. */
-let acctBefore=null;
-function showAccounts(){let p=document.getElementById('accountsPanel');if(!p){const shade=document.createElement('div');shade.className='acct-shade';shade.onclick=()=>hideAccounts();p=document.createElement('section');p.id='accountsPanel';p.tabIndex=-1;p.setAttribute('role','dialog');p.setAttribute('aria-label','Accounts');
-  p.innerHTML='<h2>Accounts</h2><button type="button" class="acct-close" data-acct="close" aria-label="Close accounts">'+lucideSvg('x',16)+'</button><div class="acct-host"></div>';document.body.append(shade,p)}
-  if(p.hidden||!acctBefore){acctBefore=document.activeElement;adding=null}p.hidden=p.previousElementSibling.hidden=false;paintAccounts();if(!p.contains(document.activeElement))p.focus({preventScroll:true});void loadAccounts(true);void signinRead()}
-function hideAccounts(){const p=document.getElementById('accountsPanel');if(!p||p.hidden)return;p.hidden=p.previousElementSibling.hidden=true;signinKept.set(null);if(signin&&!['starting','open','checking'].includes(signin.st.step))signin=null;adding=null;const b=acctBefore;acctBefore=null;if(b?.isConnected&&b!==document.body)b.focus?.({preventScroll:true})}
+/* The popover, over the button it came from. Closing it leaves an open sign-in as it is on the Mac. The shade takes the tap outside it;
+   where that is another provider's button, the popover goes there. */
+let acctShown='';
+function showAccounts(provider){let p=document.getElementById('accountsPanel');if(!p){const shade=document.createElement('div');shade.className='acct-shade';shade.onclick=e=>{const b=document.elementsFromPoint(e.clientX,e.clientY).map(x=>x.closest('#acctLine [data-acct="show"]')).find(Boolean);if(b&&b.dataset.id!==acctShown)showAccounts(b.dataset.id);else hideAccounts()};p=document.createElement('section');p.id='accountsPanel';p.tabIndex=-1;p.setAttribute('role','dialog');
+  p.innerHTML='<div class="acct-host"></div><button type="button" class="acct-close" data-acct="close" aria-label="Close accounts">'+lucideSvg('x',16)+'</button>';document.body.append(shade,p)}
+  acctShown=provider;p.setAttribute('aria-label',acctName(provider)+' accounts');p.hidden=p.previousElementSibling.hidden=false;paintAcctLine();paintAccounts();const b=acctButton(provider);if(b)p.style.setProperty('--acct-x',Math.max(8,Math.min(b.getBoundingClientRect().left,innerWidth-p.offsetWidth-8))+'px');if(!p.contains(document.activeElement))p.focus({preventScroll:true});void loadAccounts(true);void signinRead()}
+function hideAccounts(){const p=document.getElementById('accountsPanel');if(!p||p.hidden)return;const from=acctShown;acctShown='';p.hidden=p.previousElementSibling.hidden=true;signinKept.set(null);if(signin&&!['starting','open','checking'].includes(signin.st.step))signin=null;paintAcctLine();acctButton(from)?.focus({preventScroll:true})}
 window.addEventListener('keydown',e=>{const p=document.getElementById('accountsPanel');if(e.key!=='Escape'||e.isComposing||!p||p.hidden)return;e.preventDefault();e.stopImmediatePropagation();hideAccounts()},true);
 setInterval(()=>loadAccounts(),60000);setTimeout(()=>loadAccounts(true),/* back in the middle of a sign-in: no wait */signinKept.get()?0:1500);
 `;
