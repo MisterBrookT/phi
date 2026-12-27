@@ -3,8 +3,8 @@
 // that no feature owned before. A tab here is a session (the sidebar row); a pane is a split half (features/workspace).
 // Search everywhere and Jump to have no page of their own here yet: they open the session switcher (open quickly), the
 // nearest thing; Find is a small box over the chat.
-export default String.raw`/* ⌘T: a new session in the last folder (the same sheet as + New). */
-keyRun.newTab=()=>{if(typeof newSession!=='function')return false;void newSession()};
+export default String.raw`/* ⌘T: the new chat's page, as the + does. */
+keyRun.newTab=()=>newSession();
 /* ⌘⇧T: the session closed last (the one left before this one). */
 keyRun.reopenTab=()=>{if(!previousSession||previousSession===active||!sessions.some(s=>s.id===previousSession))return false;void open(previousSession)};
 /* ⌘⇧U: the next session that needs brook (a question or a card), after the open one. */

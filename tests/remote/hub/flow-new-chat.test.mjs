@@ -1,96 +1,147 @@
 // @area chat @speed pr
-// @passes-on-base 2026-12-26 flake fix: the 5 s limit on the folder chip is gone; same rule
-// @passes-on-base test audit 2026-12-14: a timed-out wait now fails instead of being swallowed (flake hygiene, same behaviour)
-// @passes-on-base the model sheet now opens from the strip text instead of the removed composer button (brook 12-04); flow-composer-pill.test.mjs carries the rule
-// New session like ChatGPT/Claude: tap New session, land in an empty chat (still cup, input focused), no folder
-// picker first. The folder is a chip by the input (last used); tap it to change (recent first, search).
-// Pi starts only on the first send, in the chosen folder, with that message as its first prompt.
+// brook 2026-12-27 (new session page): "+ opens a page in the main area at once: What do you want to do?, the folder, the message box,
+// model and thinking level under it. Typing works at once ... The message is never lost if the start fails ... Going away keeps the
+// draft; no empty session is left in the list. + , its key and Open quickly lead there."
+// Rules, at iPhone, iPad and monitor width: the page is there and takes keys before the Mac says anything; the folder menu has recent
+// folders first, a search and the Mac's folders; the first send starts one Pi with that folder, model and level; only the session
+// with the page's own id opens; a failed or silent start puts the message back with its reason and Try again.
+import '../../helpers/hermetic.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, realpathSync } from "node:fs";
+import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
 import { startRemoteHub } from "../../../plugins/remote/hub/remote-hub.ts";
 
-for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
-	test(`New session (${layout}): empty chat first, folder chip, change folder, first send starts Pi there`, async t => {
-		const home = realpathSync(mkdtempSync(join(tmpdir(), "nc-"))); for (const d of ["alpha", "beta", "beta/x"]) mkdirSync(join(home, d));
-		const launched = [];
-		const token = "n".repeat(32), hub = await startRemoteHub({ token, port: 0, home, sessionsDir: join(home, "none"), launch: async (dir, session, first) => { launched.push({ dir, ...first }); } }), browser = await chromium.launch();
-		t.after(async () => { await browser.close(); await hub.close(); });
-		const base = `http://127.0.0.1:${hub.port}`;
-		await fetch(`${base}/agent/s1`, { method: "PUT", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ name: "old", named: true, cwd: join(home, "alpha"), busy: false, messages: [{ id: "m", role: "user", text: "old chat" }] }) });
-		const page = await browser.newPage({ viewport, hasTouch: layout !== "monitor" });
-		const errors = []; page.on("pageerror", e => errors.push(e.message));
-		await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
-		await page.goto(`${base}/#token=${token}`);
-		await page.getByText("old chat").waitFor();
-		await page.evaluate(() => document.getElementById("newSession").click());
-		// No picker: an empty chat with the still cup, focused input, folder chip = this session's folder.
-		await page.locator("#messages .doodle:not(.busy)").waitFor();
-		assert.equal(await page.locator("#sheet").isHidden(), true, "no folder picker step");
-		await page.waitForFunction(() => document.activeElement?.id === "input");
-		// One folder control at every width: the footer's (brook 11-11: the iPhone shows the same footer as the Mac and iPad).
-		assert.equal(await page.locator("#folderChip").count(), 0, "no second folder control beside the model button");
-		const chip = page.locator("[data-new-folder]:visible");
-		assert.match((await chip.textContent()).trim(), /alpha$/);
-		assert.equal(launched.length, 0, "nothing spawns before he types");
-		await page.screenshot({ path: `.shots/newchat-empty-${layout}.png` });
-		await page.waitForTimeout(400);
-		assert.equal(await page.getByText("old chat").count(), 0, "stays in the new chat, not bounced back to a session");
-		// Change the folder before sending: search, pick.
-		await chip.click();
-		await page.locator("#folderSearch").fill("bet");
-		assert.equal(await page.locator('#sheetBody [data-browse$="/alpha"]').isVisible(), false);
-		await page.locator('#sheetBody [data-browse$="/beta"]').click();
-		await page.getByRole("button", { name: /Use this folder/ }).click();
-		// Wait for the chip to repaint; reading it at once raced under full-suite load (showed the parent folder).
-		await page.waitForFunction(() => /beta$/.test([...document.querySelectorAll("[data-new-folder]")].find(e => e.offsetParent)?.textContent.trim() ?? ""));
-		assert.match((await chip.textContent()).trim(), /beta$/);
-		// First send starts Pi in beta with this message.
-		await page.locator("#input").fill("summarise the repo");
-		if (layout === "iPhone") await page.locator("#send").click(); else await page.locator("#input").press(layout === "iPad" ? "Meta+Enter" : "Enter");
-		await page.getByText("summarise the repo").waitFor();
-		await page.waitForFunction(() => document.getElementById("composerStatus").textContent.includes("Starting"));
-		assert.deepEqual(launched, [{ dir: join(home, "beta"), prompt: "summarise the repo", model: "phi-auto/auto" }]);
-		// The new session appears: the page lands in it.
-		await fetch(`${base}/agent/s2`, { method: "PUT", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ name: "beta", cwd: join(home, "beta"), busy: true, messages: [{ id: "u", role: "user", text: "summarise the repo" }] }) });
-		await page.waitForFunction(() => localStorage.phiRemoteSession === "s2" && !document.body.classList.contains("new-chat"));
-		assert.equal(await page.evaluate(() => localStorage.phiLastFolder), join(home, "beta"), "next new chat defaults to it");
-		await page.screenshot({ path: `.shots/newchat-${layout}.png` });
-		assert.deepEqual(errors, []);
+const token = "n".repeat(32), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
+const MODELS = [{ id: "phi-auto/auto", name: "Auto" }, { id: "anthropic/opus", name: "Opus" }];
+const layouts = [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]];
+let browser; test.before(async () => { browser = await chromium.launch(); }); test.after(() => browser.close());
+
+async function rig(t, [layout, viewport], { init, launch } = {}) {
+	const home = realpathSync(mkdtempSync(join(tmpdir(), "nc-"))), saved = join(home, "saved"); for (const d of ["alpha", "beta", "beta/deep", "saved/s"]) mkdirSync(join(home, d), { recursive: true });
+	writeFileSync(join(saved, "s", "1_x.jsonl"), JSON.stringify({ type: "session", id: "x", cwd: join(home, "beta") }) + "\n");
+	const launched = [], hub = await startRemoteHub({ token, port: 0, home, sessionsDir: saved, stopped: { panes: async () => [] }, launch: async (dir, session, first) => { launched.push({ dir, ...first }); await launch?.(launched.length); } });
+	const base = `http://127.0.0.1:${hub.port}`, context = await browser.newContext({ viewport, hasTouch: layout !== "monitor" });
+	t.after(async () => { await context.close(); await hub.close(); });
+	const put = (id, more = {}) => fetch(`${base}/agent/${id}`, { method: "PUT", headers, body: JSON.stringify({ name: id, named: true, cwd: join(home, "alpha"), busy: false, model: MODELS[1], selectedModel: MODELS[0].id, models: MODELS, thinking: "low", thinkingLevels: ["off", "low", "high"], messages: [{ id: "m", role: "user", text: `old ${id}` }], ...more }) });
+	await put("s1");
+	context.setDefaultTimeout(6000); const page = await context.newPage(), errors = []; page.on("pageerror", e => { errors.push(e.message); t.diagnostic(e.stack); });
+	await page.addInitScript(() => { localStorage.phiRemoteSession ??= "s1"; });
+	if (init) await page.addInitScript(init);
+	await page.goto(`${base}/#token=${token}`); await page.getByText("old s1").waitFor();
+	const plus = () => page.evaluate(() => document.getElementById("newSession").click());
+	const send = async text => { await page.locator("#input").fill(text); if (layout === "iPhone") await page.locator("#send").click(); else await page.locator("#input").press(layout === "iPad" ? "Meta+Enter" : "Enter"); };
+	const box = () => page.locator("#input").inputValue();
+	return { home, hub, page, put, plus, send, box, launched, errors, folder: page.locator('[data-nc="folder"]') };
+}
+
+for (const l of layouts) {
+	test(`${l[0]}: the page at once, folder menu, model and level, one Pi, its own session opens`, async t => {
+		const r = await rig(t, l), { page } = r;
+		// Nothing of the page waits for the Mac: every answer is held back while it opens.
+		let free; const held = new Promise(ok => { free = ok; }); await page.route("**/api/folders*", async route => { await held; await route.continue(); });
+		assert.equal(await page.evaluate(() => { document.getElementById("newSession").click(); return document.activeElement.id; }), "input", "the cursor is there in the same tick");
+		await page.locator(".nc h1").waitFor();
+		assert.match(await r.folder.textContent(), /alpha/);
+		assert.equal(await page.locator("#sheet").isHidden(), true);
+		const at = await page.evaluate(() => { const y = q => document.querySelector(q).getBoundingClientRect(); return { h1: y(".nc h1").top, folder: y("[data-nc=folder]").top, box: y("#form .box"), foot: y("[data-nc=model]").top, level: y("[data-nc=level]").top, high: innerHeight }; });
+		assert.ok(at.h1 < at.folder && at.folder < at.box.top && at.box.bottom <= at.foot && at.foot === at.level, JSON.stringify(at));
+		if (l[0] === "iPhone") assert.ok(at.high - at.box.bottom < 120, "the box stays at the bottom"); else assert.ok(at.box.top < at.high * 0.62 && at.box.top - at.folder < 90, `all of it in the middle ${JSON.stringify(at)}`);
+		// Folder: the known ones at once, then the Mac's recent ones, then its folders.
+		await r.folder.click();
+		const rows = page.locator("#ncMenu .nc-row"), row = name => rows.filter({ has: page.locator("span", { hasText: new RegExp(`^${name}$`) }) });
+		await row("alpha").waitFor(); free();
+		await row("beta").waitFor();
+		await page.locator("#ncMenu input").fill("bet"); assert.deepEqual([...new Set(await rows.locator("span").allTextContents())], ["beta"]);
+		await page.locator("#ncMenu input").fill("zzz"); await page.getByText("Nothing matches").waitFor();
+		await page.locator("#ncMenu input").fill("");
+		await row("Browse folders").click(); await row("beta").and(page.locator("[data-act=go]")).click(); await row("deep").waitFor();
+		await row("Use beta").click();
+		assert.match(await r.folder.textContent(), /beta/); assert.equal(await page.locator("#ncMenu").isHidden(), true);
+		assert.equal(await page.evaluate(() => document.activeElement.id), "input");
+		// Model and thinking level.
+		assert.equal((await page.locator("[data-nc=model]").textContent()).trim(), "Auto");
+		await page.locator("[data-nc=model]").click(); await row("Opus").click();
+		await page.locator("[data-nc=level]").click(); await row("high").click();
+		assert.equal(r.launched.length, 0, "nothing starts before he sends");
+		await r.send("summarise the repo");
+		await page.locator(".msg.user.pending").getByText("summarise the repo").waitFor(); await page.getByText("Starting Pi in beta").waitFor();
+		await page.waitForFunction(() => starts.size === 1);
+		const id = await page.evaluate(() => [...starts.keys()][0]);
+		for (let i = 0; i < 100 && !r.launched.length; i++) await new Promise(ok => setTimeout(ok, 20));
+		assert.deepEqual(r.launched, [{ dir: join(r.home, "beta"), prompt: "summarise the repo", model: "anthropic/opus:high", sessionId: id }]);
+		// A helper's session comes up first: the page stays.
+		await r.put("helper"); await page.waitForFunction(() => sessions.some(s => s.id === "helper"));
+		assert.equal(await page.evaluate(() => newChat?.sent), "summarise the repo");
+		await r.put(id, { busy: true, messages: [] });
+		await page.waitForFunction(id => active === id && current?.id === id, id);
+		assert.equal(await page.locator("#messages").getByText("summarise the repo").count(), 1, "the message stays on the page while Pi takes it");
+		await r.put(id, { busy: true, messages: [{ id: "u-1", role: "user", text: "summarise the repo" }] });
+		await page.waitForFunction(() => current?.messages?.length === 1 && !document.querySelector(".msg.pending"));
+		assert.equal(await page.locator("#messages").getByText("summarise the repo").count(), 1);
+		assert.equal(await page.evaluate(() => localStorage.phiStarts), "[]");
+		await r.plus(); assert.match(await r.folder.textContent(), /beta/, "the last folder, model and level are kept");
+		assert.match(await page.locator("#piFooter").textContent(), /Opus.*high/); assert.equal(await r.box(), "");
+		assert.deepEqual(r.errors, []);
+	});
+
+	test(`${l[0]}: a failed start gives the message back; Try again asks for the same session`, async t => {
+		const r = await rig(t, l, { launch: n => { if (n === 1) throw Error("tmux is missing"); } }), { page } = r;
+		await r.plus(); await r.send("do not lose me");
+		await page.locator(".nc-why").getByText("tmux is missing").waitFor();
+		assert.equal(await r.box(), "do not lose me");
+		await page.getByRole("button", { name: "Try again" }).click();
+		await page.getByText("Starting Pi in").waitFor();
+		for (let i = 0; i < 100 && r.launched.length < 2; i++) await new Promise(ok => setTimeout(ok, 20));
+		assert.equal(r.launched[1].sessionId, r.launched[0].sessionId); assert.equal(await r.box(), "");
+		assert.deepEqual(r.errors, []);
 	});
 }
 
-for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
-	test(`New session (${layout}): only Auto is offered, starts Pi with the facade and remembers it`, async t => {
-		const home = realpathSync(mkdtempSync(join(tmpdir(), "ncm-"))); mkdirSync(join(home, "alpha"));
-		const launched = [];
-		const token = "m".repeat(32), hub = await startRemoteHub({ token, port: 0, home, sessionsDir: join(home, "none"), launch: async (dir, session, first) => { launched.push({ dir, ...first }); } }), browser = await chromium.launch();
-		t.after(async () => { await browser.close(); await hub.close(); });
-		const base = `http://127.0.0.1:${hub.port}`;
-		const models = [{ id: "anthropic/claude-opus-5-5", name: "Opus 5.5" }, { id: "openai-codex/gpt-5.5", name: "GPT-5.5" }];
-		await fetch(`${base}/agent/s1`, { method: "PUT", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ name: "old", named: true, cwd: join(home, "alpha"), busy: false, model: models[0], models, messages: [{ id: "m", role: "user", text: "old chat" }] }) });
-		const page = await browser.newPage({ viewport, hasTouch: layout !== "monitor" });
-		const errors = []; page.on("pageerror", e => errors.push(e.message));
-		await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
-		await page.goto(`${base}/#token=${token}`);
-		await page.getByText("old chat").waitFor();
-		await page.evaluate(() => document.getElementById("newSession").click());
-		await page.locator("#messages .doodle:not(.busy)").waitFor();
-		const open = page.locator("[data-new-model-open]");
-		await open.click();
-		assert.equal(await page.locator('#sheetBody [data-new-model]').count(), 1);
-		await page.locator('#sheetBody [data-new-model="phi-auto/auto"]').click();
-		await page.waitForFunction(() => document.getElementById("sheet").hidden);
-		assert.equal((await open.textContent()).trim(), "Auto");
-		await page.screenshot({ path: `.shots/newchat-model-${layout}.png` });
-		await page.locator("#input").fill("hi");
-		if (layout === "iPhone") await page.locator("#send").click(); else await page.locator("#input").press(layout === "iPad" ? "Meta+Enter" : "Enter");
-		await page.waitForFunction(() => document.getElementById("composerStatus").textContent.includes("Starting"));
-		assert.deepEqual(launched, [{ dir: join(home, "alpha"), prompt: "hi", model: "phi-auto/auto" }]);
-		assert.equal(await page.evaluate(() => localStorage.phiLastModel), "phi-auto/auto");
-		assert.deepEqual(errors, []);
-	});
-}
+test("the answer to the start is lost: Try again starts no second Pi, and a late session still opens", async t => {
+	const r = await rig(t, layouts[2]), { page } = r; let n = 0;
+	await page.route("**/api/launch", async route => { if (n++) return route.continue(); await route.fetch(); await route.abort(); });
+	await r.plus(); await r.send("once only");
+	await page.locator(".nc-why").waitFor(); assert.equal(await r.box(), "once only");
+	const id = r.launched[0].sessionId;
+	await r.put(id, { messages: [{ id: "u-1", role: "user", text: "once only" }] }); // its Pi came up although the page was told nothing
+	await page.waitForFunction(id => current?.id === id, id);
+	assert.equal(await r.box(), ""); assert.equal(r.launched.length, 1);
+	assert.equal(await page.evaluate(() => drafts().new), undefined);
+});
+
+test("Pi never comes up: the message is back with a reason, also when he went elsewhere meanwhile", async t => {
+	const r = await rig(t, layouts[2], { init: () => { window.__phiStartMs = 400; } }), { page } = r;
+	await r.plus(); await r.send("silent start"); await page.locator(".nc-why").getByText("30 seconds").waitFor(); assert.equal(await r.box(), "silent start");
+	await page.locator("#input").press("Enter"); await page.getByText("Starting Pi in").waitFor();
+	await page.evaluate(() => open("s1")); await page.getByText("old s1").waitFor(); assert.equal(await r.box(), "");
+	await page.waitForFunction(() => drafts().new?.t === "silent start"); await page.getByText("Its message is kept in New session").waitFor();
+	assert.equal(await page.evaluate(() => active), "s1");
+	await r.plus(); assert.equal(await r.box(), "silent start");
+});
+
+test("a reload while Pi starts keeps the message until its session is up", async t => {
+	const r = await rig(t, layouts[2], { init: () => { window.__phiStartMs = 1500; } }), { page } = r;
+	await r.plus(); await r.send("reloaded"); await page.getByText("Starting Pi in").waitFor();
+	await page.reload(); await page.waitForFunction(() => drafts().new?.t === "reloaded");
+	await r.plus(); assert.equal(await r.box(), "reloaded");
+});
+
+test("going away keeps the draft of each chat and leaves no session; the key and Open quickly lead to the page too", async t => {
+	const r = await rig(t, layouts[2]), { page } = r;
+	await page.locator("#input").fill("for s1"); await r.plus(); assert.equal(await r.box(), "");
+	await page.locator("#input").fill("half a thought");
+	await page.evaluate(() => open("s1")); await page.getByText("old s1").waitFor(); assert.equal(await r.box(), "for s1");
+	assert.equal(await page.locator("#sessions [data-id]").count(), 1); assert.equal(r.launched.length, 0);
+	await page.evaluate(() => keyRun.newTab()); await page.locator(".nc h1").waitFor(); assert.equal(await r.box(), "half a thought");
+	await page.evaluate(() => open("s1")); await page.getByText("old s1").waitFor();
+	await page.evaluate(() => showSwitcher(true)); await page.locator("#switcherInput").fill("New session"); await page.locator(".switch-row.new").click();
+	await page.locator(".nc h1").waitFor(); assert.equal(await r.box(), "half a thought");
+	assert.equal(await page.evaluate(() => document.activeElement.id), "input");
+	// Keys alone: the menu takes arrows, Enter and Escape and gives the cursor back.
+	await r.folder.click(); await page.keyboard.press("Escape"); assert.equal(await page.locator("#ncMenu").isHidden(), true); assert.equal(await page.evaluate(() => document.activeElement.id), "input");
+	await page.locator("[data-nc=level]").click(); await page.keyboard.press("ArrowDown"); await page.keyboard.press("Enter"); assert.match(await page.locator("[data-nc=level]").textContent(), /off/);
+	assert.deepEqual(r.errors, []);
+});

@@ -1,10 +1,10 @@
 // Phone page script, verbatim, in page order (split, brook 11-10).
 export default String.raw`function paintSwitcher(){if(!switcherItems.length){$('switcherList').innerHTML='<p class="switch-note">'+esc(switcherNote||'No results')+'</p>';$('switcherInput').removeAttribute('aria-activedescendant');return}
-$('switcherList').innerHTML=switcherItems.map((x,i)=>x.kind==='item'?'<div class="switch-row" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'">'+lucideSvg(x.icon,16)+'<span class="switch-main"><b>'+esc(x.title)+'</b><small>'+esc(x.sub||'')+'</small></span></div>':x.kind==='new'?'<div class="switch-row new" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'">'+svgIcon('<path d="M10 4.5v11M4.5 10h11"/>')+'<span class="switch-main"><b>New session…</b><small>Start Pi in a folder</small></span></div>':'<div class="switch-row'+(x.s.id===active?' current':'')+'" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'"><span class="switch-main"><b>'+esc(x.s.name)+'</b><small>'+esc(shortPath(x.s.cwd))+'</small></span>'+(x.s.id===active?'<span class="switch-tag">Current</span>':'')+sessionState(x.s)+'</div>').join('');
+$('switcherList').innerHTML=switcherItems.map((x,i)=>x.kind==='item'?'<div class="switch-row" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'">'+lucideSvg(x.icon,16)+'<span class="switch-main"><b>'+esc(x.title)+'</b><small>'+esc(x.sub||'')+'</small></span></div>':x.kind==='new'?'<div class="switch-row new" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'">'+svgIcon('<path d="M10 4.5v11M4.5 10h11"/>')+'<span class="switch-main"><b>New session</b><small>What do you want to do?</small></span></div>':'<div class="switch-row'+(x.s.id===active?' current':'')+'" role="option" id="sw'+i+'" data-i="'+i+'" aria-selected="'+(i===switcherIndex)+'"><span class="switch-main"><b>'+esc(x.s.name)+'</b><small>'+esc(shortPath(x.s.cwd))+'</small></span>'+(x.s.id===active?'<span class="switch-tag">Current</span>':'')+sessionState(x.s)+'</div>').join('');
 $('switcherInput').setAttribute('aria-activedescendant','sw'+switcherIndex);$('sw'+switcherIndex)?.scrollIntoView({block:'nearest'})}
 function showSwitcher(open){if(open===!$('switcher').hidden)return;if(open){switcherReturn=document.activeElement;setDrawer(false);setFiles(false);showActions(false);showModel(false);$('switcher').hidden=false;$('switcherShade').hidden=false;$('switcherInput').value='';oqReset(switcherTabsDraw);switcherScope='sessions';switcherTabsDraw();$('switcherInput').focus()}
 else{$('switcher').hidden=true;$('switcherShade').hidden=true;const back=switcherReturn;switcherReturn=null;if(back&&back!==document.body&&document.contains(back)&&!back.closest('#switcher'))back.focus({preventScroll:true});else if(kbd)readHere()}}
-function pickSwitcher(i){const x=switcherItems[i];if(!x)return;const wasTyping=switcherReturn===$('input');showSwitcher(false);if(x.kind==='item'){x.run();return}if(x.kind==='new'){folders('');soon(()=>{if(!$('sheet').hidden)focusIn($('sheet'))});return}
+function pickSwitcher(i){const x=switcherItems[i];if(!x)return;const wasTyping=switcherReturn===$('input');showSwitcher(false);if(x.kind==='item'){x.run();return}if(x.kind==='new'){newSession();return}
 if(x.s.id!==active)void open(x.s.id).then(()=>{/* a switch that finishes after the switcher reopened must not steal its focus (check 11-10) */if(!$('switcher').hidden)return;if(wasTyping)$('input').focus({preventScroll:true});else if(kbd)readHere()})}
 /* brook 12-18 (Otty's Open Quickly): scopes in a tab row, Tab / ⇧Tab to cycle, every open starts on Sessions.
    Files and Folders: the session's folder (hub/open-quickly.ts, the Files panel's path rules); Conversations: live sessions and
@@ -71,7 +71,7 @@ const act={
   readAdd:wide()?null:()=>{showActions(true);soon(()=>focusIn($('actions')))},
   readAttach:wide()?null:()=>$('file').click(),
   readVoice:wide()?null:()=>{if(typeof toggleVoice==='function'&&Speech)toggleVoice()},
-  readNew:()=>{$('newSession').click();soon(()=>{if(!$('sheet').hidden)focusIn($('sheet'))})},
+  readNew:()=>newSession(),
   readEdit:()=>{if(!$('fileView').hidden&&!$('editFile').hidden)$('editFile').click()},
   readHelp:()=>keyHelp(),
 }[k];

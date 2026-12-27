@@ -55,7 +55,7 @@ function returnSends(){return matchMedia("(hover:hover) and (pointer:fine)").mat
    Safari dropping a background tab) started with an empty box; the update script stashed it in sessionStorage.phiDraft but
    nothing read it back. Now every keystroke saves {text, caret} under the session id; a reload, reconnect or session switch
    puts it back; it is cleared only once the Mac confirmed a send. Snapshots never write the box. */
-const draftKey=()=>active||current?.id||'';
+const draftKey=()=>newChat?NEW_DRAFT:active||current?.id||'';
 function drafts(){try{return JSON.parse(localStorage.phiDrafts||'{}')}catch{return{}}}
 function saveDraft(sid=draftKey()){if(!sid)return;const ta=$('input'),d=drafts();if(ta.value)d[sid]={t:ta.value,s:ta.selectionStart,e:ta.selectionEnd,at:Date.now()};else delete d[sid];try{localStorage.phiDrafts=JSON.stringify(d)}catch{}}
 function dropDraft(sid,text){const d=drafts();if(d[sid]&&(!text||d[sid].t.trim()===text)){delete d[sid];try{localStorage.phiDrafts=JSON.stringify(d)}catch{}}}
@@ -74,7 +74,8 @@ if((e.key==='ArrowUp'&&!e.ctrlKey&&ta.selectionStart===0&&ta.selectionEnd===0||e
 if(e.key==='ArrowDown'&&!e.ctrlKey&&histAt>=0&&!ta.value.slice(ta.selectionEnd).includes('\n')){e.preventDefault();e.stopImmediatePropagation();histAt--;ta.value=histAt<0?histDraft:h[h.length-1-histAt];ta.setSelectionRange(ta.value.length,ta.value.length);ta.dispatchEvent(new Event('input',{bubbles:true}));return}
 if(e.key==='Escape'&&current?.busy){e.preventDefault();e.stopImmediatePropagation();$('stop').onclick();return}
 if(keyIs(e,'clearBox')&&ta.selectionStart===ta.selectionEnd&&ta.value){e.preventDefault();ta.value='';histAt=-1;ta.dispatchEvent(new Event('input',{bubbles:true}));return}
-if(keyIs(e,'model')){e.preventDefault();e.stopImmediatePropagation();if(newChat)newModelSheet();else if(current)showModel(true);return}
+if(keyIs(e,'model')){e.preventDefault();e.stopImmediatePropagation();if(newChat)ncMenu('model');else if(current)showModel(true);return}
+if(keyIs(e,'thinking')&&newChat&&!newChat.sent){e.preventDefault();e.stopImmediatePropagation();stepNewLevel();return}
 if(keyIs(e,'thinking')&&current?.thinkingLevels?.length){e.preventDefault();e.stopImmediatePropagation();const L=current.thinkingLevels,next=L[(L.indexOf(current.thinking)+1)%L.length];sessionApi('action',[current.id],'',{body:JSON.stringify({action:'thinking',value:next})}).then(()=>{current.thinking=next;renderPiFooter()}).catch(err=>composerStatus(err.message||'Could not change thinking'));return}
 if(e.key.length===1||e.key==='Backspace')histAt=-1},true);
 $("input").onkeydown=e=>{if(e.key==='Shift')shiftHeld=true;if(e.key!=="Enter"||e.isComposing||composing)return;if(keyIs(e,'send')||!keyIs(e,'newline')&&!e.shiftKey&&e.keyCode!==229&&returnSends()){e.preventDefault();$("form").requestSubmit()}};

@@ -1,5 +1,5 @@
 // Phone page script, verbatim, in page order (split, brook 11-10).
-export default String.raw`function renderPiFooter(){renderPhoneWaits();const f=$('piFooter');if(!f)return;if(newChat){f.hidden=false;f.innerHTML='<div class="pf-row"><button type="button" class="pf-path pf-folder" data-new-folder aria-label="Folder: '+esc(newChat.path||'choose')+'">'+esc(newChat.path?shortPath(newChat.path):'Choose folder')+'</button>'+(newChat.models.length?'<button type="button" class="pf-model" data-new-model-open>'+esc(autoModelName(newChat))+'</button>':'')+'</div>';return}f.hidden=!current;if(!current)return;
+export default String.raw`function renderPiFooter(){renderPhoneWaits();const f=$('piFooter');if(!f)return;if(newChat){f.hidden=false;f.innerHTML=newChatFoot();return}f.hidden=!current;if(!current)return;
 /* brook 11-11: one footer model on every screen (core/screen-state.ts phoneFooter). brook 12-20: ONE line like the TUI
    (phi-personal plugins/footer footerLine): left cwd (branch) stats context, notices; right model thinking. */
 const fs=current.footer||{};f.classList.toggle('talk',!!fs.notices);const sess=sessions.find(x=>x.id===current.id)||{};
@@ -20,7 +20,7 @@ const steps=[x=>x,x=>({...x,right:model}),x=>({...x,stats:false}),x=>({...x,bran
 for(const st of steps){s=st(s);if(width(s)<=cols)return pieces(s)}return pieces(s)}
 /* Pure: the footer's one row (brook 11-27: tested without a browser); fields other than phoneFooter()'s are ignored. */
 function piFooterHtml(fs,cwd,cols){const p=piFooterLine(fs,cwd,cols||1e4);return '<div class="pf-row">'+(p.path?'<span class="pf-path">'+esc(p.path)+'</span>':'')+(p.stats?'<span class="pf-stat">'+esc(p.stats)+'</span>':'')+/* brook 12-16: the notices sit outside the truncating parts. */(p.notices?'<span class="pf-talk pf-notices">'+esc(p.notices)+'</span>':'')+'<button type="button" class="pf-model" data-pf-model>'+/* brook 11-10: the Mac's shipped label only. */esc(p.model)+'</button></div>'}
-document.addEventListener('click',e=>{if(e.target.closest('[data-pf-model]'))openModel();if(e.target.closest('[data-new-folder]'))folders('',true);if(e.target.closest('[data-new-model-open]'))newModelSheet()});
+document.addEventListener('click',e=>{if(e.target.closest('[data-pf-model]'))openModel();});
 /* Snip (Snipaste-like, inside Phi): ⌘⇧X or the Snip key, drag a box over anything on this page, release.
    The area becomes an image in the message box (plus what is under it, as text), ready for a note and Enter.
    The page renders itself to a picture (SVG foreignObject of the live DOM + its styles); if the browser refuses,
