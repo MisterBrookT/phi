@@ -88,6 +88,17 @@ for (const W of [402, 1180, 1920]) test(`${W}px: just after a file opens, two qu
   await page.close();
 });
 
+// CI 2026-12-27 (flow-web-reader): a file came right after a tap on Close, but not from it; the next tap on Close was swallowed.
+for (const W of [402, 1180, 1920]) test(`${W}px: a file that opens just after a tap, but not by it, does not take the next tap`, { timeout: 60000 }, async () => {
+  const { page, f } = await start(W);
+  const r = await page.evaluate(path => {
+    let got = 0; addEventListener('click', () => got++); const tap = () => document.body.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1, clientX: 300, clientY: 20 }));
+    tap(); void openFile(path); tap(); return { got, preview: wsFocused().preview === true };
+  }, f('notes.md'));
+  assert.deepEqual(r, { got: 2, preview: true });
+  await page.close();
+});
+
 test('402px: a file covers the screen; Close is the way back to the chat, or to the Files list it came from', { timeout: 60000 }, async () => {
   const { page, chip, f } = await start(402), errors = errorsOf(page);
   await chip(1).click(); await page.locator('#fileBody .doc h1').waitFor();

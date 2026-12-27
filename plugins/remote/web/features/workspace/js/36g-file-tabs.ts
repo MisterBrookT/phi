@@ -12,11 +12,11 @@ const fileViewEl=$('fileView'),fileScroller=$('fileScroll'),fileSideEl=wsOther.q
 function filePlace(){const home=filePhone()?document.body:$('card');if(fileViewEl.parentNode===home)return;if(home===document.body)home.insertBefore(fileViewEl,$('imageViewer'));else home.insertBefore(fileViewEl,$('chat'));fileViewEl.setAttribute('role',filePhone()?'dialog':'tabpanel');if(fileFront)docPlace(fileFront)}
 filePlace();filePhoneQuery.addEventListener('change',filePlace);
 /* A second tap at the same spot belongs to the first: the file is already there, so it only makes its tab stay. */
-let fileTap={x:0,y:0,at:-1e9},fileOpened=0;/* performance.now(): the time of day can stand still or jump */
-document.addEventListener('click',e=>{if(!e.detail)return;const near=Math.hypot(e.clientX-fileTap.x,e.clientY-fileTap.y)<24,now=performance.now();if(fileOpened&&now-fileOpened<450&&near&&fileFront){fileOpened=0;e.preventDefault();e.stopPropagation();ws.keep(wsKey('file',fileFront.id));return}/* a tap elsewhere ends the pair */fileOpened=0;fileTap={x:e.clientX,y:e.clientY,at:now}},true);
+let fileTap={x:0,y:0},fileOpened=0;/* when the tap at fileTap opened a file; performance.now(): the time of day can stand still or jump */
+document.addEventListener('click',e=>{if(!e.detail)return;const near=Math.hypot(e.clientX-fileTap.x,e.clientY-fileTap.y)<24,now=performance.now();if(fileOpened&&now-fileOpened<450&&near&&fileFront){fileOpened=0;e.preventDefault();e.stopPropagation();ws.keep(wsKey('file',fileFront.id));return}/* a tap elsewhere ends the pair */fileOpened=0;fileTap={x:e.clientX,y:e.clientY}},true);
 function openPreview(t,name,line=0){const sid=current?.id;if(!sid)return Promise.resolve();const id=t.url||t.path,key=wsKey('file',id),sp=wsState.split;
 if(sp){const o=sp.focus==='a'?'b':'a';if(sp[o]===sid&&wsTabs(sid,o==='b'?'b:'+sid:sid).some(x=>x.key===key))wsFocusPane(o)}
-const was=fileDocs.get(sid+'|'+id);ws.open('file',id,name,true);if(performance.now()-fileTap.at<50)fileOpened=performance.now();const d=fileDocs.get(sid+'|'+id);if(!d)return Promise.resolve();
+const was=fileDocs.get(sid+'|'+id);ws.open('file',id,name,true);if(window.event?.type==='click'&&window.event.detail)fileOpened=performance.now();/* opened by the tap being handled, not just after one */const d=fileDocs.get(sid+'|'+id);if(!d)return Promise.resolve();
 if(line){d.line=line;if(was&&!d.ed)docLine(d)}if(was)void docCheck(d);if(kbd)soon(()=>fileScroller.focus({preventScroll:true}));return d.ready}
 /* The document of a tab, made (and asked from the Mac) when its tab is first on screen. */
 function docOf(sid,tab){const key=sid+'|'+tab.id;let d=fileDocs.get(key);if(d)return d;const el=document.createElement('div');el.className='file-doc';el.hidden=true;$('fileBody').append(el);
