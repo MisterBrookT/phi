@@ -67,6 +67,7 @@ import jWs3 from "./features/workspace/js/36c-tabs.ts";
 import jWsInfo from "./features/workspace/js/36f-info.ts";
 import jWs4 from "./features/workspace/js/36d-strip.ts";
 import jWs5 from "./features/workspace/js/36e-split.ts";
+import jWs6 from "./features/workspace/js/36g-file-tabs.ts";
 import cWs from "./features/workspace/css/36-workspace.ts";
 import jProbe from "./features/path-probe/js/37-path-probe.ts";
 import jPasskey from "./features/passkey/js/38-passkey.ts";
@@ -168,6 +169,7 @@ export const jsPieces: [string, string, string][] = [
 	["workspace", "features/workspace/js/36c-tabs.ts", jWs3],
 	["workspace", "features/workspace/js/36d-strip.ts", jWs4],
 	["workspace", "features/workspace/js/36e-split.ts", jWs5],
+	["workspace", "features/workspace/js/36g-file-tabs.ts", jWs6],
 	["path-probe", "features/path-probe/js/37-path-probe.ts", jProbe],
 	["passkey", "features/passkey/js/38-passkey.ts", jPasskey],
 	["inbox", "features/inbox/js/43-inbox.ts", jInbox],

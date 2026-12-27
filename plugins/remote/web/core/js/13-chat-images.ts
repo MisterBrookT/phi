@@ -13,5 +13,5 @@ $("messages").addEventListener('submit',e=>{const f=e.target.closest('.ask-write
 // Tiles use small Mac thumbnails (file/thumb); full images load only when shown.
 let album=null;const thumbs=new Map();
 function thumbUrl(p){let c=thumbs.get(p);if(!c){c=fileApi('thumb',p).then(r=>'data:'+r.mimeType+';base64,'+r.data);thumbs.set(p,c);c.catch(()=>thumbs.delete(p))}return c}
-function fullUrl(p){let c=chatImgs.get(p);if(!c){c=fetchFileBlob(p,fileJob).then(({blob})=>URL.createObjectURL(blob));chatImgs.set(p,c);c.catch(()=>chatImgs.delete(p))}return c}
+function fullUrl(p){let c=chatImgs.get(p);if(!c){c=fetchFileBlob(p).then(({blob})=>URL.createObjectURL(blob));chatImgs.set(p,c);c.catch(()=>chatImgs.delete(p))}return c}
 `;

@@ -42,7 +42,7 @@ async function countingProxy(target) {
   const state = { slow: 0 };
   const srv = createServer((req, res) => {
     const u = new URL(req.url, 'http://x');
-    if (u.pathname.endsWith('/preview')) log.push({ what: u.searchParams.get('what'), start: Number(u.searchParams.get('start') ?? -1), as: u.searchParams.get('as') ?? '', path: u.searchParams.get('path') ?? u.searchParams.get('url'), at: Date.now() });
+    if (u.pathname.endsWith('/preview')) log.push({ what: u.searchParams.get('what'), start: Number(u.searchParams.get('start') ?? -1), as: u.searchParams.get('as') ?? '', page: Number(u.searchParams.get('page') ?? 0), path: u.searchParams.get('path') ?? u.searchParams.get('url'), at: Date.now() });
     const go = () => { const p = httpRequest(target + req.url, { method: req.method, headers: req.headers }, r => { res.writeHead(r.statusCode, r.headers); r.pipe(res); }); p.on('error', () => { try { res.writeHead(503); res.end(); } catch {} }); req.pipe(p); };
     if (u.searchParams.get('what') === 'bytes' && state.slow) setTimeout(go, state.slow); else go();
   });
@@ -59,8 +59,9 @@ export async function rig(t, { fixtures, prepare } = {}) {
   process.env.PHI_HOME = home;
   const hub = await startRemoteHub({ token, port: 0, home, sessionsDir: join(home, 'sessions'), launch: async () => {} });
   const hubBase = `http://127.0.0.1:${hub.port}`;
-  const r = await fetch(`${hubBase}/agent/fx`, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id: 'fx', name: 'fixtures', cwd: dir, busy: false, messages: [{ id: 'a1', role: 'assistant', text: 'fixture ready', timestamp: Date.now() }] }) });
-  assert.equal(r.status, 200);
+  /** What Pi of session id tells the hub now; the page follows. pid: this process, so the hub keeps the session. */
+  const put = async (id, state) => assert.equal((await fetch(`${hubBase}/agent/${id}`, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id, cwd: dir, pid: process.pid, busy: false, ...state }) })).status, 200);
+  await put('fx', { name: 'fixtures', messages: [{ id: 'a1', role: 'assistant', text: 'fixture ready', timestamp: Date.now() }] });
   const proxy = await countingProxy(hubBase);
   const relay = await fakeRelay(), secret = randomBytes(32).toString('base64url');
   const agent = startRemoteRelayAgent({ origin: relay.origin + '/', secret, localBase: proxy.base, localToken: token, router: { pick: () => 'proxy', ok() {}, fail() {} } });
@@ -79,7 +80,7 @@ export async function rig(t, { fixtures, prepare } = {}) {
     await page.evaluate(() => { window.pvSeen = []; new MutationObserver(() => { const b = document.getElementById('fileBody'); const q = b.querySelector('.pv-quick:not([hidden]),.pv-quick-text:not([hidden])'), f = b.querySelector('.pv-full > *'); if (q && !pvSeen.includes('quick')) pvSeen.push('quick'); if (f && !pvSeen.includes('full')) pvSeen.push('full'); }).observe(document.getElementById('fileBody'), { subtree: true, childList: true, attributes: true }); });
     return page;
   };
-  return { dir, open, log: proxy.log, proxy: proxy.state };
+  return { dir, open, put, log: proxy.log, proxy: proxy.state };
 }
 export const show = (page, path, kind) => page.evaluate(([p, k]) => { pvSeen.length = 0; return openFile(p, k); }, [path, kind]);
 export const close = page => page.evaluate(() => closeFile());

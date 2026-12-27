@@ -13,9 +13,10 @@ function viewer(api, extra = {}) {
   const { document } = parseHTML('<div id="fileBody"><div class="pv-full"></div></div>');
   const start = script.indexOf('async function renderDocumentPages(');
   const code = script.slice(start, script.indexOf('\n/* An HTML file', start));
-  const context = { document, $: id => document.getElementById(id), pvApi: (q, extra) => api(q + (extra || '')), pvQ: t => 'path=' + t.path, fileJob: 1, URL, console, innerWidth: 800, ...extra };
+  const context = { document, $: id => document.getElementById(id), pvApi: (q, extra) => api(q + (extra || '')), pvQ: t => 'path=' + t.path, pageWidth: () => Math.max(400, Math.min(1600, Math.round((extra.innerWidth ?? 800) * (extra.devicePixelRatio ?? 1)))), URL, console, innerWidth: 800, ...extra };
   const render = runInNewContext(code + ';renderDocumentPages', context);
-  return { document, context, open: async (path, kind) => { const box = document.querySelector('.pv-full'); const doc = await api('meta'); return render({ path }, { pages: doc.pages, label: kind === 'slides' ? 'Slide' : 'Page' }, context.fileJob, box); } };
+  const job = { off: false };
+  return { document, context, job, open: async (path, kind) => { const box = document.querySelector('.pv-full'); const doc = await api('meta'); return render({ path }, { pages: doc.pages, label: kind === 'slides' ? 'Slide' : 'Page' }, job, box); } };
 }
 const pageOf = q => (q.match(/&page=\d+&width=\d+/) || [''])[0];
 
@@ -60,7 +61,7 @@ test('closing a document during page loading prevents stale pages', async () => 
   let app;
   app = viewer(async q => {
     if (q === 'meta') return { pages: 2 };
-    app.context.fileJob++;
+    app.job.off = true;
     return { mime: 'image/jpeg', image: '/9j/AA==' };
   });
   await app.open('/home/demo.pdf', 'pdf');
@@ -69,16 +70,18 @@ test('closing a document during page loading prevents stale pages', async () => 
 
 // brook 2026-05 (iPad): "slow and not sharp ... fast to first page". Rule: pages are asked at the page width x devicePixelRatio
 // (capped 1600), one case per layout. brook 11-25 ("only page 1 rendered, other pages never loaded"): every page is asked
-// right away in page order (page 1 first), not when it scrolls near.
+// right away in page order (page 1 first), not when it scrolls near. brook 12-27: page 1 is asked alone, the others when it is there.
 for (const [layout, w, dpr, want] of [['iPhone', 402, 3, 1206], ['iPad', 1180, 2, 1600], ['monitor', 1920, 1, 1600]]) {
   test(`document pages: sharp width, page 1 first, every page without scrolling (${layout} ${w}px)`, async () => {
-    const calls = [];
+    const calls = []; let before1 = 0;
     const app = viewer(async q => {
       if (q === 'meta') return { pages: 5 };
       calls.push(pageOf(q));
+      if (calls.length === 1) { await new Promise(r => setImmediate(r)); before1 = calls.length; }
       return { mime: 'image/jpeg', image: '/9j/AA==' };
     }, { innerWidth: w, devicePixelRatio: dpr });
     await app.open('/home/demo.pdf', 'pdf');
+    assert.equal(before1, 1, 'nothing else is asked until page 1 is there');
     assert.deepEqual(calls, [1, 2, 3, 4, 5].map(n => `&page=${n}&width=${want}`));
     assert.equal(app.document.querySelectorAll('.document-page img').length, 5);
   });

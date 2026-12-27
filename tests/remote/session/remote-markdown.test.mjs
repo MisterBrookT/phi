@@ -2,6 +2,9 @@
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 import test from "node:test";
 import assert from "node:assert/strict";
+import { mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { renderRemoteMarkdown } from "../../../plugins/remote/session/remote-markdown.ts";
 import { remoteMessages } from "../../../plugins/remote/session/remote-state.ts";
 
@@ -40,4 +43,15 @@ test("phone draws Mermaid as a readable diagram and falls back to source when in
   assert.match(bad, /Diagram could not be drawn/);
   assert.match(bad, /&lt;script&gt;/);
   assert.match(renderRemoteMarkdown("```ts\nconst a = 1 < 2;\n```"), /<pre><code class="language-ts">const a = 1 &lt; 2;/);
+});
+// brook 2026-12-27 (file tabs): "a link with :line jumps there". path:line, path:line:column and path:10-20 are chips of the file
+// with its line, in code spans and links alike; the file rules stay: no chip for a file that is not there or not allowed.
+test("path:line in a reply is a chip that names the line", async t => {
+  const home = await realpath(await mkdtemp(join(tmpdir(), "phi-md-line-"))); t.after(() => rm(home, { recursive: true, force: true }));
+  await writeFile(join(home, "a.ts"), "x\n"); await writeFile(join(home, ".env"), "x\n");
+  const chips = text => [...renderRemoteMarkdown(text, { home, dirs: [home] }).matchAll(/data-file="([^"]+)".*?class="file-name">([^<]+)</g)].map(m => [m[1], m[2]]);
+  const at = [`${home}/a.ts:12`, "a.ts:12"];
+  for (const text of ["`a.ts:12`", "`a.ts:12:5`", "`a.ts:12-20`", `\`${home}/a.ts:12\``, "[code](a.ts:12)", `[code](${home}/a.ts:12)`]) assert.deepEqual(chips(text), [at], text);
+  assert.deepEqual(chips("`a.ts`"), [[`${home}/a.ts`, "a.ts"]]);
+  assert.deepEqual(chips("`gone.ts:3` `.env:1` `12:30`"), []);
 });

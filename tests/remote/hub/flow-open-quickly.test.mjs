@@ -99,7 +99,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.keyboard.press("Enter");
 		await page.locator("#fileView:not([hidden])").waitFor();
 		assert.equal(await page.locator("#fileTitle").textContent(), "setup.md");
-		await page.locator("#closeFile").click();
+		await page.locator("#closeFile:visible, #wsTabs .ws-tab.on .ws-x:visible").last().click();
 
 		// Folders: a click on the tab; the pick opens Files at that folder.
 		await page.keyboard.press("Meta+Shift+KeyO");
