@@ -31,8 +31,6 @@ children nested (`SIDE_PHI_V1`, `core/js/08-sessions.ts`). When the board has a 
 
 Dragging a session row (`data-session`) onto a group header or a head row (`data-group`) sets its parent, kept in phi.db:
 `POST /api/groups/parent {session, parent}` (`sideGroupDrop`).
-Spaces (the board's `spaces`): one strip (`spaceStripHtml`, `sideSpaceEvents`); a space lists only its sessions,
-a session moves through `POST /api/groups/space {session, space}` (its ⋯ menu).
 
 ## Roles tab
 
