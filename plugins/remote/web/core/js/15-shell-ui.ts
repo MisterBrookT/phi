@@ -16,10 +16,10 @@ if(document.body.classList.contains('open')){setDrawer(false);readHere();return}
 /* Nothing open: Esc stops Pi, like the terminal. */if(current?.busy){e.preventDefault();$('stop').onclick()}});
 /* Wide screens (iPad, Mac): drag a panel's edge to resize it (remembered); ⌘B hides/shows sessions, ⌘E files. */
 const wide=()=>matchMedia('(min-width:761px)').matches;
-for(const [k,v] of [['side',localStorage.phiSideW],['files',localStorage.phiFilesW],['insp',localStorage.phiInspW],['term',localStorage.phiTermW]])if(v)document.documentElement.style.setProperty('--'+k+'-w',v+'px');
-/* One rule for the pointer and the keys. The inspector's Terminal tab has a width of its own, up to what leaves the chat 360 px. */
-function panelWidth(k,x){const term=k==='insp'&&document.body.classList.contains('insp-term'),max=term?Math.max(560,innerWidth/(+document.documentElement.style.zoom||1)-580):560,w=Math.round(Math.max(220,Math.min(max,x)));if(term)k='term';
-  document.documentElement.style.setProperty('--'+k+'-w',w+'px');try{localStorage[{side:'phiSideW',files:'phiFilesW',insp:'phiInspW',term:'phiTermW'}[k]]=w}catch{}}
+for(const [k,v] of [['side',localStorage.phiSideW],['files',localStorage.phiFilesW],['insp',localStorage.phiInspW],['term',localStorage.phiTermW],['canvas',localStorage.phiCanvasW]])if(v)document.documentElement.style.setProperty('--'+k+'-w',v+'px');
+/* One rule for the pointer and the keys. The inspector's Terminal and Canvas each have a width of their own, up to what leaves the chat 360 px. */
+function panelWidth(k,x){const own=k==='insp'&&['term','canvas'].find(n=>document.body.classList.contains('insp-'+n)),max=own?Math.max(560,innerWidth/(+document.documentElement.style.zoom||1)-580):560,w=Math.round(Math.max(220,Math.min(max,x)));if(own)k=own;
+  document.documentElement.style.setProperty('--'+k+'-w',w+'px');try{localStorage[{side:'phiSideW',files:'phiFilesW',insp:'phiInspW',term:'phiTermW',canvas:'phiCanvasW'}[k]]=w}catch{}}
 if(localStorage.phiSideHidden==='1')document.body.classList.add('side-hidden');
 document.addEventListener('pointerdown',e=>{const g=e.target.closest?.('[data-grip]');if(!g||!wide())return;e.preventDefault();const k=g.dataset.grip;g.classList.add('drag');g.setPointerCapture?.(e.pointerId);
 const move=ev=>panelWidth(k,(k==='side'?ev.clientX:innerWidth-ev.clientX)/(+document.documentElement.style.zoom||1));
