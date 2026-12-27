@@ -42,7 +42,7 @@ async function rig(t, viewport) {
 	page.on("request", r => { if (r.url().includes("before=")) asked.push(r.url()); });
 	await page.addInitScript(id => { localStorage.phiRemoteSession = id; }, id);
 	await page.goto(`${base}/v1/#token=${token}`); await page.getByText(`answer ${TURNS - 1}.`).waitFor(); await page.waitForFunction(() => !syncing.size && !olderRead);
-	const wheel = async dy => { const b = await page.locator("#chat").boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.wheel(0, dy); await page.waitForTimeout(30); };
+	const wheel = async dy => { const b = await page.locator("#chat").boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.wheel(0, dy); await page.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)))); };
 	const up = async done => { for (let i = 0; i < 900 && !await page.evaluate(done); i++) await wheel(-700); assert.ok(await page.evaluate(done), "scrolled as far as asked"); };
 	return { h, hub, page, asked, errors, wheel, up, base, id, headers };
 }
