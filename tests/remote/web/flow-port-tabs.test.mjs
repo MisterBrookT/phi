@@ -90,7 +90,7 @@ for (const [engine, kind] of [["chromium", chromium], ["webkit", webkit]]) {
 		const { page, open, inside, src, relay, other, reads, bar } = await setup(t, kind), ask = page.locator(`${TAB} .web-ask`);
 		await open(); await inside.locator("#next").click(); await reads("/next"); await inside.locator("#other").click();
 		await ask.waitFor(); assert.equal(await ask.innerText(), `Open localhost:${other.port}/there?b=2`); assert.deepEqual(other.asked, [], "nothing asked before his tap");
-		await page.waitForTimeout(600); await ask.click(); await inside.locator("h1", { hasText: "/there?b=2" }).waitFor();
+		await until("his tap counts", async () => { if (await ask.isVisible()) await ask.click(); return !await ask.isVisible(); }); await inside.locator("h1", { hasText: "/there?b=2" }).waitFor();
 		assert.ok((await src()).startsWith(`${relay.host(other.port)}/`)); await page.waitForFunction(([s, x]) => document.querySelector(s).value === x, [FIELD, `localhost:${other.port}/there?b=2`]); assert.equal(await ask.isVisible(), false);
 		await bar("back").click(); await inside.locator("h1", { hasText: "/next" }).waitFor(); await reads("/next");
 		await bar("forward").click(); await inside.locator("h1", { hasText: "/there?b=2" }).waitFor();
@@ -125,8 +125,9 @@ for (const [engine, kind] of [["chromium", chromium], ["webkit", webkit]]) {
 		assert.equal(await page.locator(`${TAB} .web-ask`).innerText(), `Open localhost:${other.port}/f0`, "one line, and the later ones came too fast");
 		assert.deepEqual([other.asked, await page.evaluate(() => opened), await page.locator("#wsTabs .ws-tab").count(), await src(), relay.seen.slice(seen).filter(x => x.host.startsWith(`${other.port}-pi`))], [[], [], 2, first, []]);
 		// The line changes under his finger: that tap opens nothing.
-		await page.waitForTimeout(1000); await f.evaluate(p => parent.postMessage({ phiPort: "link", port: p, path: "/swapped" }, "*"), other.port); await page.locator(`${TAB} .web-ask`, { hasText: "/swapped" }).waitFor();
-		await page.evaluate(s => document.querySelector(s).click(), `${TAB} .web-ask`); await page.waitForTimeout(300); assert.deepEqual(other.asked, []);
+		await f.evaluate(p => { setInterval(() => parent.postMessage({ phiPort: "link", port: p, path: "/swapped" }, "*"), 50); }, other.port);
+		const early = await page.evaluate(s => new Promise(ok => { const t = setInterval(() => { const a = document.querySelector(s); if (!a?.textContent.endsWith("/swapped")) return; clearInterval(t); a.click(); ok(a.isConnected); }, 10); }), `${TAB} .web-ask`);
+		assert.equal(early, true, "the line is still there: the tap did nothing"); assert.deepEqual(other.asked, []);
 		// A page that does not do what Phi asks: the second Reload loads it anew.
 		await f.evaluate(() => { addEventListener("message", e => e.stopImmediatePropagation(), true); }); await page.evaluate(() => { for (const d of webDocs.values()) d.told = null; });
 		await page.locator(`${TAB} [data-web=reload]`).click(); await until("a new frame", async () => await src() !== first); await inside.locator("h1").waitFor();
