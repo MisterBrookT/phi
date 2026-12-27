@@ -45,7 +45,7 @@ for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820]
 	assert.deepEqual(errors, []);
 });
 
-// 12-28: the style of the session rows and the Files panel was in pix. phi alone cut a long folder name hard and showed Files as bare text.
+// 12-28: the style of the session rows and the Files panel was in the personal package. phi alone cut a long folder name hard and showed Files as bare text.
 for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820], ["monitor", 1920, 1080]]) test(`${layout} ${width}: session rows and Files have their style`, async t => {
 	const cwd = join(dir, "a-folder-name-far-too-long-for-the-list-".repeat(3)); mkdirSync(cwd, { recursive: true }); writeFileSync(join(cwd, "a.md"), "x");
 	await fetch(`${base}/agent/s1`, { method: "PUT", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ name: "one", named: true, pid: process.pid, cwd, busy: false, messages: [{ id: "1", role: "user", text: "hi" }] }) });

@@ -1,4 +1,4 @@
-// Session rows, setting rows and the Files panel. Came from pix 2026-12-28: phi without pix showed Files unstyled and cut the folder line hard.
+// Session rows, setting rows and the Files panel. They were in the personal package until 2026-12-28: phi alone showed Files unstyled and cut the folder line hard.
 export default String.raw`.row small{display:block;color:var(--muted);font-size:var(--size);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px}
 .state{flex:none;color:var(--muted);font-size:var(--size)}@media(prefers-reduced-motion:reduce){.state.working svg{animation:none}}.row-more{width:40px;height:44px;flex:none;display:grid;place-items:center;color:var(--muted);border-radius:12px;opacity:.75}
 .actions button.setting-row{font-size:var(--size)}.actions button.setting-row:disabled{opacity:.55}
