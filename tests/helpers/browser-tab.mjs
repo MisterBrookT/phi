@@ -137,7 +137,9 @@ export function browserTabRules(newPage, { width, height, finger }) {
 		assert.ok(plus.x - last.x - last.width >= 0 && plus.x - last.x - last.width <= 4, `beside the last tab: ${plus.x} after ${last.x + last.width}`);
 		await page.evaluate(() => { for (let i = 0; i < 30; i++) ws.open("job", "j" + i, "a long job name " + i); ws.focus("chat"); });
 		const edge = await box("#wsTabs"), now = await box(".ws-plus"); assert.ok(now.x + now.width <= edge.x + edge.width + 0.5);
-		await page.locator(".ws-plus").click(); await page.locator("[data-ws-new=web]").click(); await page.waitForFunction(s => document.activeElement === document.querySelector(s), FIELD);
+		const left = () => page.evaluate(() => $("wsTabs").scrollLeft), was = await left(); // a tap on it moves no tab (the mouse itself: locator.click() scrolls first)
+		await page.mouse.click(now.x + now.width / 2, now.y + now.height / 2); await page.locator("[data-ws-new=web]").waitFor(); assert.equal(await left(), was);
+		await page.locator("[data-ws-new=web]").click(); await page.waitForFunction(s => document.activeElement === document.querySelector(s), FIELD);
 		const on = await box("#wsTabs .on"), at = await box(".ws-plus"); assert.ok(on.x + on.width <= at.x + 0.5, `the shown tab is not under it: ${on.x + on.width} against ${at.x}`);
 	});
 

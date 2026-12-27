@@ -22,7 +22,7 @@ wsAdd.className='ws-add';wsAdd.setAttribute('role','menu');wsAdd.hidden=true;wsA
 function wsPlusAt(){if(wsBar.hidden){if(wsPlus.parentNode!==wsAdd.parentNode)wsAdd.before(wsPlus)}else if(wsBar.lastChild!==wsPlus)wsBar.append(wsPlus)}wsPlusAt();
 function wsAddShow(on){wsAdd.hidden=!on;wsPlus.setAttribute('aria-expanded',String(on));if(!on)return;const b=wsPlus.getBoundingClientRect(),m=wsAdd.parentNode.getBoundingClientRect();wsAdd.style.left=Math.max(8,Math.min(b.left-m.left,m.width-wsAdd.offsetWidth-8))+'px';wsAdd.style.top=b.bottom-m.top+'px'}
 wsPlus.onclick=()=>wsAddShow(wsAdd.hidden);wsAdd.onclick=e=>{if(e.target.closest('[data-ws-new]')){wsAddShow(false);webNew()}};
-document.addEventListener('click',e=>{if(!wsAdd.hidden&&!e.target.closest('.ws-plus,.ws-add'))wsAddShow(false)});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!wsAdd.hidden){wsAddShow(false);wsPlus.focus();e.stopPropagation()}},true);
+document.addEventListener('click',e=>{if(!wsAdd.hidden&&!e.target.closest('.ws-plus,.ws-add'))wsAddShow(false)});document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!wsAdd.hidden){wsAddShow(false);wsPlus.focus({preventScroll:true});e.stopPropagation()}},true);
 /* A web tab is drawn by 19-web-pane; its document stays in the pane, hidden, while something else is drawn there. */
 wsWatch(webSweep);
 function wsFill(p,html){for(const c of [...p.children])if(c.classList.contains('web-doc'))c.hidden=true;else c.remove();p.insertAdjacentHTML('afterbegin',html)}
