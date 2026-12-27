@@ -681,11 +681,12 @@ test("⌘⇧L slides the sessions panel out instead of snapping (wide screens)",
   await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
   await page.goto(`${base}/#token=${token}`);
   await page.waitForSelector("#messages .msg");
+  // Every frame's place is noted in the page: a look from here can come after the slide is over.
+  await page.evaluate(() => { const l = document.querySelector(".list"); window.places = []; const look = () => { places.push(Math.round(l.getBoundingClientRect().right)); if (places.length < 600) requestAnimationFrame(look); }; look(); });
   await page.keyboard.press("Meta+Shift+L");
-  const mid = await page.evaluate(() => document.querySelector(".list").getBoundingClientRect().right);
-  assert.ok(mid > 5, "still partly on screen right after the key: it animates");
   await page.locator(".list").waitFor({ state: "hidden", timeout: 3000 }).catch(() => {});
   assert.equal(await page.locator(".list").isVisible(), false, "hidden at the end");
+  const [first, ...rest] = await page.evaluate(() => places); assert.ok(rest.some(x => x > 0 && x < first), `it slides: ${[...new Set(rest)]} from ${first}`);
   assert.ok(await page.evaluate(() => document.querySelector(".main").getBoundingClientRect().left) < 2, "chat takes the full width");
 });
 
