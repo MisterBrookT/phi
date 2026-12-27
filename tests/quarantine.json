@@ -6,49 +6,62 @@
       "at": "2026-12-26",
       "pr": 395,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: the page asked something without a token",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/web/flow-term-tab.test.mjs",
       "at": "2026-12-26",
       "pr": 413,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: timed out: \"screen of beta\" in the tab"
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: timed out: \"screen of beta\" in the tab",
+      "green": 1
     },
     {
       "file": "tests/remote/web/flow-term-paste-image.test.mjs",
       "at": "2026-12-27",
       "pr": 428,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: The input did not match the regular expression /echo iPad-1180:\\S+shot(-\\d+)?\\.png/. Input:"
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: The input did not match the regular expression /echo iPad-1180:\\S+shot(-\\d+)?\\.png/. Input:",
+      "green": 1
     },
     {
       "file": "tests/remote/transports/tailscale/web.test.mjs",
       "at": "2026-12-27",
       "pr": 435,
-      "why": "flaky in the gate: ✖ phone: a localhost/LAN dev link opens in the pane at the Mac's tailnet https name (1180px) (1237.391547ms)"
+      "why": "flaky in the gate: ✖ phone: a localhost/LAN dev link opens in the pane at the Mac's tailnet https name (1180px) (1237.391547ms)",
+      "green": 1
     },
     {
       "file": "tests/remote/hub/flow-web-tab-mixed.test.mjs",
       "at": "2026-12-27",
       "pr": 435,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: opened as a normal tab"
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: opened as a normal tab",
+      "green": 1
     },
     {
       "file": "tests/remote/hub/flow-phone-sync-guards.test.mjs",
       "at": "2026-12-27",
       "pr": 441,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:",
+      "green": 1
     },
     {
       "file": "tests/remote/web/flow-phone-sheet.test.mjs",
       "at": "2026-12-27",
       "pr": 450,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:",
+      "green": 0
     },
     {
       "file": "tests/remote/hub/hub-handoff.test.mjs",
       "at": "2026-12-27",
       "pr": 459,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: max gap 2034 ms"
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: max gap 2034 ms",
+      "green": 1
+    },
+    {
+      "file": "tests/remote/web/flow-steps-mark-webkit.test.mjs",
+      "at": "2026-12-27",
+      "why": "flaky in the nightly (failed, then passed alone)",
+      "green": 0
     }
   ]
 }
