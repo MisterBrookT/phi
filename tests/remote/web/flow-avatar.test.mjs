@@ -13,7 +13,7 @@ const pick = prefix => script.split("\n").find(line => line.startsWith(prefix)) 
 const drawing = script.slice(script.indexOf("function repairedSteps("), script.indexOf("/* One persistent row (like Pi"));
 const app = runInNewContext([
   pick("const esc="),
-  pick("function imagesHtml"), pick("function blockBody("), pick("function tool("), pick("function block("), pick("function skillRow("), pick("function background("), pick("function activity("), drawing,
+  pick("function imagesHtml"), pick("function blockBody("), pick("function tool("), pick("function block("), pick("function skillRow("), pick("function background("), pick("function activity("), pick("const thoughtHtml="), pick("function thoughtRow("), pick("function openRun("), drawing,
   "({ transcript, live: s => drawBlocks(chatBlocks(s)) })",
 ].join("\n"), { current: { id: "s" }, loadedImages: new Map(), expandAll: false, hooks: { run() {} } });
 
