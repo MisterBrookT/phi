@@ -63,3 +63,50 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.waitForFunction(() => document.getElementById("stopped").hidden);
 	});
 }
+
+// brook 2026-12-27 (a picture of the Mac sidebar): "1 h ago in <folder>" is cut to "1 h ago in…" beside Resume. "When the folder
+// does not fit, show only '1 h ago'; when it fits, the line stays as it is today. Never a dangling 'in' or 'in…'."
+// Rule: the folder part is painted whole or not at all, on a line of one height, also while the sidebar is resized; the row's
+// accessible name always has the folder.
+for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
+	test(`a stopped row names its folder whole or not at all (${layout} ${viewport.width})`, async t => {
+		const hub = await startFakeHub(html), now = new Date(STATE.now).getTime(), long = "a-folder-with-a-name-far-too-long-for-any-sidebar-row";
+		const stopped = [["short", "phi"], ["long", long]].map(([id, dir]) => ({ id, name: id, cwd: `/Users/b/${dir}`, stopped: now - 3600_000 }));
+		const board = () => ({ sessions: hub.state.sessions.map(s => ({ id: s.id, name: s.name, cwd: s.cwd, kind: "session", busy: false, waiting: 0 })), groups: [], runs: [], needs: [], stopped });
+		hub.extra = { "/api/groups": board };
+		const browser = await launch();
+		t.after(async () => { await browser.close(); await hub.close(); });
+		const page = await (await browser.newContext({ viewport, reducedMotion: "reduce", colorScheme: "light", locale: "en-US" })).newPage();
+		await page.clock.setFixedTime(new Date(STATE.now));
+		await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
+		await page.goto(`${hub.base}/#token=${"t".repeat(32)}`);
+		await settle(page);
+		if (viewport.width < 761) await page.evaluate(() => setDrawer(true));
+		hub.send("groups", board());
+		await page.locator("#stopped [data-stopped-go=long]").waitFor();
+		// What is painted of the line: its characters inside the box, and "…" where the box cuts its first line.
+		const seen = id => page.$eval(`[data-stopped-menu=${id}] small`, el => {
+			const box = el.getBoundingClientRect(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), range = document.createRange(); let text = "", cut = false;
+			for (let n; (n = walk.nextNode());) for (let i = 0; i < n.length; i++) {
+				range.setStart(n, i); range.setEnd(n, i + 1); const r = range.getBoundingClientRect(), mid = r.y + r.height / 2;
+				if (!r.width || mid > box.bottom || mid < box.top) continue;
+				if (r.right > box.right + 0.05) cut = true; else text += n.data[i];
+			}
+			return { text: text.trim() + (cut ? "…" : ""), height: box.height };
+		});
+		const width = px => page.evaluate(w => { document.querySelector(".list").style.width = w; }, px ? `${px}px` : "");
+		assert.doesNotMatch((await seen("short")).text, /in$|…/, "as the page opens: no dangling end");
+		if (viewport.width > 760) await width(300); // the wide layouts' own 187 px has no room for any folder beside Resume
+		const one = await seen("short");
+		assert.equal(one.text, "1 h ago in phi", "a folder that fits: the line as it was");
+		assert.deepEqual(await seen("long"), { text: "1 h ago", height: one.height }, "a folder that does not fit is left out");
+		await page.getByRole("button", { name: `long 1 h ago in ${long}` }).waitFor({ timeout: 2000 });
+		const got = new Set();
+		for (let w = 180; w <= 700; w += 20) {
+			await width(w); const s = await seen("long"); got.add(s.text);
+			assert.equal(s.height, one.height, `${w} px: one line high`);
+		}
+		assert.deepEqual([...got], ["1 h ago", `1 h ago in ${long}`], "resized: without the folder, then with all of it");
+		await width(180); assert.equal((await seen("long")).text, "1 h ago", "and narrow again");
+	});
+}
