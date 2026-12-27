@@ -14,7 +14,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		const hub = await startFakeHub(html), now = new Date(STATE.now).getTime();
 		let rows = [["old", 3 * 86400], ["tmp", 5], ["one", 60], ["two", 7200], ["three", 9000], ["four", 10800], ["five", 14400]].map(([id, s]) => ({ id, name: id, cwd: id === "tmp" ? "/private/tmp/x" : "/Users/b/w/phi", stopped: now - s * 1000 }));
 		const live = () => hub.state.sessions.map(s => ({ id: s.id, name: s.name, cwd: s.cwd, kind: "session", busy: false, waiting: 0 }));
-		const board = () => ({ sessions: live(), groups: [], runs: [], needs: [], spaces: [], ...(rows.length ? { stopped: rows } : {}) });
+		const board = () => ({ sessions: live(), groups: [], runs: [], needs: [], ...(rows.length ? { stopped: rows } : {}) });
 		hub.extra = { "/api/groups": board, "/api/resume": () => ({ started: true }), "/api/stopped/remove": () => ({ ok: true }) };
 		const browser = await launch();
 		t.after(async () => { await browser.close(); await hub.close(); });

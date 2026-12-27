@@ -8,9 +8,6 @@ import { matchPageRoute } from "../api/session-routes.ts";
 //   groups:   a meta session, or any session other sessions name as parent, with those sessions (subagents excluded).
 //   runs:     workflow runs from ~/.phi/runs/<id>.jsonl (phi-personal plugins/agents/engine.ts RunEvent lines), folded here.
 //   needs:    what waits on brook: a session's question, a run's `ask` state, a failed run.
-//   spaces:   brook 12-18 (Otty's Spaces): named sets of sessions brook makes; the sidebar switches between them. A session is
-//             in at most one (its `space`). POST /api/groups/space {session, space} moves it ("" = no space); {from, to}
-//             renames one. phi.db kv "session-spaces" (session id -> name); a reloaded id keeps its space (relinkParents).
 // A session with no session file gets a new id on every /reload (same process); its links move to the new id (relinkParents).
 // (/api/board and the `board` event are phi-personal's whiteboard, hence the name.)
 import { execFileSync } from "node:child_process";
@@ -23,7 +20,7 @@ import type { HubPlugin, HubLiveSession, HubStoppedSession } from "../../core/hu
 
 export interface BoardSession {
 	id: string; name: string; cwd: string; kind: "session" | "subagent"; role?: string; parent?: string; busy: boolean; waiting: number;
-	asks?: string; run?: string; space?: string; repo?: string; area?: string; workers?: number;
+	asks?: string; run?: string; repo?: string; area?: string; workers?: number;
 	/** brook 12-19 (hub-stability): its Pi is alive but quiet (a stall, a hub restart): kept in place, drawn dim. A stale
 	 * parent keeps its children; only a gone parent (its pid dead, it quit) orphans them. */
 	stale?: true;
@@ -32,7 +29,7 @@ export interface BoardRun {
 	id: string; name: string; goal: string; status: string; at: string; label: string; round?: number; max?: number;
 	slots: { queued: number; running: number; ok: number; failed: number }; asks: boolean; session?: string; agents: string[]; time: number;
 }
-export interface Board { /** Not live: drawn grey with a way back (stopped.ts). */ stopped?: HubStoppedSession[]; sessions: BoardSession[]; labels: Record<string, string>; groups: { id: string; members: string[] }[]; runs: BoardRun[]; needs: { session?: string; run?: string; text: string }[]; spaces: { name: string; members: string[] }[] }
+export interface Board { /** Not live: drawn grey with a way back (stopped.ts). */ stopped?: HubStoppedSession[]; sessions: BoardSession[]; labels: Record<string, string>; groups: { id: string; members: string[] }[]; runs: BoardRun[]; needs: { session?: string; run?: string; text: string }[] }
 
 const ID = /^[\w-]{1,100}$/;
 const str = (v: unknown, n: number) => typeof v === "string" && v ? v.slice(0, n) : undefined;
@@ -159,12 +156,9 @@ function helperLabels(live: HubLiveSession[]): Record<string, string> {
 }
 
 /** Live sessions + runs + the parents brook set -> the board. Pure. */
-export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Record<string, string>, idOf: (id: string) => string = id => id, spaceOf: Record<string, string> = {}): Board {
+export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Record<string, string>, idOf: (id: string) => string = id => id): Board {
 	const liveIds = new Set(live.map(s => s.id));
-	const sessions = live.map(s => boardSession(s, parents, idOf)).map(s => s.parent && !liveIds.has(s.parent) ? dropParent(s) : s).map(s => Object.hasOwn(spaceOf, s.id) && spaceOf[s.id] ? { ...s, space: spaceOf[s.id] } : s);
-	const spaces = new Map<string, string[]>();
-	for (const n of new Set(Object.values(spaceOf).filter(Boolean))) spaces.set(n, []);
-	for (const s of sessions) if (s.space) spaces.get(s.space)!.push(s.id);
+	const sessions = live.map(s => boardSession(s, parents, idOf)).map(s => s.parent && !liveIds.has(s.parent) ? dropParent(s) : s);
 	const byId = new Map(sessions.map(s => [s.id, s]));
 	const views = runs.map(r => {
 		const agents = new Set(r.agents);
@@ -178,7 +172,7 @@ export function buildBoard(live: HubLiveSession[], runs: BoardRun[], parents: Re
 		...views.filter(r => r.asks).map(r => ({ run: r.id, ...(r.session ? { session: r.session } : {}), text: `${r.label} asks` })),
 		...views.filter(r => r.status === "failed").map(r => ({ run: r.id, ...(r.session ? { session: r.session } : {}), text: `${r.name} failed` })),
 	];
-	return { sessions, labels: helperLabels(live), groups: [...heads].map(([id, members]) => ({ id, members })), runs: views, needs, spaces: [...spaces].map(([name, members]) => ({ name, members })) };
+	return { sessions, labels: helperLabels(live), groups: [...heads].map(([id, members]) => ({ id, members })), runs: views, needs };
 }
 
 /** A session the hub saw: its process and where it runs, when it first and last was live, and the id it became. */
@@ -235,23 +229,7 @@ function loops(session: string, parent: string, parentOf: (id: string) => string
 	return false;
 }
 
-export const groupsRelayAllowed = (path: string, method: string) => (path === "/api/groups" && method === "GET") || ((path === "/api/groups/parent" || path === "/api/groups/space") && method === "POST");
-const SPACE = /^[^\n\r]{1,40}$/;
-/** A space move or rename on the stored map -> the new map, or an error. Pure. */
-export function setSpace(all: Record<string, string>, b: { session?: unknown; space?: unknown; from?: unknown; to?: unknown }): Record<string, string> | string {
-	const out = { ...all };
-	if (typeof b.from === "string" && typeof b.to === "string") {
-		const to = b.to.trim();
-		if (!SPACE.test(to)) return "to: a name, 1-40 characters";
-		for (const [k, v] of Object.entries(out)) if (v === b.from) out[k] = to;
-		return out;
-	}
-	const space = typeof b.space === "string" ? b.space.trim() : undefined;
-	if (typeof b.session !== "string" || !ID.test(b.session) || space === undefined || (space && !SPACE.test(space))) return "session: a session id, space: a name (\"\" = none)";
-	if (space) out[b.session] = space; else delete out[b.session];
-	return out;
-}
-
+export const groupsRelayAllowed = (path: string, method: string) => (path === "/api/groups" && method === "GET") || (path === "/api/groups/parent" && method === "POST");
 export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: number } = {}): HubPlugin => ctx => {
 	const runs = runReader(o.runsDir ?? join(o.phiHome ?? phiHome(), "runs"));
 	const parents = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-parents", {}, o.phiHome) ?? {}; } catch { return {}; } };
@@ -262,9 +240,8 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 	};
 	// The sessions seen live (kv "session-seen", so a hub restart still knows the old ids), for relinkParents.
 	let known: Record<string, Seen> = (() => { try { return kvGet<Record<string, Seen>>("session-seen", {}, o.phiHome) ?? {}; } catch { return {}; } })(), saved = "", savedAt = 0;
-	const spaces = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-spaces", {}, o.phiHome) ?? {}; } catch { return {}; } };
 	const board = (): Board => {
-		const b = buildBoard(ctx.liveSessions(), runs(), parents(), id => currentId(known, id), spaces()), p = parents();
+		const b = buildBoard(ctx.liveSessions(), runs(), parents(), id => currentId(known, id)), p = parents();
 		const stopped = (ctx.stoppedSessions?.() ?? []).map(({ id, name, cwd, parent, role, stopped, starting, error }) => ({ id, name, cwd, parent: Object.hasOwn(p, id) ? p[id] : parent, role, stopped, starting, error }));
 		return stopped.length ? { ...b, stopped } : b;
 	};
@@ -276,9 +253,6 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 			for (const [from, to] of r.moved) logParent("relink", ctx.liveSessions().find(s => s.id === to)?.name ?? to, before[from], r.parents[to]);
 			kvSet("session-parents", r.parents, o.phiHome);
 			kvSet("session-parent-times", Object.fromEntries(Object.entries(times).filter(([id]) => Object.hasOwn(r.parents, id))), o.phiHome);
-			const sp = spaces();
-			for (const [from, to] of r.moved) if (sp[from]) { sp[to] ??= sp[from]; delete sp[from]; }
-			kvSet("session-spaces", sp, o.phiHome);
 		}
 		// Written when the set of ids or a move changes, else once a minute (the last-live times).
 		const key = Object.entries(known).map(([id, k]) => id + (k.movedTo ?? "")).sort().join(",");
@@ -311,12 +285,6 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 		route(method, path, body) {
 			// Relink first: a session that just came back under a new id (a /reload) keeps its children in this answer too.
 			if (matchPageRoute("getGroups", method, path)) { relink(); return { status: 200, body: board() }; }
-			if (matchPageRoute("postGroupsSpace", method, path)) return (async () => {
-				const r = setSpace(spaces(), (await body()) ?? {});
-				if (typeof r === "string") return { status: 400, body: { error: r } };
-				kvSet("session-spaces", r, o.phiHome);
-				return { status: 200, body: check() };
-			})();
 			if (!matchPageRoute("postGroupsParent", method, path)) return undefined;
 			return setParent(body);
 		},
