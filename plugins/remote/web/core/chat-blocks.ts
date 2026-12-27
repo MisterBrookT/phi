@@ -7,8 +7,8 @@ export interface BlockStep { id: string; name: string; label?: string; call?: st
 export interface BlockMessage { id: string; role: string; text?: string; html?: string; images?: unknown[]; tools?: BlockStep[]; block?: unknown; background?: unknown; timestamp?: number }
 export interface BlockSession { messages?: BlockMessage[]; busy?: boolean; question?: unknown; streaming?: string; streamingHtml?: string; card?: unknown }
 
-/** The steps between two texts. `work` leaves out the questions; `now` is the step it is at while `going`; `repaired` counts failures a later call made good. */
-export interface RunBlock { kind: "run"; key: string; group: string; steps: BlockStep[]; work: BlockStep[]; going: boolean; now: BlockStep | null; since: number; ms: number; repaired: number }
+/** The steps between two texts. `work` leaves out the questions; `now` is the step it is at (while `going`), else its last; `repaired` counts failures a later call made good. */
+interface RunBlock { kind: "run"; key: string; group: string; steps: BlockStep[]; work: BlockStep[]; going: boolean; now?: BlockStep; since: number; ms: number; repaired: number }
 export type Block = RunBlock
 	| { kind: "message" | "card"; key: string; message: BlockMessage }
 	/** `cont`: it goes on from an answer just above. `live`: it is being written. */
@@ -50,7 +50,7 @@ export function runBlocks(steps: BlockStep[], messages: BlockMessage[], from: nu
 	const work = steps.filter(t => t.name !== "question"), asked = steps.filter(t => t.name === "question"), key = (work[0] || steps[0]).id, first = messages[from];
 	const running = work.findLast(t => t.output == null), going = !!running || working;
 	const bad = going ? [] : work.filter(t => t.output != null && t.isError), open = bad.filter(t => !repaired.has(t.id));
-	const out: Block[] = [{ kind: "run", key, group: first.id, steps, work, going, now: going ? running || work.at(-1) || null : null,
+	const out: Block[] = [{ kind: "run", key, group: first.id, steps, work, going, now: running || work.at(-1),
 		since: first.timestamp || running?.startedAt || 0, ms: going ? 0 : runTook(work, messages, from, to), repaired: bad.length - open.length }];
 	if (open.length) out.push({ kind: "failure", key: "f" + key, run: key, step: open.at(-1)!, more: open.length - 1 });
 	if (asked.length) out.push({ kind: "question", key: "q" + asked[0].id, steps: asked });
@@ -74,17 +74,21 @@ export function nowBlocks(s: BlockSession, wait: string, cont: boolean): Block[]
 	return out;
 }
 
+/** Pi works, and neither writes its answer nor waits for one. */
+export function isWorking(s: BlockSession): boolean { return !!s.busy && !s.question && !s.streaming; }
+export function saysText(m: BlockMessage): boolean { return !!(m.text || m.images?.length); }
+
 /** The blocks of a session. */
 export function chatBlocks(s: BlockSession, wait = ""): Block[] {
 	const out: Block[] = [], messages = s.messages || [], repaired = repairedSteps(messages);
 	let steps: BlockStep[] = [], from = 0, cont = false;
 	for (const [i, m] of messages.entries()) {
-		const answer = m.role === "assistant", says = !answer || !!(m.text || m.images?.length);
+		const answer = m.role === "assistant", says = !answer || saysText(m);
 		if (says && steps.length) { out.push(...runBlocks(steps, messages, from, i, false, repaired)); steps = []; }
 		if (says) out.push(answer ? { kind: "text", key: m.id, message: m, cont } : saidBlock(m));
 		cont = answer;
 		if (answer && m.tools?.length) { if (!steps.length) from = i; steps.push(...m.tools); }
 	}
-	if (steps.length) out.push(...runBlocks(steps, messages, from, messages.length, !!s.busy && !s.question && !s.streaming, repaired));
+	if (steps.length) out.push(...runBlocks(steps, messages, from, messages.length, isWorking(s), repaired));
 	return out.concat(nowBlocks(s, wait, cont));
 }
