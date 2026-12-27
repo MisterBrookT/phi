@@ -15,7 +15,12 @@ if (args[0] === "remove") {
 	accounts = accounts.filter(a => a.id !== args[2]); writeFileSync(dir + "accounts.json", JSON.stringify(accounts));
 	if (mode.hangAfterRemove) await wait(60_000);
 }
-console.log(JSON.stringify({ accounts }));
+let added;
+if (args[0] === "add") {
+	if (accounts.some(a => a.label === args[4])) { console.log(JSON.stringify({ error: "That name is taken" })); process.exit(2); }
+	added = "new"; accounts.push({ id: added, label: args[4], provider: args[2], status: "signedOut", text: "Signed out", act: true }); writeFileSync(dir + "accounts.json", JSON.stringify(accounts));
+}
+console.log(JSON.stringify({ accounts, ...(added ? { added } : {}) }));
 `;
 export function fakeAccounts(dir) {
 	mkdirSync(join(dir, "scripts"), { recursive: true });

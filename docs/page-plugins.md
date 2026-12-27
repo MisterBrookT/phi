@@ -42,7 +42,8 @@ run again; a save cut off by the time limit is `{unsure}`, and the page reads ag
 ## Accounts list
 
 One component (`plugins/remote/web/features/settings/js/26-accounts.ts`) draws the accounts in Settings > Accounts and in the panel (`showAccounts()`: a popover, on the iPhone a sheet); without an add-on that has accounts the section is hidden.
-pi-x owns them; the hub (`plugins/remote/hub/accounts.ts`) runs pi-x's accounts command (`list` or `remove`) the same way as the Roles tab (`plugins/remote/hub/package-command.ts`). pi-x writes a row's words, the page its times, in the device's zone. A row shows Sign in only when `act` is true.
+The panel opens from the line at the bottom of the sidebar (one entry per provider from pi-x's `providers`; amber when an account needs a sign-in or its login ends soon), and from a notice whose view is `accounts`.
+pi-x owns them; the hub (`plugins/remote/hub/accounts.ts`) runs pi-x's accounts command (`list`, `add` or `remove`) the same way as the Roles tab (`plugins/remote/hub/package-command.ts`). pi-x writes a row's words, the page its times, in the device's zone. A row shows Sign in only when `act` is true; a login that ends soon has Sign in again in its details. Add account takes a provider and a name, then starts the same sign-in.
 
 The sign-in runs on the Mac and belongs to pi-x (`/api/accounts/signin*`); the page asks for its `step` every 2 s while it shows, and at once when he comes back from Safari. For a reload it keeps the account's id and that the provider's page was opened (`localStorage.phiSignin`), never a pasted code.
 

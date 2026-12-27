@@ -11,6 +11,12 @@ export const someAccounts = () => [
 	row("one", "Work", "claude"), row("two", "Home", "claude", out), row("three", "Spare", "claude", { status: "used", text: "Used up", left: 0, backAt: Date.now() + 5 * HOUR, windows: [{ name: "week", left: 0, resetsAt: Date.now() + 5 * HOUR }] }),
 	row("cx", "Team", "codex", out), row("cy", "Own", "codex", { status: "low", text: "12% left", left: 12, endsAt: Date.now() + 70 * HOUR, endsSoon: true }), row("g", "Google", "google", { status: "unknown", text: "No reading yet", left: undefined, windows: [], plan: undefined }),
 ];
+const NAMES = { claude: "Claude", codex: "Codex", google: "Google" };
+/** One line per provider, as pi-x makes it: the account with the most left; all out: "Sign in". */
+const linesOf = rows => Object.entries(NAMES).flatMap(([provider, name]) => {
+	const mine = rows.filter(r => r.provider === provider), out = mine.filter(r => r.act).length, best = mine.filter(r => !r.act).sort((a, b) => (b.left ?? -1) - (a.left ?? -1))[0];
+	return !mine.length ? [] : [{ provider, name, act: out > 0, out, ...(best ? { status: best.status, text: best.text, left: best.left, backAt: best.backAt } : { status: "signedOut", text: "Sign in" }) }];
+});
 export function fakeSignin() {
 	const state = new Map(), calls = [];
 	const fake = {
@@ -21,9 +27,15 @@ export function fakeSignin() {
 		passed(id) { fake.set(id, { step: "done" }); fake.rows = fake.rows.map(r => r.id === id ? row(id, r.label, r.provider) : r); },
 		asked: what => calls.filter(c => c[0] === what).map(c => c[1]),
 	};
+	const answer = more => ({ status: 200, body: { accounts: fake.rows.map(r => ({ ...r, signingIn: ["starting", "open", "checking"].includes(state.get(r.id)?.step) })), providers: linesOf(fake.rows), add: [{ provider: "claude", name: "Claude" }, { provider: "codex", name: "Codex" }], ...more } });
 	const plugin = () => ({ async route(method, path, body) {
-		if (path === "/api/accounts" && method === "GET") return { status: 200, body: { accounts: fake.rows.map(r => ({ ...r, signingIn: ["starting", "open", "checking"].includes(state.get(r.id)?.step) })) } };
-		if (path === "/api/accounts/remove") { const b = await body(); calls.push(["remove", b.id]); fake.rows = fake.rows.filter(r => r.id !== b.id); return { status: 200, body: { accounts: fake.rows } }; }
+		if (path === "/api/accounts" && method === "GET") return answer();
+		if (path === "/api/accounts/add") {
+			const { provider, name } = await body(); calls.push(["add", `${provider} ${name}`]);
+			if (fake.rows.some(r => r.label === name)) return { status: 400, body: { error: `There is already an account named ${name}` } };
+			fake.rows = [...fake.rows, row("new", name, provider, { ...out, email: undefined, plan: undefined, readAt: undefined })]; return answer({ added: "new" });
+		}
+		if (path === "/api/accounts/remove") { const b = await body(); calls.push(["remove", b.id]); fake.rows = fake.rows.filter(r => r.id !== b.id); return answer(); }
 		if (path === "/api/accounts/signin" && method === "POST") {
 			const { id } = await body(); calls.push(["start", id]);
 			if (fake.startError) return { status: 500, body: { error: fake.startError } };
