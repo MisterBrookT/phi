@@ -116,6 +116,62 @@ for (const l of layouts) test(`${l[0]}: nothing of the session before stays on t
 	await page.evaluate(() => open("s1")); await page.locator("#wsStrip").getByText("1 job").waitFor(); assert.deepEqual(r.errors, []);
 });
 
+/* Pictures: brook gave them, so they go with the first message or stay in the box; "never drop it silently" (tools, 12-28). */
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+const picture = async (page, name = "a.png") => { const n = await page.locator(".att-th").count(); await page.locator("#file").setInputFiles({ name, mimeType: "image/png", buffer: PNG }); await page.waitForFunction(n => document.querySelectorAll(".att-th").length === n, n + 1); };
+const promptsOf = page => { const out = []; page.on("request", q => { const m = /\/api\/sessions\/([^/]+)\/prompt$/.exec(new URL(q.url()).pathname); if (m) out.push({ id: decodeURIComponent(m[1]), ...q.postDataJSON() }); }); return out; };
+const once = list => [...new Map(list.map(x => [x.cid, x])).values()];
+const until = async (what, ok) => { for (let i = 0; i < 250; i++) { if (await ok()) return; await new Promise(r => setTimeout(r, 20)); } assert.fail(what); };
+
+for (const l of layouts) test(`${l[0]}: a picture in a new chat goes with its first message, once`, async t => {
+	const r = await rig(t, l), { page } = r, sent = promptsOf(page);
+	await r.plus(); await picture(page); await picture(page, "b.png");
+	const text = `${(await r.box()).trim()} what is this`; await r.send(text);
+	await page.getByText("Starting Pi in").waitFor(); assert.equal(await page.locator(".att-th").count(), 0);
+	await until("the start", () => r.launched.length); const id = r.launched[0].sessionId;
+	assert.equal(r.launched[0].prompt, undefined, "Pi's own first message cannot carry a picture: it starts without one"); assert.equal(sent.length, 0);
+	await r.put(id, { messages: [] }); await page.waitForFunction(id => current?.id === id, id);
+	await until("the message", () => sent.length); await r.put(id, { messages: [] }); await page.waitForTimeout(300);
+	assert.equal(once(sent).length, 1); assert.deepEqual([sent[0].id, sent[0].text, sent[0].images.length], [id, text, 2]);
+	assert.equal(await page.locator("#messages").getByText("what is this").count(), 1); assert.equal(await r.box(), ""); assert.equal(await page.locator(".att-th").count(), 0);
+	assert.deepEqual(r.errors, []);
+});
+
+test("a failed start gives the picture back too; Try again sends it", async t => {
+	const r = await rig(t, layouts[0], { launch: n => { if (n === 1) throw Error("tmux is missing"); } }), { page } = r, sent = promptsOf(page);
+	await r.plus(); await picture(page); await r.send(`${(await r.box()).trim()} look`);
+	await page.locator(".nc-why").getByText("tmux is missing").waitFor(); assert.equal(await page.locator(".att-th").count(), 1); assert.equal(await r.box(), "[Image #1] look");
+	await page.getByRole("button", { name: "Try again" }).click(); await until("the second start", () => r.launched.length === 2);
+	const id = r.launched[1].sessionId; assert.equal(id, r.launched[0].sessionId);
+	await r.put(id, { messages: [] }); await until("the message", () => sent.length); assert.equal(sent[0].images.length, 1); assert.deepEqual(r.errors, []);
+});
+
+test("he goes elsewhere while Pi starts: the message still arrives with its picture, and nothing opens over him", async t => {
+	const r = await rig(t, layouts[2]), { page } = r, sent = promptsOf(page);
+	await r.plus(); await picture(page); await r.send(`${(await r.box()).trim()} look`); await until("the start", () => r.launched.length);
+	await page.evaluate(() => open("s1")); await page.getByText("old s1").waitFor();
+	const id = r.launched[0].sessionId; await r.put(id, { messages: [] }); await until("the message", () => sent.length);
+	assert.deepEqual([sent[0].id, sent[0].images.length], [id, 1]); assert.equal(await page.evaluate(() => current.id), "s1"); assert.equal(await r.box(), "");
+});
+
+test("the start fails while he is elsewhere with pictures of his own: each chat keeps its pictures", async t => {
+	const r = await rig(t, layouts[2], { init: () => { window.__phiStartMs = 500; } }), { page } = r;
+	await r.plus(); await picture(page); await r.send(`${(await r.box()).trim()} first`); await page.getByText("Starting Pi in").waitFor();
+	await page.evaluate(() => open("s1")); await page.getByText("old s1").waitFor(); await picture(page); await picture(page);
+	await page.getByText("Its message is kept in New session").waitFor(); assert.equal(await page.locator(".att-th").count(), 2);
+	await r.plus(); assert.equal(await r.box(), "[Image #1] first"); assert.equal(await page.locator(".att-th").count(), 1);
+	await page.evaluate(() => open("s1")); await page.waitForFunction(() => document.querySelectorAll(".att-th").length === 2); assert.match(await r.box(), /#1.*#2/);
+	assert.deepEqual(r.errors, []);
+});
+
+test("a reload forgets the pictures and says so; the words stay, unsent", async t => {
+	const r = await rig(t, layouts[2]), { page } = r;
+	await r.plus(); await picture(page); await r.send(`${(await r.box()).trim()} after a reload`); await until("the start", () => r.launched.length);
+	await page.reload(); await page.waitForFunction(() => typeof starts !== "undefined" && starts.size === 1); const sent = promptsOf(page), id = r.launched[0].sessionId;
+	await r.put(id, { messages: [] }); await page.waitForFunction(() => starts.size === 0); await page.evaluate(id => open(id), id);
+	await page.getByText("Attach the picture again").waitFor(); assert.equal(await r.box(), "after a reload"); assert.equal(sent.length, 0); assert.deepEqual(r.errors, []);
+});
+
 test("the answer to the start is lost: Try again starts no second Pi, and a late session still opens", async t => {
 	const r = await rig(t, layouts[2]), { page } = r; let n = 0;
 	await page.route("**/api/launch", async route => { if (n++) return route.continue(); await route.fetch(); await route.abort(); });
