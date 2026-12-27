@@ -19,9 +19,9 @@ function liveWait(s: LiveSession | undefined): string {
 }
 
 /** The spinner's text: Pi's own working text only (brook 12-03: "the working spinner keeps Pi's original style").
- * "Thinking..." while a turn runs, nothing idle or while asking. Waits, helpers and the next check ride the strip. */
+ * "Working", Pi's word on the Mac, while a turn runs, nothing idle or while asking. Waits, helpers and the next check ride the strip. */
 export function liveLine(s: LiveSession | undefined): string {
-	return s && !s.question && s.busy ? "Thinking..." : "";
+	return s && !s.question && s.busy ? "Working" : "";
 }
 
 /** What a session is doing, for the session lists and Otty's program status (not the spinner): the wait first, then

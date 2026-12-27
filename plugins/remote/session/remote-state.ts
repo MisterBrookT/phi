@@ -10,7 +10,7 @@ const escapeHtml = (t: string) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;")
 export interface RemoteImage { id: string; mimeType: string }
 /** brook 2026-12-15 (code audit item 10): what comes in from Pi (or a helper's transcript file) is not trusted to have any
  *  shape: every field is unknown and checked where it is read. What goes out to the hub is RemoteMessage below. */
-export interface PiPart { type?: unknown; text?: unknown; id?: unknown; name?: unknown; arguments?: unknown; mimeType?: unknown; data?: unknown }
+export interface PiPart { type?: unknown; text?: unknown; thinking?: unknown; id?: unknown; name?: unknown; arguments?: unknown; mimeType?: unknown; data?: unknown }
 export interface PiMessage {
   role?: unknown; content?: unknown; timestamp?: unknown; toolCallId?: unknown; isError?: unknown; details?: unknown;
   stopReason?: unknown; errorMessage?: unknown; customType?: unknown; display?: unknown;
@@ -63,7 +63,7 @@ export function remoteMedia(messages: readonly (PiMessage | undefined)[]): Remot
   return [...media.values()];
 }
 
-export interface RemoteTool {
+interface RemoteTool {
   id: string;
   name: string;
   input?: string;
@@ -102,7 +102,15 @@ interface RemoteBase { id: string; text: string; html?: string; timestamp: numbe
 /** One row the phone draws, keyed on role: a user's words (with images), the assistant's answer with its tool calls, or a
  *  system row (a background job, a custom message drawn as one block, a display-only note, a card in html). */
 interface RemoteUserMessage extends RemoteBase { role: "user"; images?: RemoteImage[] }
-interface RemoteAssistantMessage extends RemoteBase { role: "assistant"; tools?: RemoteTool[] }
+interface RemoteAssistantMessage extends RemoteBase {
+  role: "assistant"; tools?: RemoteTool[];
+  /** What it thought before its text and calls. A step of its own on the page, never a tool: other code counts and labels tools. */
+  thinking?: RemoteThinking;
+  /** The answer ended in an error (its text says which): Pi may try again. */
+  failed?: boolean;
+}
+/** `text` is only its start when `cut` (GET ?tool=<id> has the rest) or while `live` (being written). `ms`: how long it took, when this Pi saw it. */
+interface RemoteThinking { id: string; text: string; ms?: number; live?: boolean; cut?: boolean }
 interface RemoteSystemMessage extends RemoteBase {
   role: "system";
   background?: RemoteBackground;
@@ -135,12 +143,28 @@ function toolLabel(name: string, args: unknown): string | undefined {
   return toolSummary(name, args).detail || undefined;
 }
 
-/** Tool calls the model is still writing (partial arguments), as one assistant row the phone shows right away. */
-export function streamingToolRow(calls: readonly (PiPart | undefined)[], messages: readonly RemoteMessage[]): RemoteMessage | undefined {
+/** An answer's thinking: its parts, a blank line between them. Empty when the provider hides it. */
+export const thinkingOf = (content: unknown): string => partsOf(content).filter(p => p.type === "thinking" && typeof p.thinking === "string").map(p => (p.thinking as string).trim()).filter(Boolean).join("\n\n");
+/** How much of a thought the lists carry. */
+export const THINKING_SHORT = 240;
+const thinkingId = (timestamp: number, index: number) => `thinking-${timestamp || index}`;
+/** All thoughts of a snapshot together. A snapshot has a size limit and drops its oldest messages past it (fit-snapshot.ts): old
+ *  thoughts must not cost old messages, so past this many characters only their start is sent. */
+const THINKING_TOTAL = 150_000;
+export function shortenOldThoughts(messages: readonly RemoteMessage[], total = THINKING_TOTAL): void {
+  for (const m of messages.toReversed()) if (m.role === "assistant" && m.thinking && (total -= m.thinking.text.length) < 0 && m.thinking.text.length > THINKING_SHORT) m.thinking.text = `${m.thinking.text.slice(0, THINKING_SHORT)}…`;
+}
+
+/** What the model is still writing before its text: its thinking (the start) and its calls (partial arguments), as one assistant row
+ *  the phone shows right away. `index`: its place in the branch, so the row has the id it will have once it is committed. */
+export function streamingRow(partial: PiMessage | undefined, messages: readonly RemoteMessage[], index: number): RemoteMessage | undefined {
+  const parts = partsOf(partial?.content), calls = parts.filter(p => p.type === "toolCall"), timestamp = Number(partial?.timestamp) || 0;
+  const live = parts.at(-1)?.type === "thinking", whole = thinkingOf(parts), text = whole.slice(0, THINKING_SHORT);
   const known = new Set(messages.flatMap(m => (m.role === "assistant" ? m.tools ?? [] : []).map(t => t.id)));
-  const tools: RemoteTool[] = calls.filter((c): c is PiPart => !!c?.id && !known.has(String(c.id)))
+  const tools: RemoteTool[] = calls.filter(c => !!c.id && !known.has(String(c.id)))
     .map(c => ({ id: String(c.id), name: String(c.name), label: toolLabel(String(c.name), c.arguments), streaming: true }));
-  return tools.length ? { id: `streaming-${tools[0].id}`, role: "assistant", text: "", html: "", tools, timestamp: Date.now() } : undefined;
+  if (!tools.length && !live && !text) return undefined;
+  return { id: `${timestamp}-${index}`, role: "assistant", text: "", html: "", ...(tools.length ? { tools } : {}), ...(live || text ? { thinking: { id: thinkingId(timestamp, index), text, ...(live ? { live } : {}), ...(whole.length > text.length ? { cut: true } : {}) } } : {}), timestamp };
 }
 
 const skillPath = /(?:^|\/)([^/]+)\/SKILL\.md$/;
@@ -223,8 +247,9 @@ export function remoteMessages(messages: readonly (PiMessage | undefined)[], fil
       for (const part of parts) if (part.type === "toolCall") args.set(String(part.id), part.arguments);
       const text = textOf(parts);
       const error = message.stopReason === "error" && message.errorMessage ? `Error: ${String(message.errorMessage)}` : "";
+      const thought = thinkingOf(parts), thinking = thought ? { id: thinkingId(timestamp, index), text: clip(thought, 40_000) } : undefined;
       if (!calls.length && !error && /^\s*No change\.?\s*$/i.test(text)) return;
-      if (text || calls.length || error) result.push({ id, role: "assistant", text: clip(text || error), html: renderRemoteMarkdown(clip(text || error), files, { inline: true }), tools: calls.length ? calls : undefined, timestamp });
+      if (text || calls.length || error || thinking) result.push({ id, role: "assistant", text: clip(text || error), html: renderRemoteMarkdown(clip(text || error), files, { inline: true }), tools: calls.length ? calls : undefined, ...(thinking ? { thinking } : {}), ...(error ? { failed: true } : {}), timestamp });
     } else if (message?.role === "toolResult") {
       const call = tools.get(String(message.toolCallId));
       if (call) {
@@ -289,3 +314,14 @@ export function branchMessages(entries: readonly { type?: unknown; message?: PiM
 
 /** The text of a tool's (partial) result. */
 export const toolText = (r: unknown): string | undefined => { const c = (r as { content?: unknown } | undefined)?.content; return typeof r === "string" ? r : Array.isArray(c) ? (c as PiPart[]).filter(p => p?.type === "text").map(p => p.text).join("") : undefined; };
+
+const big = (t: RemoteTool, chars: number) => (t.input?.length ?? 0) > chars || (t.output?.length ?? 0) > chars;
+/** A message without its long texts, which load when a step is opened (GET ?tool=<id>); the message itself when none is long. */
+export function lightMessage(m: RemoteMessage, chars: number): RemoteMessage {
+  if (m?.role === "system" && m.block && m.block.full.length > chars) return { ...m, block: { preview: m.block.preview, full: "" }, cut: true };
+  if (m?.role !== "assistant") return m;
+  const light = { ...m };
+  if ((m.thinking?.text?.length ?? 0) > chars) light.thinking = { ...m.thinking!, text: m.thinking!.text.slice(0, chars), cut: true };
+  if (Array.isArray(m.tools) && m.tools.some(t => big(t, chars))) light.tools = m.tools.map(t => big(t, chars) ? { ...t, input: "", output: t.output == null ? t.output : "", cut: true } : t);
+  return light.thinking !== m.thinking || light.tools !== m.tools ? light : m;
+}

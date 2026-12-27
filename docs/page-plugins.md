@@ -104,18 +104,28 @@ The tabs are `inspector.tabs` (`~/.phi/config/inspector.json`), the same on ever
 Settings > Appearance > Density (also in the command palette) alone decides what the chat draws. It is one value for all devices,
 `density` in `config/settings.json`; open pages follow it at once.
 
-- `verbose`, the default: every step (tool call) in place with its output.
-- `concise`: the steps between two texts are one line without output. It says the newest step while Pi works, then what was done and
-  the time. A click opens the run in the inspector's Steps tab, where each step is closed until it is clicked.
+Both styles show the same content. A step is a call or Pi's thinking.
+
+- `verbose`, the default, looks like Pi's terminal: every step in place, a thought in italics, a call with its output. The row under the
+  chat says "Working", as Pi does.
+- `concise` looks like Pi's Roam: the steps between two texts are one line, there from the turn's start. It says the newest step while Pi
+  works, then what was done and the time. There is no other sign of work. A click opens the run in the inspector's Steps tab, where each step
+  is closed until it is clicked; a second click on the line lets go of it.
+- A wait says its cause (a retry, a rate limit, a compaction, a dialog in the terminal): in the line, or in verbose in the row. Pi does not tell an
+  extension which try it is or how long it waits.
+- A call whose result never came (its Pi was reloaded or crashed) stops counting once the session is idle or something came after it.
+  `concise` says "interrupted", `verbose` shows the call line alone.
 - Always in the chat: questions and a tool's pictures. In `concise` a failure that the same call did not repair later in the same turn
   is one red line; a repaired one is a grey count on the run's line.
 - It holds in every pane: the open chat, the other half of a split and a helper's tab.
+- The lists carry the first 240 characters of a thought; the whole text is read when it is opened (Ctrl+O, or the step in the tab).
 
-The Steps tab follows the newest run until a line is clicked. Code: `features/steps/`, `hub/settings-routes.ts`.
+The Steps tab follows the newest run until a line is clicked. Code: `features/steps/`, `hub/settings-routes.ts`, `session/live-turn.ts`.
 
 The chat is one list of blocks (message, text, run of steps, failure, question, picture, card, wait), made by `web/core/chat-blocks.ts`
 without knowing the style. `web/core/chat-styles.ts` is the table of the styles: how each shows a block. A new style is one more entry there
-and one more value in `plugins/core/config-schema.ts`.
+and one more value in `plugins/core/config-schema.ts`. Edges, insets, radius, gaps and the colours of a pressed line are tokens in
+`web/core/css/04-blocks.ts`; no block has its own.
 
 ## The title bar on a phone
 

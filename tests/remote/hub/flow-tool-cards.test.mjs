@@ -28,7 +28,7 @@ for (const [name, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad"
 		const browser = await chromium.launch();
 		t.after(async () => { await browser.close(); await hub.close(); });
 		const base = `http://127.0.0.1:${hub.port}`;
-		const messages = [{ id: "u", role: "user", text: "is live v4 back?" }, { id: "a", role: "assistant", text: "", tools }, notice, { id: "b", role: "assistant", text: "Live v4 is back." }];
+		const messages = [{ id: "u", role: "user", text: "is live v4 back?" }, { id: "a", role: "assistant", text: "", tools: tools.filter(x => x.id !== "t4") }, notice, { id: "b", role: "assistant", text: "Live v4 is back.", tools: tools.filter(x => x.id === "t4") }];
 		await fetch(`${base}/agent/s1`, { method: "PUT", headers: { authorization: `Bearer ${tk}` }, body: JSON.stringify({ name: "for-you", named: true, cwd: "/tmp", busy: true, messages }) });
 		const page = await browser.newPage({ viewport, hasTouch: name !== "monitor" });
 		await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });

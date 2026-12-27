@@ -134,7 +134,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
     const ys = [await y("text=LAST-CHAT"), await y("#steers .steer-line"), await y("#thinking:not([hidden])"), await y("#wsStrip"), await y("#input")]; /* brook 11-26: the todo is a count in the counts line; its rows live in the inspector */
     assert.ok(ys.every(v => typeof v === "number"), JSON.stringify(ys));
     for (let i = 1; i < ys.length; i++) assert.ok(ys[i] > ys[i - 1], `order broken at ${i}: ${ys.join(",")}`);
-    assert.equal((await page.locator("#thinking .tl-t").textContent()), "Thinking...", "brook 12-03: the Working line keeps Pi's text");
+    assert.equal((await page.locator("#thinking .tl-t").textContent()), "Working", "brook 12-03: the Working line keeps Pi's text");
     assert.equal(await page.locator('#wsStrip [data-insp-go="waits"]').textContent(), "waiting on news-running", "the wait is in the strip");
   });
 }

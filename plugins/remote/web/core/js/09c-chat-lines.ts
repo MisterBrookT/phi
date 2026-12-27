@@ -1,6 +1,6 @@
 
 // Phone page script, verbatim, in page order (split, brook 11-10).
-import { chatBlocks, isWorking, nowBlocks, repairedSteps, runBlocks, runTook, saidBlock, saysText } from "../chat-blocks.ts";
+import { chatBlocksSource } from "../chat-blocks.ts";
 import { FIRST_STYLE, STYLES } from "../chat-styles.ts";
 export default String.raw`/* The Mac's subagent lines, the Mac-built text in the same place: directly above the input (brook 11-09). */
 function renderHelpers(){/* Helpers are the subagents part only (core/screen-state.ts): the Mac-built line, glyph and stale, drawn as given (brook 11-17 step 5). */const box=$('helpers'),rows=hasScreen()?(scr('subagents')||[]):[];box.hidden=!rows.length;box.innerHTML=rows.map(r=>{const [a,...rest]=String(r.line||'').split('  ');return '<p class="sa-row'+(r.stale?' stale':'')+'" data-sa>'+/* brook 11-17: the Mac glyph; a running row spins with the Mac frames on the shared clock (02-stream.ts). */(r.running===false?'<span class="sa-g">'+esc(r.glyph||'')+'</span> ':'<span class="spin sa-g">'+SPIN[spinK]+'</span> ')+'<b>'+esc(a)+'</b>'+(rest.length?'  '+esc(rest[0]):'')+(rest.length>1?'  <span class="sa-dim">'+esc(rest.slice(1).join('  '))+'</span>':'')+'</p>'}).join('')}
@@ -8,26 +8,26 @@ function renderHelpers(){/* Helpers are the subagents part only (core/screen-sta
    Same width, radius, padding and left edge; only the tint differs. Older Macs still send the folded "quiet" form: rebuild it here. */
 function asCard(m){const h=m.html||'';if(/^<div class="msgcard /.test(h))return h;const t=m.text||'',summary=(h.match(/<summary>([\s\S]*?)<\/summary>/)||[])[1]||'';const c=t.match(/^\[chat \w+ from session "([^"]+)", thread (\w+)\]\n\n([\s\S]*?)(\n\n(?:Reply with chat send|Answer with chat send|This task is now yours|This answers your earlier)[\s\S]*)?$/);if(c)return '<div class="msgcard mc-chat"><div class="mc-head"><b>'+esc(c[1])+'</b><small>thread '+esc(c[2])+'</small></div><div class="mc-body plain">'+esc(c[3])+'</div>'+(c[4]?'<div class="mc-extra">'+esc(c[4].trim())+'</div>':'')+'</div>';return hooks.run('quietCard',t,summary)||'<div class="msgcard"><div class="mc-head"><small>'+summary+'</small></div><div class="mc-body plain">'+esc(t)+'</div></div>'}
 /* What the chat holds (core/chat-blocks.ts, embedded verbatim) and how each style shows it (core/chat-styles.ts). The last style is kept here too, so a page opens right before the Mac answers. */
-${[repairedSteps, runTook, runBlocks, saidBlock, nowBlocks, isWorking, saysText, chatBlocks].map(String).join("\n")}
+${chatBlocksSource}
 const STYLES=${JSON.stringify(STYLES)};let density='${FIRST_STYLE}';try{if(Object.hasOwn(STYLES,localStorage.phiDensity))density=localStorage.phiDensity}catch{}
 /* One drawing per kind of block; the style's entry is the only thing that differs. 'line' and the failure are in features/steps. */
-const runLooks={open:b=>activity(b.steps,b.group)};
+const runLooks={open:openRun};
 const bubble=(m,what)=>'<div class="bubble'+(m.html?' rich':'')+'">'+(m.html||esc(m.text))+imagesHtml(m.images,what)+'</div>';
 const noteRow=(m,cls,h)=>'<div class="'+cls+'" data-key="'+esc(m.id)+'">'+h+'</div>';
 const blockLooks={
 message:({message:m})=>'<div class="msg '+m.role+'" data-key="'+esc(m.id)+'">'+bubble(m,m.role+' image')+'</div>',
 card:({message:m})=>m.block?noteRow(m,'tools note-row',block(m)):m.background?background(m.background,m.id):/^<div class="only-you">/.test(m.html)?noteRow(m,'note-row only-you-row',m.html):noteRow(m,'note-row',asCard(m)),
-text:({message:m,cont,live})=>'<div class="msg assistant'+(cont?' cont':'')+(live?'"><div class="bubble live-text'+(m.html?' rich':'')+'">'+(m.html||esc(m.text))+'</div>':'" data-key="'+esc(m.id)+'">'+bubble(m,'assistant image'))+'</div>',
+text:({message:m,cont,alone,live},style)=>'<div class="msg assistant'+(cont?' cont':'')+(alone&&style.working==='line'?' alone':'')+(live?'"><div class="bubble live-text'+(m.html?' rich':'')+'">'+(m.html||esc(m.text))+'</div>':'" data-key="'+esc(m.id)+'">'+bubble(m,'assistant image'))+'</div>',
 run:(b,style)=>runLooks[style.run](b),
 failure:(b,style)=>style.failure==='own'?failLine(b):'',
-question:(b,style)=>b.ask?askCard(b.ask):style.question==='own'?'<div class="tools" data-key="'+esc(b.key)+'">'+b.steps.map(tool).join('')+'</div>':'',
+question:b=>b.ask?askCard(b.ask):'<div class="tools steps-ask" data-key="'+esc(b.key)+'">'+tool(b.step,b.waits)+'</div>',
 picture:b=>'<div class="tool-images">'+imagesHtml(b.step.images,'tool image')+'</div>',
 wait:b=>b.writing?'':hooks.run('waitLine',current)||'',
 pagecard:()=>hooks.run('card',current)||''};
 /* mine: the open chat's own blocks, not another pane's. */function drawBlocks(blocks,mine){const style=STYLES[density];let h='';for(const b of blocks){if(b.kind==='run')hooks.run('run',b,!!mine);h+=blockLooks[b.kind](b,style)}return h}
-/* Another pane: only what was said and done. */function transcript(messages){return drawBlocks(chatBlocks({messages}))}
+/* Another pane: what was said and done, and whether it still works (o: busy, question). */function transcript(messages,o){return drawBlocks(chatBlocks({messages,...o}))}
 /* One persistent row (like Pi's loader on the Mac): created once, never rebuilt; only its text and hidden flag change. */
-/* Turn end while following keeps the Thinking slot's height, blank (the Mac's working row goes blank too): hiding it shrank the chat and slid every row down 53-68px (remote-soak). It collapses only when the reader is not at the bottom, or in another session/after reload. */function paintThinking(t){const el=$('thinking');if(!el)return;const tt=el.querySelector('.tl-t'),sid=current?.id||'',keep=!t&&follow&&!el.hidden&&el.dataset.sid===sid;if(t&&tt.textContent!==t)tt.textContent=t;el.dataset.sid=sid;el.style.visibility=keep?'hidden':'';if(el.hidden!==!(t||keep))el.hidden=!(t||keep)}
+/* Turn end while following keeps the Thinking slot's height, blank (the Mac's working row goes blank too): hiding it shrank the chat and slid every row down 53-68px (remote-soak). It collapses only when the reader is not at the bottom, or in another session/after reload. */function paintThinking(t,none){const el=$('thinking');if(!el)return;/* The style says it elsewhere. */if(none){el.hidden=true;el.style.visibility='';return}const tt=el.querySelector('.tl-t'),sid=current?.id||'',keep=!t&&follow&&!el.hidden&&el.dataset.sid===sid;if(t&&tt.textContent!==t)tt.textContent=t;el.dataset.sid=sid;el.style.visibility=keep?'hidden':'';if(el.hidden!==!(t||keep))el.hidden=!(t||keep)}
 /* The one Thinking line, mirroring the Mac: Pi's Working loader runs from agent_start to agent_end (busy, streaming included)
    and a wait swaps its text in place; idle, the status row shows the wait or nothing. A question has its own card. */
 /* The Thinking row is the screen model's working part (core/screen-state.ts workingPart, one wording with the Mac's Working row and every session list), drawn as given. */function thinkingLine(c){const w=Array.isArray(c?.screen)?c.screen.find(r=>r.kind==='working')?.working:undefined;return c&&!c.question&&w?w.text:''}
