@@ -96,12 +96,12 @@ for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`at 
 	assert.ok(over.inside, "inside the chat");
 	assert.equal(await page.evaluate(() => { const c = document.getElementById("chat"); return c.scrollWidth - c.clientWidth; }), 0);
 	await page.mouse.move(2, 2); await fill(page, false);
-	await page.locator("#chat").focus(); await page.keyboard.press("Tab");
+	await page.locator("#chat").focus(); await page.keyboard.press(process.env.PHI_TEST_BROWSER === "webkit" ? "Alt+Tab" : "Tab");
 	await page.waitForFunction(() => document.activeElement?.matches(".step-run")); await fill(page, true);
 	assert.equal((await look(page)).text, rest.text);
 });
 
-test("a finger sees the block only while it presses", async t => {
+test("a finger sees the block only while it presses", { skip: process.env.PHI_TEST_BROWSER === "webkit" && "the press is made with Chromium's own protocol" }, async t => {
 	await done();
 	const page = await open(t, 402, 874, { hasTouch: true, isMobile: true }), rest = await look(page), cdp = await page.context().newCDPSession(page);
 	await cdp.send("DOM.enable"); await cdp.send("CSS.enable");
