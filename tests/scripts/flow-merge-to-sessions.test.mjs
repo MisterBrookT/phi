@@ -28,7 +28,7 @@ function setup(t) {
 	const proc = (pid, root, loadedAt) => writeFileSync(join(run, `${pid}.json`), JSON.stringify({ pid, sessionId: `s${pid}`, root: join(h, "releases", root), loadedAt }));
 	return { h, a: join(h, "releases/a"), b: join(h, "releases/b"), run, proc };
 }
-const fast = () => { let t = 0; return { watchMs: 30_000, everyMs: 1000, missingMs: 0, now: () => t, sleep: ms => { t += ms; return new Promise(r => setImmediate(r)); } }; };
+const fast = () => { let t = 0; return { starts: () => new Map(), watchMs: 30_000, everyMs: 1000, missingMs: 0, now: () => t, sleep: ms => { t += ms; return new Promise(r => setImmediate(r)); } }; };
 async function logged(fn) {
 	const lines = [], orig = console.log; console.log = m => lines.push(String(m));
 	try { return { out: await fn(), lines }; } finally { console.log = orig; }

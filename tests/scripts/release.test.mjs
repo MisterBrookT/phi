@@ -255,7 +255,7 @@ test("prune keeps releases a running process uses and hand-made links; deletes t
 	mkdirSync(run);
 	writeFileSync(join(run, "101.json"), JSON.stringify({ pid: 101, sessionId: "s-old", root: join(dir, "r1") }));   // alive
 	writeFileSync(join(run, "102.json"), JSON.stringify({ pid: 102, sessionId: "s-gone", root: join(dir, "r2") }));  // exited
-	const used = releasesInUse(dir, { runDir: run, alive: pid => pid === 101, scan: () => ({ status: 0, stdout: `p101\nfcwd\nn/elsewhere/x\nf3\nn${join(dir, "r3/plugins/remote/hub/hub-service.ts")}\n` }) });
+	const used = releasesInUse(dir, { runDir: run, processes: { alive: pid => pid === 101, starts: () => new Map() }, scan: () => ({ status: 0, stdout: `p101\nfcwd\nn/elsewhere/x\nf3\nn${join(dir, "r3/plugins/remote/hub/hub-service.ts")}\n` }) });
 	assert.deepEqual([...used].sort(), [join(dir, "r1"), join(dir, "r3")]);
 	prune([join(dir, "r7"), join(dir, "r6")], { dir, inUse: () => used });
 	const left = names.filter(n => existsSync(join(dir, n)));
@@ -270,9 +270,11 @@ test("a pid file older than its process is skipped; a live session's without a r
 	const h = mkdtempSync(join(tmpdir(), "rel-")), dir = join(h, "releases"), runDir = join(h, "run"); mkdirSync(runDir);
 	const wrote = Date.parse("2026-10-31T19:00:00Z") / 1000, file = join(runDir, "48608.json");
 	writeFileSync(file, JSON.stringify({ pid: 48608, sessionId: "loop" })); utimesSync(file, wrote, wrote);
-	const used = startedAt => releasesInUse(dir, { runDir, alive: () => true, startedAt: () => startedAt, scan: () => ({ status: 0, stdout: "p1\nfcwd\nn/elsewhere\n" }) });
+	const used = startedAt => releasesInUse(dir, { runDir, processes: { alive: () => true, starts: () => new Map(startedAt ? [[48608, startedAt]] : []) }, scan: () => ({ status: 0, stdout: "p1\nfcwd\nn/elsewhere\n" }) });
 	assert.equal(used(Date.parse("2026-12-24T04:20:39Z")).size, 0);
-	for (const at of [wrote * 1000 - 5000, wrote * 1000 + 5000, undefined, NaN]) assert.throws(() => used(at), /unknown release root/);
+	for (const at of [wrote * 1000 - 5000, wrote * 1000 + 5000, undefined]) assert.throws(() => used(at), /unknown release root/);
+	writeFileSync(file, "{half"); assert.throws(() => used(undefined), /unknown release root/, "a running process's broken file");
+	assert.throws(() => releasesInUse(dir, { runDir: join(h, "none") }), /ENOENT/, "a folder that cannot be read");
 });
 // tools 2026-12-25: a live Pi without a run file is logged once, not at every release, and cleanup goes on.
 test("a live pi without a run file is logged once; one with a file or just started is not", async () => {
@@ -297,7 +299,7 @@ test("prune skips incomplete process scans without failing the release", async t
 	const names = ["a", "b", "c", "d"];
 	for (const name of names) mkdirSync(join(dir, name), { recursive: true });
 	const snapshot = { status: 0, stdout: "p12\nfcwd\nn/elsewhere\nf3\nn" + join(dir, "a/file") + "\n", stderr: "" };
-	const scan = result => releasesInUse(dir, { runDir, alive: () => true, scan: () => result });
+	const scan = result => releasesInUse(dir, { runDir, scan: () => result });
 	const keepAll = result => {
 		prune([], { dir, inUse: () => scan(result) });
 		assert.deepEqual(readdirSync(dir).sort(), names);

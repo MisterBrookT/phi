@@ -16,6 +16,7 @@ import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, 
 import { availableParallelism, homedir, loadavg } from "node:os";
 import { basename, dirname, join, normalize, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import { runFiles } from "../plugins/core/run-files.ts";
 
 // PHI_RELEASE_REPO and PHI_RELEASE_HEAD identify the runner's object store and exact advertised commit.
 const repo = process.env.PHI_RELEASE_REPO ?? dirname(dirname(fileURLToPath(import.meta.url)));
@@ -364,23 +365,17 @@ export const watcherFor = (dir, cur) => [dir, cur].filter(Boolean).map(d => join
  *  ran from it; its next subagent start failed (ERR_MODULE_NOT_FOUND). A pi session holds no file of its release open
  *  (Node reads a module and closes it), so lsof alone misses it: each session's pid file (~/.phi/run/<pid>.json,
  *  plugins/remote/session/run-file.ts) names its code root, and lsof adds any process with a release file or cwd open (hub, cover). */
-export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), alive = pidAlive, startedAt = processStart, scan = spawnSync } = {}) {
+export function releasesInUse(dir = releases, { runDir = join(homedir(), ".phi/run"), processes = {}, scan = spawnSync } = {}) {
   const prefix = dir.replace(/\/$/, "") + "/", used = new Set();
   const add = path => { if (path.startsWith(prefix)) used.add(prefix + path.slice(prefix.length).split("/")[0]); };
-  for (const root of sessionRoots(runDir, alive, startedAt)) add(root);
+  for (const root of sessionRoots(runDir, processes)) add(root);
   for (const path of lsofPaths(scan)) add(path);
   return used;
 }
-function* sessionRoots(runDir, alive, startedAt) {
-  for (const file of readdirSync(runDir)) {
-    if (!/^\d+\.json$/.test(file)) continue;
-    const pid = Number.parseInt(file, 10);
-    if (!Number.isSafeInteger(pid) || pid <= 0) throw Error(`invalid session record: ${file}`);
-    if (!alive(pid)) continue;
-    // macOS reuses pids: a file written well before this process started is a dead session's. No start time = keep it.
-    if (statSync(join(runDir, file)).mtimeMs + 60_000 < startedAt(pid)) continue;
-    const record = JSON.parse(readFileSync(join(runDir, file), "utf8"));
-    if (record?.pid !== pid || typeof record.root !== "string" || !record.root.startsWith("/")) throw Error(`unknown release root: ${file}`);
+function* sessionRoots(runDir, processes) {
+  readdirSync(runDir); // a folder that cannot be read must stop the cleanup
+  for (const { pid, file, record } of runFiles(runDir, processes)) {
+    if (record?.pid !== pid || typeof record.root !== "string" || !record.root.startsWith("/")) throw Error(`unknown release root: ${basename(file)}`);
     yield normalize(record.root);
   }
 }
@@ -398,18 +393,6 @@ function* parsePaths(stdout) {
     if (line.startsWith("n/")) { pathSeen = true; yield line.slice(1); }
   }
   if (!pathSeen) throw Error("no file paths in lsof scan");
-}
-/** When a process started (ms), or NaN when ps gives no clear answer. */
-function processStart(pid) {
-  return Date.parse(spawnSync("ps", ["-o", "lstart=", "-p", String(pid)], { encoding: "utf8", timeout: 5_000, env: { ...process.env, LC_ALL: "C" } }).stdout);
-}
-function pidAlive(pid) {
-  try { process.kill(pid, 0); return true; }
-  catch (error) {
-    if (error.code === "ESRCH") return false;
-    if (error.code === "EPERM") return true;
-    throw error;
-  }
 }
 /** Keep `keep`, every release in use, and the newest few; delete the rest. Only real folders: a link placed by hand stays. */
 export function prune(keep, { dir = releases, inUse = () => releasesInUse(dir) } = {}) {
@@ -600,7 +583,7 @@ if (import.meta.main) {
     for (const e of listInPiSettings(pkgs.map(p => p.name))) log(`Pi settings: added package ${e}`);
     if (setPiRetry()) log("Pi settings: network retry budget set");
   }
-  if (!process.env.PHI_RELEASE_HOME) try { const { logPisWithoutFile } = await import("./release-run-files.mjs"); kvSet("release-no-run-file", logPisWithoutFile(kvGet("release-no-run-file", [], phiHome), { say: log }), phiHome); }
+  if (!process.env.PHI_RELEASE_HOME) try { const { logPisWithoutFile } = await import("./release-run-files.mjs"); const { dropStaleRunFiles } = await import("../plugins/core/run-files.ts"), dropped = dropStaleRunFiles(join(homedir(), ".phi/run")); if (dropped) log(`run files: deleted ${dropped} of processes that are gone`); kvSet("release-no-run-file", logPisWithoutFile(kvGet("release-no-run-file", [], phiHome), { say: log }), phiHome); }
   catch (e) { log(`run files: ${e.message}`); }
   prune([...new Set([dir, previous, cur])].filter(Boolean));
   // phi-perf 12-20: binaries of releases no longer on disk, and the cargo build dirs, go too.
