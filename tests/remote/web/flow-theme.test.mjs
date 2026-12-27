@@ -143,3 +143,15 @@ test("the relay Worker's theme list is the .ottytheme files in the folder, each 
 	for (const [, slug, name] of listed) assert.equal(file[name], slug, `${slug} is its own file`);
 	assert.deepEqual(listed.map(m => m[1]).sort(), readdirSync(dir).filter(f => f.endsWith(".ottytheme")).map(f => f.slice(0, -10)).sort());
 });
+
+// brook 2026-12-28: "after my mouse hangs on the spinner it becomes weird". Safari and Phi.app (WebKit) take a missing start or end of a
+// motion from where the thing is at that moment, again at each change of an inherited style (the colour under the mouse). The sign of a
+// running step slid out of its box that way and stayed gone.
+test("every @keyframes says where it starts and where it ends", () => {
+	const bad = [];
+	for (const [, file, css] of cssPieces) for (const [, name, body] of css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)) {
+		const at = [...body.matchAll(/([^{}]+)\{/g)].flatMap(m => m[1].split(",").map(s => s.trim().replace(/^from$/, "0%").replace(/^to$/, "100%")));
+		if (!at.includes("0%") || !at.includes("100%")) bad.push(`${file}: ${name}`);
+	}
+	assert.deepEqual(bad, []);
+});
