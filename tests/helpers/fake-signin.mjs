@@ -1,4 +1,4 @@
-// Made-up accounts and a made-up sign-in for the accounts page: the routes pix answers (GET /api/accounts, /api/accounts/signin*),
+// Made-up accounts and a made-up sign-in for the accounts page: the routes pi-x answers (GET /api/accounts, /api/accounts/signin*),
 // with no login behind them. A test moves a sign-in along with set(id, {step, url, code, paste, ...}). The provider's page is
 // provider.url, a local page; nothing here can reach a real one.
 import { createServer } from "node:http";

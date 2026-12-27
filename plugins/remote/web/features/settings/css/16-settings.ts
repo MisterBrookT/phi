@@ -4,10 +4,10 @@
 // 12 px cards with 44 px rows (padding 10 16, gap 16), 12/15 labels, 11/15 descriptions, 1 px hairlines inset 16, 28 px
 // select pills with chevrons-up-down, 38x22 toggles. Colours come from the theme's variables (text mixed into the surface),
 // Otty's numbers where phi has none. The dialog box is the page's own (#sheet on the old page, #settings>.sheet on the new).
-export default String.raw`:root{--set-fs:var(--otty-font);--set-fs-h1:calc(var(--otty-font)*22/13);--set-fs-lbl:calc(var(--otty-font)*12/13);--set-fs-desc:calc(var(--otty-font)*11/13);--set-bg:var(--bg);--set-side:var(--window-surface);--set-card:color-mix(in srgb,var(--text) 4.5%,var(--set-bg));--set-sep:color-mix(in srgb,var(--text) 7.5%,transparent);--set-ctl:color-mix(in srgb,var(--text) 10%,transparent);--set-ctl-hover:color-mix(in srgb,var(--text) 15%,transparent);--set-2nd:color-mix(in srgb,var(--text) 55%,var(--set-bg));--set-on:var(--palette-live);--set-off:color-mix(in srgb,var(--text) 17%,transparent)}
+export default String.raw`:root{--acct-h:36px;--set-fs:var(--otty-font);--set-fs-h1:calc(var(--otty-font)*22/13);--set-fs-lbl:calc(var(--otty-font)*12/13);--set-fs-desc:calc(var(--otty-font)*11/13);--set-bg:var(--bg);--set-side:var(--window-surface);--set-card:color-mix(in srgb,var(--text) 4.5%,var(--set-bg));--set-sep:color-mix(in srgb,var(--text) 7.5%,transparent);--set-ctl:color-mix(in srgb,var(--text) 10%,transparent);--set-ctl-hover:color-mix(in srgb,var(--text) 15%,transparent);--set-2nd:color-mix(in srgb,var(--text) 55%,var(--set-bg));--set-on:var(--palette-live);--set-off:color-mix(in srgb,var(--text) 17%,transparent)}
 /* Accounts (js/26-accounts.ts), the same in Settings and in the panel: a line is a sidebar row (36 px, 44 for a finger). */
-.acct{--acct-h:36px;font-family:var(--font-ui);font-size:var(--size-row);line-height:1.35;color:var(--text);text-align:left}
-@media(max-width:760px),(pointer:coarse){.acct{--acct-h:44px}}
+.acct{font-family:var(--font-ui);font-size:var(--size-row);line-height:1.35;color:var(--text);text-align:left}
+@media(max-width:760px),(pointer:coarse){:root{--acct-h:44px}}
 .acct :is(p,h3,ul){margin:0;padding:0}.acct ul{list-style:none}
 .acct .acct-provider{display:flex;align-items:center;gap:7px;padding:12px 14px 3px;font-size:var(--size-sm);line-height:1.35;font-weight:600;color:var(--muted)}
 .acct .acct-row{display:flex;align-items:center;min-height:var(--acct-h);margin:0 6px;border-radius:var(--tab-radius)}.acct .acct-row:has([aria-expanded="true"]){background:var(--pill)}@media(hover:hover){.acct .acct-row:hover{background:var(--pill)}}

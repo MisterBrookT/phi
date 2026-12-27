@@ -1,6 +1,6 @@
 // Accounts (brook 2026-12-27: "current is very ugly, very big", "functional, simple, pretty like Pi Roam"): the list and the sign-in,
 // one component drawn in Settings > Accounts (#accountsRows) and in the panel (#accountsPanel: a popover, on the iPhone a sheet).
-// pix writes the rows and words (GET /api/accounts), runs the login on the Mac and says its step (GET /api/accounts/signin/<id>);
+// pi-x writes the rows and words (GET /api/accounts), runs the login on the Mac and says its step (GET /api/accounts/signin/<id>);
 // the page writes the times, in this device's zone. The steps follow pi-roam's sign-in form.
 export default String.raw`/* accountsGone: the Mac answered 404, so no add-on has accounts. Any other error keeps what is on screen. */
 let accountsGone=false,accountsData=null,accountsAt=0,accountsAsk=0,accountsGot=0;
@@ -57,10 +57,11 @@ function signinHtml(){const s=signin,a=acctFind(s.id),name=esc(acctName(a?.provi
 const acctHosts=()=>[document.getElementById('accountsRows'),document.querySelector('#accountsPanel:not([hidden]) .acct-host')].filter(Boolean);
 function paintAccounts(){const h='<div class="acct">'+accountsHtml()+'</div>',empty=!signin&&!accountsData?.accounts.length;for(const r of acctHosts()){if(r.phiHtml===h&&r.firstChild)continue;r.phiHtml=h;const on=r.contains(document.activeElement)?document.activeElement:null,at=on?.dataset?.acct,typing=on?.tagName==='INPUT'||!r.querySelector('.acct-paste');r.innerHTML=empty?'':h;
   const i=r.querySelector('.acct-paste input');if(i&&signin){i.value=signin.draft;if(typing)i.focus({preventScroll:true})}else if(at)(r.querySelector('[data-acct="'+at+'"]'+(on.dataset.id?'[data-id="'+CSS.escape(on.dataset.id)+'"]':''))||r.querySelector('button'))?.focus({preventScroll:true})}}
-const signinApi=(path,body)=>api('/api/accounts/signin'+path,body===undefined?{}:{method:'POST',body:JSON.stringify(body)});
+const signinAsk=id=>api('/api/accounts/signin/'+encodeURIComponent(id)),signinPost=body=>({method:'POST',body:JSON.stringify(body)});
+const signinEnd=id=>api('/api/accounts/signin/'+encodeURIComponent(id)+'/cancel',signinPost({}));
 function signinWatch(){clearInterval(signinTimer);signinTimer=setInterval(()=>void signinRead(),2000)}
 async function signinRead(){const s=signin;if(!s||s.starting||s.reading||['done','wrongEmail','failed'].includes(s.st.step)||!acctHosts().length)return;s.reading=true;
-  try{const st=await signinApi('/'+encodeURIComponent(s.id));if(signin!==s)return;s.note='';signinTook(s,st)}
+  try{const st=await signinAsk(s.id);if(signin!==s)return;s.note='';signinTook(s,st)}
   catch(err){if(signin===s)s.note=err?.status===404?'This account is no longer on the Mac.':'No answer from the Mac. Trying again.'}
   finally{s.reading=false}if(signin===s)paintAccounts()}
 function signinTook(s,st){/* none: it was cancelled or closed elsewhere */if(!st||st.step==='none')st={step:'failed',error:'This sign-in has ended.'};
@@ -68,21 +69,21 @@ function signinTook(s,st){/* none: it was cancelled or closed elsewhere */if(!st
   if(s.sent&&(st.step!=='open'||st.error||Date.now()-s.sent>30000)){if(st.step==='open'&&!st.error)st.error='No answer to that code. Paste it once more.';s.sent=0}
   s.st=st;if(st.step==='done'){(s.done||=[]).push(s.id);signinKept.set(null);void loadAccounts(true)}else if(st.step==='failed'||st.step==='wrongEmail')signinKept.set(null)}
 async function signinStart(id,done=signin?.done){const s=signin={id,st:{step:'starting'},draft:'',done,starting:true};signinKept.set(null);acctOpen='';paintAccounts();signinWatch();
-  try{await signinApi('',{id})}catch(err){if(signin!==s)return;s.st={step:'failed',error:err.message||'Could not start the sign-in'};return paintAccounts()}
+  try{await api('/api/accounts/signin',signinPost({id}))}catch(err){if(signin!==s)return;s.st={step:'failed',error:err.message||'Could not start the sign-in'};return paintAccounts()}
   /* only now: before this, the Mac's step is the one of the last sign-in */if(signin===s)signinKept.set(s);s.starting=false;void signinRead()}
 function signinLeave(){signin=null;clearInterval(signinTimer);signinKept.set(null);paintAccounts();void loadAccounts(true)}
-async function signinCancel(){const id=signin.id;signin=null;clearInterval(signinTimer);signinKept.set(null);paintAccounts();try{await signinApi('/'+encodeURIComponent(id)+'/cancel',{})}catch{/* the list says it still runs */}void loadAccounts(true)}
+async function signinCancel(){const id=signin.id;signin=null;clearInterval(signinTimer);signinKept.set(null);paintAccounts();try{await signinEnd(id)}catch{/* the list says it still runs */}void loadAccounts(true)}
 /* After a reload: the sign-in begun on this device comes back, if the Mac still has it open. */
 let signinAsked=false;
-async function signinBack(){if(signinAsked||signin)return;signinAsked=true;const k=signinKept.get();if(!k)return;const a=acctFind(k.id);let st;try{st=a&&await signinApi('/'+encodeURIComponent(k.id))}catch{signinAsked=false;return}
+async function signinBack(){if(signinAsked||signin)return;signinAsked=true;const k=signinKept.get();if(!k)return;const a=acctFind(k.id);let st;try{st=a&&await signinAsk(k.id)}catch{signinAsked=false;return}
   if(signin)return;if(!st||!['starting','open','checking','done'].includes(st.step))return signinKept.set(null);signin={id:k.id,st:{step:'starting'},draft:'',opened:k.opened};signinTook(signin,st);signinWatch();showAccounts()}
 async function signinSend(f){const s=signin,i=f.querySelector('input'),text=i.value.trim();if(!s||!text)return;const b=f.querySelector('button');b.disabled=true;
-  try{await signinApi('/'+encodeURIComponent(s.id)+'/input',{text});s.draft='';s.sent=Date.now();s.st={...s.st,error:''};s.note=''}catch(err){s.note=err.message||'Could not send the code'}b.disabled=false;if(signin===s)paintAccounts()}
+  try{await api('/api/accounts/signin/'+encodeURIComponent(s.id)+'/input',signinPost({text}));s.draft='';s.sent=Date.now();s.st={...s.st,error:''};s.note=''}catch(err){s.note=err.message||'Could not send the code'}b.disabled=false;if(signin===s)paintAccounts()}
 async function acctCopy(b,text){let ok=true;try{await navigator.clipboard.writeText(text)}catch{ok=false}const was=b.textContent;b.textContent=ok?'Copied':'Copy failed';setTimeout(()=>{b.textContent=was},1500)}
 async function acctRemove(b){b.disabled=true;acctErr='';try{await acctDone(pageApi('postAccountsRemove',[],'',{body:JSON.stringify({id:acctOpen,confirm:'unregister-only'})}));accountsGot=accountsAsk+1;acctOpen='';acctAsking=false;await loadAccounts(true)}catch(err){acctErr=err.message||'Could not remove it';b.disabled=false}paintAccounts()}
 const acctDo={more(b){acctOpen=acctOpen===b.dataset.id?'':b.dataset.id;acctAsking=false;acctErr=''},ask(){acctAsking=true},keep(){acctAsking=false;acctErr=''},remove:acctRemove,
   signin:b=>signinStart(b.dataset.id),again:()=>signinStart(signin.id),back:signinLeave,cancel:signinCancel,help(){signin.help=true},have(){signin.opened=true;signinKept.set(signin)},copy:b=>acctCopy(b,signin.st.code),copylink:b=>acctCopy(b,signin.st.url),
-  async restart(){const s=signin;s.st={step:'starting'};s.starting=true;paintAccounts();try{await signinApi('/'+encodeURIComponent(s.id)+'/cancel',{})}catch{/* nothing was open */}if(signin===s)await signinStart(s.id)},close:()=>hideAccounts()};
+  async restart(){const s=signin;s.st={step:'starting'};s.starting=true;paintAccounts();try{await signinEnd(s.id)}catch{/* nothing was open */}if(signin===s)await signinStart(s.id)},close:()=>hideAccounts()};
 document.addEventListener('click',e=>{const b=e.target.closest?.('[data-acct]');if(!b)return;const copies=/^copy/.test(b.dataset.acct);void acctDo[b.dataset.acct](b);if(!copies)paintAccounts()});
 /* The provider's page, in a new tab: inside the click itself, or iPadOS blocks it. At window capture, before the web pane takes links. */
 window.addEventListener('click',e=>{const a=e.target.closest?.('[data-signin-url]');if(!a||!signin)return;e.preventDefault();e.stopPropagation();window.newTab(a.href,'_blank','noopener');signin.opened=true;signinKept.set(signin);paintAccounts()},true);
