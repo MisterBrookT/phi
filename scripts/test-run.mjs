@@ -444,14 +444,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
     // checks are CI's, but for localSmoke), no folder neighbours, only tests that import or name a changed file directly, and of those the ones
     // that start nothing and ran <= 2 s (scripts/test-fast.mjs). `--slow` (npm run test:slow) runs what that leaves, browser
     // included, under the machine-wide heavy lock.
-    const local = !ci, a = affected(changed, files, local ? { smoke: localSmoke(changed), near: false, direct: true } : { smoke: SMOKE });
+    const local = !ci, a = affected(changed, files, local ? { smoke: [], near: false, direct: true } : { smoke: SMOKE });
     console.log(`affected: ${a.files.length} of ${files.length} files${a.all ? ` (whole tier: ${a.why.values().next().value})` : ""}`);
     files = a.files;
     if (local) {
       const { localPick, leftLine } = await import("./test-fast.mjs"), p = localPick(files, { root, log: TIMINGS });
-      files = o.slow ? [...p.left.keys()] : p.fast;
+      files = o.slow ? [...p.left.keys()] : [...new Set([...p.fast, ...localSmoke(changed)])];
       if (o.slow) console.log(`slow: ${files.length} files that start a browser, hub, Pi or tmux, or ran > 2 s`);
-      else if (p.left.size) console.log(leftLine(p.left));
+      else { for (const f of files) p.left.delete(f); if (p.left.size) console.log(leftLine(p.left)); }
     }
   }
   if (o.area && !o.tier) files = files.filter(f => tagsOf(f).speed !== "nightly");

@@ -401,8 +401,8 @@ test("a changed test runs the fixed-wait rule locally too", async () => {
 // scripts/test-fast.mjs drops what starts something or ran > 2 s and names it; `npm run test:slow` runs those.
 test("a local affected run: direct importers only, then fast ones; CI keeps smoke, neighbours and chains", async () => {
 	const src = readFileSync(script, "utf8");
-	assert.match(src, /affected\(changed, files, local \? \{ smoke: localSmoke\(changed\), near: false, direct: true \} : \{ smoke: SMOKE \}\)/);
-	assert.match(src, /files = o\.slow \? \[\.\.\.p\.left\.keys\(\)\] : p\.fast/);
+	assert.match(src, /affected\(changed, files, local \? \{ smoke: \[\], near: false, direct: true \} : \{ smoke: SMOKE \}\)/);
+	assert.match(src, /files = o\.slow \? \[\.\.\.p\.left\.keys\(\)\] : \[\.\.\.new Set\(\[\.\.\.p\.fast, \.\.\.localSmoke\(changed\)\]\)\]/);
 	assert.equal(JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).scripts["test:slow"], "node scripts/test-run.mjs --affected --slow");
 	assert.equal(parseArgs(["--affected", "--slow"]).slow, true);
 });
