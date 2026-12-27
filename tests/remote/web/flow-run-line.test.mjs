@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 12-27 words only: the block under the mouse is behind the button and has its own test (flow-steps-steady)
 // brook 2026-12-27: "there shouldn't still be 'thinking..' when this style, thinking is just one step", "for style, one source of truth",
 // "the steps block should align with the other block on width", "they are just two styles ... same content, just different showing style".
 // Rules, on the page: in concise the run's line is the only sign of work. It is one element from the turn's start, says the step or what Pi waits
