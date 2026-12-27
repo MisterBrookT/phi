@@ -41,9 +41,16 @@ const host={phiPortSocket(_,path,protocols,on){const id=crypto.randomUUID(),c=ne
   p.onmessage=e=>{const m=e.data;if(m.open!==undefined)on.open(m.open);else if(m.close){mine.delete(id);p.close();on.close(m.close)}else on.message(new Uint8Array(m.data),m.t)};
   void sw().then(w=>w.postMessage({phiSocket:id,path,protocols},[c.port2]));
   return{send:(bytes,t)=>p.postMessage({data:bytes,t}),close:()=>p.postMessage({close:1})}}};
-if(window.parent!==window){const phi=${JSON.stringify(phi)};
+/* Links written for the Mac itself: this port is this address; another port is Phi's to open. A frame inside this page has nobody to tell. */
+const inPhi=window.parent!==window&&(()=>{try{return !window.parent.location.href}catch{return true}})();
+document.addEventListener("click",e=>{const a=e.target.closest?.("a[href]");let u;try{u=new URL(a.href)}catch{return}if(u.protocol!=="http:"||!/^(localhost|127\.0\.0\.1)$/.test(u.hostname)||!u.port)return;const path=u.pathname+u.search+u.hash;
+  if(u.port===port)a.href=location.origin+path;else if(inPhi){e.preventDefault();window.parent.postMessage({phiPort:"link",port:Number(u.port),path},${JSON.stringify(phi)})}},true);
+if(inPhi){const phi=${JSON.stringify(phi)};
   navigator.serviceWorker.addEventListener("message",e=>{if(e.data?.phiEnded)window.parent.postMessage({phiPort:"ended"},phi)});navigator.serviceWorker.startMessages?.();
   window.parent.postMessage({phiPort:"page"},phi);
+  /* Where he is: looked at as Phi looks into a page under /pin/, so moves without loading are seen whoever makes them. */
+  let was="";const at=()=>{const m={phiPort:"at",path:location.pathname+location.search+location.hash,title:document.title.slice(0,200),step:window.navigation?.currentEntry?.index},now=JSON.stringify(m);if(now!==was){was=now;window.parent.postMessage(m,phi)}};at();setInterval(at,250);addEventListener("pageshow",()=>{was="";at()});
+  addEventListener("message",e=>{if(e.origin!==phi||e.source!==window.parent)return;const how=e.data?.phiPortGo;if(how==="reload")location.reload();else if(how==="assign"||how==="replace")location[how](e.data.path)});
   addEventListener("message",e=>{if(e.origin!==phi||e.source!==window.parent||typeof e.data?.phiPortSee!=="string")return;const css=e.data.phiPortSee,look=()=>{if(document.querySelector(css)){window.parent.postMessage({phiPort:"seen"},phi);return true}};if(!look()){const t=setInterval(()=>{if(look())clearInterval(t)},50)}})}`);
 
 export const portWorker = (phi: string) => `const PHI=${JSON.stringify(phi)},IN_PAGE=${JSON.stringify(`<script>${inPage(phi)}</script>`).replace(/<\//g, "<\\/")},STYLE=${JSON.stringify(style)};` + keyStore + relayCryptoScript + portSocketPage + String.raw`
