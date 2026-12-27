@@ -30,7 +30,7 @@ let keyFindAt=null;const keyFindSay=t=>{$('findBox').lastChild.textContent=t};
 const keyFindMark=r=>{if(!window.Highlight||!CSS.highlights)return;if(r)CSS.highlights.set('find',new Highlight(r));else CSS.highlights.delete('find')};
 function keyFindGo(back){const box=keyFindBox().firstChild,words=box.value,was=document.activeElement,sel=getSelection(),chat=$('messages');box.blur();box.value='';sel.removeAllRanges();if(keyFindAt&&chat.contains(keyFindAt.startContainer))sel.addRange(keyFindAt);else sel.collapse(chat,back?chat.childNodes.length:0);
   let hit=false;try{for(let n=0;n<40&&!hit&&window.find(keyFindQ,false,back,true);n++)hit=chat.contains(sel.anchorNode)}catch{}box.value=words;
-  keyFindAt=hit?sel.getRangeAt(0).cloneRange():null;keyFindMark(keyFindAt);keyFindSay(hit?'':hasOlder(current)?'Not in the loaded messages. Scroll up to load earlier ones.':current.cut||current.first?'Not in the loaded messages.':'Not found');if(hit&&!atBottom())setFollow(false);if(was===box){sel.removeAllRanges();box.focus({preventScroll:true})}}
+  keyFindAt=hit?sel.getRangeAt(0).cloneRange():null;keyFindMark(keyFindAt);keyFindSay(hit?'':hasOlder(current)?'Not in the loaded messages. Scroll up to load earlier ones.':'Not found');if(hit&&!atBottom())setFollow(false);if(was===box){sel.removeAllRanges();box.focus({preventScroll:true})}}
 keyRun.find=()=>{const b=keyFindBox(),i=b.firstChild;b.hidden=false;i.value=keyFindQ;i.focus();i.select()};
 keyRun.findNext=()=>keyFindQ?void keyFindGo(false):false;keyRun.findPrev=()=>keyFindQ?void keyFindGo(true):false;
 /* ⌘K (Clear): the message box, like ⌃C in it. */

@@ -30,10 +30,10 @@ function turnsBefore(messages: RemoteMessage[], before: number): [number, number
   while (start > 0 && messages[start].role !== "user") start--;
   return [start, end];
 }
-/** Where a fresh open begins: its last turns, or the message being read when that is earlier. */
+/** Where a fresh open begins: its last turns, or the message being read when that is earlier; all of them when it is older than what is held here. */
 function openAt(messages: RemoteMessage[], reading: string | null): number {
   const tail = messages.length - tailSession({ messages }, relayTurns).messages.length, at = messages.findIndex(m => m.id === reading);
-  return at < 0 ? tail : Math.min(at, tail);
+  return Math.min(reading ? Math.max(0, at) : tail, tail);
 }
 
 /** `look`: a session as phones see it. `moved`: tell them it has a new cursor. */

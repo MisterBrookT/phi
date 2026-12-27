@@ -21,7 +21,7 @@ import { multiQuestions } from "./hub/hub-input.ts";
 import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
 import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
-import { branchMessages, remoteMedia, remoteMessages, shortenOldThoughts, streamingRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
+import { branchMessages, remoteMedia, remoteMessages, withTimes, type RemoteMessage, shortenOldThoughts, streamingRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "./session/dialog.ts"; import { trackTurn } from "./session/live-turn.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { confirmed } from "./session/confirm-controls.ts";
@@ -37,7 +37,7 @@ import { registerServices } from "./session/services.ts";
 import { registerSessionEvents } from "./session/session-events.ts";
 import { codeVersion, createAutoReload, loadedVersion, phiCodeVersion, movedRelease, reloadTiming, restartProcess, logRefusedResults, restoreDraft, runReload } from "./session/remote-autoreload.ts";
 import { QUESTION_ANSWER, QUESTION_CLOSE, QUESTION_OPEN, cancelQuestions, openQuestions } from "../core/question-events.ts";
-import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts";
+import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts"; import { olderReader, type OlderAsk } from "./session/older-read.ts";
 import remend from "remend";
 import { openPairingQR } from "./transports/pair.ts";
 import { enabledTransports } from "./transports/index.ts";
@@ -213,6 +213,9 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const c = e.message.content, text = typeof c === "string" ? c : Array.isArray(c) ? (c as PiPart[]).filter(p => p?.type === "text").map(p => p.text).join(" ") : "";
     return text.trim() ? [{ id: String(e.id), text: text.trim().slice(0, 300) }] : [];
   }).slice(-40);
+  const addTimes = (messages: RemoteMessage[]) => withTimes(messages, turn.thoughtFor, toolTimes);
+  const answerAsk = olderReader({ branch: () => ctx ? leafMessages(ctx) : [], files: () => ({ cwd: ctx?.cwd ?? "", home: options.home, hubRoot: options.memoryRoot }), addTimes,
+    tell: (n, answer) => request(`/agent/${encodeURIComponent(sessionId)}/asked/${n}`, { method: "PUT", body: JSON.stringify({ answer }) }) });
   const snapshot = (branch: readonly (PiMessage | undefined)[]): RemoteSnapshot | undefined => {
     if (!ctx) return;
     const manager = ctx.sessionManager;
@@ -220,15 +223,11 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     // A margin of messages keeps tool calls paired with their results; ids stay full-branch indexes.
     const drawn = remoteMessages(branch, { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }, Math.max(0, branch.length - messageLimit * 3), ctx.cwd), messages = drawn.slice(-messageLimit), cut = drawn.length > messageLimit || branch.length > messageLimit * 3;
     shortenOldThoughts(messages);
-    for (const m of messages) if (m.role === "assistant" && m.thinking) m.thinking.ms = turn.thoughtFor(m.timestamp);
-    for (const m of messages) for (const t of m.role === "assistant" ? m.tools ?? [] : []) {
-      const x = toolTimes.get(t.id); if (!x) continue;
-      if (x.ms !== undefined) t.ms = x.ms; else if (t.output == null) { t.startedAt = x.startedAt; if (x.live) t.live = x.live; }
-    }
+    addTimes(messages);
     const pending = streamingRow(turn.partial(), messages, branch.length); if (pending) messages.push(pending);
     const visibleStream = streaming.slice(-12_000);
     const named = pi.getSessionName?.() || manager.getSessionName(), parent = sessionParent(manager.getSessionFile?.(), sessionId);
-    return fitRemoteSnapshot({ id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, ...taken?.snapshot(), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), ...(pendingNow() ? {} : { dialog: dialog() }), ...turn.fields(), messages, ...(cut ? { cut } : {}), ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), outputs: sessionOutputs(branch, ctx.cwd), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
+    return fitRemoteSnapshot({ asks: true, id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, ...taken?.snapshot(), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), ...(pendingNow() ? {} : { dialog: dialog() }), ...turn.fields(), messages, ...(cut ? { cut } : {}), ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), outputs: sessionOutputs(branch, ctx.cwd), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
   };
 
   // The same / list Pi shows on the Mac: built-ins the phone can run, plus extension commands, prompts and skills.
@@ -425,7 +424,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       try {
         const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?controls=1&got=${(taken?.all() ?? []).join(",")}`, { signal: controller.signal });
         if (res.status === 404) { lastPut = ""; await push(); continue; }
-        const { prompts = [] } = (await res.json()) as { prompts?: (string | RemotePrompt | RemoteAbort | RemoteAction)[] };
+        const { prompts = [], asks = [] } = (await res.json()) as { prompts?: (string | RemotePrompt | RemoteAbort | RemoteAction)[]; asks?: OlderAsk[] };
+        for (const ask of asks) void quietAsync(() => answerAsk(ask));
         for (const prompt of await confirmed(prompts, sessionId, request, controller.signal)) deliver(prompt);
       } catch {
         if (controller.signal.aborted) return;
