@@ -11,6 +11,6 @@ export default String.raw`:root{
 /* below each block */--block-gap:1lh;
 /* the least height of a line that can be pressed; an answer in its place has it too */--block-line:36px;
 /* the steps of paddings and gaps, an icon, a row with an icon, a row for a finger, a thin line */--space:4px;--icon:16px;--row:28px;--touch:44px;--hairline:1px;
---block-hover:var(--pill);--block-selected:var(--tab-active-background)}
+--block-selected:var(--tab-active-background)}
 @media(pointer:coarse){:root{--block-line:var(--touch)}}
 `;

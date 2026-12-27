@@ -18,9 +18,10 @@ function drawChat(html,end){const el=$('messages'),had=new Map(),left=[],fresh=[
   const next=(html?html.split(/(?=<div class="msg [^"]*" data-key=")/):[]).map(h=>had.get(h)?.shift()||{html:h,nodes:null});
   for(const l of had.values())for(const p of l)left.push(...p.nodes);
   const changed=next.filter(p=>!p.nodes);for(const p of changed)p.nodes=parseRows(p.html);
+  const last=parseRows(end),stay=new Set(last.map(keyOf));/* What was going on (a call written under a text) is now among what was said: the same nodes. */left.push(...chatEnd.filter(n=>n.parentNode===el&&keyOf(n)&&!stay.has(keyOf(n))));
   const rows=matchRows(left,changed.flatMap(p=>p.nodes));for(const p of changed)p.nodes=rows.splice(0,p.nodes.length);
   /* The reply being written keeps its bubble: only its new blocks change. */const live=current?.streaming&&chatEnd.find(n=>n.parentNode===el&&n.querySelector?.('.live-text')),t=live&&end.includes('live-text')?live.querySelector('.live-text'):null;
-  const tail=matchRows(chatEnd.filter(n=>n.parentNode===el&&!(t&&n===live)),parseRows(end));if(t){const k=tail.findIndex(n=>n.querySelector?.('.live-text')),n=tail[k];live.className=n.className;patchLive(t,current.streamingHtml||esc(current.streaming));t.className=n.querySelector('.live-text').className;tail[k]=live}
+  const tail=matchRows(chatEnd.filter(n=>n.parentNode===el&&!(t&&n===live)),last);if(t){const k=tail.findIndex(n=>n.querySelector?.('.live-text')),n=tail[k];live.className=n.className;patchLive(t,current.streamingHtml||esc(current.streaming));t.className=n.querySelector('.live-text').className;tail[k]=live}
   const nodes=[...next.flatMap(p=>p.nodes),...tail];for(const n of nodes)if(n.parentNode!==el&&n.nodeType===1)fresh.push(n);if(t)fresh.push(live);
   placeRows(el,nodes);chatParts=next;chatEnd=tail;addCopy(fresh)}
 /* Drafts to the phone clipboard (brook 11-05): a Copy button on each code/quote block in a message, and one top-bar button that pulls the Mac clipboard. */
