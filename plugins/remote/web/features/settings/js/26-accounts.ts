@@ -57,8 +57,8 @@ function signinHtml(){const s=signin,a=acctFind(s.id),name=esc(acctName(a?.provi
 const acctHosts=()=>[document.getElementById('accountsRows'),document.querySelector('#accountsPanel:not([hidden]) .acct-host')].filter(Boolean);
 function paintAccounts(){const h='<div class="acct">'+accountsHtml()+'</div>',empty=!signin&&!accountsData?.accounts.length;for(const r of acctHosts()){if(r.phiHtml===h&&r.firstChild)continue;r.phiHtml=h;const on=r.contains(document.activeElement)?document.activeElement:null,at=on?.dataset?.acct,typing=on?.tagName==='INPUT'||!r.querySelector('.acct-paste');r.innerHTML=empty?'':h;
   const i=r.querySelector('.acct-paste input');if(i&&signin){i.value=signin.draft;if(typing)i.focus({preventScroll:true})}else if(at)(r.querySelector('[data-acct="'+at+'"]'+(on.dataset.id?'[data-id="'+CSS.escape(on.dataset.id)+'"]':''))||r.querySelector('button'))?.focus({preventScroll:true})}}
-const signinAsk=id=>api('/api/accounts/signin/'+encodeURIComponent(id)),signinPost=body=>({method:'POST',body:JSON.stringify(body)});
-const signinEnd=id=>api('/api/accounts/signin/'+encodeURIComponent(id)+'/cancel',signinPost({}));
+const signinAsk=id=>api('/api/accounts/signin/'+encodeURIComponent(id));
+const signinEnd=id=>api('/api/accounts/signin/'+encodeURIComponent(id)+'/cancel',{method:'POST',body:JSON.stringify({})});
 function signinWatch(){clearInterval(signinTimer);signinTimer=setInterval(()=>void signinRead(),2000)}
 async function signinRead(){const s=signin;if(!s||s.starting||s.reading||['done','wrongEmail','failed'].includes(s.st.step)||!acctHosts().length)return;s.reading=true;
   try{const st=await signinAsk(s.id);if(signin!==s)return;s.note='';signinTook(s,st)}
@@ -69,7 +69,7 @@ function signinTook(s,st){/* none: it was cancelled or closed elsewhere */if(!st
   if(s.sent&&(st.step!=='open'||st.error||Date.now()-s.sent>30000)){if(st.step==='open'&&!st.error)st.error='No answer to that code. Paste it once more.';s.sent=0}
   s.st=st;if(st.step==='done'){(s.done||=[]).push(s.id);signinKept.set(null);void loadAccounts(true)}else if(st.step==='failed'||st.step==='wrongEmail')signinKept.set(null)}
 async function signinStart(id,done=signin?.done){const s=signin={id,st:{step:'starting'},draft:'',done,starting:true};signinKept.set(null);acctOpen='';paintAccounts();signinWatch();
-  try{await api('/api/accounts/signin',signinPost({id}))}catch(err){if(signin!==s)return;s.st={step:'failed',error:err.message||'Could not start the sign-in'};return paintAccounts()}
+  try{await api('/api/accounts/signin',{method:'POST',body:JSON.stringify({id})})}catch(err){if(signin!==s)return;s.st={step:'failed',error:err.message||'Could not start the sign-in'};return paintAccounts()}
   /* only now: before this, the Mac's step is the one of the last sign-in */if(signin===s)signinKept.set(s);s.starting=false;void signinRead()}
 function signinLeave(){signin=null;clearInterval(signinTimer);signinKept.set(null);paintAccounts();void loadAccounts(true)}
 async function signinCancel(){const id=signin.id;signin=null;clearInterval(signinTimer);signinKept.set(null);paintAccounts();try{await signinEnd(id)}catch{/* the list says it still runs */}void loadAccounts(true)}
@@ -78,7 +78,7 @@ let signinAsked=false;
 async function signinBack(){if(signinAsked||signin)return;signinAsked=true;const k=signinKept.get();if(!k)return;const a=acctFind(k.id);let st;try{st=a&&await signinAsk(k.id)}catch{signinAsked=false;return}
   if(signin)return;if(!st||!['starting','open','checking','done'].includes(st.step))return signinKept.set(null);signin={id:k.id,st:{step:'starting'},draft:'',opened:k.opened};signinTook(signin,st);signinWatch();showAccounts()}
 async function signinSend(f){const s=signin,i=f.querySelector('input'),text=i.value.trim();if(!s||!text)return;const b=f.querySelector('button');b.disabled=true;
-  try{await api('/api/accounts/signin/'+encodeURIComponent(s.id)+'/input',signinPost({text}));s.draft='';s.sent=Date.now();s.st={...s.st,error:''};s.note=''}catch(err){s.note=err.message||'Could not send the code'}b.disabled=false;if(signin===s)paintAccounts()}
+  try{await api('/api/accounts/signin/'+encodeURIComponent(s.id)+'/input',{method:'POST',body:JSON.stringify({text})});s.draft='';s.sent=Date.now();s.st={...s.st,error:''};s.note=''}catch(err){s.note=err.message||'Could not send the code'}b.disabled=false;if(signin===s)paintAccounts()}
 async function acctCopy(b,text){let ok=true;try{await navigator.clipboard.writeText(text)}catch{ok=false}const was=b.textContent;b.textContent=ok?'Copied':'Copy failed';setTimeout(()=>{b.textContent=was},1500)}
 async function acctRemove(b){b.disabled=true;acctErr='';try{await acctDone(pageApi('postAccountsRemove',[],'',{body:JSON.stringify({id:acctOpen,confirm:'unregister-only'})}));accountsGot=accountsAsk+1;acctOpen='';acctAsking=false;await loadAccounts(true)}catch(err){acctErr=err.message||'Could not remove it';b.disabled=false}paintAccounts()}
 const acctDo={more(b){acctOpen=acctOpen===b.dataset.id?'':b.dataset.id;acctAsking=false;acctErr=''},ask(){acctAsking=true},keep(){acctAsking=false;acctErr=''},remove:acctRemove,
