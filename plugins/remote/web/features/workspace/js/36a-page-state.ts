@@ -12,8 +12,8 @@ const wsKey=(kind,id)=>kind+':'+id;
 function wsFocused(sid=current?.id,sk=wsSk(sid)){const k=wsState.focus[sk],l=wsTabs(sid,sk);return l.find(t=>t.key===k)||l[0]}
 const ws={
 /* Opening something already open focuses its tab; no duplicates. preview: the one tab that the next file reuses, in its place, until
-   it is kept. On an iPhone a file covers the inspector, so the inspector stays open under it. */
-open(kind,id,title,preview){const sid=current?.id;if(!sid)return;const sk=wsSk(sid),list=wsState.tabs[sk]||(wsState.tabs[sk]=[]);if(!list.some(t=>t.kind===kind&&t.id===id)){const tab={kind,id,title:String(title||id).slice(0,60)},at=preview?list.findIndex(t=>t.preview):-1;if(preview)tab.preview=true;if(at<0)list.push(tab);else list[at]=tab}wsState.focus[sk]=wsKey(kind,id);if(inspOverlay()&&!(kind==='file'&&filePhone()))wsState.insp=false;wsChanged()},
+   it is kept. over: the key of the tab it takes the place of (a browser tab that goes to another address). On an iPhone a file covers the inspector, so the inspector stays open under it. */
+open(kind,id,title,preview,over){const sid=current?.id;if(!sid)return;const sk=wsSk(sid),list=wsState.tabs[sk]||(wsState.tabs[sk]=[]);if(!list.some(t=>t.kind===kind&&t.id===id)){const tab={kind,id,title:String(title||id).slice(0,60)},at=over?list.findIndex(t=>wsKey(t.kind,t.id)===over):preview?list.findIndex(t=>t.preview):-1;if(preview)tab.preview=true;if(at<0)list.push(tab);else list[at]=tab}wsState.focus[sk]=wsKey(kind,id);if(inspOverlay()&&!(kind==='file'&&filePhone()))wsState.insp=false;wsChanged()},
 keep(key,sid=current?.id){let any=false;for(const sk of [sid,'b:'+sid])for(const t of wsState.tabs[sk]||[])if(t.preview&&wsKey(t.kind,t.id)===key){delete t.preview;any=true}if(any)wsChanged()},
 focus(key){const sid=current?.id;if(!sid)return;wsState.focus[wsSk(sid)]=key;wsChanged()},
 /* false: what is in the tab asked and was told to stay (hook tabClose). */
