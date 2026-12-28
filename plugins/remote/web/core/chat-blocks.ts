@@ -3,17 +3,20 @@
 // draws from it (the open chat, a split's other half, a helper's tab); core/chat-styles.ts says how each style shows a block.
 // The page embeds the source of these functions, so it runs the very same code: plain JS in the bodies, no named inner functions.
 
-interface BlockStep { id: string; name: string; label?: string; call?: string; output?: string | null; isError?: boolean; images?: unknown[]; ms?: number; startedAt?: number; streaming?: boolean; thought?: string; full?: string; cut?: boolean; [k: string]: unknown }
+interface BlockStep { id: string; name: string; label?: string; call?: string; output?: string | null; isError?: boolean; images?: unknown[]; ms?: number; startedAt?: number; streaming?: boolean; thought?: string; said?: BlockMessage; job?: BlockJob; full?: string; cut?: boolean; [k: string]: unknown }
+/** The end of a background job (session/remote-state.ts backgroundOf). */
+interface BlockJob { id: string; state: string; command: string; output: string; truncated?: boolean; fullOutputPath?: string }
 interface BlockThinking { id: string; text?: string; full?: string; live?: boolean; cut?: boolean; ms?: number }
-interface BlockMessage { id: string; role: string; text?: string; html?: string; images?: unknown[]; thinking?: BlockThinking; tools?: BlockStep[]; block?: unknown; background?: unknown; failed?: boolean; timestamp?: number }
+interface BlockMessage { id: string; role: string; text?: string; html?: string; images?: unknown[]; thinking?: BlockThinking; tools?: BlockStep[]; block?: { preview?: string; full?: string }; note?: string; cut?: boolean; background?: BlockJob; failed?: boolean; timestamp?: number }
 /** Why Pi shows no step though it works, and since when. */
 interface BlockCause { text: string; since: number }
 export interface BlockSession { id?: string; messages?: BlockMessage[]; busy?: boolean; question?: unknown; streaming?: string; streamingHtml?: string; wait?: BlockCause; dialog?: unknown; card?: unknown }
 
-/** The steps between two texts or questions: Pi's thinking and its calls. `key`: the row it stands below, so it is the same block from the
+/** The steps between two texts or questions: Pi's thinking, its calls, the ends of its background
+ * jobs and the state notes it got (`said`: the message such a step came as). `key`: the row it stands below, so it is the same block from the
  * turn's start, before its first step, to its end. `now` is the step it is at (while `going`), `cause` what it waits for.
- * `repaired` counts failures a later call made good. A step without output in a run that is not going was cut. */
-interface RunBlock { kind: "run"; key: string; steps: BlockStep[]; going: boolean; now?: BlockStep; cause?: BlockCause; since: number; ms: number; repaired: number }
+ * `repaired` counts failures a later call made good, `jobsFailed` the jobs that ended badly. A step without output in a run that is not going was cut. */
+interface RunBlock { kind: "run"; key: string; steps: BlockStep[]; going: boolean; now?: BlockStep; cause?: BlockCause; since: number; ms: number; repaired: number; jobsFailed: number }
 export type Block = RunBlock
 	| { kind: "message" | "card"; key: string; message: BlockMessage }
 	/** `cont`: it goes on from an answer just above. `alone`: no step before it. `live`: it is being written. */
@@ -55,7 +58,7 @@ function runTook(m: Making, to: number): number {
 }
 
 /** The steps of a run that is over and did not work: failed, or cut before their result came. */
-function badSteps(steps: BlockStep[]): BlockStep[] { return steps.filter(t => t.thought === undefined && (t.output == null || t.isError)); }
+function badSteps(steps: BlockStep[]): BlockStep[] { return steps.filter(t => t.thought === undefined && !t.said && (t.output == null || t.isError)); }
 
 /** Ends the open run before message `to`: the run, then what of it stands on its own (open failures, pictures). `busy`: its session
  * works and this is its last run, so a step without output still runs. `working`: also between two steps. */
@@ -63,7 +66,7 @@ function endRun(m: Making, to: number, busy: boolean, working: boolean, cause?: 
 	const steps = m.steps, key = "r" + m.at, running = steps.findLast(t => busy && t.output == null), going = !!running || working || !!cause;
 	if (!steps.length && !going) return;
 	const bad = going ? [] : badSteps(steps), open = bad.filter(t => !m.repaired.has(t.id));
-	m.out.push({ kind: "run", key, steps, going, now: running || steps.at(-1), cause, since: runSince(m, running, cause), ms: going ? 0 : runTook(m, to), repaired: bad.length - open.length });
+	m.out.push({ kind: "run", key, steps, going, now: running || steps.at(-1), cause, since: runSince(m, running, cause), ms: going ? 0 : runTook(m, to), repaired: bad.length - open.length, jobsFailed: steps.filter(t => t.job && t.isError).length });
 	if (open.length) m.out.push({ kind: "failure", key: "f" + m.at, run: key, step: open.at(-1)!, more: open.length - 1 });
 	for (const t of steps) if (t.images?.length) m.out.push({ kind: "picture", key: "p" + t.id, step: t });
 	m.steps = [];
@@ -82,7 +85,7 @@ function addSteps(m: Making, steps: BlockStep[], i: number, waits: boolean): voi
 	m.alone = false;
 }
 
-/** What someone other than Pi's answer put in the chat: a card (a notice, a job, another session's message), else a message. */
+/** What someone other than Pi's answer put in the chat: a card (a notice, another session's message), else a message. */
 function saidBlock(m: BlockMessage): Block {
 	const card = m.block || m.background || m.role === "system" && /^<(div class="(only-you"|msgcard )|details class="loop-ctx quiet")/.test(m.html || "");
 	return { kind: card ? "card" : "message", key: m.id, message: m };
@@ -106,7 +109,16 @@ function addAnswer(m: Making, x: BlockMessage, i: number, busy: boolean, held: b
 	if (!x.thinking || x.tools?.length || text) m.cont = true;
 	if (x.tools?.length && !held) addSteps(m, x.tools, i, busy);
 }
+/** A job's end, or a state note (`passive`, core/inject.ts: "job 10 failed, update step 7"), as a step. Those that waited for the turn
+ * come after a stop too (brook 12-28), so they never close the run. */
+function saidStep(x: BlockMessage): BlockStep | undefined {
+	const job = x.background;
+	if (job) return { id: x.id, name: "job end", label: job.command, said: x, job, isError: job.state === "failed", output: job.output, preview: job.output };
+	return x.note === undefined ? undefined : { id: x.id, name: "note", label: x.note, said: x, output: x.block?.full || x.text || "", preview: x.block?.preview, cut: x.cut };
+}
 function addSaid(m: Making, x: BlockMessage, i: number): void {
+	const step = saidStep(x);
+	if (step) { addSteps(m, [step], i, false); m.cont = false; return; }
 	endRun(m, i, false, false);
 	m.out.push(saidBlock(x));
 	m.at = x.id; m.alone = true; m.asked = m.cont = false;
@@ -155,4 +167,4 @@ export function chatBlocks(s: BlockSession, line = ""): Block[] {
 }
 
 /** The functions the page needs, for its source. */
-export const chatBlocksSource = [repairedSteps, runTook, runSince, badSteps, endRun, addSteps, saidBlock, thoughtStep, addAnswer, addSaid, waitCause, hasAnswered, nowBlocks, isWorking, writtenCalls, newList, chatBlocks].map(String).join("\n");
+export const chatBlocksSource = [repairedSteps, runTook, runSince, badSteps, endRun, addSteps, saidBlock, thoughtStep, saidStep, addAnswer, addSaid, waitCause, hasAnswered, nowBlocks, isWorking, writtenCalls, newList, chatBlocks].map(String).join("\n");

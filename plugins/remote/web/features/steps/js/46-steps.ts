@@ -27,25 +27,25 @@ const stepsOpen=new Set(),stepsFull=new Map(),stepsAsked=new Set();
 const stepLabel=t=>String(t.skill?t.skill.name:t.label||'');
 const isThought=t=>t.thought!==undefined;
 const stepWhat=t=>isThought(t)?'':!t.skill&&['read','edit','write'].includes(t.name)?stepLabel(t).replace(/^.*\/(?=.)/,''):stepLabel(t);
-const stepName=t=>isThought(t)?'Thought':t.skill?'Skill':['grep','find'].includes(t.name)?'Search':t.name.charAt(0).toUpperCase()+t.name.slice(1).replace(/_/g,' ');
+const stepName=t=>isThought(t)?'Thought':t.job?'Job '+t.job.id:t.skill?'Skill':['grep','find'].includes(t.name)?'Search':t.name.charAt(0).toUpperCase()+t.name.slice(1).replace(/_/g,' ');
 const STEP_WORDS={read:['Reading','Read'],edit:['Editing','Edited'],write:['Writing','Wrote'],bash:['Running','Ran'],grep:['Searching','Searched'],find:['Searching','Searched']};
-const stepVerb=(t,going)=>{const now=going&&t.output==null;return isThought(t)?now?'Thinking…':'Thought':(t.skill?0:STEP_WORDS[t.name]?.[now?0:1])||stepName(t)};
-/* A step in words, as html: what it does, then to what. */const stepNow=(t,going)=>{const w=stepWhat(t);return'<b>'+esc(stepVerb(t,going))+'</b>'+(w?' <span class="step-of'+(t.name==='bash'?' cmd':'')+'">'+esc(w)+'</span>':'')};
+const stepVerb=(t,going)=>{const now=going&&t.output==null;return isThought(t)?now?'Thinking…':'Thought':t.job?stepName(t)+' '+(t.isError?'ended':t.job.state):(t.skill?0:STEP_WORDS[t.name]?.[now?0:1])||stepName(t)};
+/* A step in words, as html: what it does, then to what. */const stepNow=(t,going)=>{const w=stepWhat(t);return'<b>'+esc(stepVerb(t,going))+'</b>'+(w?' <span class="step-of'+(t.name==='bash'||t.job?' cmd':'')+'">'+esc(w)+'</span>':'')};
 /* A line counts whole seconds (Roam). */const lineDur=ms=>toolDur(Math.floor(ms/1000)*1000).replace(/\.0s$/,'s');
 const stepEl=t0=>'<span class="tool-el" data-t0="'+t0+'">'+toolDur(Math.max(0,Date.now()-t0)).replace(/\.\ds$/,'s')+'</span>';
 const stepTime=t=>isThought(t)?t.ms>=1000?lineDur(t.ms):'':t.output==null?(t.startedAt?stepEl(t.startedAt):''):t.ms!=null?toolDur(t.ms):'';
 /* A run's summary: each kind of tool in the order it was first called. */
-const stepKind=t=>t.skill?'skill':t.name==='write'?'edit':t.name==='find'?'grep':t.name;
-const STEP_SUMS={bash:n=>'ran '+n+' command'+(n===1?'':'s'),edit:n=>'made '+n+' edit'+(n===1?'':'s'),read:(n,ts)=>{const f=new Set(ts.map(stepLabel)).size;return'read '+f+' file'+(f===1?'':'s')},
+const stepKind=t=>t.job?'jobs':t.skill?'skill':t.name==='write'?'edit':t.name==='find'?'grep':t.name;
+const STEP_SUMS={jobs:n=>n+' job'+(n===1?'':'s')+' ended',bash:n=>'ran '+n+' command'+(n===1?'':'s'),edit:n=>'made '+n+' edit'+(n===1?'':'s'),read:(n,ts)=>{const f=new Set(ts.map(stepLabel)).size;return'read '+f+' file'+(f===1?'':'s')},
   grep:n=>'searched'+(n===1?'':' '+n+' times'),skill:n=>'loaded '+n+' skill'+(n===1?'':'s'),web_search:n=>'searched the web'+(n===1?'':' '+n+' times'),fetch_content:n=>'opened '+n+' page'+(n===1?'':'s')};
-function stepsWords(all){const ts=all.filter(t=>!isThought(t)),by=new Map();/* Named only when it is all the run did: nearly every model thinks before it acts. */if(!ts.length)return'Thought';for(const t of ts){const k=stepKind(t);if(by.has(k))by.get(k).push(t);else by.set(k,[t])}
+function stepsWords(all){const ts=all.filter(t=>!isThought(t)&&t.name!=='note'),by=new Map();/* Named only when it is all the run did: nearly every model thinks before it acts. */if(!ts.length)return all.some(t=>t.name==='note')?'Note':'Thought';for(const t of ts){const k=stepKind(t);if(by.has(k))by.get(k).push(t);else by.set(k,[t])}
   const s=[...by].map(([k,l])=>STEP_SUMS[k]?.(l.length,l)??'used '+k+(l.length===1?'':' '+l.length+' times')).join(', ');return s.charAt(0).toUpperCase()+s.slice(1)}
 hooks.on('run',(b,mine)=>{if(b.steps.length)(mine?stepsRuns:stepsElse).set(b.key,b)});
 /* The line of a run: one element from its turn's start to its summary, always of one height. It says the step it is at or what Pi waits
    for, then sums the run up. The red line below says the failures nothing repaired. */
 const stepsLine=(key,o)=>'<button type="button" class="step-run'+(o.going?' live':'')+(o.gone?' gone':'')+'" data-key="'+esc(key)+'"'+(o.steps?' data-step-run="'+esc(key)+'" aria-pressed="'+(key===stepsLit)+'"':' disabled')+'>'+(o.going?'<i class="step-mark" aria-hidden="true"></i>':'')+'<span>'+o.words+'</span>'+(o.more||'')+'<small>'+(o.end||'')+'</small>'+(o.steps?lucideSvg('chevron-right',14,'step-go'):'')+'</button>';
 runLooks.line=b=>stepsLine(b.key,{going:b.going,steps:b.steps.length,words:!b.going?esc(stepsWords(b.steps)):b.cause?esc(b.cause.text):b.now?stepNow(b.now,true):'Working…',
-  more:b.repaired?'<em class="failed">'+b.repaired+' failed</em>':'',end:b.going?b.since?stepEl(b.since):'':b.ms>=1000?lineDur(b.ms):''});
+  more:(b.repaired?'<em class="failed">'+b.repaired+' failed</em>':'')+(b.jobsFailed?'<em class="failed job-failed">'+b.jobsFailed+(b.repaired?' job'+(b.jobsFailed===1?'':'s'):'')+' failed</em>':''),end:b.going?b.since?stepEl(b.since):'':b.ms>=1000?lineDur(b.ms):''});
 function failLine(b){const t=b.step;return'<button type="button" class="step-run step-bad" data-key="'+esc(b.key)+'" data-step-run="'+esc(b.run)+'" data-step-open="'+esc(t.id)+'"><span>'+esc(((t.name==='bash'?'':stepName(t)+' ')+stepWhat(t)).trim()||stepName(t))+'</span><em>'+stepEnd(t)+(b.more?', and '+b.more+' more':'')+'</em></button>'}
 /* A line that goes without a step (a stop, a wait that ended) leaves its room until something comes or the reader scrolls away, so nothing slides. */
 let stepsSlot='';
@@ -63,7 +63,7 @@ function stepInput(name,s){if(!s)return'';const a=stepArgs(s),pre=h=>'<pre>'+h+'
   if(at&&name==='edit'){const es=(Array.isArray(a.edits)?a.edits:[a]).map(e=>[lines(e?.oldText,'- ','del'),lines(e?.newText,'+ ','ins')].filter(Boolean).join('\n')).filter(Boolean);if(es.length)return pre(esc(at)+'\n'+es.join('\n\n'))}
   if((name==='grep'||name==='find')&&a&&str(a.pattern))return pre(esc([a.pattern,at,str(a.glob)].filter(Boolean).join('\n')));
   return pre(esc(s))}
-const STEP_ICONS={bash:'terminal',grep:'search',find:'search',web_search:'globe',fetch_content:'globe',read:'file',edit:'pencil',write:'pencil'};
+const STEP_ICONS={'job end':'terminal',note:'info',bash:'terminal',grep:'search',find:'search',web_search:'globe',fetch_content:'globe',read:'file',edit:'pencil',write:'pencil'};
 const stepIcon=t=>lucideSvg(isThought(t)?'sparkles':t.skill?'book-open':STEP_ICONS[t.name]||'wrench',16,'ic step-kind');
 /* A text's first line in plain words: a thought is Markdown. */const firstLine=s=>(String(s||'').split('\n').find(l=>l.trim())||'').replace(/^\s*(#+|[-*]|>)\s+/,'').replace(/\*\*|\x60/g,'').trim();
 /* One step: its icon, words and time; a thought's or a failure's first line below. Open: what went in and what came out. */

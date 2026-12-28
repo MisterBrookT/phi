@@ -36,3 +36,10 @@ test("re-rendering an idle history (40 tool images) is cheap: images are not re-
   const per = (performance.now() - t) / 20;
   assert.ok(per < 15, `one snapshot of the history took ${per.toFixed(1)} ms`);
 });
+
+// 2026-12-28: a state note (core/inject.ts `passive`) is a step of the run on the page, any other message a card; the mark must reach it.
+test("a state note carries its short text; new input does not", () => {
+	const say = passive => remoteMessages([{ role: "custom", customType: "phi-todo-state", content: "Job 7 failed: update step 2", timestamp: 1, details: { inject: { kind: "todo reminder", summary: "job 7 failed, update step 2", ...(passive ? { passive } : {}) } } }])[0];
+	assert.equal(say(true).note, "job 7 failed, update step 2"); assert.ok(say(true).block);
+	assert.equal("note" in say(false), false);
+});

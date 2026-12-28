@@ -70,6 +70,23 @@ test("a step whose result never came is cut once its session is idle or somethin
 	assert.equal(run({ busy: true, question: { id: "q" }, messages: cut }).going, true, "a call beside an open question still runs");
 });
 
+// brook 2026-12-28: "when I press Esc to stop, the precise command style becomes verbose". The ends of jobs that waited for the turn came
+// into the chat as cards. Rule: a job's end is a step of the run it falls in, before or after a stop; it never closes the run.
+const job = (id, n, state = "completed") => ({ id, role: "system", text: `Job ${n}: ${state}`, timestamp: 6000, background: { id: String(n), state, command: `mls run ${n}`, output: `log of ${n}`, truncated: false } });
+test("a job's end is a step: it joins the run, also after a stop, and a failed one is counted, not repaired", () => {
+	const stopped = [messages[0], { id: "x", role: "assistant", text: "", timestamp: 2000, tools: [step("t", "bash", "ls")] }, job("j1", 20), job("j2", 19, "failed"), job("j3", 21)];
+	assert.deepEqual(kinds({ messages: stopped }), ["message u1", "run ru1"]);
+	const r = run({ messages: stopped }); assert.deepEqual([r.steps.map(t => t.id), r.going, r.jobsFailed, r.repaired], [["t", "j1", "j2", "j3"], false, 1, 0]);
+	const went = [...stopped, { id: "u2", role: "user", text: "continue bro.", timestamp: 9000 }];
+	assert.deepEqual(kinds({ busy: true, messages: went }), ["message u1", "run ru1", "message u2", "run ru2"]);
+	const answered = [messages[0], messages[3], job("j1", 18), { id: "y", role: "assistant", text: "", timestamp: 7000, tools: [step("t2", "read", "a.md")] }, { id: "z", role: "assistant", text: "done", timestamp: 8000 }];
+	assert.deepEqual(kinds({ messages: answered }), ["message u1", "text a3", "run ra3", "text z"], "it wakes Pi: its end and what Pi does then are one run");
+	assert.equal(run({ busy: true, messages: answered.slice(0, 3) }).going, true, "and the line says so at once");
+	const note = { id: "n1", role: "system", text: "Job 19 failed: update step 7", note: "job 19 failed, update step 7", block: { preview: "p", full: "f" } }; // comes with the end of a job a plan step waits for
+	assert.deepEqual(run({ messages: [stopped[0], stopped[1], note, stopped[3]] }).steps.map(t => t.id), ["t", "n1", "j2"]);
+	assert.deepEqual(kinds({ messages: [stopped[0], { ...note, note: undefined }] }), ["message u1", "card n1"], "any other message stays a card");
+});
+
 test("the styles are the setting's values, with the same fields; no other file of the page names one", () => {
 	assert.deepEqual(Object.keys(STYLES), SCHEMA.fields.density.values);
 	assert.equal(FIRST_STYLE, configDefaults().density);
