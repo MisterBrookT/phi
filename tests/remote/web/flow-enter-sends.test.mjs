@@ -89,7 +89,7 @@ test("iPad, Chinese input method (keyCode 229): Enter sends once, first key or a
 
 test("iPad: Enter that takes a pinyin candidate never sends, also when Safari ends the composition before the key; the next one sends", async t => {
   const { page, input } = await open(t, IPAD, true);
-  const compose = type => page.evaluate(type => { document.getElementById("input").dispatchEvent(new CompositionEvent(type, { bubbles: true })); return new Promise(r => setTimeout(r)); }, type);
+  const compose = async type => { await page.evaluate(type => { document.getElementById("input").dispatchEvent(new CompositionEvent(type, { bubbles: true })); }, type); await page.waitForFunction(on => composing === on, type === "compositionstart"); };
   await input.fill("你好");
   await compose("compositionstart"); await key(page, "Enter", { keyCode: 229, isComposing: true, candidate: true }); await compose("compositionend");
   await compose("compositionstart"); await compose("compositionend"); await key(page, "Enter", { keyCode: 229, candidate: true });
@@ -123,6 +123,6 @@ test("iPad: with the / list open Enter fills in the command and does not send; a
   await page.evaluate(() => { const el = document.getElementById("input"), c = x => el.dispatchEvent(new CompositionEvent(x, { bubbles: true })); c("compositionstart"); c("compositionend");
     el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true, cancelable: true })); });
   assert.equal(await input.inputValue(), "/co");
-  await page.evaluate(() => new Promise(r => setTimeout(r)));
+  await page.waitForFunction(() => !composing);
   await key(page, "Enter", { keyCode: 229 }); assert.equal(await input.inputValue(), "/compact "); assert.equal(await sent(page), 0);
 });
