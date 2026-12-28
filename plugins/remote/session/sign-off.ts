@@ -14,19 +14,21 @@ export function hubSignOff(request: (path: string, init: RequestInit) => Promise
 }
 
 const ENDING = Symbol.for("phi.ended-by-signal");
-const shared = globalThis as unknown as Record<symbol, { signal: boolean } | undefined>;
+const shared = globalThis as unknown as Record<symbol, { signal: boolean; name?: string } | undefined>;
 /** Pi reports a /quit and a signal (its terminal or the Mac going down) the same way; this tells them apart. One listener per
  *  process, for its whole life: a /reload keeps it, and a subagent that ends in this process does not take it away. It only
  *  notes the signal: where no other handler is left, the signal still ends the process. */
 export function endedBySignal(): boolean {
   const known = shared[ENDING];
   if (known) return known.signal;
-  const state: { signal: boolean } = { signal: false };
+  const state: { signal: boolean; name?: string } = { signal: false };
   shared[ENDING] = state;
   for (const signal of ["SIGTERM", "SIGHUP"] as const) {
-    const note = () => { state.signal = true; if (process.listenerCount(signal) <= 1) { process.off(signal, note); process.kill(process.pid, signal); } };
+    const note = () => { state.signal = true; state.name = signal; if (process.listenerCount(signal) <= 1) { process.off(signal, note); process.kill(process.pid, signal); } };
     // eslint-disable-next-line no-restricted-syntax -- guarded by the global above, so a /reload adds no second one
     process.on(signal, note);
   }
   return false;
 }
+/** The signal that is ending this process, by name ("signal" from a listener of an older phi, kept over a /reload). */
+export const endingSignal = (): string | undefined => endedBySignal() ? shared[ENDING]?.name ?? "signal" : undefined;

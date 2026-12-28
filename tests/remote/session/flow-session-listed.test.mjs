@@ -28,5 +28,5 @@ test("a real Pi without pi-x and with remote off writes its own events until it 
 		await until(() => read("session", id).some(e => e.event === "idle"), 10_000, "the end of the turn");
 		assert.deepEqual(read("session", id).map(e => e.event).filter(e => e !== "model"), ["started", "busy", "idle"]);
 	} finally { await pi.stop(); }
-	assert.equal(read("session", id).at(-1).event, "ended");
+	const end = read("session", id).at(-1); assert.deepEqual([end.event, end.how], ["ended", "quit"]);
 });

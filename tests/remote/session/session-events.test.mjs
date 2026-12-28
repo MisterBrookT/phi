@@ -65,6 +65,19 @@ for (const [order, list] of [["phi first", [phi, older]], ["the add-on first", [
 	assert.equal(s.events().some(e => e.from === "add-on"), false);
 });
 
+// 12-28: `ended` says how. Pi reports a key, /quit and a signal all as "quit"; a session that makes room for another says so.
+test("ended says how: ctrl+d, ctrl+c, quit, or the session that took its place", t => {
+	env(t, "PHI_RESTARTING", undefined);
+	const how = (name, keys, reason = "quit") => {
+		const s = rig(name); let press; Object.assign(s.ctx, { mode: "tui", ui: { onTerminalInput: f => { press = f; } } });
+		s.load(phi); s.fire("session_start"); for (const k of keys) assert.equal(press(k), undefined, "the key goes on to Pi"); s.fire("session_shutdown", { reason });
+		return s.events().at(-1).how;
+	};
+	assert.equal(how("k1", ["\x04"]), "ctrl+d"); assert.equal(how("k2", ["\x1b[100;5u", "\x1b[100;5:3u"]), "ctrl+d", "a terminal with the kitty keys, and the key let go");
+	assert.equal(how("k3", ["\x03", "\x03"]), "ctrl+c"); assert.equal(how("k4", ["\x04", "/quit", "\r"]), "quit"); assert.equal(how("k5", []), "quit");
+	assert.equal(how("k6", ["\x04"], "new"), "new");
+});
+
 test("a session started on an older phi reloads onto this one: the add-on writes until the reload, phi after it", t => {
 	env(t, "PHI_RESTARTING", undefined);
 	const s = rig("mixed"), oldPhi = pi => pi.events.on("phi:host:state", bag => Object.assign(bag, { emit }));
@@ -100,4 +113,15 @@ test("a log that cannot be written never throws into the session", t => {
 	writeFileSync(join(dir, "file"), ""); env(t, "STATE_EVENTS", join(dir, "file"));
 	const s = rig("broken"); s.load(phi);
 	assert.doesNotThrow(() => { s.fire("session_start"); s.fire("agent_start"); s.fire("session_shutdown", { reason: "quit" }); });
+});
+
+// Last in the file: a noted signal stays noted for the life of the process.
+test("ended says which signal ended Pi, also when a key came just before", t => {
+	env(t, "PHI_RESTARTING", undefined);
+	const stay = () => {}, s = rig("sig"); let press; Object.assign(s.ctx, { mode: "tui", ui: { onTerminalInput: f => { press = f; } } });
+	s.load(phi); s.fire("session_start"); press("\x04");
+	process.on("SIGHUP", stay); // Pi's own handler: without one the signal would end this process
+	try { process.emit("SIGHUP", "SIGHUP"); } finally { process.off("SIGHUP", stay); }
+	s.fire("session_shutdown", { reason: "quit" });
+	assert.equal(s.events().at(-1).how, "SIGHUP");
 });
