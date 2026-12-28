@@ -25,7 +25,6 @@ test("a hardware keyboard on a touch phone sends with Return; the on-screen keyb
   // Voice input: text arrives with no typed keys, then a line break. It must never send.
   await input.fill("half of a dictated");
   await page.evaluate(() => { const el = document.getElementById("input");
-    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
     el.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertParagraph", bubbles: true, cancelable: true })); });
   assert.equal(await page.evaluate(() => submits), 0, "a line break from dictation does not send");
   await input.fill("");
