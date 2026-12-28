@@ -91,6 +91,31 @@ test("concise: what stays in the chat", async t => {
 	assert.deepEqual(errors, []);
 });
 
+// brook 2026-12-28: "when I press Esc to stop, the precise command style becomes verbose, this is not right". The order is the one of his
+// finbench session: jobs run, Esc, their ends come at once, he goes on.
+for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`${width}px: jobs that end after a stop are in the run's line, their output in the Steps tab, also after a reload; verbose keeps each in place`, async t => {
+	tabs(STEPS);
+	const job = (id, n, state) => ({ id, role: "system", text: `Job ${n}: ${state}`, background: { id: String(n), state, command: `mls run ${n}`, output: `log of ${n}`, truncated: false } }), was = chats.A;
+	chats.A = [{ id: "v0", role: "user", text: "find it" }, { id: "v1", role: "assistant", text: "", tools: [step("t1", "bash", "ls")] }, job("j1", 20, "completed"), { id: "n1", role: "system", text: "Job 19 failed: update step 7", note: "job 19 failed, update step 7", block: { preview: "todo reminder", full: "Job 19 failed: update step 7" } }, job("j2", 19, "failed"), job("j3", 21, "completed"),
+		{ id: "v2", role: "user", text: "continue bro." }, { id: "v3", role: "assistant", text: "second answer" }, job("j4", 22, "completed")];
+	await send("A"); t.after(async () => { chats.A = was; await send("A"); });
+	const { page, errors } = await open(t, { width, height });
+	for (const again of [false, true]) {
+		if (again) { await page.reload(); await page.getByText("second answer").waitFor(); }
+		await page.locator("[data-step-run]").first().waitFor();
+		assert.equal(await page.locator("#messages details.background, #messages .msgblock").count(), 0, "no box");
+		assert.deepEqual(await shape(page), ["find it", "line", "continue bro.", "second answer", "line"]);
+		assert.deepEqual(await lineTexts(page), ["Ran 1 command, 3 jobs ended", "1 job ended"]);
+	}
+	const failed = page.locator("#messages .step-run .failed"); assert.deepEqual(await failed.allInnerTexts(), ["1 failed"]);
+	assert.notEqual(await failed.evaluate(e => getComputedStyle(e).color), await page.locator("#messages .step-run small").first().evaluate(e => getComputedStyle(e).color), "a failure stays visible: red");
+	await page.locator("#messages [data-step-run]").first().click(); await page.locator('#inspSteps [data-step="j2"]').click();
+	await page.locator("#inspSteps pre", { hasText: "log of 19" }).waitFor();
+	assert.match(await page.locator('#inspSteps [data-step="j2"]').innerText(), /Job 19[\s\S]*mls run 19[\s\S]*failed/);
+	await setDensity("verbose"); await page.waitForFunction(() => document.querySelectorAll("#messages details.background").length === 4 && document.querySelectorAll("#messages .msgblock").length === 1);
+	assert.deepEqual(errors, []);
+});
+
 // brook 2026-12-27: "the steps block should align with the other block on width". The line was 12 px wider on each side.
 for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`${width}px: the steps line and the red line have the edges of the other blocks, at rest, hovered and selected`, async t => {
 	tabs(STEPS);

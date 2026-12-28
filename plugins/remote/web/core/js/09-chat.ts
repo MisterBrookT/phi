@@ -23,6 +23,6 @@ function activity(all,going){const skills=all.filter(t=>t.skill),tools=all.filte
 const thoughtHtml=s=>esc(s).replace(/^#+ +(.+)$/gm,'<b>$1</b>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>').replace(/\x60([^\x60\n]+)\x60/g,'<code>$1</code>');
 function thoughtRow(t){const full=expandAll&&t.full,s=full||t.thought;return s?'<div class="thought" data-key="'+esc(t.id)+'">'+thoughtHtml(s)+(t.cut&&!full?'…':'')+'</div>':''}
 /* A run with every step in place: thoughts, and the calls between them. */
-function openRun(b){let h='',calls=[];for(const t of b.steps)if(t.thought===undefined)calls.push(t);else{h+=activity(calls,b.going)+thoughtRow(t);calls=[]}return h+activity(calls,b.going)}
+function openRun(b){let h='',calls=[];for(const t of b.steps)if(t.thought===undefined&&!t.said)calls.push(t);else{h+=activity(calls,b.going)+(t.said?blockLooks.card({message:t.said}):thoughtRow(t));calls=[]}return h+activity(calls,b.going)}
 
 `;

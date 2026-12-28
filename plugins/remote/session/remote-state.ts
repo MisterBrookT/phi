@@ -116,6 +116,8 @@ interface RemoteSystemMessage extends RemoteBase {
   background?: RemoteBackground;
   /** A custom message drawn by its Pi renderer (pi-subagents notices): collapsed and expanded text, one block like a tool. */
   block?: { preview: string; full: string };
+  /** A state note, not new input (`passive`, core/inject.ts), in short. */
+  note?: string;
   /** brook 11-10: display-only (core/display-only.ts); never in any model context. */
   onlyYou?: boolean;
 }
@@ -293,8 +295,9 @@ export function remoteMessages(messages: readonly (PiMessage | undefined)[], fil
       // brook 12-04: every other custom message is one block, drawn the way Pi draws it on the Mac (its renderer, else
       // Pi's default "[type]" box): the collapsed text is the preview, Ctrl+O's text the full view. No phone-side code per type.
       const shown = shownMessage(message) ?? { full: `[${message.customType}]\n\n${text}` };
+      const inject = (message.details as { inject?: { passive?: unknown; summary?: unknown } } | undefined)?.inject;
       const head = (shown.preview ?? "").replace(/\s*\(ctrl\+o to expand\)$/, ""), body = shown.full.startsWith(head) ? shown.full.slice(head.length).replace(/^\n+/, "") : shown.full;
-      result.push({ id, role: "system", text: clip(text), block: { preview: clip([head, body && fallbackPreview(body)].filter(Boolean).join("\n\n"), 4_000), full: clip(shown.full, FULL_CHARS) }, timestamp });
+      result.push({ id, role: "system", text: clip(text), block: { preview: clip([head, body && fallbackPreview(body)].filter(Boolean).join("\n\n"), 4_000), full: clip(shown.full, FULL_CHARS) }, ...(inject?.passive ? { note: String(inject.summary ?? "").slice(0, 240) } : {}), timestamp });
     }
   });
   return result;
