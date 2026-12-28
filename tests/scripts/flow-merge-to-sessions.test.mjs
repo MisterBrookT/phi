@@ -61,6 +61,18 @@ test("a one-shot worker on the old release does not count", async t => {
 	assert.deepEqual(kvGet("release-merge-to-sessions", [], h), [{ sha: "b", merged: 10_000, live: 70_000, allOn: 100_000, n: 1 }]);
 });
 
+// 2026-12-28: a Pi in VS Code made every release "not all on it", though nothing of ours reloads it. Rule: only a Pi that is a
+// pane of Phi's tmux server counts; when tmux does not answer, every Pi counts.
+for (const [what, panes, row] of [["is not waited for", new Set([11, 77]), { allOn: 100_000, n: 1 }], ["counts when tmux does not answer", undefined, { allOn: null, n: 2 }]]) test(`a Pi outside Phi's tmux server ${what}`, async t => {
+	const { h, a, b, run, proc } = setup(t);
+	const { flip } = await import("../../scripts/release.mjs");
+	flip(join(h, "live"), b);
+	proc(11, "b", 100_000); proc(12, "a", 5);
+	await logged(async () => watch({ phiHome: h, release: b, previous: a, before: [], hub: await hub(t), runDir: run, isAlive: () => true, panes: () => panes, merged: 10_000, live: 70_000, ...fast() }));
+	const { kvGet } = await import("../../plugins/core/phidb.ts");
+	assert.deepEqual(kvGet("release-merge-to-sessions", [], h), [{ sha: "b", merged: 10_000, live: 70_000, ...row }]);
+});
+
 test("a session that never moves is named and the row has allOn null", async t => {
 	const { h, a, b, run, proc } = setup(t);
 	const { flip } = await import("../../scripts/release.mjs");
