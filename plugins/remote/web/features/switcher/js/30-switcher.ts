@@ -38,7 +38,7 @@ else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();showSwitcher(fa
 $('switcherInput').addEventListener('beforeinput',e=>{if(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph'){e.preventDefault();pickSwitcher(switcherIndex)}});
 $('switcherList').onclick=e=>{const r=e.target.closest('[data-i]');if(r)pickSwitcher(Number(r.dataset.i))};
 $('switcherShade').onclick=()=>showSwitcher(false);
-// ⌘, on window, capture phase, first of all key handlers; iPadOS hardware keyboards may report only keyCode 188.
+// Settings: the gear on every device, and ⌘, where the system gives the page that key (iPadOS keeps it: no second key for it).
 keyRun.settings=()=>{if(!$('sheet').hidden&&$('sheet').classList.contains('appearance-sheet'))sheet('');else showAppearance()};
 keyRun.openQuickly=()=>showSwitcher($('switcher').hidden);
 function keyHelp(){sheet('Keyboard','<div class="key-help">'+keyEntries().filter(x=>x.scope!=='reserved'||['newline','escape','pageKeys'].includes(x.id)).map(x=>'<p><kbd>'+esc((x.scope==='global'?[keyShown(x)]:x.keys).map(keyText).join(' '))+'</kbd><span>'+esc(x.help)+'</span></p>').join('')+'</div>')}

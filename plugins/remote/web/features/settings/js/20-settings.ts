@@ -66,7 +66,7 @@ async function macToggle(k){if(!macData)await loadMac();const d=await setMac(k,!
 if(typeof keyRun!=='undefined'){keyRun.cover=()=>{void macToggle('cover')};keyRun.awake=()=>{void macToggle('awake')}}
 settingsSection({id:'mac',label:'Mac',icon:'monitor',card:'macRows',html:macHtml});
 settingsSection({id:'notify',label:'Notifications',icon:'bell',card:'notifyRows',html:notifyHtml});
-settingsSection({id:'keys',label:'Keyboard',icon:'keyboard',when:()=>typeof shortcutsHtml==='function',html:()=>'<div id="shortcutRows">'+shortcutsHtml()+'</div><button type="button" class="setting-row" id="keysRow">Keyboard shortcuts<small>⌘; settings, ? all keys</small></button>',
+settingsSection({id:'keys',label:'Keyboard',icon:'keyboard',when:()=>typeof shortcutsHtml==='function',html:()=>'<div id="shortcutRows">'+shortcutsHtml()+'</div><button type="button" class="setting-row" id="keysRow">Keyboard shortcuts<small>? all keys</small></button>',
   mount:()=>{$('keysRow').onclick=()=>{keyHelp();soon(()=>focusIn($('sheet')))}}});
 /* This device: the page build, and the rows other features give (path probe, terminal, passkeys). */
 settingsSection({id:'device',label:'This device',icon:'smartphone',card:'deviceRows',html:()=>'<div class="set-row" id="buildRow">'+setLbl('build-l','Page build ','')+'<span class="set-val">'+esc(typeof PHI_BUILD==='string'?PHI_BUILD:'local (served by the Mac)')+'</span></div>',

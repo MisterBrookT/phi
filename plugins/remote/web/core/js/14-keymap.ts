@@ -22,7 +22,7 @@ const KEYMAP=[
 ['palette','Command palette','Every action, with its key','global',['Meta+Shift+KeyP'],{g:'App'}],
 ['openQuickly','Open quickly','Jump to a tab or session','global',['Meta+Shift+KeyO','Meta+KeyP'],{g:'App'}],
 ['jumpTo','Jump to','Links and places in the tab in front','global',['Meta+KeyJ'],{g:'App'}],
-['settings','Settings','Settings (⌘, on Mac, ⌘; on iPad)','global',['Meta+Comma','Meta+Semicolon'],{g:'App'}],
+['settings','Settings','Open or close Settings','global',['Meta+Comma'],{g:'App'}],
 ['newTab','New tab','A new tab (today\'s page: a new session)','global',['Meta+KeyT'],{g:'Tabs',fb:{browser:['Ctrl+Shift+KeyT'],ipad:['Ctrl+KeyT','Ctrl+Shift+KeyT']}}],
 ['closeTab','Close tab','Close the tab in front (or its pane)','global',['Meta+KeyW'],{g:'Tabs',fb:{browser:['Ctrl+Shift+KeyW'],ipad:['Ctrl+KeyW','Ctrl+Shift+KeyW']}}],
 ['reopenTab','Reopen closed tab','Bring back the last closed tab','global',['Meta+Shift+KeyT'],{g:'Tabs',fb:{browser:['Ctrl+Alt+Shift+KeyT'],ipad:['Ctrl+Alt+Shift+KeyT']}}],
