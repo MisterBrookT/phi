@@ -56,3 +56,73 @@ test("monitor 1920 (fine pointer): Enter sends without typing first", async t =>
   await input.press("Enter");
   assert.equal(await page.evaluate(() => submits), 1);
 });
+
+// brook 2026-12-28 (via tools): on the iPad with an external keyboard Enter did not send while ⌘Enter did. "Same behavior as Mac: Enter
+// sends once, Shift+Enter newline ... Preserve IME candidate confirmation (Chinese), menus, soft keyboard safety. Test first key after
+// paste/reload, viewport changes, IME." Under a Chinese input method iPadOS reports keyCode 229 for every key, Enter too; then only the
+// line break (beforeinput) tells, so key() sends what iPadOS sends: the keydown and, unless it was taken, the line break.
+const IPAD = { width: 1180, height: 820 };
+const key = (page, name, o = {}) => page.evaluate(([name, o]) => {
+  const el = document.getElementById("input");
+  const down = el.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...o }));
+  if (name === "Enter" && down && !o.candidate && el.dispatchEvent(new InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true }))) el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end");
+  if (!o.lostUp) el.dispatchEvent(new KeyboardEvent("keyup", { key: name, bubbles: true, ...o }));
+}, [name, o]);
+const sent = page => page.evaluate(() => submits);
+
+test("iPad: Enter as the very first key (a paste by touch, a draft back after a reload) sends once", async t => {
+  const { page, input } = await open(t, IPAD, true);
+  await input.fill("pasted"); await input.press("Enter");
+  assert.equal(await sent(page), 1); assert.equal(await input.inputValue(), "pasted");
+});
+
+test("iPad, Chinese input method (keyCode 229): Enter sends once, first key or after typing; Shift+Enter breaks a line", async t => {
+  for (const typed of [[], ["n", "i"]]) {
+    const { page, input } = await open(t, IPAD, true);
+    await input.fill("你好"); for (const k of typed) await key(page, k, { keyCode: 229 });
+    await key(page, "Enter", { keyCode: 229, shiftKey: true });
+    assert.equal(await sent(page), 0); assert.equal(await input.inputValue(), "你好\n");
+    await key(page, "Enter", { keyCode: 229 });
+    assert.equal(await sent(page), 1, `after ${typed.length} keys`); assert.equal(await input.inputValue(), "你好\n", "no line break is added");
+  }
+});
+
+test("iPad: Enter that takes a pinyin candidate never sends, also when Safari ends the composition before the key; the next one sends", async t => {
+  const { page, input } = await open(t, IPAD, true);
+  const compose = async type => { await page.evaluate(type => { document.getElementById("input").dispatchEvent(new CompositionEvent(type, { bubbles: true })); }, type); await page.waitForFunction(on => composing === on, type === "compositionstart"); };
+  await input.fill("你好");
+  await compose("compositionstart"); await key(page, "Enter", { keyCode: 229, isComposing: true, candidate: true }); await compose("compositionend");
+  await compose("compositionstart"); await compose("compositionend"); await key(page, "Enter", { keyCode: 229, candidate: true });
+  assert.equal(await sent(page), 0);
+  await key(page, "Enter", { keyCode: 229 }); assert.equal(await sent(page), 1);
+});
+
+test("iPad: a Shift whose key-up never came does not turn Enter into a line break", async t => {
+  const { page, input } = await open(t, IPAD, true);
+  await input.fill("hi"); await key(page, "Shift", { keyCode: 229, shiftKey: true, lostUp: true });
+  await key(page, "Enter", { keyCode: 229 });
+  assert.equal(await sent(page), 1); assert.equal(await input.inputValue(), "hi");
+});
+
+test("the on-screen keyboard comes and goes: Return breaks a line while it is up, also on a scrolled page, and sends when it is gone", async t => {
+  for (const viewport of [{ width: 402, height: 874 }, IPAD]) {
+    const { page, input } = await open(t, viewport, true);
+    await page.evaluate(() => { window.panned = 0; Object.defineProperty(visualViewport, "offsetTop", { get: () => window.panned }); });
+    const at = (keyboard, panned = 0) => page.evaluate(([k, p]) => { window.fakeKeyboard = k; window.panned = p; visualViewport.dispatchEvent(new Event("resize")); }, [keyboard, panned]);
+    await input.fill("a"); await at(336); await input.press("Enter"); await at(336, 250); await input.press("Enter"); await key(page, "Enter", { keyCode: 229 });
+    assert.equal(await sent(page), 0); assert.equal(await input.inputValue(), "a\n\n\n");
+    await at(60); await input.press("Enter"); assert.equal(await sent(page), 1, "iPadOS's shortcut bar is not a keyboard");
+    await at(336); await input.press("Enter"); assert.equal(await sent(page), 1); await at(0); await input.press("Enter"); assert.equal(await sent(page), 2);
+  }
+});
+
+test("iPad: with the / list open Enter fills in the command and does not send; a pinyin candidate does not pick", async t => {
+  const { page, input } = await open(t, IPAD, true);
+  await page.evaluate(() => { lastCommands = [{ name: "compact", description: "", source: "builtin" }]; });
+  await input.fill("/co"); assert.equal(await page.locator("#mentionList").isVisible(), true);
+  await page.evaluate(() => { const el = document.getElementById("input"), c = x => el.dispatchEvent(new CompositionEvent(x, { bubbles: true })); c("compositionstart"); c("compositionend");
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true, cancelable: true })); });
+  assert.equal(await input.inputValue(), "/co");
+  await page.waitForFunction(() => !composing);
+  await key(page, "Enter", { keyCode: 229 }); assert.equal(await input.inputValue(), "/compact "); assert.equal(await sent(page), 0);
+});
