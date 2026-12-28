@@ -56,6 +56,7 @@ import j27 from "./features/todo-bar/js/23-todo-bar.ts";
 import j28 from "./features/footer/js/24-footer.ts";
 import j29 from "./features/snip/js/25-snip.ts";
 import j30 from "./features/settings/js/26-accounts.ts";
+import jGateway from "./features/settings/js/27-gateway.ts";
 import j31 from "./core/js/27-model.ts";
 import jModelRoles from "./core/js/27b-model-roles.ts";
 import j32 from "./core/js/28-composer.ts";
@@ -163,6 +164,7 @@ export const jsPieces: [string, string, string][] = [
 	["footer", "features/footer/js/24-footer.ts", j28],
 	["snip", "features/snip/js/25-snip.ts", j29],
 	["settings", "features/settings/js/26-accounts.ts", j30],
+	["settings", "features/settings/js/27-gateway.ts", jGateway],
 	["core", "core/js/27-model.ts", j31],
 	["core", "core/js/27b-model-roles.ts", jModelRoles],
 	["core", "core/js/28-composer.ts", j32],

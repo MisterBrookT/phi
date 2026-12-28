@@ -112,6 +112,7 @@
     "docs",
     "scripts",
     "plugins",
+    "apps/gateway",
     "apps/phi-term-host/Cargo.toml",
     "apps/phi-term-host/Cargo.lock",
     "apps/phi-term-host/README.md",

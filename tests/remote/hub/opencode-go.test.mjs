@@ -75,8 +75,8 @@ test("a key set up elsewhere is named as that and never shown; without pi-x Go i
 
 // The hub asks this plugin first: another account's sign-in must reach pi-x's route with its body.
 test("another account's sign-in passes through to the next plugin, body and all", async t => {
-	const seen = [], pix = () => ({ route: async (method, path, body) => { if (!path.startsWith("/api/accounts/signin")) return undefined; seen.push([method, path, method === "POST" ? (await body()).id : undefined]); return { status: 200, body: { created: true } }; } });
-	const token = "g".repeat(32), hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: dir, plugins: [accountsHub({ go: openCodeGo({ run: async () => 1, gatewayFile }) }), pix] }); t.after(() => hub.close());
+	const seen = [], other = () => ({ route: async (method, path, body) => { if (!path.startsWith("/api/accounts/signin")) return undefined; seen.push([method, path, method === "POST" ? (await body()).id : undefined]); return { status: 200, body: { created: true } }; } });
+	const token = "g".repeat(32), hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: dir, plugins: [accountsHub({ go: openCodeGo({ run: async () => 1, gatewayFile }) }), other] }); t.after(() => hub.close());
 	const call = (method, path, body) => fetch(`http://127.0.0.1:${hub.port}/api/accounts/signin${path}`, { method, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, ...(body ? { body: JSON.stringify(body) } : {}) });
 	assert.equal((await call("POST", "", { id: "cc" })).status, 200); await call("GET", "/cc"); await call("POST", "", { id: "opencode-go" });
 	assert.deepEqual(seen, [["POST", "/api/accounts/signin", "cc"], ["GET", "/api/accounts/signin/cc", undefined]]);

@@ -50,6 +50,8 @@ export const pageRoutes = {
   getModelRolesId: ["GET", "/api/model-roles/:id"],
   getAccounts: ["GET", "/api/accounts"],
   getAccountsRun: ["GET", "/api/accounts/run/:item"],
+  getGateway: ["GET", "/api/gateway"],
+  postGateway: ["POST", "/api/gateway"],
   getMac: ["GET", "/api/mac"],
   getOpenFilesId: ["GET", "/api/open/files/:id"],
   postPush: ["POST", "/api/push"],

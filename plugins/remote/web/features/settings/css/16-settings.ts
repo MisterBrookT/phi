@@ -82,6 +82,7 @@ export default String.raw`:root{--acct-h:36px;--set-fs:var(--otty-font);--set-fs
 .set-sel .set-chev{position:absolute;right:11px;color:var(--set-2nd);pointer-events:none}
 /* The toggle: 38x22 track, 18 px knob 2 px in, macOS blue when on. A wider invisible hit area for touch. */
 .set-root .set-tog{position:relative;flex:none;width:38px;height:22px;min-height:22px;border-radius:20px;background:var(--set-off);transition:background .2s cubic-bezier(.4,0,.2,1);cursor:pointer}
+.set-root .set-tog[disabled]{opacity:.5;cursor:default}#gatewayRows{margin-top:16px}#gatewayRows[hidden]{display:none}#gatewayRows code{font-family:var(--font-mono);overflow-wrap:anywhere}
 .set-root .set-tog::before{content:"";position:absolute;inset:-11px -6px}
 .set-root .set-tog::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:var(--palette-white);box-shadow:0 1px 2px color-mix(in srgb,var(--palette-shadow) 20%,transparent);transition:transform .2s cubic-bezier(.4,0,.2,1)}
 .set-root .set-tog[aria-checked="true"]{background:var(--set-on)}.set-root .set-tog[aria-checked="true"]::after{transform:translateX(16px)}

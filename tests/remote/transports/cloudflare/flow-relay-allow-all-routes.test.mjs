@@ -25,6 +25,7 @@ const ROUTERS = {
 	"plugins/remote/hub/inspector-routes.ts": "inspectorRelayAllowed",
 	"plugins/remote/hub/model-roles.ts": "modelRolesRelayAllowed",
 	"plugins/remote/hub/accounts.ts": "accountsRelayAllowed",
+	"plugins/remote/hub/gateway.ts": "gatewayRelayAllowed",
 	"plugins/remote/hub/groups.ts": "groupsRelayAllowed",
 	"plugins/remote/hub/open-quickly.ts": "openQuicklyRelayAllowed",
 	"plugins/remote/hub/settings-routes.ts": "settingsRelayAllowed",
