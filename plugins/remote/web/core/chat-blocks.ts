@@ -3,7 +3,7 @@
 // draws from it (the open chat, a split's other half, a helper's tab); core/chat-styles.ts says how each style shows a block.
 // The page embeds the source of these functions, so it runs the very same code: plain JS in the bodies, no named inner functions.
 
-interface BlockStep { id: string; name: string; label?: string; call?: string; output?: string | null; isError?: boolean; images?: unknown[]; ms?: number; startedAt?: number; streaming?: boolean; thought?: string; said?: BlockMessage; job?: BlockJob; full?: string; cut?: boolean; [k: string]: unknown }
+interface BlockStep { id: string; name: string; label?: string; call?: string; output?: string | null; isError?: boolean; stopped?: boolean; images?: unknown[]; ms?: number; startedAt?: number; streaming?: boolean; thought?: string; said?: BlockMessage; job?: BlockJob; full?: string; cut?: boolean; [k: string]: unknown }
 /** The end of a background job (session/remote-state.ts backgroundOf). */
 interface BlockJob { id: string; state: string; command: string; output: string; truncated?: boolean; fullOutputPath?: string }
 interface BlockThinking { id: string; text?: string; full?: string; live?: boolean; cut?: boolean; ms?: number }
@@ -23,6 +23,8 @@ export type Block = RunBlock
 	| { kind: "text"; key: string; message: BlockMessage; cont: boolean; alone: boolean; live?: boolean }
 	/** Failures of the run `run` that nothing repaired: the last one, and how many more. */
 	| { kind: "failure"; key: string; run: string; step: BlockStep; more: number }
+	/** What brook's own stop cut of the run `run`: no failure. */
+	| { kind: "stopped"; key: string; run: string; step: BlockStep; more: number }
 	/** A question's step (`waits`: not answered yet), or (`ask`) the one Pi waits on now. */
 	| { kind: "question"; key: string; step?: BlockStep; waits?: boolean; ask?: unknown }
 	| { kind: "picture"; key: string; step: BlockStep }
@@ -58,16 +60,18 @@ function runTook(m: Making, to: number): number {
 }
 
 /** The steps of a run that is over and did not work: failed, or cut before their result came. */
-function badSteps(steps: BlockStep[]): BlockStep[] { return steps.filter(t => t.thought === undefined && !t.said && (t.output == null || t.isError)); }
+function badSteps(steps: BlockStep[]): BlockStep[] { return steps.filter(t => t.thought === undefined && !t.said && !t.stopped && (t.output == null || t.isError)); }
 
 /** Ends the open run before message `to`: the run, then what of it stands on its own (open failures, pictures). `busy`: its session
  * works and this is its last run, so a step without output still runs. `working`: also between two steps. */
 function endRun(m: Making, to: number, busy: boolean, working: boolean, cause?: BlockCause): void {
-	const steps = m.steps, key = "r" + m.at, running = steps.findLast(t => busy && t.output == null), going = !!running || working || !!cause;
+	const steps = m.steps, key = "r" + m.at, /* A job's end or a note comes only when no call runs: what has no result before it was cut. */ running = steps.slice(steps.findLastIndex(t => t.said) + 1).findLast(t => busy && t.output == null), going = !!running || working || !!cause;
 	if (!steps.length && !going) return;
 	const bad = going ? [] : badSteps(steps), open = bad.filter(t => !m.repaired.has(t.id));
 	m.out.push({ kind: "run", key, steps, going, now: running || steps.at(-1), cause, since: runSince(m, running, cause), ms: going ? 0 : runTook(m, to), repaired: bad.length - open.length, jobsFailed: steps.filter(t => t.job && t.isError).length });
 	if (open.length) m.out.push({ kind: "failure", key: "f" + m.at, run: key, step: open.at(-1)!, more: open.length - 1 });
+	const cut = going ? [] : steps.filter(t => t.stopped);
+	if (cut.length) m.out.push({ kind: "stopped", key: "s" + m.at, run: key, step: cut.at(-1)!, more: cut.length - 1 });
 	for (const t of steps) if (t.images?.length) m.out.push({ kind: "picture", key: "p" + t.id, step: t });
 	m.steps = [];
 }

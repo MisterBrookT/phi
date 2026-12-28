@@ -116,6 +116,20 @@ for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`${w
 	assert.deepEqual(errors, []);
 });
 
+// tools 2026-12-28: "muted grey Stopped for a confirmed user stop, not red interrupted; keep real failures red even alongside a stop".
+for (const [width, height] of [[1920, 1080], [402, 874]]) test(`${width}px: what his stop cut says Stopped in grey, a failure beside it stays red, and a click opens it`, async t => {
+	tabs(STEPS); const was = chats.A;
+	chats.A = [{ id: "w0", role: "user", text: "go" }, { id: "w1", role: "assistant", text: "", tools: [step("t1", "bash", "npm publish", { isError: true }), step("t2", "bash", "sleep 30", { isError: true, stopped: true, preview: "Command aborted" })] }, { id: "w2", role: "user", text: "and now" }, { id: "w3", role: "assistant", text: "second answer", tools: [] }];
+	await send("A"); t.after(async () => { chats.A = was; await send("A"); });
+	const { page, errors } = await open(t, { width, height }), line = page.locator("#messages .step-stopped"), color = l => l.evaluate(e => getComputedStyle(e).color); await line.waitFor();
+	assert.match(await line.innerText(), /^sleep 30\s+Stopped$/); assert.match(await page.locator("#messages .step-bad").innerText(), /^npm publish\s+failed$/);
+	assert.equal(await color(line), await color(page.locator("#messages .step-run:not(.step-bad):not(.step-stopped)").first()), "grey as the run's line");
+	assert.notEqual(await color(line), await color(page.locator("#messages .step-bad")));
+	await line.click(); await page.locator('#inspSteps [data-step="t2"][aria-expanded="true"]').waitFor();
+	assert.match(await page.locator('#inspSteps [data-step="t2"]').innerText(), /Stopped/); assert.equal(await page.locator("#inspSteps .step.bad").count(), 1, "only the failed one is red");
+	assert.deepEqual(errors, []);
+});
+
 // brook 2026-12-27: "the steps block should align with the other block on width". The line was 12 px wider on each side.
 for (const [width, height] of [[1920, 1080], [1180, 820], [402, 874]]) test(`${width}px: the steps line and the red line have the edges of the other blocks, at rest, hovered and selected`, async t => {
 	tabs(STEPS);

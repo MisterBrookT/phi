@@ -20,6 +20,7 @@ card:({message:m})=>m.block?noteRow(m,'tools note-row',block(m)):m.background?ba
 text:({message:m,cont,alone,live},style)=>'<div class="msg assistant'+(cont?' cont':'')+(alone&&style.working==='line'?' alone':'')+(live?'"><div class="bubble live-text'+(m.html?' rich':'')+'">'+(m.html||esc(m.text))+'</div>':'" data-key="'+esc(m.id)+'">'+bubble(m,'assistant image'))+'</div>',
 run:(b,style)=>runLooks[style.run](b),
 failure:(b,style)=>style.failure==='own'?failLine(b):'',
+stopped:(b,style)=>style.failure==='own'?failLine(b,'step-stopped'):'',
 question:b=>b.ask?askCard(b.ask):'<div class="tools steps-ask" data-key="'+esc(b.key)+'">'+tool(b.step,b.waits)+'</div>',
 picture:b=>'<div class="tool-images">'+imagesHtml(b.step.images,'tool image')+'</div>',
 wait:b=>b.writing?'':hooks.run('waitLine',current)||'',

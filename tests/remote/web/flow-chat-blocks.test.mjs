@@ -87,6 +87,17 @@ test("a job's end is a step: it joins the run, also after a stop, and a failed o
 	assert.deepEqual(kinds({ messages: [stopped[0], { ...note, note: undefined }] }), ["message u1", "card n1"], "any other message stays a card");
 });
 
+// tools 2026-12-28: "muted grey Stopped for a confirmed user stop, not red; keep real failures red even alongside a stop; if cause unknown, keep interrupted".
+test("what brook's stop cut is said as stopped; a failure beside it and a cut nobody explains stay failures", () => {
+	const at = tools => chatBlocks({ messages: [messages[0], { id: "x", role: "assistant", text: "", timestamp: 2000, tools }] }).slice(2).map(b => [b.kind, b.step.id, b.more]);
+	const killed = step("k", "bash", "sleep 9", { isError: true, stopped: true }), half = step("h", "bash", "", { output: undefined, stopped: true }), failed = step("f", "bash", "publish", { isError: true });
+	assert.deepEqual(at([killed, half]), [["stopped", "h", 1]]);
+	assert.deepEqual(at([failed, killed]), [["failure", "f", 0], ["stopped", "k", 0]]);
+	assert.deepEqual(at([step("u", "bash", "ls", { output: undefined })]), [["failure", "u", 0]]);
+	const woken = run({ busy: true, messages: [messages[0], { id: "x", role: "assistant", text: "", timestamp: 2000, tools: [half] }, job("j1", 20)] });
+	assert.deepEqual([woken.going, woken.now.id], [true, "j1"], "a job's end wakes Pi: the cut call does not run again");
+});
+
 test("the styles are the setting's values, with the same fields; no other file of the page names one", () => {
 	assert.deepEqual(Object.keys(STYLES), SCHEMA.fields.density.values);
 	assert.equal(FIRST_STYLE, configDefaults().density);
