@@ -11,7 +11,7 @@ export const someAccounts = () => [
 	row("one", "Work", "claude"), row("two", "Home", "claude", out), row("three", "Spare", "claude", { status: "used", text: "Used up", left: 0, backAt: Date.now() + 5 * HOUR, windows: [{ name: "week", left: 0, resetsAt: Date.now() + 5 * HOUR }] }),
 	row("cx", "Team", "codex", out), row("cy", "Own", "codex", { status: "low", text: "12% left", left: 12, endsAt: Date.now() + 70 * HOUR, endsSoon: true }), row("g", "Google", "google", { status: "unknown", text: "No reading yet", left: undefined, windows: [], plan: undefined }),
 ];
-const NAMES = { claude: "Claude", codex: "Codex", google: "Google" };
+const NAMES = { claude: "Claude", codex: "Codex", google: "Google", opencode: "OpenCode Go" };
 /** One line per provider, as pi-x makes it: the account with the most left; all out: "Sign in". */
 const linesOf = rows => Object.entries(NAMES).flatMap(([provider, name]) => {
 	const mine = rows.filter(r => r.provider === provider), out = mine.filter(r => r.act).length, best = mine.filter(r => !r.act).sort((a, b) => (b.left ?? -1) - (a.left ?? -1))[0];
@@ -20,18 +20,19 @@ const linesOf = rows => Object.entries(NAMES).flatMap(([provider, name]) => {
 export function fakeSignin() {
 	const state = new Map(), calls = [];
 	const fake = {
-		calls, rows: someAccounts(), startError: "",
-		reset() { state.clear(); calls.length = 0; fake.rows = someAccounts(); fake.startError = ""; },
+		calls, rows: someAccounts(), startError: "", more: {}, // more: other fields of the list, such as notes
+		reset() { state.clear(); calls.length = 0; fake.rows = someAccounts(); fake.startError = ""; fake.more = {}; },
 		set: (id, s) => state.set(id, { paste: false, email: `${id}@example.test`, ...s }),
 		/** The login passed: the row is as good as any. */
 		passed(id) { fake.set(id, { step: "done" }); fake.rows = fake.rows.map(r => r.id === id ? row(id, r.label, r.provider) : r); },
 		asked: what => calls.filter(c => c[0] === what).map(c => c[1]),
 	};
-	const answer = more => ({ status: 200, body: { accounts: fake.rows.map(r => ({ ...r, signingIn: ["starting", "open", "checking"].includes(state.get(r.id)?.step) })), providers: linesOf(fake.rows), add: [{ provider: "claude", name: "Claude" }, { provider: "codex", name: "Codex" }], ...more } });
+	const answer = more => ({ status: 200, body: { accounts: fake.rows.map(r => ({ ...r, signingIn: ["starting", "open", "checking"].includes(state.get(r.id)?.step) })), providers: linesOf(fake.rows), add: [{ provider: "claude", name: "Claude" }, { provider: "codex", name: "Codex" }], ...fake.more, ...more } });
 	const plugin = () => ({ async route(method, path, body) {
 		if (path === "/api/accounts" && method === "GET") return answer();
 		if (path === "/api/accounts/add") {
 			const { provider, name } = await body(); calls.push(["add", `${provider} ${name}`]);
+			if (provider === "opencode") return answer({ added: "opencode-go" }); // no row until the key is saved
 			if (fake.rows.some(r => r.label === name)) return { status: 400, body: { error: `There is already an account named ${name}` } };
 			fake.rows = [...fake.rows, row("new", name, provider, { ...out, email: undefined, plan: undefined, readAt: undefined })]; return answer({ added: "new" });
 		}

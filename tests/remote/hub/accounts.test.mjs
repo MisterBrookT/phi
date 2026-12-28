@@ -13,7 +13,7 @@ import { accountsHub, accountsRelayAllowed } from "../../../plugins/remote/hub/a
 
 const dir = mkdtempSync(join(tmpdir(), "acct-")), fake = fakeAccounts(dir);
 test.after(() => rmSync(dir, { recursive: true, force: true }));
-const hub = (o = {}) => { const h = accountsHub(o)({ liveSessions: () => [] }); return (method, path, body) => h.route(method, "/api/accounts" + path, async () => body); };
+const hub = (o = {}) => { const h = accountsHub({ go: false, ...o })({ liveSessions: () => [] }); return (method, path, body) => h.route(method, "/api/accounts" + path, async () => body); };
 const ids = r => r.body.accounts.map(a => a.id), confirm = "unregister-only";
 test.beforeEach(() => { process.env.PHI_PACKAGES = dir; fake.reset(); });
 
@@ -84,5 +84,5 @@ test("without the command there is no list; signing in is not answered here", as
 
 test("the phone may list, add and remove", () => {
 	for (const [method, path] of [["GET", ""], ["GET", "/run/abc"], ["POST", "/add"], ["POST", "/remove"]]) assert.ok(accountsRelayAllowed("/api/accounts" + path, method), method + path);
-	assert.equal(accountsRelayAllowed("/api/accounts/signin", "POST"), false);
+	assert.equal(accountsRelayAllowed("/api/accounts/signin/cc", "GET"), false, "the others' sign-ins are pi-x's to allow");
 });

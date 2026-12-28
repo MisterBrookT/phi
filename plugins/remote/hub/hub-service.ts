@@ -58,12 +58,13 @@ const remoteOwn = [
 	{ name: "inspector", load: async () => ({ hub: (await import("./inspector-routes.ts")).inspectorHub() }), relay: async () => (await import("./inspector-routes.ts")).inspectorRelayAllowed },
 	{ name: "settings", load: async () => ({ hub: (await import("./settings-routes.ts")).settingsHub() }), relay: async () => (await import("./settings-routes.ts")).settingsRelayAllowed },
 	{ name: "model-roles", load: async () => ({ hub: (await import("./model-roles.ts")).modelRolesHub() }), relay: async () => (await import("./model-roles.ts")).modelRolesRelayAllowed },
-	{ name: "accounts", load: async () => ({ hub: (await import("./accounts.ts")).accountsHub() }), relay: async () => (await import("./accounts.ts")).accountsRelayAllowed },
 	{ name: "groups", load: async () => ({ hub: (await import("./groups.ts")).groupsHub() }), relay: async () => (await import("./groups.ts")).groupsRelayAllowed },
 	{ name: "code", load: async () => ({ hub: (await import("./code-server.ts")).codeServerHub() }), relay: async () => (await import("./code-server.ts")).codeRelayAllowed },
 ];
-const allSpecs = () => [...hubEntries().map(fromEntry), ...remoteOwn];
-/** Every hub plugin the service loads: the found hub.ts files, then remote's own. */
+/** Asked before the found hub.ts files: it answers for the accounts phi manages itself, and leaves the others' sign-ins to pi-x's routes. */
+const accountsFirst = { name: "accounts", load: async () => ({ hub: (await import("./accounts.ts")).accountsHub() }), relay: async () => (await import("./accounts.ts")).accountsRelayAllowed };
+const allSpecs = () => [accountsFirst, ...hubEntries().map(fromEntry), ...remoteOwn];
+/** Every hub plugin the service loads: accounts, the found hub.ts files, then remote's own. */
 export const defaultHubPlugins: HubPluginSpec[] = allSpecs();
 // The relay forwards a plugin's routes only once registered (core/hub-plugin.ts); the service registers the same rules.
 const relayRules = async () => {

@@ -25,6 +25,7 @@ export default String.raw`:root{--acct-h:36px;--set-fs:var(--otty-font);--set-fs
 .acct .acct-form{padding:0 14px 8px}.acct .acct-head{display:flex;align-items:center;gap:6px;min-height:44px;margin-left:-8px;padding-right:32px}.acct .acct-head b{flex:none;font-weight:600}.acct .acct-head span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
 .acct .acct-back{display:grid;place-items:center;width:28px;flex:none;min-height:var(--acct-h);padding:0;color:var(--muted)}.acct .acct-back svg{transform:scaleX(-1)}
 .acct .acct-step{display:flex;flex-direction:column;align-items:stretch;gap:10px;padding:4px 0 8px}.acct .acct-step .acct-btn{min-height:var(--acct-h);font-size:var(--size-row)}.acct .acct-form .acct-err,.acct .acct-note{overflow-wrap:anywhere}
+.acct .acct-warn{padding:8px 14px 0;overflow-wrap:anywhere}
 .acct .acct-note{color:var(--muted)}.acct .acct-note b{font-weight:500;color:var(--text)}.acct .acct-note .spin{margin-right:8px}
 .acct .acct-coderow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 6px 6px 14px;border-radius:var(--tab-radius);background:var(--set-ctl)}.acct .acct-code{font-family:var(--font-mono);font-size:1.25em;letter-spacing:.08em;user-select:all;-webkit-user-select:all}.acct .acct-coderow .acct-btn{min-height:calc(var(--acct-h) - 8px)}
 .acct .acct-ok{display:flex;align-items:center;gap:8px;color:var(--palette-ok)}.acct .acct-ok b{font-weight:600}
