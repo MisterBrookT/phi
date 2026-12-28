@@ -22,8 +22,8 @@ const stepsBox=document.createElement('div');stepsBox.className='steps';inspSect
    stepsPick is the run brook clicked; '' follows the newest. */
 let stepsRuns=new Map(),stepsElse=new Map(),stepsPick='',stepsSid='',stepsLit='';
 const stepsOpen=new Set(),stepsFull=new Map(),stepsAsked=new Set();
-/* No guess from the text that it was only stopped: a red "npm test" prints "cancelled 0". */const stepBad=t=>!!t.isError;
-/* Why it did not work: its result never came (Roam's word), or it failed. */const stepEnd=t=>t.output==null?'interrupted':'failed';
+/* No guess from the text that it was only stopped: a red "npm test" prints "cancelled 0". */const stepBad=t=>!!t.isError&&!t.stopped;
+/* Why it did not work: brook stopped it, its result never came (Roam's word), or it failed. */const stepEnd=t=>t.stopped?'Stopped':t.output==null?'interrupted':'failed';
 const stepLabel=t=>String(t.skill?t.skill.name:t.label||'');
 const isThought=t=>t.thought!==undefined;
 const stepWhat=t=>isThought(t)?'':!t.skill&&['read','edit','write'].includes(t.name)?stepLabel(t).replace(/^.*\/(?=.)/,''):stepLabel(t);
@@ -46,7 +46,7 @@ hooks.on('run',(b,mine)=>{if(b.steps.length)(mine?stepsRuns:stepsElse).set(b.key
 const stepsLine=(key,o)=>'<button type="button" class="step-run'+(o.going?' live':'')+(o.gone?' gone':'')+'" data-key="'+esc(key)+'"'+(o.steps?' data-step-run="'+esc(key)+'" aria-pressed="'+(key===stepsLit)+'"':' disabled')+'>'+(o.going?'<i class="step-mark" aria-hidden="true"></i>':'')+'<span>'+o.words+'</span>'+(o.more||'')+'<small>'+(o.end||'')+'</small>'+(o.steps?lucideSvg('chevron-right',14,'step-go'):'')+'</button>';
 runLooks.line=b=>stepsLine(b.key,{going:b.going,steps:b.steps.length,words:!b.going?esc(stepsWords(b.steps)):b.cause?esc(b.cause.text):b.now?stepNow(b.now,true):'Working…',
   more:(b.repaired?'<em class="failed">'+b.repaired+' failed</em>':'')+(b.jobsFailed?'<em class="failed job-failed">'+b.jobsFailed+(b.repaired?' job'+(b.jobsFailed===1?'':'s'):'')+' failed</em>':''),end:b.going?b.since?stepEl(b.since):'':b.ms>=1000?lineDur(b.ms):''});
-function failLine(b){const t=b.step;return'<button type="button" class="step-run step-bad" data-key="'+esc(b.key)+'" data-step-run="'+esc(b.run)+'" data-step-open="'+esc(t.id)+'"><span>'+esc(((t.name==='bash'?'':stepName(t)+' ')+stepWhat(t)).trim()||stepName(t))+'</span><em>'+stepEnd(t)+(b.more?', and '+b.more+' more':'')+'</em></button>'}
+function failLine(b,cls='step-bad'){const t=b.step;return'<button type="button" class="step-run '+cls+'" data-key="'+esc(b.key)+'" data-step-run="'+esc(b.run)+'" data-step-open="'+esc(t.id)+'"><span>'+esc(((t.name==='bash'?'':stepName(t)+' ')+stepWhat(t)).trim()||stepName(t))+'</span><em>'+stepEnd(t)+(b.more?', and '+b.more+' more':'')+'</em></button>'}
 /* A line that goes without a step (a stop, a wait that ended) leaves its room until something comes or the reader scrolls away, so nothing slides. */
 let stepsSlot='';
 function lineRoom(blocks){const b=blocks.findLast(b=>b.kind==='run');if(b?.going&&!b.steps.length){stepsSlot=b.key;return''}
@@ -67,8 +67,8 @@ const STEP_ICONS={'job end':'terminal',note:'info',bash:'terminal',grep:'search'
 const stepIcon=t=>lucideSvg(isThought(t)?'sparkles':t.skill?'book-open':STEP_ICONS[t.name]||'wrench',16,'ic step-kind');
 /* A text's first line in plain words: a thought is Markdown. */const firstLine=s=>(String(s||'').split('\n').find(l=>l.trim())||'').replace(/^\s*(#+|[-*]|>)\s+/,'').replace(/\*\*|\x60/g,'').trim();
 /* One step: its icon, words and time; a thought's or a failure's first line below. Open: what went in and what came out. */
-function stepRow(t,going){const thought=isThought(t),live=going&&t.output==null,cut=!thought&&!live&&t.output==null,bad=stepBad(t)||cut,open=stepsOpen.has(t.id),full=stepsFull.get(t.id)||t,out=t.output==null?t.live:full.output||t.preview,more=open?'':thought?firstLine(t.thought):bad?firstLine(t.preview||t.output):'';
-  return'<div class="step'+(bad?' bad':live?' live':'')+'" data-key="'+esc(t.id)+'"><button type="button" data-step="'+esc(t.id)+'" aria-expanded="'+open+'"'+(thought?'':' title="'+esc(stepLabel(t))+'"')+'>'+stepIcon(t)+'<span class="step-title">'+stepNow(t,going)+'</span><span class="step-end">'+(bad?'<span>'+stepEnd(t)+'</span>':'')+(cut?'':stepTime(t))+'</span>'+lucideSvg('chevron-down',14,'ic step-fold')+(more?'<span class="step-more">'+esc(more)+'</span>':'')+'</button>'
+function stepRow(t,going){const thought=isThought(t),live=going&&t.output==null,cut=!thought&&!live&&t.output==null,bad=!t.stopped&&(stepBad(t)||cut),open=stepsOpen.has(t.id),full=stepsFull.get(t.id)||t,out=t.output==null?t.live:full.output||t.preview,more=open?'':thought?firstLine(t.thought):bad?firstLine(t.preview||t.output):'';
+  return'<div class="step'+(bad?' bad':live?' live':'')+'" data-key="'+esc(t.id)+'"><button type="button" data-step="'+esc(t.id)+'" aria-expanded="'+open+'"'+(thought?'':' title="'+esc(stepLabel(t))+'"')+'>'+stepIcon(t)+'<span class="step-title">'+stepNow(t,going)+'</span><span class="step-end">'+(bad||t.stopped?'<span>'+stepEnd(t)+'</span>':'')+(cut?'':stepTime(t))+'</span>'+lucideSvg('chevron-down',14,'ic step-fold')+(more?'<span class="step-more">'+esc(more)+'</span>':'')+'</button>'
     +(!open?'':'<div class="step-body">'+(thought?'<p class="step-thought">'+thoughtHtml((full.output||t.full||t.thought||'')+(!full.output&&!t.full&&t.cut?'…':''))+'</p>':(full.input?'<h3>Input</h3>'+stepInput(t.name,full.input):'')+'<h3>'+(bad?'Error':'Output')+'</h3><pre class="step-out">'+esc(out||(live?'Running…':'No output.'))+'</pre>')+'</div>')+'</div>'}
 const stepsShown=()=>stepsRuns.has(stepsPick)||stepsElse.has(stepsPick)?stepsPick:[...stepsRuns.keys()].at(-1)||'';
 const stepsRun=()=>{const id=stepsShown();return stepsRuns.get(id)||stepsElse.get(id)||{steps:[]}};

@@ -13,7 +13,7 @@ export interface RemoteImage { id: string; mimeType: string }
 export interface PiPart { type?: unknown; text?: unknown; thinking?: unknown; id?: unknown; name?: unknown; arguments?: unknown; mimeType?: unknown; data?: unknown }
 export interface PiMessage {
   role?: unknown; content?: unknown; timestamp?: unknown; toolCallId?: unknown; isError?: unknown; details?: unknown;
-  stopReason?: unknown; errorMessage?: unknown; customType?: unknown; display?: unknown;
+  stopReason?: unknown; errorMessage?: unknown; /** brook's own stop cut it (branchMessages). */ userStop?: boolean; customType?: unknown; display?: unknown;
 }
 const partsOf = (content: unknown): PiPart[] => Array.isArray(content) ? content.filter((p): p is PiPart => !!p && typeof p === "object") : [];
 export interface RemoteMedia extends RemoteImage { data: string }
@@ -75,6 +75,8 @@ interface RemoteTool {
   /** Pi's expanded result (Ctrl+O): the whole text. */
   output?: string;
   isError?: boolean;
+  /** brook stopped the turn while it was open (session/user-stop.ts): it did not fail. */
+  stopped?: boolean;
   images?: RemoteImage[];
   /** How long the call ran (ms), and when a running call started; from Pi's tool events on this Mac. */
   ms?: number;
@@ -244,7 +246,7 @@ export function remoteMessages(messages: readonly (PiMessage | undefined)[], fil
       const parts = partsOf(message.content);
       const calls: RemoteTool[] = parts
         .filter(part => part.type === "toolCall")
-        .map(part => ({ id: String(part.id), name: String(part.name), input: clip(stringify(part.arguments), 2_000), label: toolLabel(String(part.name), part.arguments) }));
+        .map(part => ({ id: String(part.id), name: String(part.name), input: clip(stringify(part.arguments), 2_000), label: toolLabel(String(part.name), part.arguments), ...(message.userStop ? { stopped: true } : {}) }));
       for (const call of calls) { tools.set(call.id, call); const c = shownTool(call.name, call.id, parts.find(p => p.type === "toolCall" && String(p.id) === call.id)?.arguments, undefined, cwd).call; if (c) call.call = c; }
       for (const part of parts) if (part.type === "toolCall") args.set(String(part.id), part.arguments);
       const text = textOf(parts);
@@ -255,7 +257,7 @@ export function remoteMessages(messages: readonly (PiMessage | undefined)[], fil
     } else if (message?.role === "toolResult") {
       const call = tools.get(String(message.toolCallId));
       if (call) {
-        call.isError = Boolean(message.isError);
+        call.isError = Boolean(message.isError); if (call.isError && message.userStop) call.stopped = true;
         const shown = shownTool(call.name, call.id, args.get(call.id), { content: message.content, details: message.details, isError: call.isError }, cwd);
         const out = textOf(message.content);
         if (shown.call) call.call = shown.call;
@@ -303,10 +305,16 @@ export function remoteMessages(messages: readonly (PiMessage | undefined)[], fil
   return result;
 }
 
+/** The entry session/user-stop.ts writes: the answer brook's stop cut (its time) and the calls still open then. */
+export const USER_STOP = "phi-user-stop";
+export interface UserStop { timestamp?: number; calls: string[] }
+
 /** Visible messages on the active branch, including Pi's custom_message session entries. */
-export function branchMessages(entries: readonly { type?: unknown; message?: PiMessage; customType?: unknown; content?: unknown; display?: unknown; details?: unknown; timestamp?: unknown }[]): (PiMessage | undefined)[] {
+export function branchMessages(entries: readonly { type?: unknown; message?: PiMessage; customType?: unknown; data?: unknown; content?: unknown; display?: unknown; details?: unknown; timestamp?: unknown }[]): (PiMessage | undefined)[] {
+  const stops = entries.flatMap(e => e?.type === "custom" && e.customType === USER_STOP ? [e.data as UserStop] : []), cut = new Set(stops.map(s => s.timestamp)), calls = new Set(stops.flatMap(s => s.calls ?? []));
+  const his = (m: PiMessage | undefined) => m?.role === "assistant" ? m.stopReason === "aborted" && cut.has(m.timestamp as number) : m?.role === "toolResult" && calls.has(String(m.toolCallId));
   return entries.flatMap((entry) => {
-    if (entry?.type === "message") return [entry.message];
+    if (entry?.type === "message") return [stops.length && his(entry.message) ? { ...entry.message, userStop: true } : entry.message];
     if (entry?.type === "custom_message" && entry.display !== false) return [{
       role: "custom", customType: entry.customType, content: entry.content,
       display: entry.display, details: entry.details, timestamp: Date.parse(String(entry.timestamp)) || 0,

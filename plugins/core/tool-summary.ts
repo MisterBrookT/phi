@@ -75,8 +75,10 @@ export function toolSummaryRenderer(name: string, next: () => any): any {
     : base?.renderCall;
   const baseResult = base?.renderResult;
   const renderResult = (result: any, opts: any, theme: any, ctx: any) => {
+    // Pi's renderer runs for an aborted result too: it stops the row's one-second clock there. Skipped, each stopped command kept one running.
+    const drawn = baseResult?.(result, opts, theme, ctx);
     if (ctx?.isError && abortedText(result?.content)) return new Text(theme.fg("muted", "aborted"), 0, 0);
-    if (baseResult) return baseResult(result, opts, theme, ctx);
+    if (baseResult) return drawn;
     const text = Array.isArray(result?.content) ? result.content.map((c: any) => c?.type === "text" ? c.text : "").join("\n").trim() : "";
     return new Text(text ? theme.fg("toolOutput", text.split("\n").slice(0, opts?.expanded ? undefined : 10).join("\n")) : "", 0, 0);
   };

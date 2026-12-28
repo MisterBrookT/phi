@@ -22,7 +22,7 @@ import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
 import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, withTimes, type RemoteMessage, shortenOldThoughts, streamingRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
-import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "./session/dialog.ts"; import { trackTurn } from "./session/live-turn.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
+import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "./session/dialog.ts"; import { trackTurn } from "./session/live-turn.ts"; import { trackUserStop } from "./session/user-stop.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { confirmed } from "./session/confirm-controls.ts";
 import { takenIds } from "./session/taken-ids.ts";
@@ -370,7 +370,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     // brook 11-11: a phone message is brook (online for questions in every session); a plugin's automatic inputs are not.
     if (!messageKindOf(typeof prompt === "string" ? prompt : (prompt as RemotePrompt).text ?? "")) markBrookMessage();
     // Stop is Esc: it also closes an open question picker (the tool then returns "cancelled" and the turn stops).
-    if (typeof prompt === "object" && "abort" in prompt) { cancelQuestions(sessionId || undefined); if (!ctx.isIdle()) ctx.abort(); schedulePush(); return; }
+    if (typeof prompt === "object" && "abort" in prompt) { cancelQuestions(sessionId || undefined); if (!ctx.isIdle()) userStop(ctx); schedulePush(); return; }
     // Reload and New chat need a command context, so phone actions run through a Phi command.
     if (typeof prompt === "object" && "action" in prompt && prompt.action === "answer") { answerQuestion(prompt.value ?? ""); return; }
     // A typed phone message while a question waits is the answer (the terminal picker cannot be tapped remotely).
@@ -477,7 +477,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   const track = (_event: unknown, next: ExtensionContext) => { ctx = next; };
   const toolTimes = new Map<string, { startedAt: number; ms?: number; live?: string }>();
   const trimTimes = () => { while (toolTimes.size > 600) toolTimes.delete(toolTimes.keys().next().value!); };
-  const turn = trackTurn(pi, delay => schedulePush(delay)), dialog = trackDialog(pi, next => { ctx = next; schedulePush(); }); // our own questions have a card on the page instead
+  const userStop = trackUserStop(pi, () => schedulePush()), turn = trackTurn(pi, delay => schedulePush(delay)), dialog = trackDialog(pi, next => { ctx = next; schedulePush(); }); // our own questions have a card on the page instead
   pi.on("agent_start", (_e, next) => { ctx = next; busy = true; streaming = ""; schedulePush(); });
   pi.on("agent_settled", (_e, next) => { ctx = next; busy = false; streaming = ""; schedulePush(); if (connected) autoReload?.tick(); });
   pi.on("message_update", (event, next) => {
