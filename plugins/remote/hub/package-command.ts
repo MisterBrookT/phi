@@ -13,7 +13,11 @@ import { quiet, quietly } from "../../core/stale.ts";
 
 const ANSWER_MS = 8_000, LIMIT_MS = 60_000, KEEP_MS = 120_000;
 /** `label` starts the error texts; `freshMs`: how long a finished read answers the next ones too. */
-export interface CommandOptions { script: string; label: string; freshMs: number; answerMs?: number; limitMs?: number }
+export interface CommandOptions {
+	script: string; label: string; freshMs: number; answerMs?: number; limitMs?: number;
+	/** Adds to an answer inside its run, with another call of the command. */
+	finish?: (r: HubRouteResult, call: (args: string[]) => Promise<HubRouteResult>) => Promise<HubRouteResult>;
+}
 
 const parsed = (text: string): Record<string, unknown> | undefined => { try { const v = JSON.parse(text); return v && typeof v === "object" ? v : undefined; } catch { return undefined; } };
 
@@ -33,6 +37,7 @@ function runCommand(o: CommandOptions, file: string, args: string[], write: bool
 export function packageCommand(o: CommandOptions) {
 	const runs = new Map<string, Promise<HubRouteResult>>(), reads = new Map<string, string>();
 	let lastWrite: Promise<unknown> = Promise.resolve();
+	const run = async (file: string, args: string[], write: boolean) => { const r = await runCommand(o, file, args, write); return o.finish ? o.finish(r, more => runCommand(o, file, more, false)) : r; };
 	const start = (work: Promise<HubRouteResult>) => {
 		const id = randomUUID();
 		runs.set(id, work);
@@ -54,7 +59,7 @@ export function packageCommand(o: CommandOptions) {
 		read(file: string, args: string[]) {
 			const key = args.join("\0"), have = reads.get(key);
 			if (have && runs.has(have)) return answer(have);
-			const work = lastWrite.then(() => runCommand(o, file, args, false)), id = start(work);
+			const work = lastWrite.then(() => run(file, args, false)), id = start(work);
 			reads.set(key, id);
 			const forget = () => { if (reads.get(key) === id) reads.delete(key); };
 			void quiet(() => work.then(r => { if (r.status === 200) setTimeout(quietly(forget), o.freshMs).unref(); else forget(); }));
@@ -62,9 +67,17 @@ export function packageCommand(o: CommandOptions) {
 		},
 		/** Writes run one after another; a read after one is always a new run. */
 		write(file: string, args: string[]) {
-			const work = lastWrite.then(() => { reads.clear(); return runCommand(o, file, args, true); });
+			const work = lastWrite.then(() => { reads.clear(); return run(file, args, true); });
 			lastWrite = work.then(() => reads.clear());
 			return answer(start(work));
 		},
+		/** A change phi makes itself, in its turn between the command's writes; the next read is a new run. */
+		async change<T>(work: () => T): Promise<T> {
+			const mine = lastWrite.then(work);
+			lastWrite = mine.then(() => reads.clear(), () => {});
+			return mine;
+		},
+		/** One call for the hub itself, which can wait for it. What it changes shows in the next read. */
+		async once(file: string, args: string[], limitMs = LIMIT_MS): Promise<HubRouteResult> { try { return await runCommand({ ...o, limitMs }, file, args, false); } finally { reads.clear(); } },
 	};
 }

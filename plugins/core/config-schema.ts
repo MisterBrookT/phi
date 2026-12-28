@@ -40,7 +40,7 @@ export const SCHEMA = open({
 		configDir: str(/^\S/, "path", "Claude Code config dir (CLAUDE_CONFIG_DIR)"),
 		dir: str(/^\S/, "path", "Codex home (CODEX_HOME)"),
 		disabled: bool("true = not routed"),
-	}), "the logins Phi routes across; one left out is not routed (accounts-cli is the only code that edits it)"),
+	}), "the logins Phi routes across; one left out is not routed (Settings > Accounts and pi-x's accounts-cli edit it)"),
 	remote: obj({
 		transports: list(oneOf(["cloudflare", "tailscale"], "a phone transport"), "the enabled phone transports in order, the first is the primary (docs/method/remote.md)", { unique: true }),
 		cloudflare: obj({ origin: str(/^https:\/\/[^/?#\s]+\/?$/, "https://host", "the relay Worker origin; absent = cloudflare cannot start or pair") }),

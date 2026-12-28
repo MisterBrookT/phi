@@ -1,5 +1,6 @@
 // A stand-in for pi-x with only the accounts command (hub/accounts.ts runs it). Its state is accounts.json in the package
-// folder; mode.json there makes it slow or crash. Every call is a line in calls.log.
+// folder; mode.json there makes it slow or crash. Every call is a line in calls.log. It is an old pi-x without `facts` unless mode.facts has
+// them; `check` then answers mode.check.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -7,7 +8,9 @@ const COMMAND = `import { appendFileSync, readFileSync, writeFileSync } from "no
 const dir = new URL("..", import.meta.url).pathname, json = f => JSON.parse(readFileSync(dir + f, "utf8")), args = process.argv.slice(2);
 appendFileSync(dir + "calls.log", JSON.stringify(args) + "\\n");
 const mode = json("mode.json"), wait = ms => new Promise(r => setTimeout(r, ms));
-let accounts = json("accounts.json");
+let accounts = json(mode.config ?? "accounts.json"); if (mode.config) accounts = accounts.accounts.map(a => ({ provider: "claude", ...a }));
+const say = (body, code = 0) => { console.log(JSON.stringify(body)); process.exit(code); };
+if (args[0] === "facts" || args[0] === "check") { if (!mode.facts) say({ error: "unknown command " + args[0] }, 2); if (args[0] === "check") say(mode.check); if (mode.factsFail) process.exit(1); say({ accounts: mode.facts }); }
 if (mode.crash) process.exit(1);
 if (args[0] === "list" && mode.listMs) await wait(mode.listMs);
 if (args[0] === "remove") {
@@ -34,7 +37,9 @@ export function fakeAccounts(dir) {
 		set: rows => writeFileSync(file("accounts.json"), JSON.stringify(rows)),
 		mode: m => writeFileSync(file("mode.json"), JSON.stringify(m)),
 		ids: () => JSON.parse(readFileSync(file("accounts.json"), "utf8")).map(a => a.id),
-		calls: () => readFileSync(file("calls.log"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l)),
+		calls: () => readFileSync(file("calls.log"), "utf8").split("\n").filter(Boolean).map(l => JSON.parse(l)).filter(c => c[0] !== "facts"),
+		/** How often it was asked for facts. */
+		factCalls: () => readFileSync(file("calls.log"), "utf8").split("\n").filter(l => l.includes('"facts"')).length,
 	};
 	api.reset();
 	return api;

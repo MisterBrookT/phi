@@ -2,7 +2,7 @@
 // drawn in Settings > Accounts (#accountsRows), where everything about them is. The sidebar's line has a button per provider; it opens
 // #accountsPanel (a popover, on the iPhone a sheet) with only that provider's accounts and what each has left (brook 2026-12-27:
 // "click it should only show the accounts, like all Anthropic; adding an account I can do in Settings"). A sign-in is drawn in both.
-// pi-x writes the rows and words (GET /api/accounts), runs the login on the Mac and says its step (GET /api/accounts/signin/<id>);
+// The hub writes the rows and words (GET /api/accounts), runs the login on the Mac and says its step (GET /api/accounts/signin/<id>);
 // the page writes the times, in this device's zone. The steps follow pi-roam's sign-in form.
 export default String.raw`/* accountsGone: the Mac answered 404, so no add-on has accounts. Any other error keeps what is on screen. */
 let accountsGone=false,accountsData=null,accountsAt=0,accountsAsk=0,accountsGot=0;
@@ -47,7 +47,7 @@ function acctBriefHtml(a){const {left,at}=acctLeft(a),n=left==null?null:Math.rou
   +(ends&&!act?'<button type="button" class="acct-quiet acct-amber" data-acct="manage" data-id="'+esc(a.id)+'">Login ends '+acctDays(a.endsAt)+'</button>':'')+'</li>'}
 function acctBriefsHtml(){if(signin)return signinHtml();const rows=(accountsData?.accounts||[]).filter(a=>a.provider===acctShown);return rows.length?'<ul>'+rows.map(acctBriefHtml).join('')+'</ul>':'<p class="acct-form acct-note">No accounts</p>'}
 
-/* Add account: provider and name, then the same sign-in. pi-x makes the row; until he signs in it is one more signed-out account. */
+/* Add account: provider and name, then the same sign-in. The hub makes the row; until he signs in it is one more signed-out account. */
 let adding=null;/* {provider, name, busy, err} */
 const addOf=n=>accountsData.add.find(p=>p.provider===n.provider);
 function addHtml(){const n=adding,keyed=addOf(n)?.window;return '<div class="acct-form"><div class="acct-head"><button type="button" class="acct-back" data-acct="back" aria-label="Back to accounts">'+lucideSvg('chevron-right',16)+'</button><b>Add account</b></div><div class="acct-step"><div class="acct-pick" role="group" aria-label="Provider">'
