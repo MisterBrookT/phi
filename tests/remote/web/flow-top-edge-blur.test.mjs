@@ -18,9 +18,25 @@ const { remoteAppHtml } = await import("../../../plugins/remote/web/build.ts");
 const LAYOUTS = { ipad: { width: 1180, height: 820, mobile: true }, monitor: { width: 1920, height: 1080, mobile: false } };
 const INSET = 47;
 
+// brook 2026-12-28 (iPad Home Screen app): the top as tight as on the Mac, not an empty band above the whole row. Without black-translucent
+// a new install starts below the status bar (inset 0); an icon added before keeps its style and its inset until it is added again.
+test("Home Screen app: a new install has no band above the top line; an older one keeps it, under its inset", async t => {
+	assert.doesNotMatch(remoteAppHtml, /black-translucent"/, "the page does not ask to lie under the status bar");
+	const hub = await startFakeHub(remoteAppHtml.replaceAll("(display-mode:standalone)", "(min-width:1px)")), browser = await launch();
+	t.after(async () => { await browser.close(); await hub.close(); });
+	for (const [width, height, middle, card] of [[1180, 788, 22, 52], [402, 812, 22, 44]]) {
+		const page = await (await browser.newContext({ viewport: { width, height }, hasTouch: true, isMobile: true, reducedMotion: "reduce" })).newPage();
+		await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
+		await page.goto(`${hub.base}/#token=${"t".repeat(32)}`); await settle(page);
+		const at = async inset => { await page.evaluate(i => document.documentElement.style.setProperty("--safe-inset", `${i}px`), inset); await settle(page); return page.evaluate(() => { const b = document.getElementById("title").getBoundingClientRect(); return [Math.round(b.top + b.height / 2), document.getElementById("card").getBoundingClientRect().top]; }); };
+		assert.deepEqual(await at(0), [middle, card], `${width}: new install`);
+		assert.deepEqual(await at(32), [middle + 72, card + 72], `${width}: older install, inset 32 and the band of 40`);
+	}
+});
+
 test("standalone adds the edge band to the safe top", () => {
 	assert.match(remoteAppHtml, /--safe-top:calc\(var\(--safe-inset\) \+ var\(--edge-band\)\)/);
-	assert.match(remoteAppHtml, /@media\(display-mode:standalone\)\{:root\{--edge-band:40px\}\}/);
+	assert.match(remoteAppHtml, /@media\(display-mode:standalone\)\{:root\{--edge-band:min\(40px,99\*var\(--safe-inset\)\)\}\}/);
 	assert.doesNotMatch(remoteAppHtml.replace(/--safe-inset:env\(safe-area-inset-top\)/, ""), /env\(safe-area-inset-top\)/, "every top offset goes through --safe-top");
 });
 

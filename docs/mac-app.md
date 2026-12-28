@@ -24,7 +24,7 @@ The Mac app, the iPad and a browser wider than 760 px have one look: the sidebar
 - With a mouse the small icons (gear, +, a tab's x) show only while it is over their column or tab, or the keyboard is there; nothing moves. Marks that say something, and everything on touch, always show.
 - Behind the panels the Mac app has the desktop; elsewhere the page paints a still gradient of the theme's colours (`BACKGROUNDS` in `core/css/00-theme.ts`), with no blur. Settings > Appearance > Background picks Soft colours (the default, `WIDE_BACKGROUND`) or Quiet for this device (localStorage `phiBackground`); the row is there only where a background is painted.
 - With a finger each target takes a tap over 44 px: its tap area grows, not the drawn thing, and rows stand further apart.
-- In the iPad's Home Screen app everything starts 40 px below the status bar (`--edge-band`, `core/css/01-base.ts`): iPadOS 26 blurs what is there.
+- In the iPad's and iPhone's Home Screen app the page starts right below the status bar. An icon added before 2026-12-28 keeps the older style, where the page lies under the status bar and iPadOS 26 blurs its top: there everything starts 40 px lower (`--edge-band`, `core/css/01-base.ts`). Adding the icon again ends that.
 
 The values live in those variables and the test; Otty's sources were its config, theme and a 2x screenshot.
 
