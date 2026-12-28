@@ -185,7 +185,9 @@ test("phone: an image that fails during a reconnect is retried before showing 'I
   assert.match(load, /dataset\.tries/, "failed images retry");
   assert.match(load, /if\(n<=4\)setTimeout/, "a few tries, then give up");
   assert.match(script, /seenSessions\.get\(id\)/, "switching shows the last copy of that agent at once");
-  assert.match(remoteAppHtml, /#messages\.swap\{animation:phiSwap/);
+  assert.match(remoteAppHtml, /\.chat\.swap\{animation:phiSwap/);
+  // brook 2026-12-28 (Phi.app at 3 GB): an animation on the whole chat, taller than the screen, leaves its graphics behind in WebKit.
+  assert.doesNotMatch(remoteAppHtml, /#messages[^{},]*\{[^}]*animation:/, "the fade is on the scrolling box, not on the whole chat");
 });
 
 test("⌘, opens and closes Settings, laid out as Otty-style cards", async (t) => {
