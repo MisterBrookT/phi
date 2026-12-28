@@ -9,10 +9,12 @@
 //   node scripts/release-watch.mjs --release <dir> --previous <dir> --before '<snapshot json>' [--merged <ms> --live <ms>]
 // It also logs once how long from the merge until every alive Pi loads from the release (kv release-merge-to-sessions).
 // release.mjs takes the snapshot (sessionsSnapshot) right before the flip and starts this detached, its output in release.log.
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, readlinkSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { runFiles } from "../plugins/core/run-files.ts";
+import { tmuxServer } from "../plugins/core/tmux-server.ts";
 
 export const WATCH_MS = 10 * 60_000, EVERY_MS = 30_000, MISSING_MS = 2 * 60_000, MAX_WATCH_MS = 30 * 60_000;
 const log = m => console.log(`[release-watch] ${m}`);
@@ -37,16 +39,22 @@ function crashed(runDir, running) {
 const runProcesses = (runDir, processes) => runFiles(runDir, processes).filter(f => f.record)
 	.map(({ pid, record: r }) => ({ ...(r.oneShot ? { oneShot: true } : {}), pid, root: r.root, loadedAt: Number(r.loadedAt) }));
 
+/** The pids of the panes in Phi's tmux server (each of Phi's Pis is one); undefined when tmux does not answer. */
+function phiPanes() {
+	try { return new Set(execFileSync("tmux", ["-N", ...tmuxServer(), "list-panes", "-a", "-F", "#{pane_pid}"], { encoding: "utf8", timeout: 5000, stdio: ["ignore", "pipe", "ignore"] }).split("\n").filter(Boolean).map(Number)); } catch { return undefined; }
+}
+
 /** kv row of merge-to-sessions times: [{sha, merged, live, allOn, n}], the last 20; allOn null = not all on it by the watch's end. */
 export const MERGE_TO_SESSIONS = "release-merge-to-sessions";
 const real = p => { try { return realpathSync(p); } catch { return p; } };
 
 /** brook 2026-12-25 (milestone 2, "merge to live in 3 min"): when every alive session loads from `release` (a one-shot
- *  worker keeps its release until its task ends, so it does not count), log once how long
+ *  worker keeps its release until its task ends, so it does not count; nor does a Pi outside Phi's tmux server, such as one
+ *  in VS Code, which nothing of ours reloads; when tmux does not answer, every Pi counts), log once how long
  *  from the merge (times from loadedAt, not from when this noticed) and record it. -> true once recorded. */
-export function mergeToSessions({ phiHome, release, merged, live, runDir = RUN, isAlive = alive, starts, final = false }) {
-	const want = real(release), sha = basename(release);
-	const procs = runProcesses(runDir, { alive: isAlive, starts }).filter(p => !p.oneShot), off = procs.filter(p => !p.root || real(p.root) !== want);
+export function mergeToSessions({ phiHome, release, merged, live, runDir = RUN, isAlive = alive, starts, panes = phiPanes, final = false }) {
+	const inPhi = panes(), want = real(release), sha = basename(release);
+	const procs = runProcesses(runDir, { alive: isAlive, starts }).filter(p => !p.oneShot && (!inPhi || inPhi.has(p.pid))), off = procs.filter(p => !p.root || real(p.root) !== want);
 	const s = ms => Math.round(ms / 1000);
 	let allOn = null;
 	if (!off.length && procs.length) {
@@ -153,7 +161,7 @@ function judged(why, busy) {
 /** Watch `release` for `watchMs`; -> "ok" | "rolled back" | "replaced" (a newer release went live). `busy()` -> a reason
  *  the machine is overloaded (or ""): that check is skipped and the window grows by it, up to `maxMs`. `sleep`/`now`: a
  *  test passes a fake clock so the window costs no wall time. */
-export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, starts, restart, merged, live: liveAt, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now }) {
+export async function watch({ phiHome, release, previous, before, hub, runDir, watchMs = WATCH_MS, everyMs = EVERY_MS, maxMs = MAX_WATCH_MS, missingMs = MISSING_MS, isAlive, starts, panes, restart, merged, live: liveAt, busy = () => "", sleep = ms => new Promise(r => setTimeout(r, ms)), now = Date.now }) {
 	const live = join(phiHome, "live"), start = now();
 	let end = start + watchMs;
 	log(`watching ${basename(release)} for ${Math.round(watchMs / 60_000)} min (${before.length} sessions before the flip)`);
@@ -161,7 +169,7 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 	// gate's browser run). A failure must hold for STRIKES checks in a row (~1 min) before it counts.
 	let strikes = 0, last = now();
 	const missing = new Map(), recovered = new Set();
-	const track = mergeTracker({ phiHome, release, merged, live: liveAt, runDir, isAlive, starts });
+	const track = mergeTracker({ phiHome, release, merged, live: liveAt, runDir, isAlive, starts, panes });
 	while (now() < end) {
 		await sleep(everyMs);
 		if (target(live) !== release) { log(`${basename(release)} is no longer live; watch ends`); return "replaced"; }
