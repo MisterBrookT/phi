@@ -17,7 +17,7 @@ const bodyOf = async req => { let b = ""; for await (const c of req) b += c; ret
 const schema = { type: "object", properties: {} }, tool = name => ({ name, description: name, parameters: schema });
 
 /** The tools of the first request of a Pi that opens a chat which declares the MCP tool `mcp__mail__send`. */
-async function firstRequest(t, { lateMs }) {
+async function firstRequest(t, { lateMs, specialist = false }) {
 	const asked = [];
 	const llm = await listen(t, async (req, res) => {
 		asked.push(await bodyOf(req)); res.writeHead(200, { "content-type": "text/event-stream" });
@@ -31,17 +31,19 @@ async function firstRequest(t, { lateMs }) {
 		const answer = () => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result })); };
 		if (m.method === "initialize") setTimeout(answer, lateMs).unref(); else answer();
 	});
-	const sessions = join(agent, "sessions", `late-${lateMs}`); for (const d of [sessions, work]) mkdirSync(d, { recursive: true });
+	const sessions = join(agent, "sessions", `late-${lateMs}-${specialist}`); for (const d of [sessions, work]) mkdirSync(d, { recursive: true });
 	writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `${llm}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "one", contextWindow: 100000, maxTokens: 1000 }] } } }));
 	writeFileSync(join(agent, "settings.json"), JSON.stringify({ defaultProvider: "fake", defaultModel: "one", quietStartup: true, packages: [join(process.env.HOME, "pkg")] }));
 	writeFileSync(join(agent, "mcp.json"), JSON.stringify({ mcpServers: { mail: { url: `${mcp}/mcp`, exposure: "deferred" } } }));
 	const pkg = join(process.env.HOME, "pkg"); mkdirSync(pkg, { recursive: true }); // a package, as phi is installed: Pi's built-ins load after it
-	writeFileSync(join(pkg, "index.ts"), `export { default } from ${JSON.stringify(join(root, "plugins/core/capabilities.ts"))};\n`);
+	writeFileSync(join(pkg, "index.ts"), `import capabilities from ${JSON.stringify(join(root, "plugins/core/capabilities.ts"))};
+import toolPanel from ${JSON.stringify(join(root, "plugins/core/tool.ts"))};
+export default pi => { capabilities(pi); toolPanel(pi); pi.registerTool({ name: "computer", label: "c", description: "c", parameters: ${JSON.stringify(schema)}, exposure: "deferred", execute: async () => ({ content: [] }) }); };\n`);
 	writeFileSync(join(pkg, "package.json"), JSON.stringify({ name: "pkg", version: "1.0.0", type: "module", pi: { extensions: ["./index.ts"] } }));
 	const id = "0a0a0a0a-1111-4222-8333-444444444444", file = join(sessions, `2026-12-30T00-00-00-000Z_${id}.jsonl`), at = "2026-12-30T00:00:00.000Z";
 	const line = (id, parentId, message) => ({ type: "message", id, parentId, timestamp: at, message: { timestamp: 1, ...message } });
 	writeFileSync(file, [{ type: "session", version: 3, id, timestamp: at, cwd: work },
-		line("a1", null, { role: "system", content: "", toolsAdded: ["read", "bash", "tool_search", "mcp__mail__send"].map(tool) }), line("a2", "a1", { role: "user", content: "hello" }),
+		line("a1", null, { role: "system", content: "", toolsAdded: ["read", "bash", "tool_search", "mcp__mail__send", ...(specialist ? ["computer"] : [])].map(tool) }), line("a2", "a1", { role: "user", content: "hello" }),
 	].map(l => JSON.stringify(l) + "\n").join(""));
 	const child = spawn(process.execPath, [join(root, "node_modules/@earendil-works/pi-coding-agent/dist/cli.js"), "-p", "--session", file, "go on"], { cwd: work, env: { ...process.env, PI_OFFLINE: "1", PI_SKIP_VERSION_CHECK: "1" }, stdio: ["ignore", "pipe", "pipe"] });
 	t.after(() => child.kill("SIGKILL")); let out = ""; for (const s of [child.stdout, child.stderr]) s.on("data", d => { out += d; });
@@ -51,6 +53,12 @@ async function firstRequest(t, { lateMs }) {
 
 test("the first turn after a start waits for the MCP server whose tools the chat has loaded", async t => {
 	assert.ok((await firstRequest(t, { lateMs: 700 })).tools.includes("mcp__mail__send"));
+});
+
+// 2026-12-30: a side chat's file has no tool_search result, only the declared tools; with a specialist among them the MCP tools were dropped.
+test("so it does when the chat also declares a specialist and holds no tool_search result", async t => {
+	const { tools } = await firstRequest(t, { lateMs: 700, specialist: true });
+	assert.deepEqual(["computer", "mcp__mail__send"].filter(x => tools.includes(x)), ["computer", "mcp__mail__send"]);
 });
 
 test("a server that does not answer holds the turn up for a few seconds only", async t => {
