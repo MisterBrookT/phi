@@ -19,7 +19,7 @@ import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteSnap
 // Not from hub/remote-hub.ts: that loads the hub server and phone page into every Pi (tests/remote/flow-startup-imports.test.mjs).
 import { multiQuestions } from "./hub/hub-input.ts";
 import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
-import { remoteResume } from "./session/resume.ts"; import { sleepSide } from "./session/sleep.ts"; import { sessionOutputs } from "./session/outputs.ts";
+import { remoteResume } from "./session/resume.ts"; import { sleepSide } from "./session/sleep.ts"; import { sessionOutputs } from "./session/outputs.ts"; import { changedBody } from "./session/changes.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, withTimes, type RemoteMessage, shortenOldThoughts, streamingRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "./session/dialog.ts"; import { trackTurn } from "./session/live-turn.ts"; import { trackUserStop } from "./session/user-stop.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
@@ -290,7 +290,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   let streamTimer: ReturnType<typeof setTimeout> | undefined, streamBusy = false, streamDirty = false;
   // tools 2026-12-26 (idle CPU): `changed` is set where changes arrive, schedulePush and scheduleStream; a heartbeat without it
   // builds nothing. What nobody announces (a file behind a link, a late slash command) goes with the full PUT each minute.
-  let lastPut = "", lastPutAt = 0, changed = true, sending = 0; // sending: since when a push is on its way, 0 = none
+  const puts = changedBody(); let lastPutAt = 0, changed = true, sending = 0; // sending: since when a push is on its way, 0 = none
   const push = async () => {
     if (!connected) return;
     for (let i = 0; i < 40 && streamBusy; i++) await new Promise(r => setTimeout(r, 25));
@@ -307,18 +307,17 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       }
       // An idle heartbeat with nothing new sends nothing: every hub PUT is a ~1 MB JSON parse in the hub, 13 sessions
       // every 8 s (brook 11-03, idle CPU). The /next long-poll keeps the session alive; a full PUT still goes out each minute.
-      const json = JSON.stringify(body);
-      if (json === lastPut && Date.now() - lastPutAt < REMOTE_FULL_MS && !media.some(m => !uploadedMedia.has(m.id))) return;
-      const res = await request(`/agent/${encodeURIComponent(sessionId)}`, { method: "PUT", body: json });
-      if (!res.ok) throw new Error(String(res.status));
-      lastPut = json; lastPutAt = Date.now();
+      const next = puts.next(body as never);
+      if (next.same && Date.now() - lastPutAt < REMOTE_FULL_MS && !media.some(m => !uploadedMedia.has(m.id))) return;
+      const got = await next.send(body => request(`/agent/${encodeURIComponent(sessionId)}`, { method: "PUT", body }));
+      lastPutAt = Date.now();
       // A restarted hub has lost our images: upload them again (once; an empty session stays fresh, so stop there).
-      if ((await res.json().catch(() => ({}))).fresh && media.length && uploadedMedia.size) { uploadedMedia.clear(); for (const image of media) { const r = await request(`/agent/${encodeURIComponent(sessionId)}/media/${image.id}`, { method: "PUT", body: JSON.stringify(image) }); if (r.ok) uploadedMedia.add(image.id); } }
+      if (got.fresh && media.length && uploadedMedia.size) { uploadedMedia.clear(); for (const image of media) { const r = await request(`/agent/${encodeURIComponent(sessionId)}/media/${image.id}`, { method: "PUT", body: JSON.stringify(image) }); if (r.ok) uploadedMedia.add(image.id); } }
     };
     try { await publish(); }
     catch {
       // The phi-hub service may have restarted: probe it again (logs once while it is down).
-      lastPut = ""; try { await ensureHub(); uploadedMedia.clear(); await publish(); } catch {}
+      puts.forget(); try { await ensureHub(); uploadedMedia.clear(); await publish(); } catch {}
     } finally { if (sending === since) sending = 0; }
   };
   // Live text goes out on its own small channel: only the growing reply, not the whole session,
@@ -423,7 +422,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     while (connected && polling === controller) {
       try {
         const res = await request(`/agent/${encodeURIComponent(sessionId)}/next?controls=1&got=${(taken?.all() ?? []).join(",")}`, { signal: controller.signal });
-        if (res.status === 404) { lastPut = ""; await push(); continue; }
+        if (res.status === 404) { puts.forget(); await push(); continue; }
         const { prompts = [], asks = [] } = (await res.json()) as { prompts?: (string | RemotePrompt | RemoteAbort | RemoteAction)[]; asks?: OlderAsk[] };
         for (const ask of asks) void quietAsync(() => answerAsk(ask));
         for (const prompt of await confirmed(prompts, sessionId, request, controller.signal)) deliver(prompt);
@@ -455,12 +454,12 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     phase("token"); token ||= await readRemoteToken(options.tokenPath);
     phase("hub"); await ensureHub();
     phase("setup"); sessionId = next.sessionManager.getSessionId(); taken = takenIds(next, (type, data) => pi.appendEntry(type, data));
-    uploadedMedia.clear(); lastPut = "";
+    uploadedMedia.clear(); puts.forget();
     busy = !next.isIdle();
     connected = true;
     phase("snapshot"); await push();
     // The first heartbeat always builds: a plugin may register a slash command just after the start.
-    phase("watchers"); let first = true; heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(async () => { if (first || changed || (Date.now() - sending >= REMOTE_FULL_MS && (!lastPut || Date.now() - lastPutAt >= REMOTE_FULL_MS)) || (ctx && sessionBranch(ctx) !== leafMemo?.branch)) { first = false; await push(); } }); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
+    phase("watchers"); let first = true; heartbeat = singleInterval("remote-heartbeat", () => { void quietAsync(async () => { if (first || changed || (Date.now() - sending >= REMOTE_FULL_MS && (!puts.known() || Date.now() - lastPutAt >= REMOTE_FULL_MS)) || (ctx && sessionBranch(ctx) !== leafMemo?.branch)) { first = false; await push(); } }); autoReload?.tick(); }, REMOTE_HEARTBEAT_MS);
     heartbeat.unref?.();
     lastLive = ""; // Sample on the safety tick, not during connection setup.
     // brook 11-14 "the filter in iPhone or iPad is not consistent with what is shown in Mac": only the live line was
