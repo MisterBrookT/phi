@@ -37,6 +37,9 @@ export async function hub(c) {
 /** Tools every fresh Phi session has (smoke-session checks bash+subagent are on at start). */
 export const DEFAULT_TOOLS = ["read", "bash", "edit", "write", "job", "check", "session", "question", "subagent"];
 
+/** What brook turned off or on demand under /tool (core/tool-settings.ts) is not missing. */
+const choices = home => { try { const db = new DatabaseSync(join(home, "phi.db"), { readOnly: true }); try { return JSON.parse(db.prepare("SELECT value FROM kv WHERE key = 'tools'").get()?.value ?? "{}"); } finally { db.close(); } } catch { return {}; } };
+
 /** Each live session's active tools (core/live-session.ts `tools`) against a fresh session's defaults. Read-only GETs. */
 export async function sessionTools(c) {
 	const part = "session tools";
@@ -44,11 +47,11 @@ export async function sessionTools(c) {
 	const get = async p => { const r = await fetch(`http://127.0.0.1:${c.port}${p}`, { headers: { authorization: `Bearer ${c.token}` }, signal: AbortSignal.timeout(1000) }); if (!r.ok) throw Error(String(r.status)); return r.json(); };
 	let list; try { list = (await get("/api/sessions")); } catch { return ok(part, "skipped (hub not answering)"); }
 	const rows = await Promise.all(list.map(async s => { try { return { s, full: await get(`/api/sessions/${encodeURIComponent(s.id)}?after=0`).then(r => r.meta) }; } catch { return { s }; } }));
-	const stale = [], silent = [];
+	const stale = [], silent = [], chosen = c.home ? choices(c.home) : {}, want = DEFAULT_TOOLS.filter(t => chosen[t] !== false && chosen[t] !== "auto");
 	for (const { s, full } of rows) {
 		const name = s.name || s.id;
 		if (!Array.isArray(full?.tools)) { silent.push(name); continue; }
-		const miss = DEFAULT_TOOLS.filter(t => !full.tools.includes(t));
+		const miss = want.filter(t => !full.tools.includes(t));
 		if (miss.length) stale.push(`${name} is missing ${miss.join(", ")}; needs a full restart (/quit and reopen), not /reload`);
 	}
 	const msgs = [...stale, ...(silent.length ? [`${silent.join(", ")} runs Phi code older than this check (no tools published); /reload, then run doctor again`] : [])];
