@@ -119,6 +119,7 @@ const FLIPS = {
 	"sleep.on": [true, async () => sleepLimit(), 30 * 60_000],
 	"sleep.minutes": [45, async () => sleepLimit(), 45 * 60_000, { "sleep.on": true }],
 	"sleep.only": [["other"], async () => C.readConfig().sleep.only],
+	"sessions.perFolder": [1, async () => C.readConfig().sessions.perFolder],
 	"lightHistory": [true, async () => (await import("../../plugins/core/launch.ts")).piNodeFlags().some(f => f.endsWith("/plugins/core/light-history.ts"))],
 	"inspector.cron.running": [false, async () => C.readConfig().inspector.cron.running],
 	"inspector.cron.finished": [true, async () => C.readConfig().inspector.cron.finished],

@@ -51,6 +51,9 @@
     "minutes": 30,
     "only": []
   },
+  "sessions": {
+    "perFolder": 0
+  },
   "density": "verbose",
   "lightHistory": false,
   "release": {

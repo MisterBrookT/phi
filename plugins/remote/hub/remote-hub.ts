@@ -18,7 +18,7 @@ import { imageRef, remoteMessagesIn, type RemoteMedia, type RemoteMessage } from
 import { sessionReads } from "./session-read.ts";
 import { validSubscription, type PushSender } from "../push/remote-push.ts";
 import { remoteServiceWorker } from "../web/remote-sw.ts";
-import { launchableFolder, listFolders, pastSessions, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
+import { listFolders, pastSessions, listMemory, readMemory, recentFolders } from "../mac/remote-mac.ts";
 import { renderRemoteMarkdown } from "../session/remote-markdown.ts";
 import { checkRemotePath, listRemoteFiles, readEditable, createEditable, saveMarkdownImage, saveUpload, saveUploadChunk, saveEditable } from "../files/remote-files.ts";
 import { servePreview } from "../preview/core.ts";
@@ -32,7 +32,7 @@ import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
-import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts"; import { pageStarter } from "./page-start.ts"; import { asleepRequests, asleepRow, markOf, sleeper, type Mark } from "./sleep.ts"; import { piAgent } from "./pi-agent.ts"; import type { PhiConfig } from "../../core/config.ts"; import { warmStarts } from "./warm-start.ts"; import { changeTaker, reuse } from "../session/changes.ts";
+import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts"; import { launcher } from "./launch-route.ts"; import { asleepRequests, asleepRow, markOf, sleeper, type Mark } from "./sleep.ts"; import { piAgent } from "./pi-agent.ts"; import type { PhiConfig } from "../../core/config.ts"; import { warmStarts } from "./warm-start.ts"; import { changeTaker, reuse } from "../session/changes.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
@@ -95,6 +95,8 @@ export interface RemoteHubOptions {
   /** Where files sent from the phone composer are saved (default ~/.pi/agent/phi-remote/uploads). */
   uploadsDir?: string;
   /** Start a new Pi process with remote on in this already validated folder. */
+  /** Sessions a folder may have (per-folder.ts); config.json when absent. */
+  perFolder?: () => number;
   launch?: (dir: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string; tmuxName?: string; env?: Record<string, string> }) => Promise<void>;
   /** Start (or keep) the tmux server on a socket from the hub process, so no terminal app owns it (POST /api/tmux). */
   ensureTmux?: (socket: string) => Promise<void>;
@@ -261,8 +263,9 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const changes = changeTaker(); const seen = (session: Registered) => { session.seenAt = Date.now(); if (session.stale) { session.stale = false; if (advance(session.id)) publish("sessions", summary()); } return undefined; };
   // brook 12-19 (hub-stability, session-tree.ts): a restarted hub starts with the last tree, stale until each Pi PUTs.
   const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, began = processStarts(() => tree.persist());
-  const resume = resumer(options), pageStart = pageStarter({ live: id => sessions.has(id), panes: options.stopped?.panes, sessionsDir: options.sessionsDir }), warm = warmStarts({ phiHome: options.phiHome, keepMs: timing.warmMs });
+  const resume = resumer(options), warm = warmStarts({ phiHome: options.phiHome, keepMs: timing.warmMs });
   const stopped = stoppedSessions({ live: id => sessions.has(id), launch: r => resume({ ...r, parent: r.parent ?? "" }), changed: () => { tree.persist(); publish("sessions", summary()); }, ...options.stopped }), sleep = sleeper({ stopped, ids: () => sessions.keys(), openMs: timing.openMs, agent: piAgent({ session: id => sessions.get(id), ask: (s, c) => control.send(s, c), resume, config: options.sleep }) }), whileAsleep = asleepRequests({ sleep, stopped, queue, sessionsDir: options.sessionsDir, closed: id => { for (const p of hubPlugins) p.sessionClosed?.(id); } });
+  const start = launcher({ options, warm, queue, live: id => sessions.has(id), rows: () => [...sessions.values(), ...stopped.list().filter(r => r.asleep || r.starting)] });
   const tree = sessionTree(sessions, options.phiHome, timing.staleMs, { stopped: stopped.saved, started: began.at, startOf });
   const gone = tree.restore((r, now) => ({ ...r, named: !!r.named, busy: false, messages: [], seenAt: now, updatedAt: r.createdAt, prompts: queue.restore(r.id) }));
   stopped.restore(gone);
@@ -346,22 +349,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (!browse) return send(res, 404, { error: "folder unavailable" });
         return send(res, 200, { ...browse, recent: url.searchParams.get("path") ? undefined : await recentFolders(options.sessionsDir) });
       }
-      if (page("postLaunch")) {
-        if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
-        const b = await body(req), dir = await launchableFolder(b?.path, options.home, options.sessionsDir);
-        if (!dir) return send(res, 400, { error: "choose a folder in your home directory" });
-        // New chat: the first message (and model) start Pi, so nothing runs until brook sends. The page picks the session's id (page-start.ts).
-        const prompt = typeof b?.prompt === "string" && b.prompt.trim() ? b.prompt.slice(0, 100_000) : undefined;
-        const model = typeof b?.model === "string" && /^[\w.:/-]{1,120}$/.test(b.model) ? b.model : undefined;
-        // Typing has begun: its Pi starts, and is no session until the send, which comes with the same id (warm-start.ts) and waits in the queue.
-        const id = typeof b?.id === "string" ? b.id : "";
-        if (b?.warm === true) warm.start(id);
-        else if (warm.release(id) && prompt) { const t = { id, prompts: [] }; queue.add(t, { text: prompt, cid: id }, false); queue.hold(t); }
-        const waits = !!queue.away(id); // the message is in the queue, also when that Pi is gone and another starts below
-        const r = await pageStart(b?.id, sessionId => sessionId || prompt || model ? options.launch!(dir, undefined, { prompt: waits ? undefined : prompt, model, ...(sessionId ? { sessionId } : {}) }) : options.launch!(dir));
-        if (r.error) warm.gone(id);
-        return send(res, r.status, r.error ? { error: r.error } : { started: true, path: dir, ...(b?.id ? { id: b.id } : {}) });
-      }
+      if (page("postLaunch")) { const [status, answer] = await start(await body(req)); return send(res, status, answer); }
       // brook 11-15: the learn session (hub/learn-session.ts) opens idle in ~, learn skill on; a live one is just shown.
       if (page("postLearn")) {
         // One learn session only (11-15: five fast taps before it joined made five tabs): a start in flight counts as live.

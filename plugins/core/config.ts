@@ -28,6 +28,7 @@ export interface PhiConfig {
 	sidebar?: { layout?: string };
 	inspector: { cron: InspectorCron; tabs: InspectorTab[] };
 	sleep: { on: boolean; minutes: number; only: string[] };
+	sessions: { perFolder: number };
 	density: "concise" | "verbose";
 	lightHistory: boolean;
 	release: { packages: { name: string; repo: string }[]; comparePackage: boolean; loadPerCpu: number };
