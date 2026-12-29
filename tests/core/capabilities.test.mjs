@@ -233,3 +233,9 @@ test("a loaded tool is also restored from the tools the chat declares, unless th
 	const h = harness({ sessionManager }); h.choose({ lsp_fix: false }); h.start(); h.turn();
 	assert.deepEqual(["lsp_diagnostics", "computer", "lsp_fix"].filter(name => h.active().includes(name)), ["lsp_diagnostics"]);
 });
+
+test("loaded specialists are listed in one order, whatever order they were loaded in", () => {
+	const after = names => { const h = harness({ active: ["read", ...names, "bash"] }), m = { role: "toolResult", toolCallId: "t", toolName: "tool_search", content: [], details: { loaded: names }, isError: false, timestamp: 1 }; h.sessionManager.appendMessage(m); h.start(); return h.active(); };
+	assert.deepEqual(after(["lsp_fix", "computer", "lsp_diagnostics"]), after(["computer", "lsp_diagnostics", "lsp_fix"]));
+	assert.deepEqual(after(["lsp_fix", "computer"]).slice(-2), ["computer", "lsp_fix"]);
+});

@@ -46,5 +46,7 @@ export function selectedTools(known: Iterable<string>, current: Iterable<string>
     if (choice === false || (choice !== true && !loaded.has(name) && ((choice === "auto" && isDiscoverable(name)) || defaultToolMode(name) !== "on"))) active.delete(name);
   }
   for (const [name, on] of Object.entries(overrides)) if (on === true && available.has(name)) active.add(name);
-  return [...active];
+  // The system text lists the tools in this order. Specialists come in the order they were loaded, which another start of the
+  // same chat (a side chat, a reload) does not repeat; one fixed order keeps the model's cache.
+  return [...[...active].filter(name => !isDiscoverable(name)), ...[...active].filter(isDiscoverable).sort()];
 }

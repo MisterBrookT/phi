@@ -46,7 +46,7 @@ export interface CapabilitySpec {
 }
 
 /** Pi's built-in MCP names each server tool `mcp__<server>__<tool>` at connect time. */
-const isMcpServerTool = (name: string): boolean => name.startsWith("mcp__");
+export const isMcpServerTool = (name: string): boolean => name.startsWith("mcp__");
 
 /**
  * Capability definitions.
