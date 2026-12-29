@@ -27,9 +27,9 @@ async function firstRequest(t, { lateMs }) {
 	const mcp = await listen(t, async (req, res) => {
 		if (req.method !== "POST") { res.writeHead(405); res.end(); return; }
 		const m = await bodyOf(req); if (m.id === undefined) { res.writeHead(202); res.end(); return; }
-		if (m.method === "initialize") await new Promise(ok => setTimeout(ok, lateMs));
 		const result = m.method === "initialize" ? { protocolVersion: m.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: "mail", version: "1" } } : m.method === "tools/list" ? { tools: [{ name: "send", description: "send", inputSchema: schema }] } : {};
-		res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result }));
+		const answer = () => { res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ jsonrpc: "2.0", id: m.id, result })); };
+		if (m.method === "initialize") setTimeout(answer, lateMs).unref(); else answer();
 	});
 	const sessions = join(agent, "sessions", `late-${lateMs}`); for (const d of [sessions, work]) mkdirSync(d, { recursive: true });
 	writeFileSync(join(agent, "models.json"), JSON.stringify({ providers: { fake: { baseUrl: `${llm}/v1`, api: "openai-completions", apiKey: "fake", models: [{ id: "one", contextWindow: 100000, maxTokens: 1000 }] } } }));
