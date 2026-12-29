@@ -1,5 +1,4 @@
 // @area tools @speed pr
-// @passes-on-base only drops the removed get_search_content name from a fixture list
 import { settingsFor } from "../helpers/tool-settings.mjs";
 /**
  * Session defaults: which tools a new session gets, and which stay withheld.
@@ -222,4 +221,15 @@ test("tools loaded by tool_search survive a reload of the same session", async (
 	const reloaded = harness({ sessionManager });
 	reloaded.start();
 	assert.ok(reloaded.active().includes("lsp_diagnostics"), "a reload must keep discovered tools");
+});
+
+// 2026-12-30: a side chat's file starts at the last compaction, so it has no tool_search result. Without the main chat's tools the
+// model's cache does not match and the whole chat is paid again.
+test("a loaded tool is also restored from the tools the chat declares, unless they were removed or the user turned them off", () => {
+	const tool = name => ({ name, description: name, parameters: { type: "object" } });
+	const sessionManager = SessionManager.inMemory();
+	sessionManager.appendMessage({ role: "system", content: "", toolsAdded: ["read", "lsp_diagnostics", "computer", "lsp_fix"].map(tool), timestamp: 1 });
+	sessionManager.appendMessage({ role: "system", content: "", toolsRemoved: [{ name: "computer" }], timestamp: 2 });
+	const h = harness({ sessionManager }); h.choose({ lsp_fix: false }); h.start(); h.turn();
+	assert.deepEqual(["lsp_diagnostics", "computer", "lsp_fix"].filter(name => h.active().includes(name)), ["lsp_diagnostics"]);
 });
