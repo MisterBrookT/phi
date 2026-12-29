@@ -86,7 +86,7 @@ export function markOf(query: URLSearchParams): Mark | undefined {
 export const asleepRow = (r: StoppedRow & { starting?: boolean }) => ({ id: r.id, name: r.name, named: !!r.named, cwd: r.cwd, busy: false, ...parentField(r.parent), waiting: 0, updatedAt: r.stopped, createdAt: r.createdAt, preview: "", asleep: true, ...(r.starting ? { starting: true } : {}) });
 
 /** What a request to a sleeping session does. undefined: it is up, go on as with any session. */
-export function asleepRequests<P>(o: { sleep: ReturnType<typeof sleeper>; stopped: Stopped; queue: ReturnType<typeof sendQueue<P>>; sessionsDir?: string }) {
+export function asleepRequests<P>(o: { sleep: ReturnType<typeof sleeper>; stopped: Stopped; queue: ReturnType<typeof sendQueue<P>>; sessionsDir?: string; closed: (id: string) => void }) {
 	const { sleep, stopped, queue } = o;
 	/** Its message waits in the send queue, saved, and goes to the process that comes up. */
 	const say = (id: string, input: Body): [number, Record<string, unknown>] => {
@@ -108,6 +108,7 @@ export function asleepRequests<P>(o: { sleep: ReturnType<typeof sleeper>; stoppe
 	const action = async (id: string, input: Body): Promise<Answer> => {
 		if (input.action !== "close" && input.action !== "delete") return [409, { error: "This session is asleep. Open it, then try again." }];
 		const r = await removeRequest({ id, file: input.action === "delete" }, stopped, o.sessionsDir);
+		if (r.status === 200) o.closed(id);
 		return [r.status === 200 ? 202 : r.status, r.body];
 	};
 	return {

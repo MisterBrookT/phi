@@ -22,11 +22,11 @@ const until = async (what, f) => { for (let i = 0; i < 150; i++) { const v = awa
 async function setup(t, { sleep = { on: true, minutes: 30, only: [] }, failing = false } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "phi-sleep-")), sessionsDir = join(dir, "sessions"), launched = [], opened = [], alive = new Map();
 	mkdirSync(join(sessionsDir, "w"), { recursive: true });
-	const s = { dir, sleep, launched, opened, hub: undefined, base: "", failing, ctx: undefined, asked: 0 };
+	const s = { dir, sleep, launched, opened, closed: [], hub: undefined, base: "", failing, ctx: undefined, asked: 0 };
 	s.start = async (timing = {}) => {
 		s.hub = await startRemoteHub({ token, port: 0, transports: [], phiHome: dir, sessionsDir, termSocket: join(dir, "term.sock"), sleep: () => { s.asked++; return s.sleep; },
 			timing: { staleMs: 300, sweepMs: 30, openMs: 0, ...timing }, stopped: { panes: async () => [], registerMs: 400, running: () => new Set() },
-			plugins: [groupsHub({ runsDir: join(dir, "runs"), phiHome: dir }), ctx => { s.ctx = ctx; return {}; }],
+			plugins: [groupsHub({ runsDir: join(dir, "runs"), phiHome: dir }), ctx => { s.ctx = ctx; return { sessionClosed: id => s.closed.push(id) }; }],
 			onRegistered: (open, quit) => { opened.push({ open: open.map(o => o.id), quit }); },
 			launch: async (cwd, file) => { launched.push(file); if (s.failing) throw new Error("no tmux"); } });
 		s.base = `http://127.0.0.1:${s.hub.port}`;
@@ -200,6 +200,8 @@ test("a wake that fails says so on the stopped list", async t => {
 test("Close takes a sleeping session off the list", async t => {
 	const s = await setup(t); await s.pi("a-13"); await asleep(s, "a-13");
 	assert.equal((await s.call("/api/sessions/a-13/action", "POST", { action: "compact" })).status, 409);
+	assert.deepEqual(s.closed, []);
 	await until("closed", async () => (await s.call("/api/sessions/a-13/action", "POST", { action: "close" })).status === 202);
+	assert.deepEqual(s.closed, ["a-13"], "plugins hear it, or its chat name would stay taken");
 	assert.equal(await s.row("a-13"), undefined); assert.equal(s.launched.length, 0);
 });

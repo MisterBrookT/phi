@@ -83,7 +83,7 @@ function guarded(name: string, plugin: HubPlugin, log: (s: string) => void): Hub
 			if (typeof fn !== "function") return undefined;
 			return ((...a: any[]) => { try { const r = fn.apply(inst, a); return r && typeof r.then === "function" ? r.catch((e: any) => { log(`hub plugin ${name} ${k}: ${e?.message ?? e}`); return fallback; }) : r; } catch (e) { log(`hub plugin ${name} ${k}: ${(e as Error)?.message ?? e}`); return fallback; } }) as any;
 		};
-		return { route: wrap("route", undefined), initial: wrap("initial", []), summary: wrap("summary", undefined), session: wrap("session", undefined), sessionJoined: wrap("sessionJoined", undefined), close: wrap("close", undefined) };
+		return { route: wrap("route", undefined), initial: wrap("initial", []), summary: wrap("summary", undefined), session: wrap("session", undefined), sessionJoined: wrap("sessionJoined", undefined), sessionClosed: wrap("sessionClosed", undefined), close: wrap("close", undefined) };
 	};
 }
 
