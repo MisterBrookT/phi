@@ -3,7 +3,10 @@ import { quietly } from "./stale.ts";
 import { execFile, spawn as nodeSpawn } from "node:child_process";
 import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
 import { basename } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { readConfig } from "./config.ts";
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "./hub-paths.ts";
 import { PHI_TMUX, tmuxServer } from "./tmux-server.ts";
 
@@ -54,8 +57,17 @@ export function launchCommand(dir: string, a: PiArgs = {}, place: TmuxPlace = {}
  *  to what is live: the same 26 MB session opens at ~340 MB, same CPU. 1792 MB is over 2x the largest Pi peak seen (811 MB).
  *  Flags on the node command line, not NODE_OPTIONS, so a `node` the Pi runs (tests, builds) keeps Node's defaults. */
 export const PI_NODE_FLAGS = ["--max-semi-space-size=1", "--max-old-space-size=1792"];
-/** `env PHI_REMOTE_AUTOSTART=1 node <PI_NODE_FLAGS> "$(command -v pi)" ...` with the launch's arguments. */
-const piCommand = (a: PiArgs) => `env PHI_REMOTE_AUTOSTART=1 node ${PI_NODE_FLAGS.join(" ")} "$(command -v pi)"${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
+/** The preload that keeps a long session's texts on disk. From a release it goes by the live link: releases are removed. */
+const lightFlag = () => {
+  const file = fileURLToPath(new URL("./light-history.ts", import.meta.url)).replace(/\/releases\/[^/]+\//, "/live/");
+  return existsSync(file) ? [`--import=${pathToFileURL(file).href}`] : [];
+};
+export const isLightFlag = (flag: string) => /^--import=.*\/light-history\.ts$/.test(flag);
+const lightOn = () => { try { return readConfig().lightHistory; } catch { return false; } };
+/** The node flags for a Pi: PI_NODE_FLAGS, plus light history when config.json turns it on (or `light`: this Pi has it). */
+export const piNodeFlags = (light = lightOn()) => [...PI_NODE_FLAGS, ...(light ? lightFlag() : [])];
+/** `env PHI_REMOTE_AUTOSTART=1 node <piNodeFlags> "$(command -v pi)" ...` with the launch's arguments. */
+const piCommand = (a: PiArgs) => `env PHI_REMOTE_AUTOSTART=1 node ${piNodeFlags().map(f => isLightFlag(f) ? shellQuote(f) : f).join(" ")} "$(command -v pi)"${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
 /** A tmux session name: the pi's name, else its id, else a fresh one. tmux forbids "." and ":" in names. */
 const tmuxName = (a: PiArgs) => (a.name || a.sessionId || (a.session ? basename(a.session).replace(/\.jsonl$/, "") : `pi-${Date.now().toString(36)}`)).replace(/[.:]/g, "_");
 

@@ -1,6 +1,7 @@
 // @area tools @speed pr
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; 12-11 a list entry for the new shared session-parent.ts; brook-input.ts listed as shared core; 12-20 agy-idle.ts and 12-27 run-files.ts and 12-24 pi-modules.ts listed as core extensions; the rule is unchanged
 // @passes-on-base 2026-12-30: only a list entry for busy.ts; the rule is unchanged
+// @passes-on-base 2026-12-30: only a list entry for light-history.ts; the rule is unchanged
 // brook 2026-12-01: "replace homegrown dev tooling with mature tools so the repo is mostly its main job" (step 2, dependency-cruiser).
 // Rule (brook 11-10, 11-20): a plugin imports only itself and core/ (.dependency-cruiser.cjs, rule plugin-imports-plugin;
 // a lazy import() is allowed, the importer still loads alone). Core holds only what 2+ plugins share: a core file that one plugin
@@ -31,6 +32,7 @@ const CORE_OWN = new Set([
 	"ask-timeout.ts", "hub-plugin.ts", "inject.ts", "live-session.ts", "math-spans.ts", "mermaid.ts", "model-auto.ts", "plan-state.ts",
 	"question-events.ts", "session-cache.ts", "single-timer.ts", "strip-line.ts", "turn-resume.ts",
 	"session-parent.ts", // brook 12-11: remote's snapshot and phi-personal's state plugin share the parent rule
+	"light-history.ts", // a preload Pi starts with (launch.ts names its path): no plugin imports it
 	"run-files.ts", // 12-27: the release scripts and remote read the folder of launch-guard.ts with it; the same file is in phi-personal
 	"brook-input.ts", // remote emits the phone-composer event; phi-personal's foryou gate listens for it
 	"busy.ts", // the names under which phi-personal's jobs, subagents and questions say they are busy (session sleep)

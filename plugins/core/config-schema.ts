@@ -59,6 +59,7 @@ export const SCHEMA = open({
 		only: list(str(/^.{1,100}$/, "session name or id", "a session"), "only these may sleep (empty = every session)", { unique: true }),
 	}),
 	density: oneOf(["concise", "verbose"], "the chat on all devices: concise = the steps between two texts are one line, verbose = every step with its output"),
+	lightHistory: bool("true = a Pi the hub starts keeps the long texts of its session on disk and reads them when asked (plugins/core/light-history.ts)"),
 	// brook 12-13 (inspector PR 3): the inspector's tabs, each an ordered list of section keys (sections are code; a key no
 	// installed plugin draws is skipped on the page).
 	inspector: obj({

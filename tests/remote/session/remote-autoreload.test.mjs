@@ -298,6 +298,16 @@ test("a restart keeps node's own flags and adds Phi's heap limits a Pi lacks", a
 	assert.deepEqual(restartArgv(["/bin/pi"], "/bin/node", ["--max-old-space-size=4096"]), ["/bin/node", "--max-old-space-size=4096", ...PI_NODE_FLAGS.filter(f => !f.startsWith("--max-old-space-size")), "/bin/pi"]);
 });
 
+// brook 2026-12-28 (light history is a preload, a file of a release, and old releases are removed): a restart must not carry an
+// old path, which would stop node before Pi starts.
+test("a restart keeps light history on a Pi that has it, by the path of the code that runs", async () => {
+	const { restartArgv } = await import("../../../plugins/remote/session/remote-autoreload.ts");
+	const { PI_NODE_FLAGS, piNodeFlags } = await import("../../../plugins/core/launch.ts");
+	const now = `--import=${new URL("../../../plugins/core/light-history.ts", import.meta.url)}`;
+	assert.deepEqual(piNodeFlags(true), [...PI_NODE_FLAGS, now]); assert.deepEqual(piNodeFlags(), PI_NODE_FLAGS, "off by default");
+	assert.deepEqual(restartArgv(["/bin/pi"], "/bin/node", ["--import=file:///x/.phi/releases/gone/plugins/core/light-history.ts", "--import=/mine.mjs"]), ["/bin/node", "--import=/mine.mjs", ...PI_NODE_FLAGS, now, "/bin/pi"]);
+});
+
 // brook 12-09 ("after updating, there is auto-reload, but the text on the input box is lost"): with reload.afterDeploy
 // "now" a reload runs even with a draft in the Mac input box. The draft must come back after the reload.
 test("a reload keeps the unsent draft in the Mac input box", async () => {
