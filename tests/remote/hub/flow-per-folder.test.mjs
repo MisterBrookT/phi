@@ -1,5 +1,5 @@
 // @area chat @speed pr
-// brook 2026-12-30 (via pix): "one session per folder may cover his own new chats too". `sessions.perFolder` in config.json.
+// brook 2026-12-30: "one session per folder may cover his own new chats too". `sessions.perFolder` in config.json.
 // Rules: a start in a folder that has its sessions is refused and names the one there, for every door (POST /api/launch); asleep and
 // just starting ones count, subagents and a Pi started by typing alone do not; two at once do not both pass; what did not start gives
 // its place back; 0 = no limit; the page offers to open the session that is there and keeps the text.

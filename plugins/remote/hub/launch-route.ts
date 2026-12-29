@@ -1,4 +1,4 @@
-// POST /api/launch: the one way a new session starts, for the page, the phone and pix's `session start`.
+// POST /api/launch: the one way a new session starts, for the page, the phone and the session tool's `start`.
 // Body: path, and any of id, prompt, model, warm (the page) and name, tmuxName, parent, role (`session start`).
 // 202 started; 400 what is wrong; 409 the folder has its sessions (per-folder.ts): { error, session: { id, name } }.
 import { readConfig } from "../../core/config.ts";
