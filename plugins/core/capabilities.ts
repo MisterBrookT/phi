@@ -56,7 +56,6 @@ export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings
     if (data && typeof data === "object") (data as { tools?: Set<string> }).tools = loaded;
   });
   const apply = (seed = false) => {
-    if (seed) loaded.clear();
     const known = pi.getAllTools().map(tool => tool.name);
     const current = new Set(pi.getActiveTools());
     if (seed) for (const name of defaultPhiTools) if (known.includes(name)) current.add(name);
@@ -69,6 +68,7 @@ export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings
   // so the tool results on the current branch are the record, not module memory. A side chat's file has no results from
   // before a compaction; there the declared tools in its system messages are the record.
   const restore = (ctx: any) => {
+    loaded.clear();
     let entries: any[] = [];
     try { entries = ctx?.sessionManager?.getBranch?.() ?? []; } catch { return; }
     for (const entry of entries) {
@@ -77,7 +77,8 @@ export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings
     }
     for (const name of declaredTools(entries)) if (isDiscoverable(name)) loaded.add(name);
   };
-  pi.on("session_start", (_event, ctx) => { apply(true); restore(ctx); apply(); });
+  // Restored before the first apply: switching a loaded tool off, even for a moment, makes Pi forget the MCP tools it waits for.
+  pi.on("session_start", (_event, ctx) => { restore(ctx); apply(true); });
   pi.on("session_tree", () => apply());
   // After a reload a turn can start before the MCP servers are connected. Pi then drops their loaded tools and adds them back a
   // turn later, and each change makes the model read the whole chat again without its cache. Pi itself only waits for servers
