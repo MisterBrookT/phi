@@ -12,11 +12,11 @@
  * before a turn; navigating a branch never rewinds them.
  */
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { selectedTools, toolSettings, type ToolSettings } from "./tool-settings.ts";
 import { readConfig } from "./config.ts";
 import { CAPABILITIES, defaultToolMode, toolChoice } from "./tool-panel.ts";
-import { DISCOVERY_STATE } from "./tool-discovery.ts";
+import { DISCOVERY_STATE, isDiscoverable } from "./tool-discovery.ts";
 import { applyBashDefaultTimeout, applyGrepDeviceSkip, blockWideSearch, phiBashTool } from "./bash-timeout.ts";
 
 const TOOL_SEARCH = "tool_search";
@@ -32,6 +32,16 @@ const defaultPhiTools = [
 const loadedBy = (details: unknown): string[] => {
   const loaded = (details as { loaded?: unknown } | undefined)?.loaded;
   return Array.isArray(loaded) ? loaded.filter((name): name is string => typeof name === "string") : [];
+};
+
+/** The specialists a chat still declares to the model, from its system messages. */
+const declaredSpecialists = (entries: readonly SessionEntry[]): Set<string> => {
+  const declared = new Set<string>();
+  for (const m of entries.flatMap(e => e?.type === "message" && e.message?.role === "system" ? [e.message] : [])) {
+    for (const tool of m.toolsRemoved ?? []) declared.delete(tool.name);
+    for (const tool of m.toolsAdded ?? []) if (isDiscoverable(tool.name)) declared.add(tool.name);
+  }
+  return declared;
 };
 
 export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings()) {
@@ -52,7 +62,8 @@ export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings
     pi.setActiveTools(selected.filter(name => process.platform === "win32" || name !== "powershell"));
   };
   // A reload of the same session must keep what tool_search already loaded in this session,
-  // so the tool results on the current branch are the record, not module memory.
+  // so the tool results on the current branch are the record, not module memory. A side chat's file has no results from
+  // before a compaction; there the declared tools in its system messages are the record.
   const restore = (ctx: any) => {
     let entries: any[] = [];
     try { entries = ctx?.sessionManager?.getBranch?.() ?? []; } catch { return; }
@@ -60,6 +71,7 @@ export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings
       const m = entry?.type === "message" ? entry.message : undefined;
       if (m?.role === "toolResult" && m.toolName === TOOL_SEARCH) for (const name of loadedBy(m.details)) loaded.add(name);
     }
+    for (const name of declaredSpecialists(entries)) loaded.add(name);
   };
   pi.on("session_start", (_event, ctx) => { apply(true); restore(ctx); apply(); });
   pi.on("session_tree", () => apply());
