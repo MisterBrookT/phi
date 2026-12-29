@@ -20,6 +20,14 @@ test("privacy cover helper is only a picture: clicks pass through, capture skips
   assert.match(src, /flock\(lockFd, LOCK_EX \| LOCK_NB\)/, "one helper per Mac");
 });
 
+// Rule (brook 12-29, phi under 1 GB): the full-screen windows exist only while the cover is on. Kept while off, they held 222 MB.
+test("privacy cover holds no window while it is off", () => {
+  const src = swift(), open = src.slice(src.indexOf("func openCover"), src.indexOf("NotificationCenter"));
+  assert.equal(src.split("NSWindow(contentRect").length, 2); assert.match(open, /NSWindow\(contentRect/, "one place makes them");
+  assert.deepEqual(src.match(/^.*openCover\(\).*$/gm).filter(l => !l.includes("func ")).map(l => /if (shown == true|show) \{ openCover\(\)/.test(l)), [true, true], "made only when shown");
+  assert.match(src, /func closeCover\(\).*w\.close\(\).*wins = \[\]/); assert.match(src, /else \{ closeCover\(\) \}/);
+});
+
 test("privacy cover is manual only: shown from the cover toggle, never from phone activity; real Mac input turns the toggle off", () => {
   const src = swift();
   assert.match(src, /readControls\(\)\["cover"\] as\? Bool == true/);
