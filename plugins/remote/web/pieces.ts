@@ -18,6 +18,8 @@ import c19 from "./core/css/14-lines-misc.ts";
 import c20 from "./core/css/15-split-moved.ts";
 import c21 from "./features/settings/css/16-settings.ts";
 import c22 from "./features/footer/css/17-footer-talk.ts";
+import cSide from "./features/side/css/21-side.ts";
+import jSideChat from "./features/side/js/48-side.ts";
 import c23 from "./features/snip/css/18-snip.ts";
 import c25 from "./features/switcher/css/20-controls-switcher.ts";
 import j01 from "./core/js/01-core-api.ts";
@@ -123,6 +125,7 @@ export const cssPieces: [string, string, string][] = [
 	["passkey", "features/passkey/css/38-passkey.ts", cPasskey],
 	["inbox", "features/inbox/css/43-inbox.ts", cInbox],
 	["stopped-list", "features/stopped-list/css/45-stopped-list.ts", cStopped],
+	["side", "features/side/css/21-side.ts", cSide],
 	["term-middle", "features/term-middle/css/44-term-middle.ts", cTermMid],
 	["term-middle", "features/term-middle/css/45-term-tab.ts", cTermMidTab],
 	["steps", "features/steps/css/46-steps.ts", cSteps],
@@ -190,5 +193,6 @@ export const jsPieces: [string, string, string][] = [
 	["term-middle", "features/term-middle/js/44-term-middle.ts", jTermMid],
 	["term-middle", "features/term-middle/js/45-term-tab.ts", jTermMidTab],
 	["steps", "features/steps/js/46-steps.ts", jSteps],
+	["side", "features/side/js/48-side.ts", jSideChat],
 	["core", "core/js/34-boot.ts", j38],
 ];
