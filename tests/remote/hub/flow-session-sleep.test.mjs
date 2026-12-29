@@ -1,4 +1,5 @@
 // @area relay/pins @speed pr
+// @passes-on-base 2026-12-30: only the timing of the restart test, for a slow runner; the rules are unchanged
 // brook 2026-12-29: "a session idle for 30 minutes ends its agent process but stays in the list, and wakes when needed.
 // Simple, nothing lost, nothing working broken." The hub's half (hub/sleep.ts, hub/pi-agent.ts), against a stand-in for the Pi.
 import "../../helpers/hermetic.mjs";
@@ -179,13 +180,13 @@ test("a due check wakes it", async t => {
 // Rule 7: a hub restart (a release flip is one) keeps it asleep and wakeable, with its due time; "resume all" and the reopen
 // after a Mac restart leave it asleep.
 test("a hub restart keeps it asleep; nothing wakes all of them", async t => {
-	const s = await setup(t), due = Date.now() + 4000; await s.pi("a-11", { due }); // a slow runner needs over 1.5 s to get to the check below await asleep(s, "a-11");
+	const s = await setup(t), due = Date.now() + 3000; await s.pi("a-11", { due }); // a slow runner needs over 1.5 s to get to the check below await asleep(s, "a-11");
 	await until("not one to reopen", () => { const l = s.opened.at(-1); return l.quit.includes("a-11") && !l.open.includes("a-11"); });
 	await s.hub.close(); await s.start();
 	assert.equal((await s.row("a-11")).asleep, true);
 	assert.deepEqual((await s.call("/api/resume", "POST", { all: true })).body.ids, []); await sweeps(s);
 	assert.equal(s.launched.length, 0);
-	await new Promise(r => setTimeout(r, due - Date.now())); await until("its due check still wakes it", () => s.launched.length);
+	await until("its due time came", () => Date.now() >= due); await until("its due check still wakes it", () => s.launched.length);
 });
 // Nothing hidden: one that cannot start is stopped, with the reason, and its message still waits.
 test("a wake that fails says so on the stopped list", async t => {
