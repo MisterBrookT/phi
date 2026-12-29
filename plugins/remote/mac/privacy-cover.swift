@@ -79,22 +79,25 @@ while lockFd >= 0 && flock(lockFd, LOCK_EX | LOCK_NB) != 0 { sleep(5) }
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 
+/// The windows exist only while the cover is on: full-screen pictures cost about 200 MB of graphics memory (brook 12-29).
 var wins: [NSWindow] = []
-func build() {
-	for w in wins { w.orderOut(nil) }
+func closeCover() { for w in wins { w.orderOut(nil); w.contentView = nil; w.close() }; wins = [] }
+func openCover() {
+	closeCover()
 	wins = NSScreen.screens.map { s in
-		let w = NSWindow(contentRect: s.frame, styleMask: .borderless, backing: .buffered, defer: false)
+		let w = NSWindow(contentRect: s.frame, styleMask: .borderless, backing: .buffered, defer: true)
+		w.isReleasedWhenClosed = false
 		w.level = .screenSaver; w.backgroundColor = .black; w.isOpaque = true
 		w.sharingType = .none
 		w.ignoresMouseEvents = true
 		w.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
 		w.contentView = DogScene(frame: NSRect(origin: .zero, size: s.frame.size))
 		w.setFrame(s.frame, display: false)
+		w.orderFrontRegardless()
 		return w
 	}
 }
-build()
-NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in build(); shown = nil }
+NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in if shown == true { openCover() } }
 
 // brook 11-20: code-written state is in phi.db (plugins/core/phidb.ts): kv(key, value json, updated), WAL.
 var db: OpaquePointer?
@@ -148,7 +151,7 @@ func tick() {
 	if show == shown { return }
 	shown = show
 	if show { shownAt = Date() }
-	for w in wins { if show { w.orderFrontRegardless() } else { w.orderOut(nil) } }
+	if show { openCover() } else { closeCover() }
 	print(show ? "cover on" : "cover off"); fflush(stdout)
 }
 Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in tick() }

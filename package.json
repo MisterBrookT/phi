@@ -22,6 +22,7 @@
     "perf": "node scripts/perf.mjs",
     "doctor": "node scripts/doctor.mjs",
     "usage": "node scripts/usage.mjs",
+    "memory": "node scripts/memory.mjs",
     "deploy:relay": "node scripts/deploy-relay.mjs",
     "prepare": "git config core.hooksPath scripts/git-hooks || true",
     "test": "node scripts/test-run.mjs --affected",
