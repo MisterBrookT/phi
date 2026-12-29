@@ -120,6 +120,8 @@ export interface HubServiceOptions {
 
 export async function startHubService(o: HubServiceOptions = {}) {
 	Object.assign(process.env, serviceEnv());
+	// Node read it at start and keeps caching this process. The tmux server passed it on to every session and test run: 8 GB in 9 days (12-30).
+	delete process.env.NODE_COMPILE_CACHE;
 	const tokenPath = o.tokenPath ?? remoteTokenPath, dir = dirname(tokenPath);
 	const logFile = join(dir, "relay.log");
 	const log = o.log ?? ((line: string) => { try { if (existsSync(logFile) && statSync(logFile).size > 200_000) renameSync(logFile, logFile + ".1"); appendFileSync(logFile, `${new Date().toISOString()} pid=${process.pid} hub-service ${line}\n`); } catch {} });

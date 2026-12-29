@@ -209,6 +209,18 @@ test("the service starts each plugin's job once and stops it on close; jobs: fal
 	assert.deepEqual(events, ["start", "stop"], "jobs: false starts none");
 });
 
+// 12-30: the hub's tmux server passed the worker's compile cache on to every session and test run, 8 GB in 9 days.
+test("what the hub starts does not get its compile cache", async t => {
+	const dir = await tmp(); t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5 }));
+	const tokenPath = join(dir, "token"); await writeFile(tokenPath, token);
+	const before = process.env.NODE_COMPILE_CACHE; process.env.NODE_COMPILE_CACHE = join(dir, "cache");
+	t.after(() => { if (before === undefined) delete process.env.NODE_COMPILE_CACHE; else process.env.NODE_COMPILE_CACHE = before; });
+	let seen = "not started";
+	const plugins = [{ name: "demo", load: async () => ({ hub: () => ({}), job: () => { seen = execFileSync(process.execPath, ["-p", "process.env.NODE_COMPILE_CACHE"], { encoding: "utf8" }).trim(); return () => {}; } }) }];
+	const svc = await startHubService({ ...quiet, port: await freePort(), tokenPath, plugins, jobs: undefined });
+	await svc.close(); assert.equal(seen, "undefined");
+});
+
 // phi-perf 12-20: the hub worker sat at ~575 MB footprint (peak 910 MB) with Node's default heap sizing. It runs with an
 // explicit old-space limit (V8 then sizes the heap to what is live), on top of whatever node flags the service has. And the
 // supervisor is the Rust binary apps/phi-hub (Node held 104 MB for it): the worker command it is given carries the flags.
