@@ -55,6 +55,12 @@
       "at": "2026-12-27",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 0
+    },
+    {
+      "file": "tests/remote/hub/flow-session-sleep.test.mjs",
+      "at": "2026-12-29",
+      "pr": 479,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:"
     }
   ]
 }
