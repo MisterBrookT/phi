@@ -180,7 +180,8 @@ test("a due check wakes it", async t => {
 // Rule 7: a hub restart (a release flip is one) keeps it asleep and wakeable, with its due time; "resume all" and the reopen
 // after a Mac restart leave it asleep.
 test("a hub restart keeps it asleep; nothing wakes all of them", async t => {
-	const s = await setup(t), due = Date.now() + 3000; await s.pi("a-11", { due }); // a slow runner needs over 1.5 s to get to the check below await asleep(s, "a-11");
+	// A slow runner needs over 1.5 s to get to the check below.
+	const s = await setup(t), due = Date.now() + 3000; await s.pi("a-11", { due }); await asleep(s, "a-11");
 	await until("not one to reopen", () => { const l = s.opened.at(-1); return l.quit.includes("a-11") && !l.open.includes("a-11"); });
 	await s.hub.close(); await s.start();
 	assert.equal((await s.row("a-11")).asleep, true);

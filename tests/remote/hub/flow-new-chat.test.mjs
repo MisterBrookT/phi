@@ -282,7 +282,8 @@ test("a folder's path starts at ~ and is cut before its last folder, with the wh
 	await r.plus(); await page.evaluate(p => { newChat.path = p; renderChat(); }, long); await r.folder.click();
 	const row = page.locator(`#ncMenu [data-v="${long}"]`); await row.waitFor();
 	assert.equal(await row.getAttribute("title"), long); assert.equal(await row.locator("small").textContent(), "~" + long.slice("/Users/x".length));
-	const cut = await row.evaluate(b => [...b.querySelectorAll("small > *")].map(e => e.scrollWidth > e.clientWidth)); assert.deepEqual(cut, [true, false]);
+	// Waited for, not read once: a menu drawn again between finding the row and measuring it answers 0 for both.
+	await page.waitForFunction(v => { const [a, b] = document.querySelectorAll(`#ncMenu [data-v="${v}"] small > *`); return a?.scrollWidth > a?.clientWidth && b.clientWidth > 0 && b.scrollWidth <= b.clientWidth; }, long);
 	await page.getByText("Browse folders").click(); const inner = page.locator("#ncMenu .nc-row", { hasText: "beta" }); await inner.waitFor(); assert.equal(await inner.getAttribute("title"), join(r.home, "beta"));
 	await inner.click(); const use = page.locator("#ncMenu .nc-row", { hasText: "Use beta" }); await use.waitFor(); assert.equal(await use.getAttribute("title"), join(r.home, "beta"));
 	assert.equal(await use.locator("em").textContent(), "/beta"); assert.equal(dirname(await use.getAttribute("title")), r.home);
