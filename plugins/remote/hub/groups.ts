@@ -115,7 +115,7 @@ function gitRoot(cwd: string): string | undefined {
 	if (gitRoots.has(cwd)) return gitRoots.get(cwd);
 	let root: string | undefined;
 	try {
-		const real = realpathSync(cwd), common = execFileSync("git", ["-C", real, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
+		const real = realpathSync(cwd), common = execFileSync("git", ["-C", real, "rev-parse", "--git-common-dir"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
 		root = realpathSync(dirname(common.startsWith("/") ? common : join(real, common)));
 	} catch { root = undefined; }
 	gitRoots.set(cwd, root); return root;
