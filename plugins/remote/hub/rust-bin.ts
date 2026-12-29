@@ -23,7 +23,7 @@ const sources = (dir: string): string[] => readdirSync(dir).sort().flatMap(f => 
 });
 /** Hash of what builds a crate: Cargo.toml, Cargo.lock and src/. Names the cached binary. The terminal host's is the code
  *  a hub sends (x-phi-host-code), so a host from another release swaps itself out once no tab is open; the supervisor's
- *  is its --code, so a release with new supervisor code makes it exit and svkit start the new one. apps/phi-hub/src/main.rs
+ *  is its --code, so a release with new supervisor code makes it exit and process-compose start the new one. apps/phi-hub/src/main.rs
  *  computes the same hash. */
 export function crateHash(dir: string): string {
 	const h = createHash("sha256");

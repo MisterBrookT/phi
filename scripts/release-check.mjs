@@ -75,7 +75,7 @@ const { remoteTokenPath: tokenPath, readRemoteToken } = await import("../plugins
 if (tokenPath !== join(agent, "phi-remote/token")) throw Error("release check requires a scratch token path");
 const token = await readRemoteToken(tokenPath);
 
-// The service is started through the ~/.phi/live symlink (svkit). Run that way it must stay up, not exit at once
+// The service is started through the ~/.phi/live symlink (mackit/phi-hub.yaml). Run that way it must stay up, not exit at once
 // (brook 11-24: a main-guard compared the link path with the real path, so the hub quit with exit 0 in a loop).
 // brook 12-09 (Goal 2, merge -> live under 40 s): its 2.5 s wait runs alongside the other steps, awaited before finish.
 const symlinkCheck = step("hub-service stays up when started through a symlink", async () => {

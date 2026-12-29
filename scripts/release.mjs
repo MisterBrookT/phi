@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // brook 11-24 ("two slots, one stable one, one new one, ensure the new one is fine, then replace"): the Mac side runs a
-// release, never the working checkout. ~/.phi/live -> ~/.phi/releases/<sha>; the hub service (svkit) and every Pi
+// release, never the working checkout. ~/.phi/live -> ~/.phi/releases/<sha>; the hub service (process-compose) and every Pi
 // session load Phi from ~/.phi/live. Editing or half-moving files in ~/workspace/tools/phi changes nothing live.
 //   node scripts/release.mjs            build a release of HEAD, check the whole chain in it, then flip live to it
 //   node scripts/release.mjs --rollback flip live back to the previous release

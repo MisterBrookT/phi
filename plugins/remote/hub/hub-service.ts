@@ -1,5 +1,5 @@
 // The phone hub as its own always-on service (brook 11-10: "can we use a wifi here? so that every session just connects to it?").
-// svkit runs `node plugins/remote/hub/hub-service.ts` (mackit/svkit/services.toml [service.phi-hub]). Sessions only connect over
+// process-compose runs `node plugins/remote/hub/hub-service.ts` (mackit/phi-hub.yaml). Sessions only connect over
 // loopback HTTP (PUT /agent/:id, GET /agent/:id/next); a hub restart is a 404 they answer with a fresh PUT.
 // Everything the session-hosted hub did lives here: hub plugins, New session, push, the transports, cover, reopen.
 // The token, relay key and push keys are read from their files, never argv or env (they would show in `ps`).
@@ -32,7 +32,7 @@ import type { HubContext } from "../../core/hub-plugin.ts";
 
 const phiRoot = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
 
-/** launchd/svkit start the service with a thin PATH and no terminal env. A phone "New session" needs tmux, pi and node. */
+/** launchd and process-compose start the service with a thin PATH and no terminal env. A phone "New session" needs tmux, pi and node. */
 export function serviceEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv & { PATH: string } {
 	const home = env.HOME || homedir();
 	const want = [join(home, ".pi/agent/bin"), join(home, ".phi/bin"), join(home, ".local/bin"), "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"];
@@ -165,7 +165,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	if (o.eventCap !== false) stops.push(startEventCap(log));
 	if (o.cover !== false) stops.push(startPrivacyCover(log));
 	if (o.reopen !== false) { const t = setTimeout(quietly(() => void reopenAfterBoot(defaultReopenDeps({ socket: o.tmuxSocket, env: net.sessionEnv })).catch(e => log(`reopen: ${(e as Error)?.message ?? e}`))), 20_000); t.unref?.(); stops.push(() => clearTimeout(t)); }
-	// Run without the supervisor (hub-handoff.ts): new hub code on disk exits, and svkit (keep_alive) starts the new code.
+	// Run without the supervisor (hub-handoff.ts): new hub code on disk exits, and process-compose (restart: always) starts the new code.
 	if (o.watchCode !== false) {
 		const hash = () => hubCodeVersion(phiRoot);
 		const start = hash();
@@ -214,7 +214,7 @@ function raiseHubPriority(log: (l: string) => void) {
 	if (r.status !== 0) log(`taskpolicy: could not raise priority (${r.error?.message ?? `exit ${r.status}`})`);
 }
 
-/** svkit health check: exit 0 when the hub answers /api/sessions with this Mac's token. */
+/** process-compose's health check: exit 0 when the hub answers /api/sessions with this Mac's token. */
 async function check(port: number) {
 	try { const token = await readRemoteToken(remoteTokenPath); const r = await fetch(`http://${remoteHost}:${port}/api/sessions`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(5000) }); return r.ok; } catch { return false; }
 }
@@ -243,11 +243,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === (() => { try { return 
 			} catch (e) { log(`worker: ${(e as Error)?.message ?? e}`); process.exit(1); }
 		}));
 	} else {
-		// svkit's process is a small supervisor: new hub code is a handoff between workers, not a dropped link (brook 11-17).
+		// The process process-compose keeps is a small supervisor: new hub code is a handoff between workers, not a dropped link (brook 11-17).
 		// phi-perf 12-20: the supervisor is apps/phi-hub (Rust, ~1 MB; as Node it held 104 MB for its whole life). This
 		// process only finds or builds that binary for the live release and execs it, so no Node runtime stays resident.
 		// It runs one worker per release (`{root}`: the release ~/.phi/live points at when that worker starts), hands over on
-		// a flip, exits when the release's apps/phi-hub code differs from its own (svkit starts it again), and stops the
+		// a flip, exits when the release's apps/phi-hub code differs from its own (process-compose starts it again), and stops the
 		// supervisor recorded before it (brook 11-23: newest wins).
 		const root = () => { const r = codeVersion(phiRoot); return r.startsWith("/") && existsSync(join(r, "plugins")) ? r : phiRoot; };
 		const { crateBinary, crateDir, crateHash } = await import("./rust-bin.ts");

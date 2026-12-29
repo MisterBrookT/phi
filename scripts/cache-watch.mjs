@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Daily cache check (brook 11-09), run by svkit service `cache-watch`. Reads what plugins/core/cache-watch.ts records,
+// Daily cache check (brook 11-09), run by mackit's `cache-watch` service. Reads what plugins/core/cache-watch.ts records,
 // prints one line, and writes it to ~/.phi/cache-watch.txt for the footer health slot and the weekly 4u review.
 // Exit 1 when any session today had >2 mid-session prompt changes or cache writes >20% of cache reads; else 0 and the line is cleared.
 // Usage: node scripts/cache-watch.mjs [YYYY-MM-DD]   (PHI_HOME overrides ~/.phi)

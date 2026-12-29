@@ -1,11 +1,12 @@
 // @area tools @speed commit
+// @passes-on-base 2026-12-30 the svkit step is gone from the rollback; what is left is unchanged
 // tools 12-20: the hub supervisor swap (phase 2, Rust) may land while brook sleeps, and the supervisor is what keeps the
 // hub up. Rule: after the swap, a hub that does not answer /api/ping for `within` in a row is rolled back by itself (live
-// to the release before, the bad one held, svkit given a fresh try, the stuck supervisor killed); a hub that answers, or
+// to the release before, the bad one held, the stuck supervisor killed so that process-compose starts the other); a hub that answers, or
 // is down only briefly, is left alone.
 import "../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -27,28 +28,25 @@ test("a hub down for `within` in a row is rolled back; a short drop or a healthy
 	assert.match(calls[0], /no \/api\/ping answer for 6\d s/);
 });
 
-test("the rollback flips live to the release before, holds the bad one, clears svkit's give-up and kills the stuck supervisor", async () => {
+test("the rollback flips live to the release before, holds the bad one and kills the stuck supervisor", async () => {
 	const home = mkdtempSync(join(tmpdir(), "guard-")), rel = join(home, "releases");
 	for (const r of ["good", "bad"]) mkdirSync(join(rel, r, "plugins"), { recursive: true });
 	symlinkSync(join(rel, "bad"), join(home, "live"));
-	const services = join(home, "services.toml"); writeFileSync(services, "");
-	const old = new Date(Date.now() - 3_600_000); utimesSync(services, old, old);
 	const pidFile = join(home, "hub-supervisor.pid"); writeFileSync(pidFile, "4242");
 	process.env.PHI_HUB_PIDFILE = pidFile;
 	const killed = [];
-	await rollBackHub({ previous: join(rel, "good"), phiHome: home, services, why: "test", kill: p => killed.push(p), isHub: p => p === 4242 });
+	await rollBackHub({ previous: join(rel, "good"), phiHome: home, why: "test", kill: p => killed.push(p), isHub: p => p === 4242 });
 	assert.equal(readlinkSync(join(home, "live")), join(rel, "good"));
 	assert.throws(() => readlinkSync(join(home, "live.previous")), "the bad one is no rollback target");
 	const { kvGet } = await import("../../plugins/core/phidb.ts");
 	assert.equal(kvGet("release-held", "", home), "bad", "release.mjs --follow does not take the bad one again");
 	const { at, ...row } = kvGet("release-rolled-back", null, home);
 	assert.deepEqual(row, { release: "bad", to: "good", why: "test" }); assert.ok(Date.now() - at < 60_000);
-	assert.ok(statSync(services).mtimeMs > old.getTime() + 1000, "services.toml touched: svkit clears a give-up on reload");
 	assert.deepEqual(killed, [4242]);
 	assert.equal(readFileSync(pidFile, "utf8"), "4242");
 	// A recorded pid that is not a hub supervisor now (pid reuse) is never killed.
 	killed.length = 0;
-	await rollBackHub({ previous: join(rel, "good"), phiHome: home, services, why: "test", kill: p => killed.push(p), isHub: () => false });
+	await rollBackHub({ previous: join(rel, "good"), phiHome: home, why: "test", kill: p => killed.push(p), isHub: () => false });
 	assert.deepEqual(killed, []);
 	const { isHubCommand } = await import("../../scripts/hub-guard.mjs");
 	assert.ok(isHubCommand("/opt/homebrew/bin/node /u/.phi/live/plugins/remote/hub/hub-service.ts"));

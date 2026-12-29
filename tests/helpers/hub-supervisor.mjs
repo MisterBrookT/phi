@@ -1,4 +1,4 @@
-// A hub supervisor (apps/phi-hub, the Rust binary svkit's hub-service.ts execs into) of its own for a test: a scratch
+// A hub supervisor (apps/phi-hub, the Rust binary hub-service.ts execs into) of its own for a test: a scratch
 // "release" (a link to this checkout, as ~/.phi/live links one release), its relay.log, and the worker argv the service
 // gives it. handoff() signals SIGUSR1 and waits for the log line; worker() reads the current worker from the log.
 import { spawn } from "node:child_process";

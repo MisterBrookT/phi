@@ -1,8 +1,9 @@
 // @area tools @speed commit
+// @passes-on-base 2026-12-30 mackit's service list moved from svkit's services.toml to its yaml files; the repo search already covered them
 // brook 2026-12-06 (handoff "routing + config", item e): "any script that moves a data dir refuses if the target exists,
 // and refuses to run from inside the dir it moves (on 12-06 the mv put the old dir INSIDE an existing ~/.phi). Add a rename
 // checklist script and test that greps every repo under ~/workspace/tools, configured checkout paths, ~/Library/LaunchAgents and
-// mackit's svkit services.toml for leftovers of an old name. mackit was missed on 12-06."
+// mackit's service list for leftovers of an old name. mackit was missed on 12-06."
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -25,11 +26,11 @@ test("move-dir refuses an existing target and running from inside the source; a 
 	assert.ok(existsSync(join(fresh, "sub"))); assert.equal(existsSync(from), false);
 });
 
-test("rename-check finds the old name in repos, LaunchAgents and mackit's services.toml, as a word only", () => {
+test("rename-check finds the old name in repos (mackit's service list too) and LaunchAgents, as a word only", () => {
 	const home = mkdtempSync(join(tmpdir(), "phi-rename-")), tools = join(home, "workspace/tools");
-	const repo = join(tools, "mackit"); mkdirSync(join(repo, "svkit"), { recursive: true });
+	const repo = join(tools, "mackit"); mkdirSync(repo, { recursive: true });
 	execFileSync("git", ["init", "-q", repo]);
-	writeFileSync(join(repo, "svkit/services.toml"), 'cmd = ["node", "~/workspace/tools/oldnm/scripts/x.mjs"]\nok = "oldnmx"\n');
+	writeFileSync(join(repo, "phi-hub.yaml"), 'command: node ~/workspace/tools/oldnm/scripts/x.mjs\nok: oldnmx\n');
 	writeFileSync(join(repo, "a.ts"), 'const p = "oldnm-anthropic";\nconst q = "oldnmy";\n');
 	execFileSync("git", ["-C", repo, "add", "."]);
 	const config = join(home, "agent-config");
@@ -39,9 +40,8 @@ test("rename-check finds the old name in repos, LaunchAgents and mackit's servic
 	mkdirSync(join(home, "Library/LaunchAgents"), { recursive: true });
 	writeFileSync(join(home, "Library/LaunchAgents/dev.brook.oldnm-hub.plist"), "<string>/Users/b/.oldnm/live</string>\n");
 	const p = places(home, [config]);
-	assert.ok(p.files.some(f => f.endsWith("svkit/services.toml")), "mackit's services.toml is always on the list");
 	const hits = leftovers("oldnm", p);
-	assert.ok(hits.some(h => /services\.toml:1:/.test(h)), hits.join("\n"));
+	assert.ok(hits.some(h => /phi-hub\.yaml:1:/.test(h)), hits.join("\n"));
 	assert.ok(hits.some(h => /a\.ts:1:/.test(h)));
 	assert.ok(hits.some(h => /config\.txt:1:/.test(h)));
 	assert.ok(hits.some(h => /dev\.brook\.oldnm-hub\.plist:1:/.test(h)));

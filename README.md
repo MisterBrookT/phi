@@ -81,7 +81,7 @@ Each folder has a short README.
 ```mermaid
 flowchart LR
   subgraph Mac
-    T[Pi TUI sessions + plugins] -->|publish / prompts| H[hub :8787 svkit phi-hub]
+    T[Pi TUI sessions + plugins] -->|publish / prompts| H[hub :8787 process-compose phi-hub]
     D[4u daemon] --> F[(foryou.db)] --> H
     T --> E[(state events, phi.db)]
     R[release.mjs every 15 s] -->|checked origin/main| L[~/.phi/live]
