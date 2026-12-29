@@ -12,11 +12,12 @@
  * before a turn; navigating a branch never rewinds them.
  */
 
-import type { ExtensionAPI, SessionEntry } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext, SessionEntry } from "@earendil-works/pi-coding-agent";
 import { selectedTools, toolSettings, type ToolSettings } from "./tool-settings.ts";
 import { readConfig } from "./config.ts";
-import { CAPABILITIES, defaultToolMode, toolChoice } from "./tool-panel.ts";
+import { CAPABILITIES, defaultToolMode, isMcpServerTool, toolChoice } from "./tool-panel.ts";
 import { DISCOVERY_STATE, isDiscoverable } from "./tool-discovery.ts";
+import { quietly } from "./stale.ts";
 import { applyBashDefaultTimeout, applyGrepDeviceSkip, blockWideSearch, phiBashTool } from "./bash-timeout.ts";
 
 const TOOL_SEARCH = "tool_search";
@@ -34,15 +35,18 @@ const loadedBy = (details: unknown): string[] => {
   return Array.isArray(loaded) ? loaded.filter((name): name is string => typeof name === "string") : [];
 };
 
-/** The specialists a chat still declares to the model, from its system messages. */
-const declaredSpecialists = (entries: readonly SessionEntry[]): Set<string> => {
+/** The tools a chat still declares to the model, from its system messages. */
+const declaredTools = (entries: readonly SessionEntry[]): string[] => {
   const declared = new Set<string>();
   for (const m of entries.flatMap(e => e?.type === "message" && e.message?.role === "system" ? [e.message] : [])) {
     for (const tool of m.toolsRemoved ?? []) declared.delete(tool.name);
-    for (const tool of m.toolsAdded ?? []) if (isDiscoverable(tool.name)) declared.add(tool.name);
+    for (const tool of m.toolsAdded ?? []) declared.add(tool.name);
   }
-  return declared;
+  return [...declared];
 };
+
+/** Longest wait for MCP servers before the first turn; a server that is down must not hold it up. */
+const MCP_WAIT_MS = 3000;
 
 export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings()) {
   readConfig(); // brook 12-06: an unreadable or bad ~/.phi/config.json refuses to start, naming the problem (Pi shows the load error)
@@ -71,11 +75,28 @@ export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings
       const m = entry?.type === "message" ? entry.message : undefined;
       if (m?.role === "toolResult" && m.toolName === TOOL_SEARCH) for (const name of loadedBy(m.details)) loaded.add(name);
     }
-    for (const name of declaredSpecialists(entries)) loaded.add(name);
+    for (const name of declaredTools(entries)) if (isDiscoverable(name)) loaded.add(name);
   };
   pi.on("session_start", (_event, ctx) => { apply(true); restore(ctx); apply(); });
   pi.on("session_tree", () => apply());
-  pi.on("before_agent_start", () => apply());
+  // After a reload a turn can start before the MCP servers are connected. Pi then drops their loaded tools and adds them back a
+  // turn later, and each change makes the model read the whole chat again without its cache. Pi itself only waits for servers
+  // whose tools are always declared.
+  let waited = false;
+  const mcpMissing = (ctx: ExtensionContext): (() => boolean) => {
+    const overrides = settings.read();
+    const wanted = declaredTools(ctx.sessionManager.getBranch()).filter(name => isMcpServerTool(name) && toolChoice(name, overrides) !== false);
+    return () => { const known = new Set(pi.getAllTools().map(tool => tool.name)); return wanted.some(name => !known.has(name)); };
+  };
+  pi.on("before_agent_start", (_event, ctx) => {
+    const missing = waited ? () => false : mcpMissing(ctx);
+    waited = true;
+    if (!missing()) return apply();
+    return (async () => {
+      for (const end = Date.now() + MCP_WAIT_MS; missing() && Date.now() < end;) await new Promise<void>(done => setTimeout(quietly(done), 25));
+      apply();
+    })();
+  });
 
   // Deferred tools stay callable from codemode whether active or not; an explicit off must hold there too.
   pi.on("tool_call", (event) => {
