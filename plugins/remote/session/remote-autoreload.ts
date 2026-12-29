@@ -2,7 +2,7 @@ import { quietly } from "../../core/stale.ts";
 import { markTurnResume, TURN_RESUME_TEXT } from "../../core/turn-resume.ts";
 import { refusedResults } from "./remote-helpers.ts";
 import { readConfig } from "../../core/config.ts";
-import { PI_NODE_FLAGS } from "../../core/launch.ts";
+import { isLightFlag, piNodeFlags } from "../../core/launch.ts";
 // Detects that Phi code on disk changed since this Pi session loaded it, so a remote session can reload itself.
 import { readdirSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -124,8 +124,10 @@ export const movedRelease = (root: string) => /\/releases\/[^/]+$/.test(root) &&
 /** The fresh process's argv: node's own flags carry over, plus Phi's heap limits (launch.ts PI_NODE_FLAGS) a Pi started
  *  before them lacks, so every live Pi gets the lean heap at its next reload onto a new release. */
 export const restartArgv = (args: string[], execPath = process.execPath, execArgv: readonly string[] = process.execArgv) => {
-  const has = (flag: string) => execArgv.some(a => a.startsWith(flag.split("=")[0] + "="));
-  return [execPath, ...execArgv, ...PI_NODE_FLAGS.filter(f => !has(f)), ...args];
+  // Light history names a file of a release: a Pi that has it keeps it, by the current path.
+  const kept = execArgv.filter(a => !isLightFlag(a));
+  const has = (flag: string) => kept.some(a => a.startsWith(flag.split("=")[0] + "="));
+  return [execPath, ...kept, ...piNodeFlags(kept.length < execArgv.length || undefined).filter(f => isLightFlag(f) || !has(f)), ...args];
 };
 /** pi-subagents delivers a result only to the owner id of the Pi that started the run. A restart keeps the pid, so the old
  *  owner looks alive and a result that finished just before it would never arrive: the id goes along, for this pid only. The
