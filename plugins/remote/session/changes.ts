@@ -32,14 +32,21 @@ export function changedBody() {
 		return { ...body, ...Object.fromEntries(kept.map(k => [k, undefined])), messages, base: base.rev, kept };
 	};
 	return {
-		/** `same`: equal to the last one the hub took. `taken`: call it with the hub's answer. */
+		/** `same`: equal to the last one the hub took. `send`: puts it, whole when the hub asks for that, and gives the hub's answer. */
 		next(body: Fields) {
 			const hashes = body.messages.map(hash), fields = new Map(LARGE.map(k => [k as string, hash(body[k])])), { messages: _m, ...rest } = body;
 			const all = hash([rest, hashes]);
+			const json = () => JSON.stringify(sent ? shorten(body, hashes, fields, sent) : body);
 			return {
 				same: all === last,
-				json: () => JSON.stringify(sent ? shorten(body, hashes, fields, sent) : body),
-				taken(rev: unknown) { last = all; sent = typeof rev === "string" ? { rev, at: new Map(hashes.map((h, i) => [h, i])), fields } : undefined; },
+				async send(put: (json: string) => Promise<Response>): Promise<{ fresh?: boolean; rev?: unknown }> {
+					let res = await put(json());
+					if (res.status === 409) { sent = undefined; res = await put(json()); }
+					if (!res.ok) throw new Error(String(res.status));
+					const got = await res.json().catch(() => ({})) as { rev?: unknown };
+					last = all; sent = typeof got.rev === "string" ? { rev: got.rev, at: new Map(hashes.map((h, i) => [h, i])), fields } : undefined;
+					return got;
+				},
 			};
 		},
 		/** The hub took one, and nothing went wrong since. */

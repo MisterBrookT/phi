@@ -309,10 +309,8 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       // every 8 s (brook 11-03, idle CPU). The /next long-poll keeps the session alive; a full PUT still goes out each minute.
       const next = puts.next(body as never);
       if (next.same && Date.now() - lastPutAt < REMOTE_FULL_MS && !media.some(m => !uploadedMedia.has(m.id))) return;
-      const put = () => request(`/agent/${encodeURIComponent(sessionId)}`, { method: "PUT", body: next.json() });
-      let res = await put(); if (res.status === 409) { puts.forget(); res = await put(); } // the hub has another base (changes.ts)
-      if (!res.ok) throw new Error(String(res.status));
-      const got = await res.json().catch(() => ({})); next.taken(got.rev); lastPutAt = Date.now();
+      const got = await next.send(body => request(`/agent/${encodeURIComponent(sessionId)}`, { method: "PUT", body }));
+      lastPutAt = Date.now();
       // A restarted hub has lost our images: upload them again (once; an empty session stays fresh, so stop there).
       if (got.fresh && media.length && uploadedMedia.size) { uploadedMedia.clear(); for (const image of media) { const r = await request(`/agent/${encodeURIComponent(sessionId)}/media/${image.id}`, { method: "PUT", body: JSON.stringify(image) }); if (r.ok) uploadedMedia.add(image.id); } }
     };
