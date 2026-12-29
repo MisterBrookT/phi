@@ -1,4 +1,4 @@
-// @area core @speed commit
+// @area tools @speed commit
 // brook 2026-12-28 (a 177 MB session costs 350 MB in a bare Pi): "keep a light index of EVERY entry in memory and read a body
 // from disk only when asked. The original JSONL is never truncated or rewritten by this. If the Pi version or the code shape
 // is not exactly the one known, do nothing: fail safe." Every case runs plain Pi and light Pi on the same made-up file.
