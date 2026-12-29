@@ -97,6 +97,8 @@ test("strict: an unknown key inside a known one and wrong values are refused wit
 });
 
 // One flip per key: a valid non-default value reaches the reader that uses it.
+const { piAgent } = await import("../../plugins/remote/hub/pi-agent.ts");
+const sleepLimit = () => piAgent({ session: () => ({ id: "s", name: "s" }) }).idleMs("s");
 const FLIPS = {
 	"knobs.health.evening.from": ["20:00", async () => C.readConfig().knobs.health.evening.from],
 	"knobs.health.evening.until": ["06:00", async () => C.readConfig().knobs.health.evening.until],
@@ -113,6 +115,10 @@ const FLIPS = {
 	"remote.theme.light": ["glass-dark", async () => (await import("../../plugins/remote/web/themes/theme-hub.ts")).autoThemes().light],
 	"remote.theme.dark": ["glass-light", async () => (await import("../../plugins/remote/web/themes/theme-hub.ts")).autoThemes().dark],
 	"density": ["concise", async () => C.readConfig().density],
+	// Read by the hub at every sweep (hub/pi-agent.ts): what it answers for one session.
+	"sleep.on": [true, async () => sleepLimit(), 30 * 60_000],
+	"sleep.minutes": [45, async () => sleepLimit(), 45 * 60_000, { "sleep.on": true }],
+	"sleep.only": [["other"], async () => C.readConfig().sleep.only],
 	"inspector.cron.running": [false, async () => C.readConfig().inspector.cron.running],
 	"inspector.cron.finished": [true, async () => C.readConfig().inspector.cron.finished],
 	"inspector.tabs": [[{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }], async () => C.readConfig().inspector.tabs],

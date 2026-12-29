@@ -32,7 +32,7 @@ import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
-import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts"; import { pageStarter } from "./page-start.ts"; import { warmStarts } from "./warm-start.ts";
+import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts"; import { pageStarter } from "./page-start.ts"; import { asleepRequests, asleepRow, markOf, sleeper, type Mark } from "./sleep.ts"; import { piAgent } from "./pi-agent.ts"; import type { PhiConfig } from "../../core/config.ts"; import { warmStarts } from "./warm-start.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
@@ -109,8 +109,8 @@ export interface RemoteHubOptions {
   presenceMs?: number;
   /** Event-stream ping period (default 5 s); injectable for tests. */
   eventPingMs?: number;
-  stopped?: Partial<StoppedDeps>; // tests: stand-ins for tmux and the wait
-  timing?: { staleMs?: number; sweepMs?: number; confirmMs?: number; warmMs?: number; askMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s; a control confirmed within 5 s
+  sleep?: () => PhiConfig["sleep"]; stopped?: Partial<StoppedDeps>; // tests: the setting, stand-ins for tmux and the wait
+  timing?: { staleMs?: number; sweepMs?: number; confirmMs?: number; warmMs?: number; openMs?: number; askMs?: number }; // tests: stale after 20 s without a PUT or poll, swept every 5 s; a control confirmed within 5 s
   /** Features that add their own routes, phone events and session fields (4u, …). */
   plugins?: HubPlugin[];
   /** Told the open sessions whenever they change and once a minute (kept for the reopen after a Mac restart). */
@@ -185,10 +185,9 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   const mediaBySession = new Map<string, Map<string, RemoteMedia>>();
   const phones = new Set<ServerResponse>();
 
-  const summary = () => { return [...sessions.values()]
+  const summary = () => { return [...sessions.values(), ...stopped.list().flatMap(r => r.asleep ? [asleepRow(r)] : [])]
     .sort((a, b) => b.createdAt - a.createdAt) // newest first, fixed: a stall or a heartbeat never moves a row
-    .map((entry) => {
-      const { id, name, named, cwd, busy, waiting, nextLook, progress, updatedAt, messages, todos, question, dialog } = entry;
+    .map((entry) => { if ("asleep" in entry) { const { createdAt: _c, ...row } = entry; return { ...row, ...extraSummary(row.id) }; } const { id, name, named, cwd, busy, waiting, nextLook, progress, updatedAt, messages, todos, question, dialog } = entry;
       // The same text as this session's spinner row (core/live-line.ts), for every session list (brook 11-09).
       const live = liveActivity(entry);
       const last = messages.at(-1);
@@ -211,7 +210,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     stoppedSessions: () => stopped.list(),
     queue: (sid, text) => {
       const live = sessions.get(sid);
-      if (!live) return false;
+      if (!live) return sleep.asleep(sid) && whileAsleep.say(sid, text);
       live.prompts.push(live.busy ? { text, images: [], mode: "followUp" } : text);
       wake(live)
       return true;
@@ -230,7 +229,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   function extraSummary(id: string): Record<string, unknown> { return Object.assign({}, ...hubPlugins.map(p => p.summary?.(id) ?? {})) as Record<string, unknown>; }
   function extraSession(id: string, snapshot?: RemoteSnapshot): Record<string, unknown> { return Object.assign({}, ...hubPlugins.map(p => p.session?.(id, snapshot) ?? {})) as Record<string, unknown>; }
   const { advance, since, drop: dropReads } = sessionReads(id => { const s = sessions.get(id); return s && publicSession(s); }, (id, cursor) => publish("cursor", { id, cursor }));
-  const publicSession = ({ prompts: _p, handed: _h, waiter: _w, seenAt: _s, cids: _c, restored: _r, createdAt: _ca, ...s }: Registered) => ({ ...s, queued: queuedCids([..._h ?? [], ..._p]), helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
+  const publicSession = ({ sleep: _sl, prompts: _p, handed: _h, waiter: _w, seenAt: _s, cids: _c, restored: _r, createdAt: _ca, ...s }: Registered) => ({ ...s, queued: queuedCids([..._h ?? [], ..._p]), helpers: publicHelpers(s.helpers), jobList: publicJobs(s.jobList), messages: s.messages, streaming: s.streaming, streamingHtml: s.streamingHtml, updatedAt: s.updatedAt, ...extraSession(s.id, s) });
   // brook 12-19 (v2 audit, lost sends): a phone message waits in its session's queue until the session's poll takes it;
   // the queue outlives a stale drop (Pi reconnecting) and the hub process (send-queue.ts).
   type Prompt = string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand;
@@ -250,11 +249,11 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     dropReads(id); older.drop(id);
   };
   /** `closed`: brook closed it on purpose; any other end keeps it as stopped (stopped.ts). */
-  const end = (s: Registered, closed = false, quit = false) => { forget(s.id); stopped.ended({ id: s.id, name: s.name, named: !!s.named, parent: s.parent, role: s.role, run: s.run, cwd: s.cwd, pid: s.pid, started: began.at(s.id), createdAt: s.createdAt, ...(quit ? { quit } : {}) }, closed); began.delete(s.id); };
-  const drop = (id: string, closed = false, quit = false) => {
+  const end = (s: Registered, closed = false, quit = false, asleep?: Mark) => { forget(s.id); stopped.ended({ id: s.id, name: s.name, named: !!s.named, parent: s.parent, role: s.role, run: s.run, cwd: s.cwd, pid: s.pid, started: began.at(s.id), createdAt: s.createdAt, ...(quit ? { quit } : {}), ...asleep }, closed); began.delete(s.id); if (asleep && queue.away(s.id)) void quiet(() => sleep.wake(s.id)); };
+  const drop = (id: string, closed = false, quit = false, asleep?: Mark) => {
     const s = sessions.get(id);
     if (!s) { if (closed) stopped.remove(id); return; }
-    end(s, closed, quit);
+    end(s, closed, quit, asleep);
     tree.persist();
     publish("sessions", summary());
   };
@@ -263,7 +262,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
   // brook 12-19 (hub-stability, session-tree.ts): a restarted hub starts with the last tree, stale until each Pi PUTs.
   const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, began = processStarts(() => tree.persist());
   const resume = resumer(options), pageStart = pageStarter({ live: id => sessions.has(id), panes: options.stopped?.panes, sessionsDir: options.sessionsDir }), warm = warmStarts({ phiHome: options.phiHome, keepMs: timing.warmMs });
-  const stopped = stoppedSessions({ live: id => sessions.has(id), launch: r => resume({ ...r, parent: r.parent ?? "" }), changed: () => { tree.persist(); publish("sessions", summary()); }, ...options.stopped });
+  const stopped = stoppedSessions({ live: id => sessions.has(id), launch: r => resume({ ...r, parent: r.parent ?? "" }), changed: () => { tree.persist(); publish("sessions", summary()); }, ...options.stopped }), sleep = sleeper({ stopped, ids: () => sessions.keys(), openMs: timing.openMs, agent: piAgent({ session: id => sessions.get(id), ask: (s, c) => control.send(s, c), resume, config: options.sleep }) }), whileAsleep = asleepRequests({ sleep, stopped, queue, sessionsDir: options.sessionsDir, closed: id => { for (const p of hubPlugins) p.sessionClosed?.(id); } });
   const tree = sessionTree(sessions, options.phiHome, timing.staleMs, { stopped: stopped.saved, started: began.at, startOf });
   const gone = tree.restore((r, now) => ({ ...r, named: !!r.named, busy: false, messages: [], seenAt: now, updatedAt: r.createdAt, prompts: queue.restore(r.id) }));
   stopped.restore(gone);
@@ -278,7 +277,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     }
     changed = stopped.sweep() || changed;
     if (changed) { tree.persist(); publish("sessions", summary()); }
-    queue.sweep(); warm.sweep(); recordOpen();
+    queue.sweep(); warm.sweep(); recordOpen(); sleep.sweep();
   }), timing.sweepMs);
   sweep.unref();
   // GuardWatchdog (brook 11-27, spec/PhoneSync.tla): a data-only "ping" block every 5 s. EventSource drops ": comments", so the page's
@@ -366,7 +365,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       // brook 11-15: the learn session (hub/learn-session.ts) opens idle in ~, learn skill on; a live one is just shown.
       if (page("postLearn")) {
         // One learn session only (11-15: five fast taps before it joined made five tabs): a start in flight counts as live.
-        if (sessions.has(LEARN_ID) || Date.now() - learnStartedAt < 60_000) return send(res, 200, { started: false, id: LEARN_ID });
+        if (sleep.asleep(LEARN_ID)) void quiet(() => sleep.wake(LEARN_ID)); if (sessions.has(LEARN_ID) || sleep.asleep(LEARN_ID) || Date.now() - learnStartedAt < 60_000) return send(res, 200, { started: false, id: LEARN_ID });
         learnStartedAt = Date.now();
         if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
         const l = learnSession(options.home);
@@ -472,7 +471,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       }
       const sessionKey = (["read", "prompt", "abort", "action", "command"] as const).find(k => route(k)); const sessionMatch = sessionKey && route(sessionKey);
       if (sessionMatch) {
-        const session = sessions.get(decodeURIComponent(sessionMatch[1]));
+        const sid = decodeURIComponent(sessionMatch[1]), early = await whileAsleep.before(sessionKey, sid, () => body(req), url.searchParams); if (early) return send(res, ...early);
+        const session = sessions.get(sid);
         // A session that went quiet a moment ago (Pi reconnecting, reloading) still takes a message: it waits for its return.
         const away = !session && sessionKey === "prompt" ? queue.away(decodeURIComponent(sessionMatch[1])) : undefined;
         if (away) { const r = queue.add({ id: decodeURIComponent(sessionMatch[1]), prompts: away.prompts }, await body(req), false); if (r[0] < 300) away.at = Date.now(); return send(res, ...r); }
@@ -576,7 +576,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           // must upload them again; otherwise the phone shows "Image unavailable" after a reconnect.
           return send(res, 200, { ok: true, fresh: !mediaBySession.has(id) });
         }
-        if (req.method === "DELETE" && !agentMatch[2]) { drop(id, url.searchParams.get("closed") === "1", url.searchParams.get("quit") === "1"); return send(res, 200, { ok: true }); }
+        if (req.method === "DELETE" && !agentMatch[2]) { drop(id, url.searchParams.get("closed") === "1", url.searchParams.get("quit") === "1", markOf(url.searchParams)); return send(res, 200, { ok: true }); }
         if (req.method === "GET" && agentMatch[2]) {
           const session = sessions.get(id);
           if (!session) return send(res, 404, { error: "not registered" });

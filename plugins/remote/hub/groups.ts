@@ -24,6 +24,8 @@ export interface BoardSession {
 	/** brook 12-19 (hub-stability): its Pi is alive but quiet (a stall, a hub restart): kept in place, drawn dim. A stale
 	 * parent keeps its children; only a gone parent (its pid dead, it quit) orphans them. */
 	stale?: true;
+	/** It sleeps (sleep.ts): in place, like a stale one. */
+	asleep?: true;
 }
 export interface BoardRun {
 	id: string; name: string; goal: string; status: string; at: string; label: string; round?: number; max?: number;
@@ -128,7 +130,7 @@ function boardSessionFields(s: HubLiveSession, parents: Record<string, string>, 
 function boardSession(s: HubLiveSession, parents: Record<string, string>, idOf: (id: string) => string): BoardSession {
 	const { parent, run, role, asks, repo, area } = boardSessionFields(s, parents, idOf);
 	return { id: s.id, name: s.name, cwd: s.cwd, kind: run ? "subagent" : "session", ...(repo ? { repo } : {}), ...(area ? { area } : {}), ...(role ? { role } : {}), ...(parent ? { parent } : {}), busy: !!s.busy, waiting: Number(s.waiting) || 0,
-		...(asks ? { asks } : {}), ...(run ? { run } : {}), ...((s as { stale?: boolean }).stale ? { stale: true as const } : {}) };
+		...(asks ? { asks } : {}), ...(run ? { run } : {}), ...((s as { stale?: boolean }).stale ? { stale: true as const } : {}), ...(s.asleep ? { asleep: true as const } : {}) };
 }
 
 /** brook 12-21 (a dead session drawn as a phantom lead): a parent that is not live is dropped. */
@@ -240,14 +242,16 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 	};
 	// The sessions seen live (kv "session-seen", so a hub restart still knows the old ids), for relinkParents.
 	let known: Record<string, Seen> = (() => { try { return kvGet<Record<string, Seen>>("session-seen", {}, o.phiHome) ?? {}; } catch { return {}; } })(), saved = "", savedAt = 0;
+	/** The sessions with a place on the board: the live and the sleeping ones. */
+	const listed = (): HubLiveSession[] => [...ctx.liveSessions(), ...(ctx.stoppedSessions?.() ?? []).flatMap(({ id, name, cwd, parent, role, asleep }) => asleep ? [{ id, name, cwd, parent, role, asleep, busy: false }] : [])];
 	const board = (): Board => {
-		const b = buildBoard(ctx.liveSessions(), runs(), parents(), id => currentId(known, id)), p = parents();
-		const stopped = (ctx.stoppedSessions?.() ?? []).map(({ id, name, cwd, parent, role, stopped, starting, error }) => ({ id, name, cwd, parent: Object.hasOwn(p, id) ? p[id] : parent, role, stopped, starting, error }));
+		const b = buildBoard(listed(), runs(), parents(), id => currentId(known, id)), p = parents();
+		const stopped = (ctx.stoppedSessions?.() ?? []).filter(r => !r.asleep).map(({ id, name, cwd, parent, role, stopped, starting, error }) => ({ id, name, cwd, parent: Object.hasOwn(p, id) ? p[id] : parent, role, stopped, starting, error }));
 		return stopped.length ? { ...b, stopped } : b;
 	};
 	const relink = () => {
 		const before = parents(), times = parentTimes();
-		const r = relinkParents(known, ctx.liveSessions(), before, Date.now(), times);
+		const r = relinkParents(known, listed(), before, Date.now(), times);
 		known = r.known;
 		if (r.moved.length) {
 			for (const [from, to] of r.moved) logParent("relink", ctx.liveSessions().find(s => s.id === to)?.name ?? to, before[from], r.parents[to]);

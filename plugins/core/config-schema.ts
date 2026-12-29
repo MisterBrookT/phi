@@ -53,6 +53,11 @@ export const SCHEMA = open({
 			dark: str(/^[a-z0-9-]+$/, "theme name", "the theme Auto uses on a dark device"),
 		}),
 	}),
+	sleep: obj({
+		on: bool("true = a session unused for a while ends its process, stays in the list, and wakes when needed (docs/architecture.md)"),
+		minutes: num(5, 1440, "unused for this long, a session may sleep", true),
+		only: list(str(/^.{1,100}$/, "session name or id", "a session"), "only these may sleep (empty = every session)", { unique: true }),
+	}),
 	density: oneOf(["concise", "verbose"], "the chat on all devices: concise = the steps between two texts are one line, verbose = every step with its output"),
 	// brook 12-13 (inspector PR 3): the inspector's tabs, each an ordered list of section keys (sections are code; a key no
 	// installed plugin draws is skipped on the page).
