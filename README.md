@@ -97,6 +97,7 @@ npm install          # also enables the git hooks
 npm test             # the tests this branch can affect (once, before the PR)
 npm run check        # what the commit hook runs: lint, file size, types (no tests)
 npm run doctor       # one line per live part
+npm run memory       # who holds how much memory now (Mac); -- --all lists every process
 ```
 
 ## Thanks

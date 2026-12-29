@@ -13,6 +13,7 @@ What phi costs in memory, CPU and time. `scripts/bench.mjs` runs the parts, comp
 - CPU time is divided by a fixed piece of work (a fresh Node that loads TypeScript) measured beside each run, because the runners differ by up to two thirds. Counts and heap are compared as they are.
 - Everything runs in a scratch home on free ports, with made-up sessions and a model nobody calls. `probe.mjs` is loaded into the measured process and answers with its own counters.
 - After a gain, lower the limit. A limit goes up only with the reason in the PR.
+- `npm run memory` is the other view: what the phi you are using holds right now, by part, against the goal of 1 GB.
 - Not covered: the installed add-ons (`scripts/perf.mjs` times Pi with them, nightly on the Mac), the relay and Otty.
 
 ## Baseline, 2026-12-26
