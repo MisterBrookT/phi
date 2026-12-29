@@ -80,6 +80,16 @@ export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings
   // Restored before the first apply: switching a loaded tool off, even for a moment, makes Pi forget the MCP tools it waits for.
   pi.on("session_start", (_event, ctx) => { restore(ctx); apply(true); });
   pi.on("session_tree", () => apply());
+  // The system text lists the tools in the order they were first switched on, and Pi keeps that order. It differs between a chat
+  // and its side chat, or the same chat after a restart, and then the model reads the whole chat again without its cache. So
+  // the order is always by name. Off and on again is the only way to change it; the model sees only the result.
+  const ready = () => {
+    apply();
+    const active = pi.getActiveTools(), sorted = [...active].sort();
+    if (active.every((name, i) => name === sorted[i])) return;
+    pi.setActiveTools([]);
+    pi.setActiveTools(sorted);
+  };
   // After a reload a turn can start before the MCP servers are connected. Pi then drops their loaded tools and adds them back a
   // turn later, and each change makes the model read the whole chat again without its cache. Pi itself only waits for servers
   // whose tools are always declared.
@@ -92,10 +102,10 @@ export default function (pi: ExtensionAPI, settings: ToolSettings = toolSettings
   pi.on("before_agent_start", (_event, ctx) => {
     const missing = waited ? () => false : mcpMissing(ctx);
     waited = true;
-    if (!missing()) return apply();
+    if (!missing()) return ready();
     return (async () => {
       for (const end = Date.now() + MCP_WAIT_MS; missing() && Date.now() < end;) await new Promise<void>(done => setTimeout(quietly(done), 25));
-      apply();
+      ready();
     })();
   });
 
