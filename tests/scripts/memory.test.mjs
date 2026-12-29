@@ -1,3 +1,4 @@
+// @area tools @speed commit
 // brook 2026-12-29: all of phi, the agents included, under 1 GB; `npm run memory` says who holds what.
 import assert from "node:assert/strict";
 import test from "node:test";
