@@ -1,5 +1,6 @@
 // @area tools @speed pr
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; 12-11 a list entry for the new shared session-parent.ts; brook-input.ts listed as shared core; 12-20 agy-idle.ts and 12-27 run-files.ts and 12-24 pi-modules.ts listed as core extensions; the rule is unchanged
+// @passes-on-base 2026-12-30: only a list entry for busy.ts; the rule is unchanged
 // brook 2026-12-01: "replace homegrown dev tooling with mature tools so the repo is mostly its main job" (step 2, dependency-cruiser).
 // Rule (brook 11-10, 11-20): a plugin imports only itself and core/ (.dependency-cruiser.cjs, rule plugin-imports-plugin;
 // a lazy import() is allowed, the importer still loads alone). Core holds only what 2+ plugins share: a core file that one plugin

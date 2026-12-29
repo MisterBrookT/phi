@@ -20,7 +20,7 @@ const until = async (what, f) => { for (let i = 0; i < 150; i++) { const v = awa
 
 /** A hub with one 30-minute rule, and stand-ins for Pis: `pi(id)` registers one that polls, and obeys a sleep unless `refuses`. */
 async function setup(t, { sleep = { on: true, minutes: 30, only: [] }, failing = false } = {}) {
-	const dir = mkdtempSync(join(tmpdir(), "phi-sleep-")), sessionsDir = join(dir, "sessions"), launched = [], opened = [], alive = new Map();
+	const dir = mkdtempSync(join(tmpdir(), "phi-sleep-")), sessionsDir = join(dir, "sessions"), launched = [], opened = [], alive = new Map(), loops = [];
 	mkdirSync(join(sessionsDir, "w"), { recursive: true });
 	const s = { dir, sleep, launched, opened, closed: [], hub: undefined, base: "", failing, ctx: undefined, asked: 0 };
 	s.start = async (timing = {}) => {
@@ -43,7 +43,7 @@ async function setup(t, { sleep = { on: true, minutes: 30, only: [] }, failing =
 		p.end = () => { p.stop = true; p.ctl?.abort(); kill(p.pid); };
 		p.put = more => call(`/agent/${id}`, "PUT", { name: id, named: true, cwd: dir, busy: false, messages: [{ id: "0", role: "user", text: "hi" }], pid: p.pid, ...(says ? { sleep: { since: Date.now() - idleMin * MIN, ...(busy ? { busy } : {}) } } : {}), ...extra, ...more });
 		await p.put();
-		p.loop = (async () => {
+		loops.push((async () => {
 			while (!p.stop) {
 				p.ctl = new AbortController();
 				const r = await fetch(`${s.base}/agent/${id}/next?got=${p.got.map(m => m.cid).join(",")}`, { headers, signal: p.ctl.signal }).then(r => r.json()).catch(() => undefined);
@@ -57,10 +57,11 @@ async function setup(t, { sleep = { on: true, minutes: 30, only: [] }, failing =
 					if (!p.lingers) kill(p.pid);
 				}
 			}
-		})();
+		})());
 		return p;
 	};
-	t.after(async () => { for (const p of alive.values()) p.end(); await s.hub.close(); });
+	// The hub closes last: a sign-off cut off by it fails the file after its tests, without a name (CI 2026-12-30).
+	t.after(async () => { for (const p of alive.values()) p.end(); await Promise.all(loops); await s.hub.close(); });
 	await s.start();
 	return s;
 }
@@ -104,8 +105,7 @@ test("open on a device: stays awake until that ends; a script's read does not co
 	const look = async () => { if (Date.now() - last > 100) { last = Date.now(); await s.call("/api/sessions/a-3?after=0&open=1"); } };
 	await until("twice the time a look counts has passed", async () => { await look(); return Date.now() - from > 800; });
 	assert.equal(p.asked, 0);
-	const script = setInterval(() => void s.call("/api/sessions/a-3?after=0"), 100);
-	await asleep(s, "a-3"); clearInterval(script);
+	await until("asleep, read by a script all the while", async () => { await s.call("/api/sessions/a-3?after=0"); return (await s.row("a-3"))?.asleep; });
 });
 
 // Rule 3: asleep is its own state: in the list and on the board, not among the stopped; a crash is stopped, not asleep.
