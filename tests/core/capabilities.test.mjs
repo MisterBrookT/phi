@@ -1,4 +1,5 @@
 // @area tools @speed pr
+// @passes-on-base only drops the test of a sort that Pi ignored; flow-mcp-reload-cache.test.mjs tests the order in a real Pi
 import { settingsFor } from "../helpers/tool-settings.mjs";
 /**
  * Session defaults: which tools a new session gets, and which stay withheld.
