@@ -11,7 +11,7 @@ How a session keeps working without brook babysitting it.
 | session | `session` (start, assign, list, drop) | The global work unit for long-lived sessions, started here or already live: each one assigned is open on the shared check clock until it sends `done:` or stops |
 | check | `check` | Sets the next check, in N minutes, for everything open (jobs, subagents, sessions) |
 | question | `question` | 1-3 choices for brook, on the Mac and the phone card |
-| btw | `/btw` | Side chat forked from the running session |
+| remote (`session/side.ts`) | `/side <question>`, `/btw <question>` | A new session that knows this chat (what the model still sees), beside it: the other half of the split, on iPhone the page with a row back. The work here goes on and gets nothing written |
 | resume | — | Resume a turn cut by reload/restart |
 
 Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendly; the todo plan after compaction), talk mode (queue reports while brook talks), the shared check clock (at 30 and 60 min, then the lead decides) for every open job, subagent and session, background-state events.

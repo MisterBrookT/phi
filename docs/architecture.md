@@ -33,7 +33,7 @@ Import boundaries are the dependency-cruiser rule `plugin-imports-plugin` ([code
 | ChatGPT/Claude read sessions (MCP) | remote/hub/mcp.ts | [mcp](mcp.md) |
 | Proactive (phi-personal) | foryou | phi-personal |
 | Models (phi-personal) | account, phi-anthropic, phi-codex, fast-mode | [models](https://github.com/MisterBrookT/phi-personal/blob/main/docs/method/models.md) |
-| Agent work (phi-personal) | subagents, background, todo, chat, question, btw, resume | [agent-work](method/agent-work.md) |
+| Agent work (phi-personal) | subagents, background, todo, chat, question, resume | [agent-work](method/agent-work.md) |
 | Tools (phi-personal) | web, computer, image-gen, history | [tools](https://github.com/MisterBrookT/phi-personal/blob/main/docs/method/tools.md) |
 | Mac UI (phi-personal) | editor, footer, context, mermaid, math, terminal-support, health, time | [tools](https://github.com/MisterBrookT/phi-personal/blob/main/docs/method/tools.md) |
 | State (phi-personal) | state | below |
