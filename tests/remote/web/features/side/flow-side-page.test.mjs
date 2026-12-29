@@ -101,3 +101,12 @@ for (const l of layouts.slice(1)) test(`${l[0]}: in a split it takes the other p
 	await r.send("/side again?"); assert.deepEqual((await r.see()).pending, ["again?"]);
 	await page.evaluate(() => wsFocusPane("a")); await page.waitForFunction(() => active === "main"); assert.equal((await r.see()).box, "second draft for main"); assert.deepEqual(r.errors, []);
 });
+// An open that ends late, after he went back, once emptied the box he was in (CI 2026-12-30).
+test("a pane that opens slowly does not write into the pane he went back to", async t => {
+	const r = await rig(t, layouts[2]), { page } = r;
+	await page.evaluate(() => { wsSplit(); return open("other"); }); await page.evaluate(() => wsFocusPane("a")); await page.waitForFunction(() => active === "main");
+	await page.locator("#input").fill("my draft");
+	await page.evaluate(async () => { const now = open; let end; open = id => now(id).then(() => new Promise(go => { end = go; })); wsFocusPane("b"); while (!end) await new Promise(go => setTimeout(go, 20)); open = now; wsFocusPane("a"); window.endSlow = end; });
+	await page.waitForFunction(() => active === "main" && $("input").value === "my draft"); await page.evaluate(() => { endSlow(); return new Promise(go => setTimeout(go, 100)); });
+	assert.equal((await r.see()).box, "my draft"); assert.deepEqual(r.errors, []);
+});

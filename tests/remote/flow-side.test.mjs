@@ -81,7 +81,7 @@ test("a side question beside a running turn, from the page and from the terminal
 	await page.locator("#messages").getByText("answer to: what is the number?").waitFor();
 	await page.waitForFunction(() => !document.querySelector("#messages .msg.pending"));
 	assert.equal(await page.locator("#messages .msg.user").getByText("what is the number?").count(), 1, "the question once");
-	assert.equal(await page.getByText("This is a side chat").count(), 0, "the instruction is not shown");
+	assert.equal(await page.getByText("knows the chat above; the main chat goes on with its work").count(), 1, "the note phi added is a box he can open");
 	await page.screenshot({ path: "/tmp/phi-scratch/side-real-ipad.png" });
 
 	const row = (await list()).find(s => s.id === sideId), full = await (await fetch(`${base}/api/sessions/${sideId}?after=0`, { headers })).json();

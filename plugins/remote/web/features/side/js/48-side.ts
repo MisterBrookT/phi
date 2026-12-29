@@ -2,7 +2,7 @@
 // beside it. The page picks its id and shows it at once, with this chat's messages and the question; the session's own Pi writes
 // and starts it (remote/session/side.ts). On a wide page it takes the other half of the split; on a phone a row leads back.
 // The main chat gets nothing: the command is not a message. When the start fails, the text is back in the main chat's box.
-import { sideTitle } from "../../../../../core/side-chat.ts";
+import { sideTitle } from "../../../../api/side-chat.ts";
 export default String.raw`${String(sideTitle)}
 /* The side chats opened on this device: [{id, parent, up}]; up = its session has been in the list. */
 let sides=ncStored('phiSides',[]);const sidesKeep=()=>ncKeep('phiSides',sides=sides.slice(-40));
@@ -49,7 +49,7 @@ function sideList(){for(const s of [...sides]){const up=sessions.some(x=>x.id===
   if(up&&!s.up){s.up=true;sidesKeep()}
   /* Its Pi was closed: the main chat has the page again. */
   if(!up&&s.up&&liveOk&&sessions.some(x=>x.id===s.parent)){sides=sides.filter(x=>x!==s);sidesKeep();sideLeave(s)}}sideBackPaint()}
-const sideBack=document.createElement('button');sideBack.type='button';sideBack.className='side-back';sideBack.id='sideBack';sideBack.hidden=true;$('card').prepend(sideBack);
+const sideBack=document.createElement('button');sideBack.type='button';sideBack.className='side-back';sideBack.id='sideBack';sideBack.hidden=true;$('chat').before(sideBack);
 function sideBackPaint(){const s=!newChat&&!wsState.split&&sideOf(active),main=s&&sessions.find(x=>x.id===s.parent);sideBack.hidden=!main;if(main)sideBack.innerHTML='<span aria-hidden="true">‹</span><span>Main chat</span><b>'+esc(main.name)+'</b>'}
 sideBack.onclick=()=>{const s=sideOf(active);if(s)void open(s.parent)};
 hooks.on('list',()=>queueMicrotask(sideList));hooks.on('newChat',sideBackPaint);wsWatch(sideBackPaint);

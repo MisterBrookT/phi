@@ -6,16 +6,17 @@ import { dirname } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, type SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
 import { markBrookMessage } from "../../core/ask-timeout.ts";
 import { emitBrookInput } from "../../core/brook-input.ts";
+import { injectionMessage, injector } from "../../core/inject.ts";
 import { displayOnly } from "../../core/display-only.ts";
 import { planFromResult } from "../../core/plan-state.ts";
 import { sessionBranch } from "../../core/session-cache.ts";
-import { SIDE_NAME, sideTitle } from "../../core/side-chat.ts";
+import { SIDE_NAME, sideTitle } from "../api/side-chat.ts";
 import { quietly } from "../../core/stale.ts";
 import { takenIds } from "./taken-ids.ts";
 
 const ENTRY = "phi-side";
 /** In the spirit of Codex's side conversation (codex-rs/context-fragments/src/side_conversation.rs). */
-export const SIDE_NOTE = `This is a side chat, started beside the main chat. Everything above is the main chat's history, copied here for reference only.
+const SIDE_NOTE = `This is a side chat, started beside the main chat. Everything above is the main chat's history, copied here for reference only.
 The main agent goes on with that work in its own session. Do not continue, finish or repeat its tasks, plans, tool calls or approvals, and do not wait for its jobs or helpers.
 Only what the user writes after this message is a request to you. Answer it directly, using the history where it helps.
 You may read files and run commands that change nothing. Change files, git state or anything else only when the user asks for that here, after this message: the main agent works in the same folder.`;
@@ -66,7 +67,7 @@ async function writeSide(pi: ExtensionAPI, ctx: ExtensionContext, history: Sessi
 	add({ type: "session_info", name: sideTitle(question) });
 	if (ctx.model) add({ type: "model_change", provider: ctx.model.provider, modelId: ctx.model.id });
 	add({ type: "thinking_level_change", thinkingLevel: pi.getThinkingLevel() });
-	add({ type: "custom_message", customType: ENTRY, content: SIDE_NOTE, display: false });
+	add({ type: "custom_message", ...injectionMessage(ENTRY, { kind: "side chat", summary: "knows the chat above; the main chat goes on with its work", text: SIDE_NOTE }) });
 	add({ type: "custom", customType: ENTRY, data: { question } });
 	await mkdir(dirname(file), { recursive: true });
 	await writeFile(file, lines.map(l => JSON.stringify(l) + "\n").join(""), { flag: "wx" });
@@ -89,6 +90,7 @@ export function registerSide(pi: ExtensionAPI, hub: (path: string, init: Request
 			ctx.ui.notify(`Side chat started: ${sideTitle(question)}`, "info");
 		} catch (e) { refuse(`The side chat did not start: ${e instanceof Error ? e.message : String(e)}`); }
 	};
+	injector(pi, ENTRY); // draws the note as Pi's own box
 	for (const name of ["side", "btw"]) pi.registerCommand(name, { description: "Ask beside this chat, in a new chat that knows it; the work here goes on", handler: side });
 
 	// In the side chat itself: its question is its first message, once, also when its Pi was stopped before it could ask.

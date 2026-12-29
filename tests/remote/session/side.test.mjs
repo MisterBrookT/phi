@@ -6,7 +6,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { SessionManager, buildSessionContext } from "@earendil-works/pi-coding-agent";
 import { sideHistory } from "../../../plugins/remote/session/side.ts";
-import { sideTitle } from "../../../plugins/core/side-chat.ts";
+import { sideTitle } from "../../../plugins/remote/api/side-chat.ts";
 
 const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 let at = 0;
