@@ -7,8 +7,6 @@ import { createHash } from "node:crypto";
 import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Readability } from "@mozilla/readability";
-import { parseHTML } from "linkedom";
 import { frameAllowed, publicFetch, type Lookup } from "../remote-frame.ts";
 import { run} from "../shared.ts";
 
@@ -110,6 +108,8 @@ async function asPdf(pdfUrl: string, referer?: string): Promise<LinkView | undef
 /** An HTML answer: the paper's PDF, else the frame when allowed, else the reader view, else Safari. */
 async function fromHtml(r: Response, url: string, final: string): Promise<LinkView> {
 	const framing = frameAllowed(r.headers);
+	// Loaded when a link is first read: phi's server starts without a DOM (flow-hub-imports.test.mjs).
+	const [{ Readability }, { parseHTML }] = await Promise.all([import("@mozilla/readability"), import("linkedom")]);
 	const { document } = parseHTML((await r.text()).slice(0, htmlLimit));
 	const pdfUrl = paperPdfFromPage(document, final);
 	const pdf = pdfUrl && await asPdf(pdfUrl, final);

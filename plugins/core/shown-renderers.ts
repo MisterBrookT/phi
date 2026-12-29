@@ -7,16 +7,19 @@
  *    to Pi and records it in one step. A type with no recorded renderer is drawn with Pi's default (brook 12-04).
  * One Map on globalThis, so every extension loader instance sees the same one.
  */
-import { CustomMessageComponent, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { CustomMessageComponent, ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { stripTerminalSequences } from "@earendil-works/pi-tui";
 import { nativeLine } from "./native-text.ts";
 
 const KEY = Symbol.for("phi:shown-renderers");
-type Store = { tools: Map<string, () => any>; messages: Map<string, (m: any, o: any, theme: any) => any> };
+type Store = { tools: Map<string, () => any>; messages: Map<string, (m: any, o: any, theme: any) => any>; box?: typeof CustomMessageComponent };
 const store = (): Store => ((globalThis as any)[KEY] ??= { tools: new Map(), messages: new Map() });
 const THEME = Symbol.for("@earendil-works/pi-coding-agent:theme");
 const theme = () => (globalThis as any)[THEME];
 
+/** Pi's own message box, handed over by a session (remote/index.ts). phi's server reads this file too and draws nothing:
+ *  importing the class here loaded all of Pi into it, about 50 MB. */
+export const recordMessageBox = (box: typeof CustomMessageComponent) => { store().box = box; };
 /** The resolver to register: records `next` per tool name and changes nothing. */
 export const recordToolRenderers = (name: string, next: () => any) => { store().tools.set(name, next); return next(); };
 /** The one way a Phi plugin registers a message renderer: Pi gets it for the Mac, and the phone draws the same thing. */
@@ -75,8 +78,9 @@ export function shownMessage(message: any): { preview?: string; full: string } |
   return shown;
 }
 function renderMessage(message: any): { preview?: string; full: string } | undefined {
-  if (!theme()) return undefined;
-  const at = (expanded: boolean) => safe(() => { const c = new CustomMessageComponent(message, store().messages.get(message?.customType) as never, undefined, 0); c.setExpanded(expanded); return plain(c); });
+  const Box = store().box;
+  if (!theme() || !Box) return undefined;
+  const at = (expanded: boolean) => safe(() => { const c = new Box(message, store().messages.get(message?.customType) as never, undefined, 0); c.setExpanded(expanded); return plain(c); });
   const full = at(true);
   return full === undefined ? undefined : { preview: at(false), full };
 }

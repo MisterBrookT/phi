@@ -10,7 +10,7 @@ import { unlink } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFile, execFileSync } from "node:child_process";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+import { CustomMessageComponent, type ExtensionAPI, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Container, Image, Text } from "@earendil-works/pi-tui";
 import { getSupportedThinkingLevels } from "@earendil-works/pi-ai";
 import { kindInjector } from "../core/inject.ts";
@@ -46,7 +46,7 @@ import { deletableSessionFile, remoteSessionsDir } from "./mac/remote-mac.ts";
 import { bypassProxyForLoopback } from "./session/remote-loopback.ts";
 import { macCommand, macControlsHub, macControlsRelayAllowed, readControls } from "./mac/mac-controls.ts";
 import { registerHubPlugin } from "../core/hub-plugin.ts"; import { agentFields, sessionParent, startAgentEnv } from "../core/session-parent.ts";
-import { recordToolRenderers } from "../core/shown-renderers.ts";
+import { recordMessageBox, recordToolRenderers } from "../core/shown-renderers.ts";
 import { codeServerHub, codeRelayAllowed } from "./hub/code-server.ts";
 import { planFromResult, planItems } from "../core/plan-state.ts";
 import { modelKey, cycleScopedModel, modelCatalog, REMOTE_FULL_MS, REMOTE_HEARTBEAT_MS } from "./session/remote-models.ts";
@@ -110,7 +110,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     handler: async (args: string, ctx: any) => { macUi = ctx.ui; const r = macCommand(key, args); ctx.ui.notify(r.text, r.ok ? "info" : "error"); showAwake(); },
   });
   // The phone shows each tool as Pi draws it here: record the renderers Pi resolves (core/shown-renderers.ts).
-  pi.registerToolRenderer?.(recordToolRenderers);
+  recordMessageBox(CustomMessageComponent); pi.registerToolRenderer?.(recordToolRenderers);
   bypassProxyForLoopback();
   const port = options.port ?? Number(process.env.PHI_REMOTE_PORT || remoteDefaultPort);
   const base = `http://${remoteHost}:${port}`;
