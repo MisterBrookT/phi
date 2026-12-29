@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base phi has an accounts row of its own now (OpenCode Go, Mac only); the test asks for a computer without it, the rules are unchanged
 // 2026-12-25 (phi and pi-x separate): phi without an add-on shows no broken or empty screen. Rules: Settings has no Accounts and
 // no Behavior section (removed 2026-12-26, nothing asks for it either); Open Quickly has no Text tab while the Mac has no conversation index, and gets it back once there is
 // one. One case per layout: iPhone 402, iPad 1180, monitor 1920.
@@ -16,7 +17,7 @@ process.env.PHI_PACKAGES = ""; useBrowser();
 const { startRemoteHub } = await import("../../../plugins/remote/hub/remote-hub.ts");
 const dir = mkdtempSync(join(tmpdir(), "phi-alone-")), historyDb = join(dir, "history.db"), token = "a".repeat(32);
 let hub, base;
-test.before(async () => { hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, plugins: [accountsHub(), openQuicklyHub({ home: dir, historyDb })], termSocket: join(dir, "term.sock") }); base = `http://127.0.0.1:${hub.port}`; });
+test.before(async () => { hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, plugins: [accountsHub({ go: false }) /* as on another computer than a Mac */, openQuicklyHub({ home: dir, historyDb })], termSocket: join(dir, "term.sock") }); base = `http://127.0.0.1:${hub.port}`; });
 test.after(async () => { await hub.close(); rmSync(dir, { recursive: true, force: true }); });
 
 for (const [layout, width, height] of [["iPhone", 402, 874], ["iPad", 1180, 820], ["monitor", 1920, 1080]]) test(`${layout} ${width}: no Accounts, no Behavior, and Text only with an index`, async t => {

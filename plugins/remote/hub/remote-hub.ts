@@ -338,8 +338,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
       if (page("postTermUpload")) { const { status, ...result } = saveUploadChunk(await body(req), options.uploadsDir ?? remoteUploadsDir); return send(res, status, result); }
       if (path.startsWith("/api/term/")) return await term.route(req, res, path);
       if (page("getExtras")) return send(res, 200, extras()); if (page("getTheme")) return send(res, 200, url.searchParams.has("ui") ? uiAppearance() : autoThemes());
-      for (const p of hubPlugins) {
-        const r = await p.route?.(req.method ?? "GET", path, () => body(req));
+      let read: ReturnType<typeof body> | undefined; for (const p of hubPlugins) { // a plugin that read the body and has no answer leaves it to the next one
+        const r = await p.route?.(req.method ?? "GET", path, () => read ??= body(req));
         if (r) return send(res, r.status, r.body);
       }
       if (page("getFolders")) {

@@ -13,7 +13,7 @@ import { accountsHub, accountsRelayAllowed } from "../../../plugins/remote/hub/a
 
 const dir = mkdtempSync(join(tmpdir(), "acct-")), fake = fakeAccounts(dir);
 test.after(() => rmSync(dir, { recursive: true, force: true }));
-const hub = (o = {}) => { const h = accountsHub(o)({ liveSessions: () => [] }); return (method, path, body) => h.route(method, "/api/accounts" + path, async () => body); };
+const hub = (o = {}) => { const h = accountsHub({ go: false, ...o })({ liveSessions: () => [] }); return (method, path, body) => h.route(method, "/api/accounts" + path, async () => body); };
 const ids = r => r.body.accounts.map(a => a.id), confirm = "unregister-only";
 test.beforeEach(() => { process.env.PHI_PACKAGES = dir; fake.reset(); });
 
@@ -75,14 +75,14 @@ test("a remove cut off by the time limit may have been done: unsure, and the nex
 	assert.deepEqual(ids(await call("GET", "")), ["slow-key", "cx"]);
 });
 
-test("without the command there is no list; signing in is not answered here", async () => {
+test("without the command there is no list; a sign-in phi does not manage is not answered here", async () => {
 	const call = hub();
-	assert.equal(call("POST", "/signin", { id: "cc" }), undefined); assert.equal(call("GET", "/signin/cc"), undefined);
+	assert.equal(await call("POST", "/signin", { id: "cc" }), undefined); assert.equal(await call("GET", "/signin/cc"), undefined);
 	process.env.PHI_PACKAGES = "";
 	assert.equal((await call("GET", "")).status, 404); assert.deepEqual(fake.calls(), []);
 });
 
-test("the phone may list, add and remove", () => {
-	for (const [method, path] of [["GET", ""], ["GET", "/run/abc"], ["POST", "/add"], ["POST", "/remove"]]) assert.ok(accountsRelayAllowed("/api/accounts" + path, method), method + path);
-	assert.equal(accountsRelayAllowed("/api/accounts/signin", "POST"), false);
+test("the phone may list, add, remove and sign in, and nothing else here", () => {
+	for (const [method, path] of [["GET", ""], ["GET", "/run/abc"], ["POST", "/add"], ["POST", "/remove"], ["POST", "/signin"], ["GET", "/signin/cc"], ["POST", "/signin/cc/input"], ["POST", "/signin/cc/cancel"]]) assert.ok(accountsRelayAllowed("/api/accounts" + path, method), method + path);
+	for (const [method, path] of [["GET", "/signin"], ["GET", "/signin/cc/cancel"], ["POST", "/signin/cc"], ["POST", "/signin/cc/other"], ["GET", "/signin/../x"]]) assert.equal(accountsRelayAllowed("/api/accounts" + path, method), false, method + path);
 });

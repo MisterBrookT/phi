@@ -104,7 +104,7 @@ each("a tap on a logo: only that provider's accounts; Escape, a tap outside and 
 each("Settings: details on tap; Remove asks once and says what stays", async (t, viewport) => {
 	const { box } = await open(t, viewport, "settings");
 	await account(box, "Work").locator(".acct-line").click();
-	const more = await box.locator(".acct-more").innerText(); for (const part of [/5 hours/, /80% left/, /Week/, /91% left/, /Max/, /one@example\.test/, /5 min ago/]) assert.match(more, part);
+	const more = await box.locator(".acct-more").innerText(); for (const part of [/5 hours/, /80% left/, /Week/, /91% left/, /Works in\s+Claude Code, Pi/, /Max/, /one@example\.test/, /5 min ago/]) assert.match(more, part);
 	await box.getByRole("button", { name: "Remove", exact: true }).click(); assert.deepEqual(fake.asked("remove"), [], "asks first");
 	assert.match(await box.locator(".acct-more").innerText(), /login and its folder stay on the Mac/);
 	await box.getByRole("button", { name: "Keep" }).click(); await box.getByRole("button", { name: "Remove", exact: true }).click();
