@@ -5,6 +5,7 @@ import '../../helpers/hermetic.mjs';
 import test from "node:test";
 import assert from "node:assert/strict";
 import { SessionManager, buildSessionContext } from "@earendil-works/pi-coding-agent";
+import { getCurrentTools } from "@earendil-works/pi-ai";
 import { sideHistory } from "../../../plugins/remote/session/side.ts";
 import { sideTitle } from "../../../plugins/remote/api/side-chat.ts";
 
@@ -36,6 +37,20 @@ test("after a compaction: its summary, what it kept and what came after; nothing
 	const out = sideHistory(sm.getBranch());
 	assert.deepEqual(seen(out), ["compactionSummary:the summary", "user:kept", "assistant:kept answer", "user:new", "assistant:new answer", "custom:the model sees this"]);
 	assert.doesNotMatch(JSON.stringify(out), /old|first summary|desk|only brook/);
+});
+
+// 2026-12-30, the first real side chat beside a compacted one had no read, bash, edit or write, and its question cost $1.10: Pi
+// keeps the tools of before a compaction in the compaction's own entry, but on opening a file it only counts system messages.
+test("after a compaction it has the main chat's tools and system text, so the model's cache of the main chat serves it too", () => {
+	const tool = name => ({ name, description: name, parameters: { type: "object", properties: {} } });
+	const system = more => ({ role: "system", content: "", timestamp: ++at, ...more });
+	const sm = session([system({ content: "base", sections: { rules: "r1" }, toolsAdded: ["read", "bash", "mail"].map(tool) }), user("old"), say("old answer"), system({ sections: { rules: "r2" } })]);
+	const kept = sm.appendMessage(user("kept")); sm.appendCompaction("the summary", kept, 10);
+	sm.appendMessage(system({ toolsRemoved: [{ name: "mail" }] })); sm.appendMessage(user("new"));
+	const out = sideHistory(sm.getBranch()), onOpening = out.flatMap(e => e.type === "message" && e.message.role === "system" ? [e.message] : []);
+	assert.deepEqual(getCurrentTools(onOpening).map(t => t.name), ["read", "bash"], "what Pi restores when it opens the file");
+	assert.deepEqual(buildSessionContext(out).messages, buildSessionContext(sm.getBranch()).messages, "the same request as the main chat's, from its first byte");
+	assert.equal(new Set(out.map(e => e.id)).size, out.length);
 });
 
 test("the main chat's plan is not the side chat's: its text stays, its state does not", () => {

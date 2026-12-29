@@ -48,6 +48,9 @@ export function sideHistory(branch: readonly SessionEntry[]): SessionEntry[] {
 	};
 	const out = seen.filter(e => stays(e) && ids.add(e.id));
 	const firstKept = kept.find(e => ids.has(e.id))?.id ?? "";
+	// Pi restores the tools from system messages only, not from the compaction's copy of them. This one stands before the
+	// first kept entry, so the model does not get it twice.
+	if (last?.type === "compaction" && last.systemMessage) out.unshift({ type: "message", id: randomUUID().slice(0, 8), parentId: null, timestamp: last.timestamp, message: last.systemMessage });
 	return out.map((e, i) => {
 		const parentId = out[i - 1]?.id ?? null, m = messageOf(e);
 		if (e.type === "compaction") return { ...e, parentId, firstKeptEntryId: firstKept };
