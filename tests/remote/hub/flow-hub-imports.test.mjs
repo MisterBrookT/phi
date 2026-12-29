@@ -1,4 +1,4 @@
-// @area remote-hub @speed commit
+// @area relay/pins @speed commit
 // brook 2026-12-29 ("memory below 1 GB"): the server held all of Pi, about 50 MB, for one class it never used. What it
 // imports must not bring the agent or the model clients in again. A session hands Pi's parts over (recordMessageBox).
 import assert from "node:assert/strict";
