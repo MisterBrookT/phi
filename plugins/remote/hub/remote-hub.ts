@@ -32,7 +32,7 @@ import { withWorking, workingPart } from "../../core/screen-state.ts";
 import { readControls, type NotifyEvents } from "../mac/mac-controls.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { openSessionsRecorder, sessionTree } from "./session-tree.ts"; import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
-import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts"; import { pageStarter } from "./page-start.ts"; import { asleepRequests, asleepRow, markOf, sleeper, type Mark } from "./sleep.ts"; import { piAgent } from "./pi-agent.ts"; import type { PhiConfig } from "../../core/config.ts"; import { warmStarts } from "./warm-start.ts";
+import { processStarts, removeRequest, resumer, resumeRequest, startOf, stoppedSessions, type StoppedDeps, type StoppedRow } from "./stopped.ts"; import { pageStarter } from "./page-start.ts"; import { asleepRequests, asleepRow, markOf, sleeper, type Mark } from "./sleep.ts"; import { piAgent } from "./pi-agent.ts"; import type { PhiConfig } from "../../core/config.ts"; import { warmStarts } from "./warm-start.ts"; import { changeTaker, reuse } from "../session/changes.ts";
 import { registeredHubPlugins, type HubPlugin, type HubContext } from "../../core/hub-plugin.ts";
 
 import { LEARN_ID, learnSession } from "./learn-session.ts";
@@ -258,7 +258,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     publish("sessions", summary());
   };
   /** A PUT or poll: the session is live again. */
-  const seen = (session: Registered) => { session.seenAt = Date.now(); if (session.stale) { session.stale = false; if (advance(session.id)) publish("sessions", summary()); } return undefined; };
+  const changes = changeTaker(); const seen = (session: Registered) => { session.seenAt = Date.now(); if (session.stale) { session.stale = false; if (advance(session.id)) publish("sessions", summary()); } return undefined; };
   // brook 12-19 (hub-stability, session-tree.ts): a restarted hub starts with the last tree, stale until each Pi PUTs.
   const timing = { staleMs: 20_000, sweepMs: 5_000, ...options.timing }, began = processStarts(() => tree.persist());
   const resume = resumer(options), pageStart = pageStarter({ live: id => sessions.has(id), panes: options.stopped?.panes, sessionsDir: options.sessionsDir }), warm = warmStarts({ phiHome: options.phiHome, keepMs: timing.warmMs });
@@ -544,8 +544,8 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           return send(res, 200, { ok: true });
         }
         if (req.method === "PUT" && !agentMatch[2]) {
-          const snapshot = (await body(req)) as Partial<RemoteSnapshot> & Body;
-          const old = sessions.get(id);
+          const input = await body(req), old = sessions.get(id), snapshot = changes.whole(input, old) as (Partial<RemoteSnapshot> & Body) | undefined;
+          if (!snapshot) return send(res, 409, { error: "send the whole snapshot" });
           const { prompts: _p, handed: _h, waiter: _w, seenAt: _s, updatedAt: _u, cids: _c, stale: _st, restored: _re, createdAt: _ca, ...extra } = snapshot as typeof snapshot & Partial<Registered>;
           const was = tree.reloadOf(id, snapshot.pid); // a /reload under a new id in the same pid takes the old row's place
           const next: Registered = {
@@ -553,7 +553,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
             id, name: String(snapshot.name || "Pi session"), named: snapshot.named === true, cwd: String(snapshot.cwd || ""), busy: Boolean(snapshot.busy), question: validQuestion(snapshot.question), dialog: typeof snapshot.dialog === "string" ? snapshot.dialog.slice(0, 160) : undefined, waiting: Math.max(validQuestion(snapshot.question) ? 1 : 0, Number(snapshot.waiting) || 0) /* an open question is something waiting for brook (brook 11-17) */, nextLook: Number.isFinite(Number(snapshot.nextLook)) && Number(snapshot.nextLook) > 0 ? Number(snapshot.nextLook) : undefined, progress: typeof snapshot.progress === "string" && snapshot.progress ? snapshot.progress.slice(0, 40) : undefined,
             model: snapshot.model, thinking: snapshot.thinking, models: Array.isArray(snapshot.models) ? snapshot.models : undefined, thinkingLevels: Array.isArray(snapshot.thinkingLevels) ? snapshot.thinkingLevels.slice(0, 10) : undefined, modelLabel: typeof snapshot.modelLabel === "string" ? snapshot.modelLabel.slice(0, 120) : undefined,
             rewinds: Array.isArray(snapshot.rewinds) ? (snapshot.rewinds as { id?: unknown; text?: unknown }[]).slice(-40).map(r => ({ id: String(r?.id ?? "").slice(0, 100), text: String(r?.text ?? "").slice(0, 300) })) : undefined,
-            messages: remoteMessagesIn(snapshot.messages), streaming: snapshot.streaming || undefined, streamingHtml: snapshot.streamingHtml || undefined,
+            messages: reuse(remoteMessagesIn(snapshot.messages), old?.messages), streaming: snapshot.streaming || undefined, streamingHtml: snapshot.streamingHtml || undefined,
             helpers: cleanHelpers(snapshot.helpers), jobList: cleanJobs(snapshot.jobList),
             seenAt: Date.now(), updatedAt: Date.now(), createdAt: old?.createdAt ?? was?.createdAt ?? Date.now(), prompts: queue.restore(id, old?.prompts), handed: old?.handed, waiter: old?.waiter,
             // Sent-message ids outlive snapshots, or a phone retry after any update is queued twice.
@@ -574,7 +574,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
           if (advance(id) || joined || was) publish("sessions", summary());
           // "fresh": this hub has no images from this session (it restarted, or the session is new here), so the session
           // must upload them again; otherwise the phone shows "Image unavailable" after a reconnect.
-          return send(res, 200, { ok: true, fresh: !mediaBySession.has(id) });
+          return send(res, 200, { ok: true, fresh: !mediaBySession.has(id), rev: changes.rev(next.messages, snapshot.messages?.length ?? 0) });
         }
         if (req.method === "DELETE" && !agentMatch[2]) { drop(id, url.searchParams.get("closed") === "1", url.searchParams.get("quit") === "1", markOf(url.searchParams)); return send(res, 200, { ok: true }); }
         if (req.method === "GET" && agentMatch[2]) {

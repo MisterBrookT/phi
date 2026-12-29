@@ -52,6 +52,7 @@
     "only": []
   },
   "density": "verbose",
+  "lightHistory": false,
   "release": {
     "packages": [],
     "comparePackage": true,

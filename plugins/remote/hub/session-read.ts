@@ -20,7 +20,7 @@ export function tailSession<T extends { messages: unknown[] }>(session: T, turns
 const toolPreviewChars = 240;
 const light = (messages: RemoteMessage[]) => messages.map(m => lightMessage(m, toolPreviewChars));
 
-type Track = { cursor: number; resetAt: number; metaAt: number; first: number; meta: string; ids: string[]; json: string[]; at: number[] };
+type Track = { cursor: number; resetAt: number; metaAt: number; first: number; meta: string; seen: RemoteMessage[]; at: number[] };
 /** The phone cannot be brought up to date from its cursor. In a chat whose oldest messages left, that is also when all of it is newer: some between may have left. */
 const startsOver = (t: Track, after: number) => !(after > 0) || after < t.resetAt || after > t.cursor || (t.first > 0 && t.at.every(c => c > after));
 /** The whole turns that end just before message `before`: [start, end). */
@@ -48,23 +48,24 @@ export function sessionReads(look: (id: string) => ({ messages: RemoteMessage[];
     const s = look(id);
     if (!s) return false;
     const { messages, updatedAt: _u, ...meta } = s;
-    const json = messages.map(m => JSON.stringify(m)), metaJson = JSON.stringify(meta), old = tracks.get(id);
+    const metaJson = JSON.stringify(meta), old = tracks.get(id);
     // Pi sends its newest 200 messages: in a long chat the oldest leaves with each new one. A message keeps its number then (`first` = how many left).
-    const slid = old?.ids.length && json.length ? old.ids.indexOf(messages[0].id) : 0;
+    // An unchanged one is the same object (reuse, session/changes.ts): no second copy of the chat is kept to compare with.
+    const slid = old?.seen.length && messages.length ? old.seen.findIndex(m => m.id === messages[0].id) : 0;
     if (!old || slid < 0) {
       const c = tick();
-      tracks.set(id, { cursor: c, resetAt: c, metaAt: c, first: 0, meta: metaJson, ids: messages.map(m => m.id), json, at: json.map(() => c) });
+      tracks.set(id, { cursor: c, resetAt: c, metaAt: c, first: 0, meta: metaJson, seen: messages, at: messages.map(() => c) });
       if (old) moved(id, c);
       return true;
     }
     let c = 0;
     const now = () => (c ||= tick());
-    const at = json.map((j, i) => (old.json[slid + i] === j ? old.at[slid + i] : now()));
-    const shrunk = slid + json.length < old.json.length;
+    const at = messages.map((m, i) => (old.seen[slid + i] === m ? old.at[slid + i] : now()));
+    const shrunk = slid + messages.length < old.seen.length;
     if (shrunk || slid) now();
     const metaAt = metaJson === old.meta ? old.metaAt : now();
     if (!c) return false;
-    tracks.set(id, { cursor: c, resetAt: shrunk ? c : old.resetAt, metaAt, first: old.first + slid, meta: metaJson, ids: messages.map(m => m.id), json, at });
+    tracks.set(id, { cursor: c, resetAt: shrunk ? c : old.resetAt, metaAt, first: old.first + slid, meta: metaJson, seen: messages, at });
     moved(id, c);
     return true;
   };

@@ -35,6 +35,7 @@ Loading `config.json` is strict: a wrong value, an unknown key inside a known on
 | `sleep.minutes` | a whole number 5-1440 | `30` | unused for this long, a session may sleep |
 | `sleep.only` | a list of session name or id without repeats | `[]` | only these may sleep (empty = every session) |
 | `density` | one of concise, verbose | `"verbose"` | the chat on all devices: concise = the steps between two texts are one line, verbose = every step with its output |
+| `lightHistory` | true or false | `false` | true = a Pi the hub starts keeps the long texts of its session on disk and reads them when asked (plugins/core/light-history.ts) |
 | `inspector.cron.running` | true or false | `true` | show running cron jobs in the inspector |
 | `inspector.cron.finished` | true or false | `false` | show finished cron jobs in the inspector |
 | `inspector.tabs[].name` | text | absent | the tab name shown in the picker |
