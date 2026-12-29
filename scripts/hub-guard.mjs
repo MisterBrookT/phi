@@ -2,12 +2,11 @@
 // tools 12-20 (phase 2 of ~/.phi/workers/rust-hub.md doubles as the supervisor restart): the hub supervisor is what keeps
 // the hub up, and brook may be asleep when it swaps. A guard started detached before a swap: if the hub does not answer
 // /api/ping for `--within` (default 60 s) in a row during `--for` (default 15 min), it rolls back by itself: live flips to
-// --previous (release.mjs --rollback's flip, release held), svkit gets a fresh try at phi-hub (touching services.toml
-// clears a give-up), and the old supervisor is killed so svkit starts the previous release's. The rollback is noted in phi.db (release-watch.mjs noteRollback).
+// --previous (release.mjs --rollback's flip, release held), and the old supervisor is killed: process-compose, which never
+// gives up on phi-hub (restart: always), starts the previous release's. The rollback is noted in phi.db (release-watch.mjs noteRollback).
 //   node scripts/hub-guard.mjs --previous <release dir> [--within 60] [--for 900] [--port 8787] [--home ~/.phi]
-//        [--services ~/workspace/tools/mackit/svkit/services.toml]
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync, readlinkSync, utimesSync } from "node:fs";
+import { existsSync, readFileSync, readlinkSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 
@@ -19,25 +18,24 @@ export async function answers(port) {
 }
 
 /** Watch; -> "ok" (held up for `forMs`) or "rolled back". Deps are injectable for the test. */
-export async function guard({ port, previous, phiHome, services, withinMs = 60_000, forMs = 15 * 60_000, everyMs = 2_000, ping = answers, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), rollBack }) {
+export async function guard({ port, previous, phiHome, withinMs = 60_000, forMs = 15 * 60_000, everyMs = 2_000, ping = answers, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms)), rollBack }) {
 	const end = now() + forMs;
 	let downSince = 0;
 	log(`watching the hub on ${port} for ${Math.round(forMs / 1000)} s; rollback to ${basename(previous)} after ${Math.round(withinMs / 1000)} s without an answer`);
 	while (now() < end) {
 		if (await ping(port)) { if (downSince) log(`hub answers again after ${Math.round((now() - downSince) / 1000)} s`); downSince = 0; }
 		else if (!downSince) { downSince = now(); log("hub does not answer /api/ping"); }
-		else if (now() - downSince >= withinMs) { await rollBack({ previous, phiHome, services, why: `no /api/ping answer for ${Math.round((now() - downSince) / 1000)} s` }); return "rolled back"; }
+		else if (now() - downSince >= withinMs) { await rollBack({ previous, phiHome, why: `no /api/ping answer for ${Math.round((now() - downSince) / 1000)} s` }); return "rolled back"; }
 		await sleep(everyMs);
 	}
 	log("hub held up");
 	return "ok";
 }
 
-/** svkit: an edit of services.toml clears a give-up (svkit.py reload); then the supervisor in charge is killed and svkit
+/** The supervisor in charge is killed, and process-compose
  *  starts the one in the release live now points at. Only a hub supervisor (Node hub-service.ts or phi-hub-<hash>): a
  *  recorded pid may since belong to anything else. */
-function freshTry({ services, kill, isHub }) {
-	if (services && existsSync(services)) { const t = new Date(); utimesSync(services, t, t); }
+function freshTry({ kill, isHub }) {
 	const pidFile = process.env.PHI_HUB_PIDFILE || join(homedir(), ".pi/agent/phi-remote/hub-supervisor.pid");
 	try { const pid = Number(readFileSync(pidFile, "utf8").trim()); if (pid > 0 && isHub(pid)) kill(pid); } catch {}
 }
@@ -45,12 +43,12 @@ function freshTry({ services, kill, isHub }) {
 const commandOf = pid => { try { return execFileSync("ps", ["-o", "command=", "-p", String(pid)], { encoding: "utf8" }); } catch { return ""; } };
 export const isHubCommand = cmd => /hub-service\.ts/.test(cmd) || /(^|\/)phi-hub-[0-9a-f]+(\s|$)/.test(cmd.trim().split(/\s+/)[0] ?? "");
 
-/** Live back to `previous`, a fresh svkit try, the stuck supervisor gone. */
-export async function rollBackHub({ previous, phiHome, services, why, kill = pid => { try { process.kill(pid, "SIGKILL"); } catch {} }, isHub = pid => isHubCommand(commandOf(pid)) }) {
+/** Live back to `previous`, the stuck supervisor gone. */
+export async function rollBackHub({ previous, phiHome, why, kill = pid => { try { process.kill(pid, "SIGKILL"); } catch {} }, isHub = pid => isHubCommand(commandOf(pid)) }) {
 	const { rollBackTo } = await import("./release.mjs");
 	const cur = (() => { try { return basename(readlinkSync(join(phiHome, "live"))); } catch { return ""; } })();
 	const db = await import("../plugins/core/phidb.ts"), refused = rollBackTo(phiHome, previous, db);
-	freshTry({ services, kill, isHub }); // a stuck supervisor gets a fresh start even when there is nothing to go back to
+	freshTry({ kill, isHub }); // a stuck supervisor gets a fresh start even when there is nothing to go back to
 	log(refused ? `NOT rolled back: ${why}; ${refused}; the supervisor gets a fresh start` : `ROLLED BACK: ${why}; live -> ${basename(previous)}${cur ? `, ${cur} held` : ""}`);
 	if (!refused) { const { noteRollback } = await import("./release-watch.mjs"); noteRollback({ phiHome, release: cur, to: previous, why }, db.kvSet); }
 }
@@ -60,7 +58,7 @@ if (import.meta.main) {
 	const phiHome = arg("--home", process.env.PHI_RELEASE_HOME ?? join(homedir(), ".phi"));
 	const previous = arg("--previous");
 	if (!previous || !existsSync(join(previous, "plugins"))) { log("--previous <release dir> is needed"); process.exit(2); }
-	const out = await guard({ port: Number(arg("--port", "8787")), previous, phiHome, services: arg("--services", join(homedir(), "workspace/tools/mackit/svkit/services.toml")),
+	const out = await guard({ port: Number(arg("--port", "8787")), previous, phiHome,
 		withinMs: Number(arg("--within", "60")) * 1000, forMs: Number(arg("--for", "900")) * 1000, rollBack: rollBackHub });
 	process.exit(out === "ok" ? 0 : 1);
 }

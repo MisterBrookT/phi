@@ -1,7 +1,7 @@
 # remote
 
 The phone link. index.ts is the per-session plugin (publishes to the hub, takes phone prompts); the rest is split by job, each folder with its own README.md:
-- hub/ – the hub on :8787 (svkit phi-hub runs hub/hub-service.ts), pin proxy (web tabs), access log, path probe
+- hub/ – the hub on :8787 (process-compose runs hub/hub-service.ts as `phi-hub`), pin proxy (web tabs), access log, path probe
 - transports/ – how the phone reaches the hub, chosen by config `remote.transports` (docs/method/remote.md): cloudflare/ (relay agent, share links, the Worker in worker/), tailscale/ (serve + tailnet-owner auth)
 - session/ – what a session publishes/receives (state, markdown, helpers, autoreload, loopback)
 - files/ – Mac files: path checks, lists, editing, uploads, thumbnails

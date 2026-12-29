@@ -19,7 +19,7 @@ export interface PiArgs { session?: string; prompt?: string; sessionId?: string;
  *  shell). tmux owns the pi; a terminal only attaches, so quitting one kills a client.
  *  brook 12-18 (#72 failed): the server itself must not belong to a terminal either. macOS tears down every process an app is
  *  responsible for when it quits, and a tmux server started by `new-session -A` in an Otty shell was Otty's. So only the hub
- *  (a svkit/launchd job) starts the server: it keeps it up (`ensureTmuxServer`), it creates sessions (`new-session -d`), and
+ *  (a process-compose or launchd job) starts the server: it keeps it up (`ensureTmuxServer`), it creates sessions (`new-session -d`), and
  *  any other process creates with `tmux -N` (never start a server) after asking the hub to ensure it (POST /api/tmux). */
 export { PHI_TMUX };
 /** Where a launch runs: tmux socket (tests use their own), session name, per-session env (tmux's server env goes stale). */

@@ -192,7 +192,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     reload: (force) => pi.sendUserMessage(force ? "/rc reload now" : "/rc reload", { expandPromptTemplates: true }),
     log: logRelay,
   });
-  // brook 11-10 ("Wi-Fi"): the hub is its own svkit service (hub-service.ts) and owns the relay, share links and cover.
+  // brook 11-10 ("Wi-Fi"): the hub is its own service (hub-service.ts) and owns the relay, share links and cover.
   // A session only connects; when the hub is down it keeps retrying (push/poll).
   let hubDownLogged = false;
   const ensureHub = async () => {

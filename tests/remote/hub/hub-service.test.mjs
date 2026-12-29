@@ -1,7 +1,7 @@
 // @area relay/pins @speed pr
 // @passes-on-base sessions without Otty 2026-12-26: only the switch that kept Otty out of this test is gone
 // brook 11-10: "can we use a wifi here? so that every session just connects to it?" and "pls do it".
-// The phone hub runs as its own always-on service (plugins/remote/hub/hub-service.ts, svkit `phi-hub`). Sessions only connect to it;
+// The phone hub runs as its own always-on service (plugins/remote/hub/hub-service.ts, `phi-hub` in mackit). Sessions only connect to it;
 // they never host it.
 import test from "node:test";
 import { testTmux, tmuxEnv } from "../../helpers/tmux-socket.mjs";
