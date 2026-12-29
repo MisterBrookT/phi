@@ -58,6 +58,7 @@ export const SCHEMA = open({
 		minutes: num(5, 1440, "unused for this long, a session may sleep", true),
 		only: list(str(/^.{1,100}$/, "session name or id", "a session"), "only these may sleep (empty = every session)", { unique: true }),
 	}),
+	sessions: obj({ perFolder: num(0, 100, "sessions a folder may have before a new one there is refused (0 = no limit); subagents do not count", true) }),
 	density: oneOf(["concise", "verbose"], "the chat on all devices: concise = the steps between two texts are one line, verbose = every step with its output"),
 	lightHistory: bool("true = a Pi the hub starts keeps the long texts of its session on disk and reads them when asked (plugins/core/light-history.ts)"),
 	// brook 12-13 (inspector PR 3): the inspector's tabs, each an ordered list of section keys (sections are code; a key no

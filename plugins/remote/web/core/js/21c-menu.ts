@@ -55,6 +55,6 @@ ncBox.onkeydown=e=>{if(e.isComposing||e.keyCode===229)return;e.stopPropagation()
 if(step&&n){e.preventDefault();ncAt=(ncAt+step+n)%n;ncPaint();ncShow()}else if(e.key==='Enter'||e.key===' '&&ncFind.hidden){e.preventDefault();ncPick(ncItems()[ncAt])}else if(e.key==='Escape'||e.key==='Tab'){e.preventDefault();ncDone()}
 else if(!ncFind.hidden&&e.target!==ncFind&&e.key.length===1&&!e.metaKey&&!e.ctrlKey&&!e.altKey)ncFind.focus({preventScroll:true})};
 /* Before the page's own click handlers: what they open (the + menu's Model) must not be closed by the same click. */
-document.addEventListener('click',e=>{const b=e.target.closest?.('[data-nc],[data-pf-model]');if(b){if(b.dataset.nc==='again')$('form').requestSubmit();else ncMenu(b.dataset.nc||'model')}else if(!ncBox.contains(e.target))ncMenuClose()},true);
+document.addEventListener('click',e=>{const b=e.target.closest?.('[data-nc],[data-pf-model]');if(b){if(b.dataset.nc==='again')$('form').requestSubmit();else if(b.dataset.nc==='there')void open(newChat.there.id);else ncMenu(b.dataset.nc||'model')}else if(!ncBox.contains(e.target))ncMenuClose()},true);
 addEventListener('resize',()=>{if(!ncBox.hidden)ncPlace()});window.visualViewport?.addEventListener('resize',()=>{if(!ncBox.hidden)ncPlace()});
 `;
