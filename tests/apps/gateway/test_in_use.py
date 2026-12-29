@@ -3,7 +3,7 @@
 import json, subprocess, sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).parents[2] / "apps/gateway"))
+sys.path.insert(0, str(Path(__file__).parents[3] / "apps/gateway"))
 import in_use as iu
 
 NOW = 1798450000.0

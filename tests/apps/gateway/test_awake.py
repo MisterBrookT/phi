@@ -2,7 +2,7 @@
 import importlib.util
 from pathlib import Path
 
-HERE = Path(__file__).parents[2] / "apps/gateway"
+HERE = Path(__file__).parents[3] / "apps/gateway"
 spec = importlib.util.spec_from_file_location("awake", HERE / "awake.py")
 aw = importlib.util.module_from_spec(spec); spec.loader.exec_module(aw)
 

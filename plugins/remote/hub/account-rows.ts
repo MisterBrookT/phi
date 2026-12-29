@@ -1,7 +1,7 @@
 // The rows and words of the accounts phi manages, from the facts pi-x's command gives (`accounts.mjs facts`). Per account one plain state, what
 // is left and when it is back; per provider one line for the bottom of the sidebar. Times stay numbers: the page may be in another time zone.
 // `act` is the one mark for "brook must sign in".
-export type Status = "ok" | "low" | "used" | "signedOut" | "wrongEmail" | "unknown";
+type Status = "ok" | "low" | "used" | "signedOut" | "wrongEmail" | "unknown";
 export interface Fact {
 	provider: string; state: "ok" | "unknown" | "signedOut" | "wrongEmail" | "needsOwnFolder"; used?: boolean; backAt?: number; left?: number;
 	windows: { name: string; left: number; resetsAt?: number }[]; readAt?: number; plan?: string; email?: string; signedInAs?: string; endsAt?: number; problem?: string;

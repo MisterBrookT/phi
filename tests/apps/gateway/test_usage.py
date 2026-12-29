@@ -4,7 +4,7 @@
 import importlib.util, json, stat
 from pathlib import Path
 
-HERE = Path(__file__).parents[2] / "apps/gateway"
+HERE = Path(__file__).parents[3] / "apps/gateway"
 spec = importlib.util.spec_from_file_location("usage", HERE / "usage.py")
 us = importlib.util.module_from_spec(spec); spec.loader.exec_module(us)
 

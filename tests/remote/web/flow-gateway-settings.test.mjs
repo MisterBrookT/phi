@@ -85,6 +85,16 @@ test("a gateway that does not answer, one that is off, and one that is not there
 	assert.deepEqual([...a.errors, ...b.errors, ...c.errors], []);
 });
 
+// CI on #473: a page whose hub answered without a gateway state threw "reading 'why'" when Settings opened.
+test("an answer without a state is a failed read, not a broken page", async t => {
+	healthy = true; state(RUNS); svkit.say({ status: ON });
+	const { page, errors } = await open(t, { width: 1180, height: 820 });
+	await page.route("**/api/gateway", r => r.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+	await page.evaluate(() => showSettings());
+	await page.waitForFunction(() => /Could not read it from the Mac/.test(document.getElementById("gatewayRows")?.textContent ?? ""));
+	assert.deepEqual(errors, []);
+});
+
 test("a read that fails claims no state", async t => {
 	healthy = true; state(RUNS); svkit.say({ status: ON });
 	const { page } = await open(t, { width: 1180, height: 820 });

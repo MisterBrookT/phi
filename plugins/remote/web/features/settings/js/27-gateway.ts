@@ -21,7 +21,7 @@ function html(){if(!data)return setRow('gw-l','Local gateway',esc(fail||'Loading
     +'<div class="set-row">'+setLbl('gw-u','Address on the Mac','<code>'+esc(d.url)+'</code>')+'</div>'}
 function paint(){const el=card();if(!el)return;el.hidden=gone;const h=html();if(el.gwHtml!==h){el.gwHtml=h;el.innerHTML=h}}
 async function load(){clearTimeout(timer);if(!token)return;const mine=++seq;
-  try{const d=await pageApi('getGateway');if(mine!==seq)return;data=d;fail='';gone=false}
+  try{const d=await pageApi('getGateway');if(mine!==seq)return;if(!d?.switch)throw Error('no gateway in the answer');data=d;fail='';gone=false}
   catch(err){if(mine!==seq)return;gone=err?.status===404;fail='Could not read it from the Mac'}
   paint();if(card()&&!gone)timer=setTimeout(()=>void load(),data?.switch.busy||data?.state==='starting'||data?.state==='stopping'?SOON:EVERY)}
 async function turn(b){const on=b.getAttribute('aria-checked')!=='true';b.disabled=true;

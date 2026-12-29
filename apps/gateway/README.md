@@ -13,4 +13,4 @@ files. The program, its config, keys and what it may use are in `~/.cliproxy`, n
 - A second gateway that sends requests on to this one: `in_use.py --second SSH_HOST CONFIG` also asks for its clients.
 - On and off: Settings > Accounts, or `svkit on|off cliproxy`. Both change the same choice, which holds after a restart.
 
-Plain `/usr/bin/python3` (3.9), no packages. Tests: `python3 tests/gateway/run.py`.
+Plain `/usr/bin/python3` (3.9), no packages. Tests: `python3 tests/apps/gateway/run.py`.

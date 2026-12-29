@@ -1,7 +1,7 @@
 // @area tools @speed commit
 // brook 2026-12-28: the gateway's code is maintained in phi; which logins it uses and which machines it serves stay out of this public repo.
 // The rules are in the test_*.py files next to this one; a release must carry the files, and nothing private with them.
-import "../helpers/hermetic.mjs";
+import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { accessSync, constants, cpSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 
-const root = join(import.meta.dirname, "../.."), dir = join(root, "apps/gateway"), files = readdirSync(dir).filter(f => /\.(py|sh)$/.test(f));
+const root = join(import.meta.dirname, "../../.."), dir = join(root, "apps/gateway"), files = readdirSync(dir).filter(f => /\.(py|sh)$/.test(f));
 
 test("the gateway's own tests pass with plain python3", () => {
 	const r = spawnSync("python3", [join(import.meta.dirname, "run.py")], { encoding: "utf8" });
