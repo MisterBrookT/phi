@@ -18,5 +18,6 @@
   "inbox": true,
   "term-middle": true,
   "steps": true,
-  "stopped-list": true
+  "stopped-list": true,
+  "side": true
 }

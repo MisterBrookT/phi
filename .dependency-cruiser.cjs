@@ -9,7 +9,7 @@ const REMOTE = {
 	hub: ["api", "session", "mac", "web", "transports", "preview", "files", "push"], // the hub wires the others together
 	transports: ["web"], // the relay Worker serves the same page as the hub
 	preview: ["files"],
-	session: ["files"],
+	session: ["files", "api"], // api: what the page and a session both need to know; it imports nothing
 	files: [], mac: ["api"], push: [], web: ["api"], api: [],
 };
 const inRemote = names => `^plugins/remote/(${names.join("|")})/`;

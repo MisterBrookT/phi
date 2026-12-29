@@ -38,7 +38,7 @@ import { registerSessionEvents } from "./session/session-events.ts";
 import { codeVersion, createAutoReload, loadedVersion, phiCodeVersion, movedRelease, reloadTiming, restartProcess, logRefusedResults, restoreDraft, runReload } from "./session/remote-autoreload.ts";
 import { QUESTION_ANSWER, QUESTION_CLOSE, QUESTION_OPEN, cancelQuestions, openQuestions } from "../core/question-events.ts";
 import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts"; import { olderReader, type OlderAsk } from "./session/older-read.ts";
-import remend from "remend";
+import remend from "remend"; import { registerSide } from "./session/side.ts";
 import { openPairingQR } from "./transports/pair.ts";
 import { enabledTransports } from "./transports/index.ts";
 import type { Transport } from "./transports/types.ts";
@@ -172,7 +172,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     ...init, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers ?? {}) },
   });
 
-  const logRelay = relayLog(options.tokenPath ?? remoteTokenPath), signOff = hubSignOff(request);; endedBySignal(); // from here on a signal is noted
+  const logRelay = relayLog(options.tokenPath ?? remoteTokenPath), signOff = hubSignOff(request); registerSide(pi, async (path, init) => { token ||= await readRemoteToken(options.tokenPath); return request(path, init); }); endedBySignal(); // from here on a signal is noted
   // Reload this session when Phi code on disk changes, so the hub and phone never run stale code.
   const phiRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
   const processFile = runFile((() => {
