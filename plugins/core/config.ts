@@ -27,6 +27,7 @@ export interface PhiConfig {
 	accounts: AccountEntry[];
 	sidebar?: { layout?: string };
 	inspector: { cron: InspectorCron; tabs: InspectorTab[] };
+	sleep: { on: boolean; minutes: number; only: string[] };
 	density: "concise" | "verbose";
 	release: { packages: { name: string; repo: string }[]; comparePackage: boolean; loadPerCpu: number };
 	remote: { transports: ("cloudflare" | "tailscale")[]; cloudflare: { origin?: string }; tailscale: { socket?: string; owner?: string }; theme: { light: string; dark: string } };

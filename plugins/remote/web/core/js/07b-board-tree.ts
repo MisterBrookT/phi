@@ -8,7 +8,7 @@ export default String.raw`
 function boardTree(board,id){if(!board)return{roots:[],needs:[]};const ss=board.sessions||[],by=new Map(ss.map(s=>[s.id,s])),runs=board.runs||[];
   const top=sid=>{let s=by.get(sid);for(let n=0;s?.parent&&by.has(s.parent)&&n<20;n++)s=by.get(s.parent);return s};
   const node=(s,seen)=>{seen.add(s.id);const mine=runs.filter(r=>r.session===s.id);
-    return{kind:'session',id:s.id,name:s.name,role:s.role&&s.role!=='pi'?s.role:'',busy:!!s.busy,asks:s.asks||'',stale:!!s.stale,
+    return{kind:'session',id:s.id,name:s.name,role:s.role&&s.role!=='pi'?s.role:'',busy:!!s.busy,asks:s.asks||'',stale:!!(s.stale||s.asleep),
       runs:mine.map(r=>({kind:'run',id:r.id,label:r.label,status:r.status,goal:r.goal,asks:!!r.asks,agents:r.agents.map(a=>by.get(a)).filter(a=>a&&!seen.has(a.id)&&(seen.add(a.id),true)).map(a=>({kind:'session',id:a.id,name:a.name,role:a.role||'',busy:!!a.busy,asks:a.asks||'',runs:[],kids:[]}))})),
       kids:ss.filter(k=>k.parent===s.id&&!seen.has(k.id)&&!(k.kind==='subagent'&&mine.some(r=>r.agents.includes(k.id)))).map(k=>node(k,seen))}};
   const seen=new Set(),heads=id&&by.has(id)?[top(id)]:ss.filter(s=>!s.parent||!by.has(s.parent)).filter(s=>(board.groups||[]).some(g=>g.id===s.id));

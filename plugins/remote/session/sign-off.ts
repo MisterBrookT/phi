@@ -2,12 +2,13 @@
 // just closed: it is sent once more, within the same second. After /rc off nothing else removes the row (Pi keeps running).
 export function hubSignOff(request: (path: string, init: RequestInit) => Promise<Response>) {
   let running: Promise<void> | undefined;
-  const send = async (id: string, quit: boolean) => {
+  const send = async (id: string, how: string) => {
     const signal = AbortSignal.timeout(1_000);
-    for (let i = 0; i < 2; i++) try { await request(`/agent/${encodeURIComponent(id)}${quit ? "?quit=1" : ""}`, { method: "DELETE", signal }); return; } catch {}
+    for (let i = 0; i < 2; i++) try { await request(`/agent/${encodeURIComponent(id)}${how && `?${how}`}`, { method: "DELETE", signal }); return; } catch {}
   };
   return {
-    send: (id: string, quit = false) => (running = send(id, quit)),
+    /** `asleep`: session/sleep.ts signOff(). */
+    send: (id: string, quit = false, asleep?: string) => (running = send(id, asleep ?? (quit ? "quit=1" : ""))),
     /** connect() waits for this, so a late sign-off never removes the new row. */
     settled: () => running,
   };

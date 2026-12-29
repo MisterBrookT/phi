@@ -9,7 +9,7 @@ import { deletableSessionFile, remoteSessionsDir, resumableSession } from "../ma
 import { header, runFileIds, savedFile, sessionFile } from "../mac/reopen.ts";
 import { autoLaunches, pidAlive, recordLaunch, runDir, STARTING_MS } from "../../core/launch-guard.ts";
 
-export interface StoppedRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; started?: string; createdAt: number; stopped: number; error?: string; /** Ended by brook: a Mac restart leaves it closed. */ quit?: boolean }
+export interface StoppedRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; started?: string; createdAt: number; stopped: number; error?: string; /** Ended by brook: a Mac restart leaves it closed. */ quit?: boolean; /** It sleeps (sleep.ts): ended to save memory, not stopped. */ asleep?: true; /** When a sleeping one wakes by itself. */ due?: number }
 type Ended = Omit<StoppedRow, "stopped">;
 export type Launch = (row: { id: string; name?: string; parent?: string }) => Promise<void>;
 export type Answer = { status: number; error?: string };
@@ -105,11 +105,13 @@ export function stoppedSessions(d: StoppedDeps) {
 		restore(saved: StoppedRow[]) { for (const r of saved) if (!d.live(r.id)) rows.set(r.id, r); },
 		/** What to save: a leaving session too, or a hub that restarts right now would forget it. */
 		saved: (): StoppedRow[] => [...rows.values(), ...[...leaving.values()].map(r => ({ ...r, stopped: Date.now() }))],
-		list: () => [...rows.values()].sort((a, b) => b.createdAt - a.createdAt).map(r => ({ ...r, ...(starting.has(r.id) ? { starting: true } : {}) })),
+		list: () => [...rows.values(), ...[...leaving.values()].filter(r => r.asleep).map(r => ({ ...r, stopped: Date.now() }))].sort((a, b) => b.createdAt - a.createdAt).map(r => ({ ...r, ...(starting.has(r.id) ? { starting: true } : {}) })),
 		has: (id: string) => rows.has(id),
+		/** It could not wake: from now on it is an ordinary stopped session, with its reason. */
+		awake(id: string) { const r = rows.get(id); if (r?.asleep) { delete r.asleep; delete r.due; d.changed(); } },
 		/** What is known of an ended session, also before the next sweep lists it (#398: resumed then, it lost its name and lead). */
 		last: (id: string): Ended | undefined => rows.get(id) ?? leaving.get(id),
-		quitIds: () => [...rows.values(), ...leaving.values()].filter(r => r.quit).map(r => r.id),
+		quitIds: () => [...rows.values(), ...leaving.values()].filter(r => r.quit || r.asleep).map(r => r.id),
 		remove(id: string): Answer {
 			if (starting.has(id)) return { status: 409, error: "this session is starting" };
 			if (!rows.delete(id)) return { status: 404, error: "no such stopped session" };
@@ -129,10 +131,10 @@ export function stoppedSessions(d: StoppedDeps) {
 			} catch (e) { return { status: 500, error: `Could not delete: ${(e as Error)?.message ?? e}` }; } finally { starting.delete(id); d.changed(); }
 		},
 		begin,
-		/** Every stopped session, one at a time; a failed one is named and the rest go on. */
+		/** Every stopped session but the sleeping, one at a time; a failed one is named and the rest go on. */
 		async all(): Promise<{ back: string[]; failed: { id: string; name: string; error: string }[] }> {
 			const back: string[] = [], failed: { id: string; name: string; error: string }[] = [];
-			for (const r of [...rows.values()].sort((a, b) => a.createdAt - b.createdAt)) {
+			for (const r of [...rows.values()].filter(r => !r.asleep).sort((a, b) => a.createdAt - b.createdAt)) {
 				if (!rows.has(r.id)) continue; // removed or brought back meanwhile
 				const a = await begin(r, d.launch), up = a.up && await a.up;
 				if (up) back.push(r.id); else failed.push({ id: r.id, name: r.name, error: a.error ?? LATE });
@@ -187,7 +189,7 @@ function resumeTarget(b: Record<string, unknown> | undefined): { id: string; pat
 /** POST /api/resume: { all: true }, or one session by { id, name?, parent? } or { path }. */
 export async function resumeRequest(b: Record<string, unknown> | undefined, stopped: ReturnType<typeof stoppedSessions>, resume: ReturnType<typeof resumer>): Promise<{ status: number; body: unknown }> {
 	if (b?.all === true) {
-		const ids = stopped.list().map(r => r.id);
+		const ids = stopped.list().filter(r => !r.asleep).map(r => r.id);
 		void quiet(() => stopped.all());
 		return { status: 202, body: { started: true, ids } };
 	}

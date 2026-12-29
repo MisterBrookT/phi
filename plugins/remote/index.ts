@@ -19,7 +19,7 @@ import type { RemoteAbort, RemoteAction, RemoteCommand, RemotePrompt, RemoteSnap
 // Not from hub/remote-hub.ts: that loads the hub server and phone page into every Pi (tests/remote/flow-startup-imports.test.mjs).
 import { multiQuestions } from "./hub/hub-input.ts";
 import { fitRemoteSnapshot } from "./session/fit-snapshot.ts";
-import { remoteResume } from "./session/resume.ts"; import { sessionOutputs } from "./session/outputs.ts";
+import { remoteResume } from "./session/resume.ts"; import { sleepSide } from "./session/sleep.ts"; import { sessionOutputs } from "./session/outputs.ts";
 import { readRemoteToken, remoteTokenPath, remoteDefaultPort, remoteHost } from "../core/hub-paths.ts";
 import { branchMessages, remoteMedia, remoteMessages, withTimes, type RemoteMessage, shortenOldThoughts, streamingRow, toolText, type PiMessage, type PiPart } from "./session/remote-state.ts";
 import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "./session/dialog.ts"; import { trackTurn } from "./session/live-turn.ts"; import { trackUserStop } from "./session/user-stop.ts"; import { endedBySignal, hubSignOff } from "./session/sign-off.ts";
@@ -227,7 +227,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const pending = streamingRow(turn.partial(), messages, branch.length); if (pending) messages.push(pending);
     const visibleStream = streaming.slice(-12_000);
     const named = pi.getSessionName?.() || manager.getSessionName(), parent = sessionParent(manager.getSessionFile?.(), sessionId);
-    return fitRemoteSnapshot({ asks: true, id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, ...taken?.snapshot(), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), ...(pendingNow() ? {} : { dialog: dialog() }), ...turn.fields(), messages, ...(cut ? { cut } : {}), ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), outputs: sessionOutputs(branch, ctx.cwd), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
+    return fitRemoteSnapshot({ asks: true, sleep: sleep.state(), id: sessionId, name: named || basename(ctx.cwd) || "Pi session", named: !!named, pid: process.pid, ...(parent ? { parent } : {}), ...agentFields(sessionEntries(ctx), agentEnv), cwd: ctx.cwd, ...taken?.snapshot(), ...(() => { const bg = backgroundState(pi); const n = bg.running; return { waiting: (busy ? 0 : n) + (pendingNow() ? 1 : 0), nextLook: n ? bg.nextLook : undefined, ...(n && bg.progress ? { progress: bg.progress } : {}) }; })(), rewinds: rewindPoints(sessionBranch(ctx)), ...(pendingNow() ? {} : { dialog: dialog() }), ...turn.fields(), messages, ...(cut ? { cut } : {}), ...modelChoices(), context: contextUsage(), todos: latestTodos(branch), outputs: sessionOutputs(branch, ctx.cwd), commands: slashCommands(), helpers: inspectorHelpers(currentSubagentRows(), manager.getSessionFile?.()), jobList: backgroundState(pi).jobs ?? [], ...currentLiveSession(pi, busy, pendingNow()), streaming: visibleStream || undefined, streamingHtml: visibleStream ? renderRemoteMarkdown(remend(visibleStream), { cwd: ctx.cwd, home: options.home, hubRoot: options.memoryRoot }) : undefined });
   };
 
   // The same / list Pi shows on the Mac: built-ins the phone can run, plus extension commands, prompts and skills.
@@ -342,7 +342,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   let taken: ReturnType<typeof takenIds> | undefined;
   const injectKind = kindInjector(pi);
   const deliver = (prompt: string | RemotePrompt | RemoteAbort | RemoteAction | RemoteCommand) => {
-    if (!ctx) return;
+    if (!ctx || sleep.leaving()) return; if (typeof prompt === "object" && "action" in prompt && prompt.action === "sleep") { if (sleep.leave(Number(prompt.value))) polling?.abort(); return; } sleep.used();
     // A phone "/command" (brook 11-09): Pi's own dispatch, the same as typing it on the Mac (runs even while Pi works).
     // Only a name this session lists runs; anything else is dropped, never sent as a chat message.
     if (typeof prompt === "object" && "command" in prompt) {
@@ -444,7 +444,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     clearInterval(heartbeat); clearInterval(liveWatch); onScreenChange("remote-push", undefined);
     clearTimeout(pushTimer);
     pushTimer = undefined;
-    if (!keep && sessionId && token) await signOff.send(sessionId, quit);
+    if (!keep && sessionId && token) await signOff.send(sessionId, quit, sleep.signOff());
     const cleanup = cleanupPairing; cleanupPairing = undefined;
     try { ctx?.ui.setStatus("phi-remote", undefined); } finally { await cleanup?.(); }
   };
@@ -477,7 +477,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   const track = (_event: unknown, next: ExtensionContext) => { ctx = next; };
   const toolTimes = new Map<string, { startedAt: number; ms?: number; live?: string }>();
   const trimTimes = () => { while (toolTimes.size > 600) toolTimes.delete(toolTimes.keys().next().value!); };
-  const userStop = trackUserStop(pi, () => schedulePush()), turn = trackTurn(pi, delay => schedulePush(delay)), dialog = trackDialog(pi, next => { ctx = next; schedulePush(); }); // our own questions have a card on the page instead
+  const userStop = trackUserStop(pi, () => schedulePush()), turn = trackTurn(pi, delay => schedulePush(delay)), dialog = trackDialog(pi, next => { ctx = next; schedulePush(); }), /* our own questions have a card on the page instead */ sleep = sleepSide(pi, { ctx: () => ctx, helper: () => !!agentEnv.run || process.env.PI_SUBAGENT_CHILD === "1", open: () => pendingNow() ? "a question is open" : dialog() !== undefined ? "a dialog is open" : backgroundState(pi).running ? "background work runs" : undefined });
   pi.on("agent_start", (_e, next) => { ctx = next; busy = true; streaming = ""; schedulePush(); });
   pi.on("agent_settled", (_e, next) => { ctx = next; busy = false; streaming = ""; schedulePush(); if (connected) autoReload?.tick(); });
   pi.on("message_update", (event, next) => {

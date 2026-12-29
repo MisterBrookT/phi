@@ -56,6 +56,7 @@ flowchart LR
 - The Mac TUI and the phone draw the same rows from `core/screen-state`; neither decides what shows.
 - The hub is its own service (`phi-hub`); sessions only connect to it.
 - The hub owns the list of sessions, running and stopped. A session leaves the list only when it is closed on purpose (`/quit`, Close); a crash, a kill or a lost tmux server leaves it as stopped (`plugins/remote/hub/stopped.ts`). Resume, the reopen after a Mac restart and a delete take the same claim on a session, so it never gets two Pis.
+- Session sleep (`sleep` in config.json, off by default): a session unused for `minutes` ends its process and stays in its place, marked asleep. `plugins/remote/hub/sleep.ts` decides for any agent; `hub/pi-agent.ts` answers for Pi, whose process has the last word (`session/sleep.ts`). A plugin with work only the process knows about says so through `core/busy.ts`; without those answers a session never sleeps. Opening it, a message, or its next due check starts it, through the same claim as Resume. Resume all and the reopen after a Mac restart leave it asleep.
 - The page lists the stopped ones under the running ones. A device can hide them: Settings > This device > Stopped sessions.
 - The phone page is served by the primary transport: the relay Worker (cloudflare, default) or the hub itself through `tailscale serve`.
 

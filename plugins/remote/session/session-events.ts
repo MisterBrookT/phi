@@ -55,6 +55,7 @@ export function registerSessionEvents(pi: ExtensionAPI): void {
 	// hide a live one (brook 12-24). A turn it cut off is no longer busy.
 	pi.on("session_shutdown", e => {
 		if (e.reason === "reload" || process.env.PHI_RESTARTING === "1") { if (busy) put("idle"); put("reload", { midTurn: busy }); }
+		else if (process.env.PHI_SLEEPING === "1") put("asleep"); // its row stays, and it comes back (sleep.ts)
 		else put("ended", { how: endingSignal() ?? (e.reason === "quit" ? (["ctrl+d", "ctrl+c"] as const).find(k => matchesKey(key, k)) ?? "quit" : e.reason) });
 		id = undefined; calls.clear();
 	});

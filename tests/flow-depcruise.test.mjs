@@ -32,6 +32,7 @@ const CORE_OWN = new Set([
 	"session-parent.ts", // brook 12-11: remote's snapshot and phi-personal's state plugin share the parent rule
 	"run-files.ts", // 12-27: the release scripts and remote read the folder of launch-guard.ts with it; the same file is in phi-personal
 	"brook-input.ts", // remote emits the phone-composer event; phi-personal's foryou gate listens for it
+	"busy.ts", // the names under which phi-personal's jobs, subagents and questions say they are busy (session sleep)
 ]);
 
 test("every core file is shared by 2+ plugins, or used inside core, or listed as core's own", () => {

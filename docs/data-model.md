@@ -31,6 +31,9 @@ Loading `config.json` is strict: a wrong value, an unknown key inside a known on
 | `remote.tailscale.owner` | login | absent | the Tailscale login trusted without the token (absent = the Self user) |
 | `remote.theme.light` | theme name | `"glass-light"` | the theme Auto uses on a light device (plugins/remote/web/themes/*.ottytheme) |
 | `remote.theme.dark` | theme name | `"glass-dark"` | the theme Auto uses on a dark device |
+| `sleep.on` | true or false | `false` | true = a session unused for a while ends its process, stays in the list, and wakes when needed (docs/architecture.md) |
+| `sleep.minutes` | a whole number 5-1440 | `30` | unused for this long, a session may sleep |
+| `sleep.only` | a list of session name or id without repeats | `[]` | only these may sleep (empty = every session) |
 | `density` | one of concise, verbose | `"verbose"` | the chat on all devices: concise = the steps between two texts are one line, verbose = every step with its output |
 | `inspector.cron.running` | true or false | `true` | show running cron jobs in the inspector |
 | `inspector.cron.finished` | true or false | `false` | show finished cron jobs in the inspector |

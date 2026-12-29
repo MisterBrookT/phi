@@ -46,6 +46,11 @@
       "dark": "glass-dark"
     }
   },
+  "sleep": {
+    "on": false,
+    "minutes": 30,
+    "only": []
+  },
   "density": "verbose",
   "release": {
     "packages": [],

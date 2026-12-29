@@ -14,7 +14,7 @@ export const root = () => process.env.STATE_EVENTS || join(homedir(), process.pl
 
 const EVENTS: Record<string, Set<string>> = {
 	run: new Set(["queued", "blocked", "started", "progress", "heartbeat", "done", "failed", "stalled", "gpu", "spend"]),
-	session: new Set(["started", "model", "busy", "idle", "waiting", "reload", "ended", "heartbeat", "status", "did", "account", "turn", "rest", "tool"]),
+	session: new Set(["started", "model", "busy", "idle", "waiting", "reload", "asleep", "ended", "heartbeat", "status", "did", "account", "turn", "rest", "tool"]),
 	loop: new Set(["created", "status", "note", "line"]),
 	account: new Set(["usage", "limited", "cooled", "disabled", "outcome"]),
 	watchdog: new Set(["alert", "cleared"]),
