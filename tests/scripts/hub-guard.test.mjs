@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-12-30 the svkit step is gone from the rollback; what is left is unchanged
 // tools 12-20: the hub supervisor swap (phase 2, Rust) may land while brook sleeps, and the supervisor is what keeps the
 // hub up. Rule: after the swap, a hub that does not answer /api/ping for `within` in a row is rolled back by itself (live
 // to the release before, the bad one held, the stuck supervisor killed so that process-compose starts the other); a hub that answers, or

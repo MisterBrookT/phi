@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-12-30 mackit's service list moved from svkit's services.toml to its yaml files; the repo search already covered them
 // brook 2026-12-06 (handoff "routing + config", item e): "any script that moves a data dir refuses if the target exists,
 // and refuses to run from inside the dir it moves (on 12-06 the mv put the old dir INSIDE an existing ~/.phi). Add a rename
 // checklist script and test that greps every repo under ~/workspace/tools, configured checkout paths, ~/Library/LaunchAgents and
