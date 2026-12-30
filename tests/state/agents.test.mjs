@@ -108,6 +108,17 @@ test("doctor's block: one line per agent that worked today, biggest share and in
 	assert.match(run([], { now: at(120) * 1000 })[0], /^agents since 00:00/);
 });
 
+// 2026-12-30: the add-on that signs in to the models writes the turns, in a folder of its own.
+test("the add-on's turns stand in for phi's own, each once; with no turn at all the model's time is unknown, not 0", () => {
+	const now = at(120) * 1000, turn = (min, ms) => ({ ts: at(min), event: "turn", model: "opus", account: "b", ms });
+	const turns = id => id === "job-75" ? [turn(2, 120_000), turn(50, 300_000), turn(76, 60_000), turn(77, 60_000)] : [];
+	const line = (id, o) => run([id, "--since", "10:00"], { now, ...o }).find(l => /^  model/.test(l));
+	assert.match(line("job-75", {}), /8 min .* 3 answers/, "no add-on: phi's own rows");
+	assert.match(line("job-75", { turns }), /9 min .* 4 answers/);
+	assert.match(line("helper-9", { turns }), /model +unknown/);
+	assert.match(run([], { now, turns }).find(l => /phi-ui/.test(l)), /57 min working/);
+});
+
 // brook 11-13 (via 4u): "Session event log cap: 30 days, turn it on". Only the session folder; the hub runs it once a day.
 test("session event files not written for 30 days are deleted, newer ones and other folders stay; the hub service runs it", async () => {
 	assert.equal(KEEP_DAYS, 30);

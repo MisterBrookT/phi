@@ -80,6 +80,8 @@ export interface Report {
 	active: number; waiting: number; idle: number;
 	tests: number; tools: number; model: number; other: number;
 	waitedOn: string[];
+	/** False: no model answer is in the log, so any time it took is part of `other`. */
+	modelKnown: boolean;
 	interruptions: { reloads: number; midTurn: number; crashes: number; errors: number; modelSwitches: number; accountSwitches: number };
 	calls: number; turns: number; slowest: Call[];
 }
@@ -88,9 +90,17 @@ export interface Report {
 const OPEN_TURN_S = 2 * 3600;
 const overlap = (a: number, b: number, from: number, to: number) => Math.max(0, Math.min(b, to) - Math.max(a, from));
 
+/** A session's `turn` lines from the add-on that writes them. */
+export type Turns = (id: string) => Event[];
+/** One session's events. The add-on's turns stand in for the ones in phi's own log, never beside them. */
+export function eventsOf(id: string, r = root(), turns?: Turns): Event[] {
+	const own = read("session", id, r);
+	return turns ? [...own.filter(e => e.event !== "turn"), ...turns(id)].sort((a, b) => a.ts - b.ts) : own;
+}
+
 /** Fold one agent's events between `from` and `to` (unix seconds). Tool time is summed, so parallel calls can add up to more than the clock. */
 export function report(id: string, rows: Event[], from: number, to: number): Report {
-	const r: Report = { id, name: null, parent: null, from, to, active: 0, waiting: 0, idle: 0, tests: 0, tools: 0, model: 0, other: 0, waitedOn: [],
+	const r: Report = { id, name: null, parent: null, from, to, active: 0, waiting: 0, idle: 0, tests: 0, tools: 0, model: 0, other: 0, waitedOn: [], modelKnown: rows.some(e => e.event === "turn"),
 		interruptions: { reloads: 0, midTurn: 0, crashes: 0, errors: 0, modelSwitches: 0, accountSwitches: 0 }, calls: 0, turns: 0, slowest: [] };
 	type Phase = "busy" | "idle" | "off";
 	let state = "off" as Phase, since = 0, open: string[] = [], model = "", account = "", ended = true;
@@ -162,19 +172,19 @@ const shares = (r: Report): [string, number][] => [["tests", r.tests], ["other t
 export function reportLines(r: Report): string[] {
 	const total = r.active + r.waiting || 1, pct = (s: number) => `${Math.round(100 * s / total)}%`.padStart(4);
 	const out = [`${r.name ?? r.id.slice(0, 13)}${r.parent ? ` (helper of ${r.parent.slice(0, 13)})` : ""}  ${clock(r.from)} to ${clock(r.to)}: ${span(r.active)} working, ${span(r.waiting)} waiting, ${span(r.idle)} idle`];
-	for (const [k, s] of shares(r)) out.push(`  ${k.padEnd(12)} ${span(s).padStart(7)} ${pct(s)}${k === "waiting" && r.waitedOn.length ? `  on ${r.waitedOn.join(", ")}` : k === "model" ? `  ${r.turns} answers` : k === "other tools" ? `  ${r.calls} tool calls in all` : ""}`);
+	for (const [k, s] of shares(r)) if (k === "model" && !r.modelKnown) out.push(`  ${k.padEnd(12)} unknown  part of other`); else out.push(`  ${k.padEnd(12)} ${span(s).padStart(7)} ${pct(s)}${k === "waiting" && r.waitedOn.length ? `  on ${r.waitedOn.join(", ")}` : k === "model" ? `  ${r.turns} answers` : k === "other tools" ? `  ${r.calls} tool calls in all` : ""}`);
 	out.push(`  interruptions: ${stops(r).join(", ") || "none"}`);
 	if (r.slowest.length) { out.push("  slowest:"); for (const c of r.slowest) out.push(`    ${span(c.ms / 1000).padStart(7)}  ${clock(c.at)}  ${c.what}`); }
 	return out;
 }
 
 /** For doctor: one line per agent that worked since `from` (files not touched since then are not opened). */
-export function todayLines(from: number, to = Date.now() / 1000, r = root()): string[] {
+export function todayLines(from: number, to = Date.now() / 1000, r = root(), turns?: Turns): string[] {
 	const dir = join(r, one("session")), out: { s: number; line: string }[] = [];
 	let files: string[] = []; try { files = readdirSync(dir).filter(f => f.endsWith(".jsonl")); } catch { return []; }
 	for (const f of files) {
 		try { if (statSync(join(dir, f)).mtimeMs / 1000 < from) continue; } catch { continue; }
-		const id = f.slice(0, -6), x = report(id, read("session", id, r), from, to);
+		const id = f.slice(0, -6), x = report(id, eventsOf(id, r, turns), from, to);
 		if (x.active < 60) continue;
 		const top = shares(x).sort((a, b) => b[1] - a[1])[0]!;
 		out.push({ s: x.active, line: `  ${(x.name ?? (x.parent ? `helper ${id.slice(0, 8)}` : id.slice(0, 13))).padEnd(22)} ${span(x.active).padStart(7)} working   most: ${top[0]} ${Math.round(100 * top[1] / (x.active + x.waiting || 1))}%   ${stops(x).join(", ") || "no interruptions"}` });
