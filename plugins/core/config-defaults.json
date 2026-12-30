@@ -59,6 +59,8 @@
   "release": {
     "packages": [],
     "comparePackage": true,
+    "follow": "main",
+    "publishers": [],
     "alerts": {
       "on": false,
       "session": ""

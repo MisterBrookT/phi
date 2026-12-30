@@ -87,14 +87,14 @@ export async function readLive(origin, fetcher = fetch) {
 }
 
 /** Why this tree may not go live, or "". Only merged code does: a release folder (RELEASE file, no .git), or a checkout with
- *  nothing uncommitted whose HEAD is in origin/main. The branch name proves nothing: a local main can hold unpushed commits. */
+ *  nothing uncommitted whose HEAD is in origin/main or, for a published fix, origin/live. The branch name proves nothing: a local main can hold unpushed commits. */
 export function deployRefusal(root) {
   if (!existsSync(join(root, ".git"))) return existsSync(join(root, "RELEASE")) ? "" : `${root} is neither a release nor a git checkout`;
   const git = (...a) => spawnSync("git", ["-C", root, ...a], { encoding: "utf8" });
   const status = git("status", "--porcelain");
   if (status.status !== 0) return `git status failed: ${status.stderr.trim()}`;
   if (status.stdout) return `uncommitted files:\n${status.stdout.trimEnd()}`;
-  if (git("merge-base", "--is-ancestor", "HEAD", "refs/remotes/origin/main").status !== 0) return "HEAD is not in origin/main; merge it first, or run `git fetch` if it is merged";
+  if (!["main", "live"].some(b => git("merge-base", "--is-ancestor", "HEAD", `refs/remotes/origin/${b}`).status === 0)) return "HEAD is not in origin/main; merge it first, or run `git fetch` if it is merged";
   return "";
 }
 

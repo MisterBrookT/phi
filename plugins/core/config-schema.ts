@@ -81,6 +81,8 @@ export const SCHEMA = open({
 			repo: str(/^\S+$/, "git url", "the package's git repo; its main is released with the base"),
 		}), "Pi packages released with the base at their main's sha, each checked in the same chain check (scripts/release.mjs)"),
 		comparePackage: bool("after each release, download GitHub's package of the same tree and compare it with the Mac's own build (scripts/release-compare.mjs)"),
+		follow: oneOf(["main", "live"], "what this Mac runs: main = every merge, live = only published versions (scripts/publish.mjs)"),
+		publishers: list(str(/^.{1,100}$/, "session name", "a session"), "the sessions that may publish a version (empty = none)", { unique: true }),
 		alerts: obj({
 			on: bool("phi tells you when a release or its nightly goes wrong (plugins/remote/hub/release-alerts.ts)"),
 			session: str(/^.{0,100}$/, "session name or id", "the session that is told; empty, or not running = the phones"),
