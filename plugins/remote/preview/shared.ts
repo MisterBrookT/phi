@@ -63,8 +63,8 @@ export function remember<T>(key: string, make: () => Promise<T>): Promise<T> {
   return hit;
 }
 
-export const run = (cmd: string, args: string[], timeout = 30_000) => new Promise<Buffer>((ok, bad) =>
-  execFile(cmd, args, { timeout, maxBuffer: 40_000_000, encoding: "buffer" }, quietly((e, out) => e ? bad(e) : ok(out as Buffer))));
+export const run = (cmd: string, args: string[], timeout = 30_000, maxBuffer = 40_000_000) => new Promise<Buffer>((ok, bad) =>
+  execFile(cmd, args, { timeout, maxBuffer, encoding: "buffer" }, quietly((e, out) => e ? bad(e) : ok(out as Buffer))));
 /** A tool from PATH, or Homebrew's copy (the hub service may run with a short PATH). */
 export async function runTool(name: string, args: string[], timeout?: number) {
   try { return await run(name, args, timeout); }
