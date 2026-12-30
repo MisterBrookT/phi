@@ -83,7 +83,7 @@ Before the checks, `scripts/jiti-warm.mjs` compiles the candidate's extensions o
 - **Before the flip**, `scripts/upgrade-check.mjs`: a real Pi on the live release, with a job running, reloads in place onto the candidate. It must keep every tool and report to a test hub.
 - **For 10 min after it**, `scripts/release-watch.mjs`: the hub answers, the page loads, and every session from before the flip comes back. A failure that holds two checks in a row flips `live` back, holds the bad release until a newer commit, and alerts. While the machine is overloaded nothing is judged and the watch gets longer.
 
-With `release.alerts.on`, phi's server says once when something here goes wrong, and once when it is over: a release refused or rolled back, five failed fetches, no finished check for 30 min, the phone page not deployed, a broken upgrade check, a red or missing nightly (`plugins/remote/hub/release-alerts.ts`). The session in `release.alerts.session` is told, or the phones when it does not run.
+With `release.alerts.on`, phi's server says once when something here goes wrong, and once when it is over: a release refused or rolled back, five failed fetches, no finished check for 30 min, the phone page not deployed, a broken upgrade check, a red or missing nightly, a newer Pi that did not go in (`plugins/remote/hub/release-alerts.ts`). The session in `release.alerts.session` is told, or the phones when it does not run.
 
 The watch also logs when every Pi runs the release (`merge to all <n> sessions on it in <s> s`).
 
