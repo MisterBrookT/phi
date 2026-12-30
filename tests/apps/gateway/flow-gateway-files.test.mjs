@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-12-30 only a name changed: mackit runs these files now, not svkit; the check is the same
 // brook 2026-12-28: the gateway's code is maintained in phi; which logins it uses and which machines it serves stay out of this public repo.
 // The rules are in the test_*.py files next to this one; a release must carry the files, and nothing private with them.
 import "../../helpers/hermetic.mjs";
