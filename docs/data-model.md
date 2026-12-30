@@ -45,5 +45,7 @@ Loading `config.json` is strict: a wrong value, an unknown key inside a known on
 | `release.packages[].name` | folder name | absent | the folder in the release (~/.phi/live/<name>) |
 | `release.packages[].repo` | git url | absent | the package's git repo; its main is released with the base |
 | `release.comparePackage` | true or false | `true` | after each release, download GitHub's package of the same tree and compare it with the Mac's own build (scripts/release-compare.mjs) |
+| `release.alerts.on` | true or false | `false` | phi tells you when a release or its nightly goes wrong (plugins/remote/hub/release-alerts.ts) |
+| `release.alerts.session` | session name or id | `""` | the session that is told; empty, or not running = the phones |
 | `release.loadPerCpu` | a number 0.5-20 | `2` | no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count |
 <!-- /config-table -->

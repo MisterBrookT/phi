@@ -23,11 +23,12 @@ import { createPushSender } from "../push/remote-push.ts";
 import { startRemoteHub, type RemoteHub } from "./remote-hub.ts";
 import { readRemoteToken } from "../../core/hub-paths.ts";
 import { remoteDefaultPort, remoteHost, remoteTokenPath } from "../../core/hub-paths.ts";
-import { configLookWarnings, configUnknown } from "../../core/config.ts";
+import { configLookWarnings, configUnknown, readConfig } from "../../core/config.ts";
 import { enabledTransports, startTransports } from "../transports/index.ts";
 import type { Transport } from "../transports/types.ts";
 import { startPrivacyCover } from "../mac/privacy-cover.ts";
 import { continueStopped, startNetEnv, startProxyWatch } from "./net-env.ts";
+import { startReleaseAlerts } from "./release-alerts.ts";
 import type { HubContext } from "../../core/hub-plugin.ts";
 
 const phiRoot = dirname(dirname(dirname(dirname(fileURLToPath(import.meta.url)))));
@@ -161,6 +162,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	const unknown = configUnknown(); if (unknown.length) log(`config.json keys no installed plugin knows: ${unknown.join(", ")}`);
 	log(`transports: ${transports.map(t => t.name).join(", ") || "none"}`);
 	if (o.jobs !== false) for (const job of jobs) try { stops.push(job(log)); } catch (e) { log(`hub job failed to start: ${(e as Error)?.message ?? e}`); }
+	if (o.jobs !== false) stops.push(startReleaseAlerts({ config: () => readConfig().release.alerts, ctx: () => hubCtx }).stop);
 	if (o.tmuxSocket) { const sock = o.tmuxSocket, t = setInterval(quietly(() => void ensureTmuxServer(sock).catch(() => {})), 60_000); t.unref?.(); stops.push(() => clearInterval(t)); }
 	if (o.eventCap !== false) stops.push(startEventCap(log));
 	if (o.cover !== false) stops.push(startPrivacyCover(log));

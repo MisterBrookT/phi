@@ -59,6 +59,10 @@
   "release": {
     "packages": [],
     "comparePackage": true,
+    "alerts": {
+      "on": false,
+      "session": ""
+    },
     "loadPerCpu": 2
   },
   "inspector": {
