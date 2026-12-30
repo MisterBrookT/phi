@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-12-30 only a name changed: mackit runs these files now, not svkit; the check is the same
 // brook 2026-12-28: the gateway's code is maintained in phi; which logins it uses and which machines it serves stay out of this public repo.
 // The rules are in the test_*.py files next to this one; a release must carry the files, and nothing private with them.
 import "../../helpers/hermetic.mjs";
@@ -16,7 +17,7 @@ test("the gateway's own tests pass with plain python3", () => {
 	assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, / 0 failed/);
 });
 
-test("the package carries every file svkit runs, and only plain Python", () => {
+test("the package carries every file mackit runs, and only plain Python", () => {
 	assert.ok(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).files.includes("apps/gateway"));
 	assert.deepEqual(files.sort(), ["awake.py", "in_use.py", "run.sh", "usage.py"]);
 	accessSync(join(dir, "run.sh"), constants.X_OK);

@@ -1,6 +1,6 @@
 # gateway
 
-The Mac's model gateway: [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) on `127.0.0.1:8318`. svkit, the supervisor, runs these
+The Mac's model gateway: [CLIProxyAPI](https://github.com/router-for-me/CLIProxyAPI) on `127.0.0.1:8318`. mackit runs these
 files. The program, its config, keys and what it may use are in `~/.cliproxy`, never in this repo.
 
 | File | What |
@@ -11,6 +11,6 @@ files. The program, its config, keys and what it may use are in `~/.cliproxy`, n
 
 - A request record leaves the gateway's queue once and is gone after 60 s: nothing but `usage.py` may read that queue.
 - A second gateway that sends requests on to this one: `in_use.py --private FILE` also asks for its clients. The file (`~/.cliproxy/in-use.json`) names that machine and is not in this repo.
-- On and off: Settings > Accounts, or `mackit on|off cliproxy` (`svkit` until the gateway has moved to mackit). Both change the same choice, which holds after a restart.
+- On and off: Settings > Accounts, or `mackit on|off cliproxy`. Both change the same choice, which holds after a restart.
 
 Plain `/usr/bin/python3` (3.9), no packages. Tests: `python3 tests/apps/gateway/run.py`.
