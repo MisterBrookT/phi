@@ -89,11 +89,20 @@ export function fetchMainObject(git, sha) {
   if (!/^[\da-f]{40}$/.test(sha)) throw Error("Invalid advertised main commit");
   return git(["fetch", "-q", "--refmap=", "--no-write-fetch-head", "--no-tags", "--no-prune", "--no-auto-maintenance", "origin", sha]);
 }
-export function syncMain({ lsRemote, hasCommit, fetch }) {
+/** The branch the Mac follows: config release.follow. Read plainly, as this runs every 15 s. A config that cannot be read throws: a locked Mac must not fall back to main. */
+export function followedBranch(home = phiHome) {
+  let text; try { text = readFileSync(join(home, "config.json"), "utf8"); } catch (e) { if (e.code === "ENOENT") return "main"; throw e; }
+  const { follow = "main" } = JSON.parse(text).release ?? {};
+  if (follow !== "main" && follow !== "live") throw Error(`release.follow is "${follow}"; it must be main or live`);
+  return follow;
+}
+/** launchd starts --follow from a fixed clone. One older than the lock always hands over main's head: refuse that. */
+export const handedOver = (follow, branch = "main") => follow === branch ? "" : `config release.follow is ${follow}, but the release checkout took ${branch}: it is older than that setting. Run npm run release:install (docs/releases.md); nothing is released until then`;
+/** `branch`: main, or live when only published versions run (config release.follow; scripts/publish.mjs). */
+export function syncMain({ lsRemote, hasCommit, fetch, branch = "main" }) {
   try {
-    const match = /^([\da-f]{40})\s+refs\/heads\/main$/.exec(lsRemote().trim());
-    if (!match) throw Error("Invalid advertised main commit");
-    const sha = match[1];
+    const [sha, ref] = lsRemote(`refs/heads/${branch}`).trim().split(/\s+/);
+    if (!/^[\da-f]{40}$/.test(sha) || ref !== `refs/heads/${branch}`) throw Error(`Invalid advertised ${branch} commit`);
     if (hasCommit(sha)) return { sha, fetched: false, err: "" };
     fetch(sha);
     if (!hasCommit(sha)) return { fetched: true, err: "Advertised main commit is unavailable after fetch" };
@@ -408,9 +417,11 @@ if (import.meta.main) {
   const git = args => execFileSync("git", ["-C", repo, ...args], { encoding: "utf8", timeout: 60_000, stdio: ["ignore", "pipe", "pipe"] });
   const hasCommit = sha => { try { return git(["cat-file", "-t", sha]).trim() === "commit"; } catch { return false; } };
   if (follow && followSha && (!/^[\da-f]{40}$/.test(followSha) || !hasCommit(followSha))) throw Error("Invalid release runner head");
+  const branch = follow ? followedBranch() : "main";
+  if (follow && followSha) { const no = handedOver(branch, process.env.PHI_RELEASE_BRANCH); if (no) { log(no); process.exit(1); } }
   if (follow && !followSha) {
     const { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
-    const { err, sha: head } = syncMain({ lsRemote: () => git(["ls-remote", "origin", "refs/heads/main"]), hasCommit, fetch: sha => fetchMainObject(git, sha) });
+    const { err, sha: head } = syncMain({ branch, lsRemote: ref => git(["ls-remote", "origin", ref]), hasCommit, fetch: sha => fetchMainObject(git, sha) });
     followSha = head;
     const step = fetchFailStep(Number(kvGet("release-fetch-fails", "0", phiHome)) || 0, !err);
     kvSet("release-fetch-fails", String(step.count), phiHome);
@@ -431,7 +442,7 @@ if (import.meta.main) {
       if (!existsSync(join(runner, "node_modules")) && existsSync(join(repo, "node_modules"))) symlinkSync(join(repo, "node_modules"), join(runner, "node_modules"));
       for (const d of readdirSync(join(phiHome, "release-runner"))) if (d !== main) rmSync(join(phiHome, "release-runner", d), { recursive: true, force: true });
     }
-    const r = spawnSync(process.execPath, [join(runner, "scripts/release.mjs"), ...process.argv.slice(2)], { stdio: "inherit", env: { ...process.env, PHI_RELEASE_REPO: repo, PHI_RELEASE_HEAD: followSha } });
+    const r = spawnSync(process.execPath, [join(runner, "scripts/release.mjs"), ...process.argv.slice(2)], { stdio: "inherit", env: { ...process.env, PHI_RELEASE_REPO: repo, PHI_RELEASE_HEAD: followSha, PHI_RELEASE_BRANCH: branch } });
     process.exit(r.status ?? 1);
   }
   const ref = follow ? followSha : process.argv[2] && !process.argv[2].startsWith("-") ? process.argv[2] : "HEAD";

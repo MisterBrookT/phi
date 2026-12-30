@@ -117,12 +117,14 @@ function missingMerge(pr, name, { candidate, held, failed }) {
 	}
 	return "awaiting inclusion";
 }
-export function checkLive({ prs, status, manifest, list, read, compare = compareCommits, say = () => {} }) {
+/** `locked`: only published versions go live (config release.follow = live), so a merge alone is never awaited. */
+export function checkLive({ prs, status, manifest, list, read, compare = compareCommits, say = () => {}, locked = false }) {
 	const { live, candidate, reason, stability } = status;
 	const pending = candidate ? `; candidate ${candidate}: ${reason}` : "";
 	const results = live ? prs.map(pr => checkMerge(pr, component(pr, manifest, list), status, read, compare)) : ["unknown"];
 	const summary = results.map((r, i) => `#${basename(prs[i].url)} ${r}`).join(", ");
 	say(`live ${live || "unknown"} (${stability})${pending}; ${summary}`);
+	if (locked && results.some(r => r === "awaiting inclusion" || r.includes("superseded"))) return "fail: merged, but it goes live only with the next published version (scripts/publish.mjs)";
 	const failure = results.find(r => r.startsWith("fail:"));
 	if (failure) return failure;
 	return results.every(r => r === "included") ? stable(status) : "wait";
@@ -132,10 +134,9 @@ function stable({ live, stability }) {
 	return stability === "stable" ? "ok" : "wait";
 }
 
-const mainHead = url => sh("git", ["ls-remote", url, "refs/heads/main"]).split(/\s/)[0];
-function releasePackages() {
-	try { return JSON.parse(readFileSync(join(phiHome, "config.json"), "utf8")).release?.packages ?? []; } catch { return []; }
-}
+const releaseConfig = () => { try { return JSON.parse(readFileSync(join(phiHome, "config.json"), "utf8")).release ?? {}; } catch { return {}; } };
+const releasePackages = () => releaseConfig().packages ?? [];
+const followed = url => sh("git", ["ls-remote", url, `refs/heads/${releaseConfig().follow ?? "main"}`]).split(/\s/)[0];
 const manifest = () => JSON.parse(readFileSync(fileURLToPath(new URL("../package.json", import.meta.url)), "utf8"));
 
 function sayWarnings(prs, repo, say) {
@@ -180,9 +181,9 @@ async function main(argv) {
 			let verdict;
 			if (merged.length) {
 				const read = name => readFileSync(join(phiHome, "live", name, "RELEASE"), "utf8").trim();
-				verdict = checkLive({ prs: merged, status, manifest: manifest(), list, read, say });
+				verdict = checkLive({ prs: merged, status, manifest: manifest(), list, read, say, locked: releaseConfig().follow === "live" });
 			} else {
-				const want = liveWant({ manifest: manifest(), list, head: mainHead });
+				const want = liveWant({ manifest: manifest(), list, head: followed });
 				say(`want ${want}, live ${live} (${stability})${candidate ? `; candidate ${candidate}: ${reason}` : ""}`);
 				verdict = liveVerdict(want, status);
 			}

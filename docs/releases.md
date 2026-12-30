@@ -15,6 +15,21 @@ The Mac never runs the code you edit. It runs a checked copy.
 
 Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It compares each merge commit to the corresponding live `RELEASE` commit. A newer release counts only if it includes the merge. It does not know pi-x, which has its own releases. Without PRs, the command tracks the newest main. Both forms wait for stability and do not change the release.
 
+## A locked version
+
+`release.follow` says what the Mac takes: `main` (the default) = every merge, as below; `live` = only what was published. With `live`, merging changes nothing that runs.
+
+| To | Do |
+|---|---|
+| publish | `node scripts/publish.mjs <version> [commit]`, a commit of main whose `package.json` says that version. It checks that CI passed, moves the branch `live`, makes the tag and the GitHub release. The Mac then does one release as below |
+| fix something urgent | branch from `live`, open a PR so CI runs (do not merge it into `live`), then `node scripts/publish.mjs <version> <commit> --fix` |
+| after a fix | merge it into main too. The next publish refuses while main lacks it. Changed on the way: say `(cherry picked from commit <full sha>)` in the text |
+| see what would happen | add `--dry-run` |
+
+To switch it on: first `npm run release:install` from a checkout that knows `release.follow` (an older managed clone always takes main; the new code refuses that and releases nothing), then publish the first version, then set `release.follow` to `live`.
+
+Only the sessions in `release.publishers` may publish. GitHub refuses a forced push to `live` and its deletion.
+
 ## One release
 
 Every 15 s, launchd (`dev.brook.phi-release`) runs `scripts/release.mjs --follow`. The managed job starts from a clean, detached clone under `~/.phi/release-bootstrap/` with its own Git history and lockfile-installed dependencies. It asks origin for main's SHA, fetches that commit if missing without updating tracking refs, then runs its committed release code from `~/.phi/release-runner/<sha>`. The developer checkout is not used. The nightly still runs from `~/.phi/live`.
