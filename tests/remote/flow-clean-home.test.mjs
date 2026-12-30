@@ -34,7 +34,8 @@ const alive = pid => { try { process.kill(pid, 0); return true; } catch { return
  *  Those two are in use while this runs, so there only a name of this test (`marks`) counts. */
 const outside = (home, marks) => ({
 	beside: names(tmpdir(), false).filter(f => f !== "jiti" && join(tmpdir(), f) !== home).flatMap(f => [f, ...names(join(tmpdir(), f)).map(x => join(f, x))]).sort(),
-	checkout: execFileSync("git", ["-C", root, "status", "--porcelain", "--ignored"], { encoding: "utf8" }),
+	// .shots/ is where page tests that run beside this one keep their screenshots.
+	checkout: execFileSync("git", ["-C", root, "status", "--porcelain", "--ignored"], { encoding: "utf8" }).split("\n").filter(l => l !== "!! .shots/").join("\n"),
 	user: ["", ".phi", ".phi/run", ".phi/state/events/session", ".pi", ".pi/agent", ".pi/agent/sessions"].flatMap(d => names(join(userInfo().homedir, d), false).filter(f => marks.some(m => f.includes(m))).map(f => join(d, f))),
 });
 
@@ -103,7 +104,7 @@ test("phi alone, in a clean home: hub, Pi and page work, and nothing is left", {
 	for (const [path, body] of [["/api/foryou"], ["/api/board"], ["/api/agents"], ["/api/schedule"], ["/api/health"], ["/api/history"], [`/api/model-roles/${id}`], [`/api/model-roles/${id}`, { role: "scout", list: null }], ["/api/accounts/add", { provider: "claude", name: "Work" }], ["/api/accounts/remove", { id: "work", confirm: "unregister-only" }], ["/api/accounts/signin", { id: "work" }]]) {
 		const r = await api(path, body); assert.equal(r.status, 404, `${path}: ${JSON.stringify(r)}`); assert.match(r.body.error, /^(not found|.* are not installed)$/, path);
 	}
-	const browser = await chromium.launch(); t.after(() => browser.close());
+	const browser = await chromium.launch({ env: { ...process.env, HOME: home } }); t.after(() => browser.close()); // on Linux it writes a font cache in its home
 	const page = await browser.newPage({ viewport: { width: 1180, height: 820 } }), errors = [], refused = new Set(); page.setDefaultTimeout(30_000);
 	page.on("pageerror", e => errors.push(e.message)); page.on("console", m => { if (m.type() === "error" && !/^Failed to load resource/.test(m.text())) errors.push(m.text()); });
 	page.on("response", r => { if (r.status() >= 400) refused.add(`${r.status()} ${new URL(r.url()).pathname}`); });
