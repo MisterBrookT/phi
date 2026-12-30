@@ -1,6 +1,7 @@
 // @area tools @speed commit
 // @passes-on-base brook 12-09: allow .gitleaks.toml at the root; same rule checked
 // @passes-on-base widened the allow-list for lint configs (eslint.config.mjs, eslint.typed.config.mjs, eslint-suppressions.json, knip.json, .dependency-cruiser.cjs, tsconfig.json); the base has none of them
+// @passes-on-base allows services.yaml, the list mackit runs from ~/.phi/live (mackit 2026-12-30); the base has no such file
 // brook 11-10 (phi arch step 2): "make this whole thing easy to manage. Simple is greatest."
 // The repo root tracks only project files; scratch scripts, profiles, session dumps and proposals stay out.
 import test from "node:test";
@@ -10,7 +11,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 const root = new URL("../", import.meta.url).pathname;
-const isProjectFile = f => /^(\.gitignore|\.gitleaks\.toml|LICENSE|README\.md|CHANGELOG\.md|ROADMAP\.md|THIRD_PARTY_NOTICES\.md|package(-lock)?\.json|eslint(\.typed)?\.config\.mjs|eslint-suppressions\.json|knip\.json|tsconfig\.json|\.dependency-cruiser\.cjs|[A-Z]+S\.md)$/.test(f);
+const isProjectFile = f => /^(\.gitignore|\.gitleaks\.toml|LICENSE|README\.md|CHANGELOG\.md|ROADMAP\.md|THIRD_PARTY_NOTICES\.md|package(-lock)?\.json|eslint(\.typed)?\.config\.mjs|eslint-suppressions\.json|knip\.json|services\.yaml|tsconfig\.json|\.dependency-cruiser\.cjs|[A-Z]+S\.md)$/.test(f);
 
 test("repo root tracks only project files", () => {
 	const files = execSync("git ls-files", { cwd: root, encoding: "utf8" }).trim().split("\n");
