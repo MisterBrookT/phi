@@ -1,4 +1,5 @@
 // @area health @speed commit
+// @passes-on-base 2026-12-30 only rows for the new keys release.alerts.*; the base has no such keys, so it asks for none
 // @passes-on-base 2026-12-27 only a row for the new key density; the base has no such key, so it asks for none
 // @passes-on-base 2026-12-26 only a row for the new key release.comparePackage; the base has no such key, so it asks for none
 // @passes-on-base import the Cloudflare setting reader from its owning module; schema behavior stays the same.
@@ -126,6 +127,8 @@ const FLIPS = {
 	"inspector.tabs": [[{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }], async () => C.readConfig().inspector.tabs],
 	"release.packages": [[{ name: "personal", repo: "git@example.com:p.git" }], async () => (await import("../../scripts/release.mjs")).releasePackages()],
 	"release.comparePackage": [false, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.comparePackage)],
+	"release.alerts.on": [true, async () => C.readConfig().release.alerts.on],
+	"release.alerts.session": ["phi", async () => C.readConfig().release.alerts.session],
 	"release.loadPerCpu": [4, async () => (await import("../../scripts/release-gate.mjs")).releaseKnobs().then(k => k.loadPerCpu)],
 };
 const nest = (path, v, into = {}) => { const ks = path.split("."); let o = into; for (const k of ks.slice(0, -1)) o = o[k] ??= {}; o[ks.at(-1)] = v; return into; };

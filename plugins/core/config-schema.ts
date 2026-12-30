@@ -81,6 +81,10 @@ export const SCHEMA = open({
 			repo: str(/^\S+$/, "git url", "the package's git repo; its main is released with the base"),
 		}), "Pi packages released with the base at their main's sha, each checked in the same chain check (scripts/release.mjs)"),
 		comparePackage: bool("after each release, download GitHub's package of the same tree and compare it with the Mac's own build (scripts/release-compare.mjs)"),
+		alerts: obj({
+			on: bool("phi tells you when a release or its nightly goes wrong (plugins/remote/hub/release-alerts.ts)"),
+			session: str(/^.{0,100}$/, "session name or id", "the session that is told; empty, or not running = the phones"),
+		}),
 		loadPerCpu: num(0.5, 20, "no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count"),
 	}),
 	...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.fields ?? {}))),
