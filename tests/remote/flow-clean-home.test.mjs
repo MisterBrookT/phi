@@ -110,11 +110,13 @@ test("phi alone, in a clean home: hub, Pi and page work, and nothing is left", {
 	const shows = async what => { const text = (await page.locator("body").innerText()).replaceAll(mark, ""); assert.doesNotMatch(text, ADDON_WORDS, `${what}: ${text}`); };
 	await page.goto(`${base}/#token=${token}`); await page.locator("#messages").getByText("answer to: ping").waitFor(); await shows("the chat");
 	const roles = page.waitForResponse(r => r.url().endsWith("/api/model-roles")); await page.evaluate(() => ncMenu("model")); await roles; await page.locator("#ncMenu").waitFor(); await shows("the model menu");
-	const read = ["accounts", "gateway"].map(p => page.waitForResponse(r => r.url().endsWith(`/api/${p}`))); await page.evaluate(() => { ncDone(); showSettings(); }); await Promise.all(read);
+	// Without accounts (not a Mac) the page hides that section once it knows, and the gateway card in it is then never asked for.
+	if (!mac) await page.waitForFunction(() => accountsGone);
+	const read = ["accounts", ...(mac ? ["gateway"] : [])].map(p => page.waitForResponse(r => r.url().endsWith(`/api/${p}`))); await page.evaluate(() => { ncDone(); showSettings(); }); await Promise.all(read);
 	const nav = page.locator("[data-set-nav]:visible"), want = ["Appearance", ...(mac ? ["Accounts"] : []), "Inspector", "Mac", "Notifications", "Keyboard", "This device"];
 	await until(() => `Settings lists ${want}`, async () => String(await nav.allInnerTexts()) === String(want));
 	for (const b of await nav.all()) { await b.click(); await shows(`Settings > ${await b.innerText()}`); }
-	assert.deepEqual(errors, []); assert.deepEqual([...refused], ["404 /api/gateway"], "no gateway runs here; nothing else is asked for that phi lacks");
+	assert.deepEqual(errors, []); assert.deepEqual([...refused], [mac ? "404 /api/gateway" : "404 /api/accounts"], "no gateway runs here, and no accounts off a Mac; nothing else is asked for that phi lacks");
 	await browser.close();
 
 	// 4. Closed as from the page: Pi ends by itself, then the hub; its tmux server is made to outlive it, so the test stops that one.
