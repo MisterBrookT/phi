@@ -1,15 +1,17 @@
 #!/usr/bin/env python3
-"""Does anything use the Mac gateway now? svkit asks this before it turns the gateway off (brook 2026-12-28).
+"""Does anything use the Mac gateway now? mackit asks this before it turns the gateway off (brook 2026-12-28).
 
-Usage: in_use.py [--second SSH_HOST CONFIG] [--not-while PATTERN]
+Usage: in_use.py [--private FILE] [--second SSH_HOST CONFIG] [--not-while PATTERN]
 Exit 0: nobody. 1: in use. 2: cannot tell, which also means "do not turn it off". One line says why. The looks:
 - --not-while: a program whose command line matches runs. For jobs that must not be cut off halfway.
-- a connection is open to the gateway in both of two looks. One look also meets svkit's health check, or a connection the hub
+- a connection is open to the gateway in both of two looks. One look also meets mackit's health check, or a connection the hub
   keeps for a few seconds.
 - a request in the last QUIET_MIN minutes: a job is often idle between two requests. The usage queue is drained first,
   because its records are up to 20 s late.
 - --second: a client is connected to another machine's gateway that sends requests on to this one. The Mac does not see it
   until that gateway sends its request. CONFIG is that gateway's config file there; its port is read from it.
+- --private: both of these from a file, {"second": [SSH_HOST, CONFIG], "not_while": PATTERN}, each may be left out. The service list
+  is public and names no machine of brook's. A file that is named and cannot be read is "cannot tell", never "nobody".
 """
 import argparse, datetime as dt, functools, json, re, subprocess, sys, time
 from pathlib import Path
@@ -61,7 +63,7 @@ def last_request(dest=usage.HOME / ".cliproxy/usage", key=None, call=usage.call,
         if call("usage-statistics-enabled", key).get("usage-statistics-enabled") is not True:
             raise Unknown("the gateway keeps no record of its requests")
         usage.collect(dest, key, call)
-        sleep(1)  # svkit's own collect may have taken records a moment ago and still be writing them
+        sleep(1)  # usage.py's own collect may have taken records a moment ago and still be writing them
         ends = [end(json.loads(line)) for f in sorted(dest.glob("*.jsonl"))[-2:] for line in f.read_text().splitlines()]
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         raise Unknown("the last requests could not be read")
@@ -83,6 +85,19 @@ def second_clients(host, config, run=run):
     return int(said[0])
 
 
+def private(file):
+    """(second, not_while) from the private file"""
+    try:
+        d = json.loads(Path(file).expanduser().read_text())
+        second, pattern = d.get("second"), d.get("not_while")
+    except (OSError, ValueError, AttributeError):
+        raise Unknown("the private file could not be read")
+    pair = isinstance(second, list) and len(second) == 2 and all(isinstance(x, str) and x for x in second)
+    if set(d) - {"second", "not_while"} or not (second is None or pair) or not (pattern is None or isinstance(pattern, str) and pattern):
+        raise Unknown("the private file is not as expected")
+    return second, pattern
+
+
 def look(job=None, connected=connected, last=last_request, second=None, sleep=time.sleep, now=time.time):
     """(exit code, why)"""
     try:
@@ -102,11 +117,21 @@ def look(job=None, connected=connected, last=last_request, second=None, sleep=ti
     return 0, "not in use"
 
 
-if __name__ == "__main__":
+def main(argv=None, look=look):
     ap = argparse.ArgumentParser()
+    ap.add_argument("--private", metavar="FILE")
     ap.add_argument("--second", nargs=2, metavar=("SSH_HOST", "CONFIG"))
     ap.add_argument("--not-while", metavar="PATTERN")
-    a = ap.parse_args()
-    code, why = look(job=a.not_while and functools.partial(job_runs, a.not_while), second=a.second and functools.partial(second_clients, *a.second))
+    a = ap.parse_args(argv)
+    try:
+        second, pattern = private(a.private) if a.private else (None, None)
+    except Unknown as e:
+        return 2, f"cannot tell whether it is in use: {e}"
+    second, pattern = a.second or second, a.not_while or pattern
+    return look(job=pattern and functools.partial(job_runs, pattern), second=second and functools.partial(second_clients, *second))
+
+
+if __name__ == "__main__":
+    code, why = main()
     print(why)
     sys.exit(code)

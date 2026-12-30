@@ -10,7 +10,7 @@ files. The program, its config, keys and what it may use are in `~/.cliproxy`, n
 | `in_use.py` | asked before it is turned off: exit 0 nobody uses it, 1 in use, 2 cannot tell. Only 0 lets it go off |
 
 - A request record leaves the gateway's queue once and is gone after 60 s: nothing but `usage.py` may read that queue.
-- A second gateway that sends requests on to this one: `in_use.py --second SSH_HOST CONFIG` also asks for its clients.
-- On and off: Settings > Accounts, or `svkit on|off cliproxy`. Both change the same choice, which holds after a restart.
+- A second gateway that sends requests on to this one: `in_use.py --private FILE` also asks for its clients. The file (`~/.cliproxy/in-use.json`) names that machine and is not in this repo.
+- On and off: Settings > Accounts, or `mackit on|off cliproxy` (`svkit` until the gateway has moved to mackit). Both change the same choice, which holds after a restart.
 
 Plain `/usr/bin/python3` (3.9), no packages. Tests: `python3 tests/apps/gateway/run.py`.

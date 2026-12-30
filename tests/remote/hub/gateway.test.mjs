@@ -16,7 +16,7 @@ import { registerHubPlugin } from "../../../plugins/core/hub-plugin.ts";
 
 const TOKEN = "t".repeat(43), KEY = "client-key-secret";
 /** svkit's state as it writes it, and a gateway that answers as `gw` says ({health, models, hang, text}). */
-async function mac(t, { services = { cliproxy: { pid: 7 } }, age = 1, gw = {}, pi, says = { status: ON } } = {}) {
+async function mac(t, { services = { cliproxy: { pid: 7 } }, age = 1, gw = {}, pi, says = { status: ON }, mackit } = {}) {
 	const dir = mkdtempSync(join(tmpdir(), "gateway-")), stateFile = join(dir, "state.json"), keyFile = join(dir, "client-key"), modelsFile = join(dir, "models.json"), asked = [];
 	writeFileSync(stateFile, JSON.stringify({ heartbeat: Date.now() / 1000 - age, services })); writeFileSync(keyFile, `${KEY}\n`);
 	const server = createServer((req, res) => {
@@ -29,11 +29,11 @@ async function mac(t, { services = { cliproxy: { pid: 7 } }, age = 1, gw = {}, p
 	t.after(() => { server.closeAllConnections(); server.close(); });
 	const origin = `http://127.0.0.1:${server.address().port}`;
 	if (pi) writeFileSync(modelsFile, JSON.stringify({ providers: pi(origin) }));
-	const svkit = fakeSvkit(dir, says);
-	const hub = await startRemoteHub({ port: 0, token: TOKEN, plugins: [gatewayHub({ stateFile, keyFile, modelsFile, origin, waitMs: 300, freshMs: 0, svkit: svkit.cmd })] });
+	const svkit = fakeSvkit(dir, says), other = mackit && fakeSvkit(mkdtempSync(join(tmpdir(), "mackit-")), mackit);
+	const hub = await startRemoteHub({ port: 0, token: TOKEN, plugins: [gatewayHub({ stateFile, keyFile, modelsFile, origin, waitMs: 300, freshMs: 0, svkit: svkit.cmd, mackit: other?.cmd ?? [join(dir, "no-mackit")] })] });
 	t.after(() => hub.close());
 	const ask = async (method = "GET", path = "/api/gateway", token = TOKEN, body) => { const r = await fetch(`http://127.0.0.1:${hub.port}${path}`, { method, headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body ? { "content-type": "application/json" } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) }); return { status: r.status, body: await r.json().catch(() => undefined) }; };
-	return { ask, asked, svkit, origin, server, stateFile, keyFile };
+	return { ask, asked, svkit, mackit: other, origin, server, stateFile, keyFile };
 }
 
 test("without the hub's sign-in nothing is asked and nothing is told", async t => {
@@ -125,4 +125,25 @@ test("only true or false is taken, only with the hub's sign-in, and only these t
 		assert.equal((await ask(m, p)).status, 404, `${m} ${p}`); assert.equal(relayAllowed(p, m), false, `${m} ${p}`);
 	}
 	assert.deepEqual(svkit.asked(), []);
+});
+
+// mackit 2026-12-30 (brook: the gateway moves from svkit to mackit): the page follows by itself, and never talks to both.
+test("mackit has the gateway: it is asked and switched there, also with no svkit left on this Mac", async t => {
+	const m = await mac(t, { services: {}, mackit: { status: ON, turn: OFF } });
+	assert.equal((await m.ask()).body.state, "on");
+	assert.equal((await m.ask("POST", "/api/gateway", TOKEN, { on: false })).status, 202); await ended(m.ask);
+	assert.deepEqual([m.mackit.asked(), m.svkit.asked()], [["off cliproxy --json"], []]);
+});
+test("mackit does not know the gateway yet: svkit is asked and switched, as before", async t => {
+	const unknown = { version: 1, name: "cliproxy", error: { code: "unknown_service", message: "no such service" } };
+	const m = await mac(t, { mackit: { status: unknown, turn: unknown }, says: { status: ON, turn: OFF } });
+	assert.deepEqual((await m.ask()).body.switch, { on: true, can: true, busy: false, why: null });
+	await m.ask("POST", "/api/gateway", TOKEN, { on: false }); await ended(m.ask);
+	assert.deepEqual([m.mackit.asked(), m.svkit.asked()], [[], ["off cliproxy --json"]]);
+	assert.equal((await (await mac(t, { services: {}, mackit: { status: unknown } })).ask()).status, 404);
+});
+test("a mackit that gives no answer: said so, and svkit is not switched in its place", async t => {
+	const m = await mac(t, { gw: { health: 500 }, mackit: { status: "Traceback", turn: "Traceback" } }), { body } = await m.ask();
+	assert.deepEqual([body.state, body.switch.can, body.switch.why], ["unknown", false, "mackit gives no answer."]);
+	await m.ask("POST", "/api/gateway", TOKEN, { on: true }); await ended(m.ask); assert.deepEqual(m.svkit.asked(), []);
 });

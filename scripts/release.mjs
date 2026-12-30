@@ -356,6 +356,20 @@ export function restartLive() {
   }
 }
 
+/** mackit runs the services in live/services.yaml (mackit 2026-12-30). It reads the list again only when a flip, forward or back,
+ *  changed the file; what did not change in it keeps running. Never a reason to stop a release: a list that is gone or broken
+ *  leaves mackit's last good copy running (it exits 1 and names it). -> what happened, "" when nothing was to do. */
+const MACKIT = join(homedir(), ".local/bin/mackit");
+export function applyServices(from, to, { mackit = MACKIT, timeout = 200_000 } = {}) {
+  const list = dir => { try { return readFileSync(join(dir, "services.yaml"), "utf8"); } catch { return ""; } };
+  if (list(from ?? "") === list(to) || !existsSync(mackit)) return "";
+  const r = spawnSync(mackit, ["apply"], { encoding: "utf8", timeout, stdio: ["ignore", "pipe", "pipe"] });
+  return r.status === 0 ? "mackit applied services.yaml" : `mackit apply failed, the services keep running as they were: ${(r.stderr || r.stdout || r.error?.message || `exit ${r.status}`).trim().slice(-300)}`;
+}
+
+/** What every real flip does, forward or back, by hand or by a watch. */
+export function afterFlip(from, to) { restartLive(); const said = applyServices(from, to); if (said) log(said); }
+
 /** The watch script for a flip to `dir`: the new release's own (checked by release-check), else the one before.
  *  brook 12-12: it ran from the release before, so #280's 2-checks-in-a-row rule never ran (that release predated it) and
  *  one 5 s timeout under release load rolled back b2ef0919. A watch fix must take effect with the release that ships it. */
@@ -383,10 +397,10 @@ if (import.meta.main) {
     process.exit(0);
   }
   if (process.argv.includes("--rollback")) {
-    const prev = target(prevLink);
+    const prev = target(prevLink), left = target(live);
     const refused = rollBackTo(phiHome, prev, await import("../plugins/core/phidb.ts"));
     if (refused) { log(`not rolled back: ${refused}; live stays ${basename(target(live) ?? "(none)")}`); process.exit(1); }
-    if (!process.env.PHI_RELEASE_HOME) restartLive();
+    if (!process.env.PHI_RELEASE_HOME) afterFlip(left, prev);
     log(`rolled back: live -> ${basename(prev)}`); process.exit(0);
   }
   const follow = process.argv.includes("--follow");
@@ -556,7 +570,7 @@ if (import.meta.main) {
   // Not from a scratch release home: the binaries are the live hub's and terminals' (~/.phi/bin, whatever HOME says).
   if (!process.env.PHI_RELEASE_HOME) try { const { pruneBinaries } = await import("../plugins/remote/hub/rust-bin.ts"); const gone = pruneBinaries(readdirSync(releases).map(n => join(releases, n))); if (gone.length) log(`prune: binaries ${gone.join(", ")}`); }
   catch (e) { log(`prune binaries: ${e.message}`); }
-  if (!process.env.PHI_RELEASE_HOME) restartLive();
+  if (!process.env.PHI_RELEASE_HOME) afterFlip(cur, dir);
   log(`live -> ${sha} in ${((Date.now() - t0) / 1000).toFixed(0)} s (rollback to ${previous ? basename(previous) : "none"}: node scripts/release.mjs --rollback)`);
   if (before && cur) {
     // Detached (own process group) so launchd's next --follow tick does not end it; it writes to the release log.

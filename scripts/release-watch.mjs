@@ -138,7 +138,7 @@ export async function rollBack({ phiHome, release, previous, why, restart = () =
 	const { rollBackTo } = await import("./release.mjs"), { kvGet, kvSet } = await import("../plugins/core/phidb.ts");
 	const refused = rollBackTo(phiHome, previous, { kvGet, kvSet });
 	if (refused) { log(`FAIL ${id}: ${why}; not rolled back: ${refused}`); return false; }
-	restart();
+	restart(release, previous);
 	log(`ROLLED BACK: ${id} failed after going live (${why}); live -> ${basename(previous)}; ${id} is held until a newer commit`);
 	noteRollback({ phiHome, release, to: previous, why }, kvSet);
 	return true;
@@ -195,12 +195,12 @@ export async function watch({ phiHome, release, previous, before, hub, runDir, w
 if (import.meta.main) {
 	const arg = n => { const i = process.argv.indexOf(n); return i > 0 ? process.argv[i + 1] : undefined; };
 	const phiHome = process.env.PHI_RELEASE_HOME ?? join(homedir(), ".phi");
-	const { restartLive } = await import("./release.mjs");
+	const { afterFlip } = await import("./release.mjs");
 	const { overloaded, releaseKnobs } = await import("./release-gate.mjs");
 	const { loadPerCpu } = await releaseKnobs().catch(() => ({ loadPerCpu: 2 }));
 	const out = await watch({ phiHome, release: arg("--release"), previous: arg("--previous"), before: JSON.parse(arg("--before") ?? "[]"),
 		merged: Number(arg("--merged")) || undefined, live: Number(arg("--live")) || undefined,
-		busy: () => overloaded({ perCpu: loadPerCpu }), restart: process.env.PHI_RELEASE_HOME ? undefined : restartLive });
+		busy: () => overloaded({ perCpu: loadPerCpu }), restart: process.env.PHI_RELEASE_HOME ? undefined : afterFlip });
 	if (arg("--flip") && (out === "ok" || out === "failed")) {
 		const { watchResult } = await import("./release-status.ts");
 		watchResult(phiHome, basename(arg("--release")), out === "ok" ? "stable" : "failed", arg("--flip"));

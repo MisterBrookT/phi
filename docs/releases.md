@@ -44,6 +44,10 @@ sequenceDiagram
   end
 ```
 
+## Services
+
+`services.yaml` lists the services phi needs on the Mac (a process-compose file, no private path or host). mackit runs them from `~/.phi/live/services.yaml`. A flip that changes the file, forward or back, runs `mackit apply`; unchanged services keep running, and a failed apply is only logged.
+
 ## When live may move
 
 Merge on green: a merge never waits for another release's 10 min watch, which runs in the background and rolls back alone. Order matters only when one change needs the other.
