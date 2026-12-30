@@ -8,6 +8,7 @@ import { matchPageRoute } from "../api/session-routes.ts";
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { addonApi } from "../../core/addon-api.ts";
 import type { HubPlugin } from "../../core/hub-plugin.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { checkRemotePath, listRemoteFiles, type RemoteFileKind } from "../files/remote-files.ts";
@@ -68,6 +69,7 @@ export const openQuicklyRelayAllowed = (path: string, method: string) =>
 
 export const openQuicklyHub = (opts: { home?: string; historyDb?: string } = {}): HubPlugin => ctx => {
 	const trees = new Map<string, { at: number; entries: OpenEntry[] }>();
+	const theirs = () => opts.historyDb ? undefined : addonApi<{ searchText(query: string): TextHit[] | undefined }>("history", ["searchText"]);
 	const historyDb = () => opts.historyDb ?? process.env.PHI_HISTORY_DB ?? join(phiHome(), "history.db");
 	return {
 		route(method, path, body) {
@@ -84,10 +86,10 @@ export const openQuicklyHub = (opts: { home?: string; historyDb?: string } = {})
 				return { status: 200, body: { root: root.path, entries: t.entries } };
 			}
 			if (!matchPageRoute("postOpenText", method, path)) return undefined;
-			if (!existsSync(historyDb())) return { status: 404, body: { error: "No conversation index" } };
 			return (async () => {
-				const q = (await body())?.q;
-				return { status: 200, body: { hits: typeof q === "string" ? searchText(historyDb(), q.slice(0, 200)) : [] } };
+				const said = (await body())?.q, q = typeof said === "string" ? said.slice(0, 200) : "", api = theirs();
+				const hits = api ? api.searchText(q) : existsSync(historyDb()) ? searchText(historyDb(), q) : undefined;
+				return hits ? { status: 200, body: { hits } } : { status: 404, body: { error: "No conversation index" } };
 			})();
 		},
 	};

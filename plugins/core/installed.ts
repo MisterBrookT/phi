@@ -54,7 +54,7 @@ export function packageRoots(env = process.env.PHI_PACKAGES): string[] {
 
 /** Every `plugins/<name>/<file>` in the installed packages. A symlinked folder (a package linking the base's core) is
  *  the base's, so it is skipped; core's own config.ts is the base config, not a part. */
-export function pluginFiles(file: "config.ts" | "web.ts" | "hub.ts" | "host.ts", roots = packageRoots()): string[] {
+export function pluginFiles(file: "config.ts" | "web.ts" | "hub.ts" | "host.ts" | "api.ts", roots = packageRoots()): string[] {
 	return roots.flatMap(root => {
 		const dir = join(root, "plugins");
 		let names: string[] = [];
@@ -64,6 +64,8 @@ export function pluginFiles(file: "config.ts" | "web.ts" | "hub.ts" | "host.ts",
 }
 
 const load = createRequire(import.meta.url);
+/** One file of a package, loaded now, by its real path (see `installed`). */
+export const loadPart = (file: string): unknown => load(real(file));
 
 /** Resolve the current release at registration, but only load host code when a plugin asks for it. */
 export function hostParts(roots?: string[]) {

@@ -7,6 +7,7 @@
 //   - a /reload under a new id in the same pid takes the old row's place and createdAt (the list's order).
 // Tests: tests/remote/hub/flow-hub-churn.test.mjs.
 import { kvGet, kvSet } from "../../core/phidb.ts";
+import { sessionParents } from "./session-parents.ts";
 import { quiet } from "../../core/stale.ts";
 import { pidAlive, type OpenSession } from "../../core/launch-guard.ts";
 import type { StoppedRow } from "./stopped.ts";
@@ -73,7 +74,7 @@ export function openSessionsRecorder(sessions: Map<string, OpenRow>, phiHome: st
 		...(s.helpers ?? []).filter(h => h.running).map(h => `subagent ${h.agent}: ${h.task.slice(0, 80)}`)];
 	return () => {
 		if (!on) return;
-		const moved = (phiHome ? quiet(() => kvGet<Record<string, string>>("session-parents", {}, phiHome)) : undefined) ?? {}; // a lead changed on the board
+		const moved = (phiHome ? quiet(() => sessionParents(phiHome).parents) : undefined) ?? {}; // a lead changed on the board
 		const open = [...sessions.values()].filter(s => !s.run).map((s): OpenSession => ({ id: s.id, name: s.name, parent: (moved[s.id] ?? s.parent) || undefined, role: s.role, cwd: s.cwd, jobs: cut(s) }));
 		const key = JSON.stringify(open);
 		if (key === last && Date.now() - at < ALIVE_MS) return;
