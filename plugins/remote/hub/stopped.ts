@@ -6,7 +6,8 @@ import { unlink } from "node:fs/promises";
 import { quiet, quietly } from "../../core/stale.ts";
 import { tmuxServer } from "../../core/tmux-server.ts";
 import { deletableSessionFile, remoteSessionsDir, resumableSession } from "../mac/remote-mac.ts";
-import { header, runFileIds, savedFile, sessionFile } from "../mac/reopen.ts";
+import { header } from "../../core/session-header.ts";
+import { runFileIds, savedFile, sessionFile } from "../mac/reopen.ts";
 import { autoLaunches, pidAlive, recordLaunch, runDir, STARTING_MS } from "../../core/launch-guard.ts";
 
 export interface StoppedRow { id: string; name: string; named?: boolean; parent?: string; role?: string; run?: string; cwd: string; pid?: number; started?: string; createdAt: number; stopped: number; error?: string; /** Ended by brook: a Mac restart leaves it closed. */ quit?: boolean; /** It sleeps (sleep.ts): ended to save memory, not stopped. */ asleep?: true; /** When a sleeping one wakes by itself. */ due?: number }

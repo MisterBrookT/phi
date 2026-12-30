@@ -7,6 +7,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
 import { userAgent, userPhi } from "../../core/phi-home.ts";
+import { header } from "../../core/session-header.ts";
 import { autoLaunches, bootId, bootTimeMs, recordLaunch, runDir, sessionsBeforeBoot, STARTING_MS, type OpenSession } from "../../core/launch-guard.ts";
 import { runFiles } from "../../core/run-files.ts";
 import { launchPi } from "../../core/launch.ts";
@@ -93,17 +94,10 @@ export function runFileIds(dir: string): Set<string> {
 	return new Set(files.flatMap(({ record: r }) => r?.sessionId && (r.loadedAt ?? 0) >= boot ? [r.sessionId] : []));
 }
 /** The same, with the commands in the hub's tmux server: a Pi that is still starting has no file yet. */
-async function liveIds(dir: string, socket?: string): Promise<Set<string>> {
+export async function liveIds(dir: string, socket?: string): Promise<Set<string>> {
 	const ids = runFileIds(dir);
 	for (const m of (await out("tmux", ["-N", ...tmuxServer(socket), "list-panes", "-a", "-F", "#{pane_start_command}"])).matchAll(/--session(?:-id)? ['"\\]*([^'"\\\s]+)/g)) ids.add((m[1].endsWith(".jsonl") && header(m[1]).id) || m[1].replace(/^.*_/, "").replace(/\.jsonl$/, ""));
 	return ids;
-}
-/** The first line of a session file: its id and folder. */
-export function header(file: string): { id?: string; cwd?: string } {
-	try {
-		const fd = openSync(file, "r"), head = Buffer.alloc(8192);
-		try { return JSON.parse(head.subarray(0, readSync(fd, head, 0, head.length, 0)).toString("utf8").split("\n")[0]) ?? {}; } finally { closeSync(fd); }
-	} catch { return {}; } // empty, broken or gone
 }
 const list = (dir: string) => { try { return readdirSync(dir); } catch { return []; } };
 const changed = (file: string) => { try { return statSync(file).mtimeMs; } catch { return 0; } };
@@ -124,7 +118,7 @@ export function defaultReopenDeps(o: { socket?: string; dir?: string; boot?: num
 	return {
 		dir, boot: o.boot ?? bootTimeMs(), bootId: o.boot ? undefined : bootId(), mode: () => readControls().afterRestart, now: Date.now, sleep: ms => new Promise(r => setTimeout(r, ms)), load: () => loadavg()[0],
 		live: () => liveIds(dir, o.socket), file: id => sessionFile(id, o.sessionsDir ?? join(userAgent(), "sessions")),
-		start: async s => { await launchPi(s.cwd, { session: s.file, prompt: cutJobsNote(s.jobs), tmuxName: tmuxNameOf(s), env: { ...o.env?.(), PHI_AGENT: "", PI_SESSION_ID: s.parent ?? "" }, ...place }); },
+		start: async s => { await launchPi(s.cwd, { session: s.file, prompt: cutJobsNote(s.jobs), tmuxName: tmuxNameOf(s), env: { ...o.env?.(), PHI_AGENT: "", PI_SESSION_ID: s.parent ?? "" }, running: async id => (await liveIds(dir, o.socket)).has(id), ...place }); },
 		log: line => { try { mkdirSync(join(logFile, ".."), { recursive: true }); appendFileSync(logFile, line + "\n"); } catch { /* the log is not worth a stop */ } },
 	};
 }

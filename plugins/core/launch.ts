@@ -1,5 +1,6 @@
 // Start Pi in tmux on Phi's own server. No terminal app takes part: the page shows the session, and a terminal may attach to it.
 import { quietly } from "./stale.ts";
+import { startOnce } from "./start-claim.ts";
 import { execFile, spawn as nodeSpawn } from "node:child_process";
 import { homedir } from "node:os";
 import { readFile } from "node:fs/promises";
@@ -83,14 +84,17 @@ const detachedSpawn: Spawner = (command, args) => new Promise((resolve, reject) 
 /** POSIX single-quote, so a starting prompt reaches Pi as one argument. */
 const shellQuote = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
 
-type LaunchOptions = PiArgs & TmuxPlace & { spawn?: Spawner };
+type LaunchOptions = PiArgs & TmuxPlace & { spawn?: Spawner; /** Does this session run now? Asked once more when its start is claimed. */ running?: (id: string) => Promise<boolean> };
 /** Starts the Pi in tmux and returns the command it ran. */
 export async function launchPi(dir: string, options: LaunchOptions = {}): Promise<Launch> {
   const create = launchCommand(dir, options, options), socket = options.socket ?? PHI_TMUX;
   // A caller's own spawn (tests, a hub plugin) runs the command as is; otherwise the hub ensures the server and creates, and
   // any other process asks the hub for the server and creates with -N (never starts one itself).
-  if (options.spawn) await options.spawn(create.command, create.args);
-  else if (hubProcess) { await ensureTmuxServer(socket); await detachedSpawn(create.command, create.args); }
-  else { await askHubForServer(socket); await detachedSpawn(create.command, ["-N", ...create.args]); }
+  const start = async () => {
+    if (options.spawn) await options.spawn(create.command, create.args);
+    else if (hubProcess) { await ensureTmuxServer(socket); await detachedSpawn(create.command, create.args); }
+    else { await askHubForServer(socket); await detachedSpawn(create.command, ["-N", ...create.args]); }
+  };
+  await (options.session ? startOnce(options.session, start, options.running) : start());
   return create;
 }

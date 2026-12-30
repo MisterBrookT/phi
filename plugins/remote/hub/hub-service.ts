@@ -11,10 +11,10 @@ import { basename, delimiter, dirname, join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { HubJob, HubPlugin, HubPluginInstance, RelayRule } from "../../core/hub-plugin.ts";
-import { pluginFiles } from "../../core/installed.ts";
-import { recordRegistered } from "../../core/launch-guard.ts";
+import { hiddenPackages, pluginFiles } from "../../core/installed.ts";
+import { recordRegistered, runDir } from "../../core/launch-guard.ts";
 import { ensureTmuxServer, launchPi, markHubProcess, PHI_TMUX, type Spawner } from "../../core/launch.ts";
-import { defaultReopenDeps, reopenAfterBoot } from "../mac/reopen.ts";
+import { defaultReopenDeps, liveIds, reopenAfterBoot } from "../mac/reopen.ts";
 import { hubCodeVersion } from "./hub-handoff.ts";
 import { codeVersion } from "../session/remote-autoreload.ts";
 import { spawnSync } from "node:child_process";
@@ -143,7 +143,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	// The hub owns Phi's tmux server: started here, kept (exit-empty off), re-made by a cheap check if it is gone.
 	if (o.tmuxSocket) { markHubProcess(); await ensureTmuxServer(o.tmuxSocket).catch(e => log(`tmux server did not start: ${(e as Error)?.message ?? e}`)); }
 	const launch = async (cwd: string, session?: string, first?: { prompt?: string; model?: string; sessionId?: string; name?: string; skill?: string; tmuxName?: string; env?: Record<string, string> }) => {
-		await launchPi(cwd, { spawn: o.spawn, session, ...first, env: { ...net.sessionEnv(), ...first?.env }, ...(o.tmuxSocket ? { socket: o.tmuxSocket } : {}) });
+		await launchPi(cwd, { spawn: o.spawn, session, ...first, env: { ...net.sessionEnv(), ...first?.env }, running: async id => (await liveIds(runDir(), o.tmuxSocket)).has(id), ...(o.tmuxSocket ? { socket: o.tmuxSocket } : {}) });
 	};
 	const ensureTmux = async (socket: string) => { markHubProcess(); await ensureTmuxServer(socket); };
 	// A handoff: the old worker is still closing its port; retry for up to 3 s.
@@ -158,6 +158,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	const mcpTokenFile = join(dir, "mcp-token");
 	const mcp = o.mcpPort !== false && existsSync(mcpTokenFile) ? await (async () => { const m = await import("./mcp.ts"); return m.startMcpServer({ get: m.hubGetter(`http://${remoteHost}:${hub.port}`, token), port: (o.mcpPort as number | undefined) ?? (Number(process.env.PHI_MCP_PORT) || m.mcpDefaultPort), tokenPath: mcpTokenFile, log }); })().catch(e => { log(`mcp did not start: ${(e as Error)?.message ?? e}`); return undefined; }) : undefined;
 	if (mcp) log(`mcp on ${remoteHost}:${mcp.port}`);
+	for (const line of hiddenPackages()) log(line);
 	for (const w of configLookWarnings()) log(`${w}; its default is used`);
 	const unknown = configUnknown(); if (unknown.length) log(`config.json keys no installed plugin knows: ${unknown.join(", ")}`);
 	log(`transports: ${transports.map(t => t.name).join(", ") || "none"}`);

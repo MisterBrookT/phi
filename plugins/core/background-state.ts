@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { emitBoth } from "./both-names.ts";
 
 /** Session-local coordination via Pi's shared bus, not extension module globals. */
 export const BACKGROUND_STATE_QUERY = "phi:background-state:query";
@@ -26,6 +27,6 @@ export interface JobInfo { id: string; command: string; label: string; state: Jo
 
 export function backgroundState(pi: Pick<ExtensionAPI, "events">): BackgroundState {
 	const state: BackgroundState = { running: 0 };
-	pi.events.emit(BACKGROUND_STATE_QUERY, state);
+	emitBoth(pi.events, BACKGROUND_STATE_QUERY, state);
 	return state;
 }
