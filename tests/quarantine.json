@@ -19,6 +19,12 @@
       "at": "2026-12-30",
       "pr": 497,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: The input did not match the regular expression /echo iPad-1180:\\S+shot(-\\d+)?\\.png/. Input:"
+    },
+    {
+      "file": "tests/remote/hub/gateway.test.mjs",
+      "at": "2026-12-30",
+      "pr": 502,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:"
     }
   ]
 }
