@@ -4,15 +4,15 @@ through the model gateway, so he can decide how to spend quota").
 
 CLIProxyAPI (8.1) has no usage store of its own: with observability.usage.usage-statistics-enabled it puts one record
 per upstream request on an in-memory queue, GET /v0/management/usage-queue hands the records out ONCE and drops them,
-and an unread record is dropped after 60 s. So this runs from svkit every 20 s, drains the queue and appends one line
+and an unread record is dropped after 60 s. So this runs from mackit every 20 s, drains the queue and appends one line
 per request to ~/.cliproxy/usage/<day>.jsonl (0600). It also switches the setting back on when it finds it off (the
-gateway then writes it into its own config.yaml, so it survives a restart). svkit down for over a minute = a gap.
+gateway then writes it into its own config.yaml, so it survives a restart). mackit down for over a minute = a gap.
 
 Kept per request: time, model, provider, login (email), endpoint, status, tokens (input, output, reasoning, cache read,
 cache write), latency, client user agent, and the login's quota use as the provider reported it on that reply (Claude:
 5 h and 7 d). Never kept: the client key, token hashes, other headers, any request or reply text.
 
-Usage: usage.py            one collect pass (svkit)
+Usage: usage.py            one collect pass (mackit)
        usage.py report [--since 2026-12-21] [--by model|login|day|agent]   totals from the files
 """
 import argparse, collections, json, os, sys, time, urllib.request

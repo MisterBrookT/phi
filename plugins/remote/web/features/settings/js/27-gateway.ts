@@ -1,5 +1,5 @@
 // The Mac's model gateway (127.0.0.1:8318, hub/gateway.ts), a card under the accounts in Settings > Accounts. The switch is
-// svkit's own choice; when it cannot be used, or a try was refused, the line under it says why. Configured (what files say) and Verified (what answered, and when) are two rows: one never stands for
+// mackit's own choice; when it cannot be used, or a try was refused, the line under it says why. Configured (what files say) and Verified (what answered, and when) are two rows: one never stands for
 // the other. It shows no accounts or logins of its own. No card when the Mac has no gateway (404). Asked when Settings opens, then
 // every 20 s while it is open. The rows are the Settings page's own (setRow, setLbl).
 export default String.raw`
@@ -10,7 +10,7 @@ const card=()=>document.getElementById('gatewayRows');
 const configured=c=>[c.key?'Client key present.':'No client key.',c.pi===true?'A provider in Pi\'s models.json points here.':c.pi===false?'No provider in Pi\'s models.json points here.':'Could not read Pi\'s models.json.'].join(' ');
 function verified(v){const n=v.models?.count,at=new Date(v.at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit'});
   return at+': '+(!v.ready?'no answer.':v.models?.state==='ok'&&Number.isInteger(n)?'it answers and lists '+n+(n===1?' model.':' models.'):'it answers, but its models could not be read.')+' No model was called.'}
-/* What svkit runs beside it (copies, tunnels): only one that is not as it should be is named. */
+/* What mackit runs beside it (copies, tunnels): only one that is not as it should be is named. */
 const partsText=(ps,off)=>{const bad=ps.filter(p=>p.state!==(off?'off':'on'));return bad.length?bad.map(p=>p.name+': '+(p.reason||p.state)).join('. ')+'.':off?'All off.':'All run.'};
 function html(){if(!data)return setRow('gw-l','Local gateway',esc(fail||'Loading'));
   const d=data,s=d.switch,why=s.why||(s.busy?'':'Off stays off, also after a restart of the Mac. It cannot be turned off while something uses it.');

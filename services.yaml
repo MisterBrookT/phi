@@ -18,3 +18,21 @@ processes:
       period_seconds: 60
       timeout_seconds: 15
       failure_threshold: 5
+
+  # The Mac's model gateway, 127.0.0.1:8318. It only reads the logins; phi Accounts signs in and renews them.
+  cliproxy:
+    command: exec /bin/sh ~/.phi/live/apps/gateway/run.sh
+    x-proxy: true
+    x-busy: /usr/bin/python3 ~/.phi/live/apps/gateway/in_use.py --private ~/.cliproxy/in-use.json
+    readiness_probe:
+      http_get: {host: 127.0.0.1, port: 8318, path: /healthz}
+      initial_delay_seconds: 5
+      period_seconds: 60
+      timeout_seconds: 5
+      failure_threshold: 5
+
+  # The gateway keeps a usage record for 60 s and hands it out once
+  cliproxy-usage:
+    command: exec /usr/bin/python3 ~/.phi/live/apps/gateway/usage.py
+    x-part-of: cliproxy
+    schedule: {interval: 20s, run_on_start: true}

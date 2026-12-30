@@ -16,7 +16,7 @@ test("the gateway's own tests pass with plain python3", () => {
 	assert.equal(r.status, 0, r.stdout + r.stderr); assert.match(r.stdout, / 0 failed/);
 });
 
-test("the package carries every file svkit runs, and only plain Python", () => {
+test("the package carries every file mackit runs, and only plain Python", () => {
 	assert.ok(JSON.parse(readFileSync(join(root, "package.json"), "utf8")).files.includes("apps/gateway"));
 	assert.deepEqual(files.sort(), ["awake.py", "in_use.py", "run.sh", "usage.py"]);
 	accessSync(join(dir, "run.sh"), constants.X_OK);
