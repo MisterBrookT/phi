@@ -3,13 +3,17 @@
 // relative asset is inlined (scripts and ES modules as data: URLs behind an importmap, CSS and its url()s, images, fonts).
 // The bundle travels over the same chunked file channel as every other preview, then runs in a sandboxed frame
 // (remote/web/web-frame.ts). A screenshot rendered on the Mac by headless Chromium shows at once and stays if the bundle cannot run.
+// A bundle above webBundleLimit is made again without its large pictures (web-pics.ts), in a process of its own (web-build.ts);
+// the phone then asks for each picture near its view (as=pic).
 import { createHash } from "node:crypto";
 import { readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep, isAbsolute } from "node:path";
 import { checkRemotePath, type FileRoots } from "../../files/remote-files.ts";
-import { remember, shoot, type Quick, type Full, type Handler } from "../shared.ts";
+import { remember, run, shoot, type Quick, type Full, type Handler } from "../shared.ts";
+import { fileURLToPath } from "node:url";
+import { type PicList, type PicTaker, readPic } from "./web-pics.ts";
 
-/** Bundles above this are not sent; the screenshot stays. */
+/** A bundle above this leaves its large pictures on the Mac; still above it without them, it is not sent. */
 export const webBundleLimit = 30 * 1024 * 1024;
 const types: Record<string, string> = {
   js: "text/javascript", mjs: "text/javascript", css: "text/css", json: "application/json", svg: "image/svg+xml", png: "image/png",
@@ -20,8 +24,13 @@ const types: Record<string, string> = {
 const typeOf = (p: string) => types[extname(p).slice(1).toLowerCase()] ?? "application/octet-stream";
 const isRelative = (u: string) => !!u && !/^([a-z][a-z0-9+.-]*:|\/\/|#)/i.test(u.trim());
 
-/** Build the bundle for one HTML file. Only files inside the page's folder (and allowed by checkRemotePath) are inlined. */
-export function bundleWebPage(htmlPath: string, roots: FileRoots = {}) {
+class TooBig extends Error {}
+/** Build the bundle for one HTML file. Only files inside the page's folder (and allowed by checkRemotePath) are inlined.
+ * max: stop with TooBig when the bundle would be about this large. taker: large pictures go to it, not into the bundle. */
+export function bundleWebPage(htmlPath: string, roots: FileRoots = {}, { max = Infinity, taker }: { max?: number; taker?: PicTaker } = {}) {
+  let size = statSync(htmlPath).size;
+  const room = () => { if (size > max) throw new TooBig(); };
+  room();
   const root = dirname(htmlPath);
   const missing: string[] = [];
   const read = (from: string, ref: string): { path: string; data: Buffer } | undefined => {
@@ -31,10 +40,13 @@ export function bundleWebPage(htmlPath: string, roots: FileRoots = {}) {
     if (!back || back.startsWith("..") || isAbsolute(back) || back.split(sep).includes("..")) { missing.push(ref); return undefined; }
     const file = checkRemotePath(full, roots);
     if (!file || file.dir) { missing.push(ref); return undefined; }
+    size += file.size * 4 / 3; room();
     return { path: file.path, data: readFileSync(file.path) };
   };
   const dataUrl = (type: string, data: Buffer) => `data:${type};base64,${data.toString("base64")}`;
   const asset = (from: string, ref: string) => { if (!isRelative(ref)) return ref; const f = read(from, ref); return f ? dataUrl(typeOf(f.path), f.data) : ref; };
+  const picture = (from: string, ref: string) => { const f = taker && isRelative(ref) ? read(from, ref) : undefined; return f ? taker!.file(f.path, typeOf(f.path), f.data) ?? dataUrl(typeOf(f.path), f.data) : asset(from, ref); };
+  const script = (f: { path: string; data: Buffer }) => taker ? taker.script(f.path, f.data) : f.data.toString("utf8");
   const css = (from: string, text: string): string => text
     .replace(/@import\s+(?:url\()?\s*(['"]?)([^'")\s]+)\1\s*\)?\s*;/g, (m, _q, ref) => { if (!isRelative(ref)) return m; const f = read(from, ref); return f ? css(f.path, f.data.toString("utf8")) : m; })
     .replace(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g, (m, q, ref) => isRelative(ref) ? `url(${q}${asset(from, ref)}${q})` : m);
@@ -42,7 +54,7 @@ export function bundleWebPage(htmlPath: string, roots: FileRoots = {}) {
   // Modules: every relative import becomes the bare key "phi:/<path in folder>"; one importmap maps each key to a data: URL
   // (a data: module cannot resolve relative specifiers itself). The page's own importmap is folded in.
   let pageMap: { imports: Record<string, string>; scopes?: unknown } = { imports: {} };
-  const html0 = readFileSync(htmlPath, "utf8");
+  const html0 = taker ? taker.html(htmlPath, readFileSync(htmlPath)) : readFileSync(htmlPath, "utf8");
   for (const m of html0.matchAll(/<script\b[^>]*type\s*=\s*["']?importmap["']?[^>]*>([\s\S]*?)<\/script>/gi)) {
     try { const v = JSON.parse(m[1]); Object.assign(pageMap.imports, v?.imports ?? {}); } catch {}
   }
@@ -65,7 +77,7 @@ export function bundleWebPage(htmlPath: string, roots: FileRoots = {}) {
     const key = keyOf(f.path);
     if (modules.has(key)) return key;
     modules.set(key, "");
-    if (/\.(m?js)$/i.test(f.path)) modules.set(key, dataUrl("text/javascript", Buffer.from(rewrite(f.path, f.data.toString("utf8")))));
+    if (/\.(m?js)$/i.test(f.path)) modules.set(key, dataUrl("text/javascript", Buffer.from(rewrite(f.path, script(f)))));
     else modules.set(key, dataUrl(typeOf(f.path), f.data));
     return key;
   };
@@ -87,11 +99,11 @@ export function bundleWebPage(htmlPath: string, roots: FileRoots = {}) {
       const rest = attrs.replace(/\s*\bsrc\s*=\s*(["']).*?\1/i, "");
       if (src && isRelative(src)) {
         if (isModule) { const key = loadModule(htmlPath, src); return key ? `<script${rest}>import ${JSON.stringify(key)};</script>` : m; }
-        const f = read(htmlPath, src); return f ? `<script${rest}>${f.data.toString("utf8").replace(/<\/script/gi, "<\\/script")}</script>` : m;
+        const f = read(htmlPath, src); return f ? `<script${rest}>${script(f).replace(/<\/script/gi, "<\\/script")}</script>` : m;
       }
       return isModule ? `<script${attrs}>${rewrite(htmlPath, body)}</script>` : m;
     })
-    .replace(/(<(?:img|source|video|audio|input|track|embed|object|image)\b[^>]*?\s(?:src|poster|data|href|xlink:href)\s*=\s*)(["'])(.*?)\2/gi, (_m, lead, q, ref) => `${lead}${q}${asset(htmlPath, ref)}${q}`)
+    .replace(/(<(?:img|source|video|audio|input|track|embed|object|image)\b[^>]*?\s(?:src|poster|data|href|xlink:href)\s*=\s*)(["'])(.*?)\2/gi, (_m, lead, q, ref) => `${lead}${q}${/^<img\b[\s\S]*\ssrc\s*=\s*$/i.test(lead) ? picture(htmlPath, ref) : asset(htmlPath, ref)}${q}`)
     .replace(/(\sstyle\s*=\s*)(["'])(.*?)\2/gi, (_m, lead, q, body) => `${lead}${q}${css(htmlPath, body)}${q}`);
   if (modules.size) {
     const map = `<script type="importmap">${JSON.stringify({ imports: Object.fromEntries(modules) }).replace(/</g, "\\u003c")}</script>`;
@@ -100,27 +112,61 @@ export function bundleWebPage(htmlPath: string, roots: FileRoots = {}) {
   return { html, modules: modules.size, missing: [...new Set(missing)] };
 }
 
+/** What web-build.ts says about a bundle: pics when its large pictures were left out, then v covers them too. */
+export interface BuiltPage { missing: string[]; pics?: PicList; v?: string }
+interface Bundle { data: Buffer; missing: string[]; v: string; pics?: PicList; tooLarge?: boolean }
+const tooLarge = "This page is too large to show here. Use Download original.";
+const versionOf = (data: Buffer) => createHash("sha256").update(data).digest("hex").slice(0, 12) + "-" + data.length;
+
+async function buildApart(path: string, roots: FileRoots): Promise<Bundle> {
+  const out = await run(process.execPath, [fileURLToPath(new URL("./web-build.ts", import.meta.url)), path, JSON.stringify(roots)], 60_000, 200 * 1024 * 1024)
+    .catch((e: Error & { code?: unknown }) => { if (e.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" || /ERR_STRING_TOO_LONG/.test(e.message)) return undefined; throw Error("The Mac could not prepare this page"); });
+  if (!out) return { data: Buffer.alloc(0), missing: [], v: "", tooLarge: true };
+  const line = out.indexOf(10), head = JSON.parse(out.toString("utf8", 0, line)) as BuiltPage, data = out.subarray(line + 1);
+  return { data, missing: head.missing, pics: head.pics, v: head.v ?? versionOf(data), tooLarge: data.length > webBundleLimit };
+}
+async function build(path: string, roots: FileRoots): Promise<Bundle> {
+  try {
+    const b = bundleWebPage(path, roots, { max: webBundleLimit }), data = Buffer.from(b.html);
+    if (data.length <= webBundleLimit) return { data, missing: b.missing, v: versionOf(data) };
+  } catch (e) { if (!(e instanceof TooBig)) throw e; }
+  return buildApart(path, roots);
+}
+
 // Bundles are cached by path + mtime + size. The phone reads one like a file: the same piece channel, the same cache.
-const cache = new Map<string, { key: string; data: Buffer; missing: string[]; v: string }>();
-export function webBundle(path: string, roots: FileRoots = {}) {
+const cache = new Map<string, { key: string; made: Promise<Bundle> }>();
+export async function webBundle(path: string, roots: FileRoots = {}): Promise<Bundle> {
   const st = statSync(path), key = `${st.mtimeMs}:${st.size}`;
   let hit = cache.get(path);
   if (!hit || hit.key !== key) {
-    const b = bundleWebPage(path, roots), data = Buffer.from(b.html);
-    hit = { key, data, missing: b.missing, v: createHash("sha256").update(data).digest("hex").slice(0, 12) + "-" + data.length };
-    cache.set(path, hit);
+    // One that is not sent is not kept either, only the answer.
+    const made = build(path, roots).then(b => b.tooLarge ? { ...b, data: Buffer.alloc(0), pics: undefined } : b), mine = { key, made };
+    hit = mine; cache.set(path, mine);
+    made.catch(() => { if (cache.get(path) === mine) cache.delete(path); });
     while (cache.size > 8) cache.delete(cache.keys().next().value!);
   }
-  return hit;
+  return hit.made;
+}
+/** Picture n of version v of a page, or undefined. */
+export async function webPicture(path: string, roots: FileRoots, v: string | null, n: string | null) {
+  const b = await webBundle(path, roots);
+  if (!b.pics || b.v !== v || !/^\d+$/.test(n ?? "")) return undefined;
+  const pic = readPic(b.pics, Number(n), roots);
+  if (!pic && Number(n) < b.pics.list.length) cache.delete(path); // a file behind it changed: the next opening makes a new bundle
+  return pic;
 }
 
 export const web: Handler = {
   // A screenshot of the bundled page from headless Chromium on the Mac.
-  async quick(t, ctx): Promise<Quick> { const b = webBundle(t.path!, ctx.roots); const r = await remember(`shot:${t.path}:${b.v}:${ctx.width}`, () => shoot({ html: b.data.toString("utf8") }, ctx.width)); return { image: r.jpg.toString("base64"), mime: "image/jpeg" }; },
+  async quick(t, ctx): Promise<Quick> {
+    const b = await webBundle(t.path!, ctx.roots);
+    const r = await remember(`shot:${t.path}:${b.v || t.v}:${ctx.width}`, async () => shoot({ html: (b.tooLarge ? await buildApart(t.path!, ctx.roots) : b).data.toString("utf8") }, ctx.width));
+    return { image: r.jpg.toString("base64"), mime: "image/jpeg" };
+  },
   // The bundle, read through the piece channel (as=page); it runs in the sandboxed /phi-frame.
   async full(t, ctx): Promise<Full> {
-    const b = webBundle(t.path!, ctx.roots);
-    if (b.data.length > webBundleLimit) return { view: "error", error: "This page and its files are too large to run on the phone" };
-    return { view: "page", page: b.v, missing: b.missing.slice(0, 20) };
+    const b = await webBundle(t.path!, ctx.roots);
+    if (b.tooLarge) return { view: "error", error: tooLarge };
+    return { view: "page", page: b.v, missing: b.missing.slice(0, 20), ...(b.pics ? { pics: b.pics.list.length } : {}) };
   },
 };

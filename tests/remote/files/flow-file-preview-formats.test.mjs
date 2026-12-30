@@ -106,7 +106,9 @@ test('iPad 1180: relay HTML preview loads its sandboxed iframe and assets', { ti
   assert.equal(await frame.locator('#pic').evaluate(i => i.complete && i.naturalWidth > 0), true, './figs png beside the page decodes');
   const sb = await body.locator('iframe.web-page').getAttribute('sandbox');
   assert.match(sb, /allow-scripts/); assert.doesNotMatch(sb, /allow-same-origin/);
-  assert.equal(await frame.locator('body').evaluate(() => { try { return String(localStorage.phiSecretProbe); } catch { return 'blocked'; } }), 'blocked', 'the page cannot read the app storage');
+  // 12-30: the page has a localStorage of its own, kept per file (flow-big-page.test.mjs); the app's is not in it.
+  assert.equal(await page.evaluate(() => localStorage.phiRemoteSession), 'fx');
+  assert.deepEqual(await frame.locator('body').evaluate(() => [String(localStorage.phiRemoteSession), Object.keys(localStorage)]), ['undefined', []], 'the page cannot read the app storage');
   assert.equal(await frame.locator('body').evaluate(() => { try { return String(parent.document.title); } catch { return 'blocked'; } }), 'blocked');
   assert.equal(await body.getByText('same network').count(), 0);
   await page.evaluate(() => window.releaseQuickPreview());

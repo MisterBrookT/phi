@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { createServer, request as httpRequest } from 'node:http';
-import { chromium } from 'playwright';
+import { chromium, webkit } from 'playwright';
 import { WebSocketServer } from 'ws';
 import worker from '../../../plugins/remote/transports/cloudflare/worker/src/index.ts';
 import { startRemoteRelayAgent } from '../../../plugins/remote/transports/cloudflare/relay-agent.ts';
@@ -50,7 +50,7 @@ async function countingProxy(target) {
   return { base: `http://127.0.0.1:${srv.address().port}`, log, state, close: () => { srv.closeAllConnections?.(); srv.close(); } };
 }
 
-export async function rig(t, { fixtures, prepare } = {}) {
+export async function rig(t, { fixtures, prepare, engine = 'chromium' } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'phi-preview-')));
   const dir = join(home, 'samples');
   await cp(fixtures ?? new URL('../files/fixtures/', import.meta.url).pathname, dir, { recursive: true });
@@ -66,16 +66,16 @@ export async function rig(t, { fixtures, prepare } = {}) {
   const relay = await fakeRelay(), secret = randomBytes(32).toString('base64url');
   const agent = startRemoteRelayAgent({ origin: relay.origin + '/', secret, localBase: proxy.base, localToken: token, router: { pick: () => 'proxy', ok() {}, fail() {} } });
   await agent.ready;
-  const browser = await chromium.launch({ headless: true });
+  const browser = await { chromium, webkit }[engine].launch({ headless: true });
   t.after(async () => { await browser.close(); agent.stop(); await new Promise(r => setTimeout(r, 300)); proxy.close(); relay.close(); await hub.close(); await rm(home, { recursive: true, force: true }); });
   const open = async (width = 1180) => {
-    const ctx = await browser.newContext({ viewport: { width, height: width > 1000 ? 900 : 860 }, hasTouch: true });
+    const ctx = await browser.newContext({ viewport: { width, height: width > 1000 ? 900 : 860 }, hasTouch: true, serviceWorkers: engine === 'webkit' ? 'block' : 'allow' });
     const page = await ctx.newPage();
     await page.addInitScript(() => { localStorage.phiRemoteSession = 'fx'; });
     await page.goto(`${relay.origin}/#key=${secret}`);
     await page.locator('#messages').getByText('fixture ready').waitFor({ timeout: 20000 });
-    // The worker must control the page before media can stream through it.
-    await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 }).catch(async () => { await page.reload(); await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 }); await page.locator('#messages').getByText('fixture ready').waitFor({ timeout: 20000 }); });
+    // The worker must control the page before media can stream through it. Playwright's WebKit hangs with it: no media there.
+    if (engine !== 'webkit') await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 }).catch(async () => { await page.reload(); await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 15000 }); await page.locator('#messages').getByText('fixture ready').waitFor({ timeout: 20000 }); });
     // Record, in page time, when the quick preview and the full view first appear.
     await page.evaluate(() => { window.pvSeen = []; new MutationObserver(() => { const b = document.getElementById('fileBody'); const q = b.querySelector('.pv-quick:not([hidden]),.pv-quick-text:not([hidden])'), f = b.querySelector('.pv-full > *'); if (q && !pvSeen.includes('quick')) pvSeen.push('quick'); if (f && !pvSeen.includes('full')) pvSeen.push('full'); }).observe(document.getElementById('fileBody'), { subtree: true, childList: true, attributes: true }); });
     return page;

@@ -17,14 +17,15 @@ function pvLru(key,n){try{const l=JSON.parse(localStorage.phiPreviewLru||'{}');i
 async function pvCacheGet(key){const c=await pvCache();const r=c&&await c.match(key).catch(()=>null);if(r)pvLru(key);return r}
 async function pvCachePut(key,body,type){const c=await pvCache();if(!c)return;try{await c.put(key,new Response(body,{headers:{'content-type':type||'application/octet-stream'}}));pvLru(key,body.byteLength||body.size||body.length||0)}catch{}}
 const b64bytes=s=>{const bin=atob(s),out=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)out[i]=bin.charCodeAt(i);return out};
-/* One 1 MB piece holding byte start: from the cache, else from the Mac. as='page' reads the bundled HTML page instead. */
+/* One 1 MB piece holding byte start: from the cache, else from the Mac. as='page' reads the bundled HTML page instead,
+   as='pic&n=…&v=…' a picture that was left out of it. */
 const pvPending=new Map();
 async function pvPiece(path,v,start,as=''){const s=Math.floor(start/PIECE)*PIECE,key='/phi-cache/'+(as||'f')+'/'+v+'/'+s+'?p='+encodeURIComponent(path);
-  const hit=await pvCacheGet(key);if(hit){const total=Number(hit.headers.get('x-total'));const buf=await hit.arrayBuffer();if(total)return {start:s,end:s+buf.byteLength,total,buf}}
+  const hit=await pvCacheGet(key);if(hit){const total=Number(hit.headers.get('x-total'));const buf=await hit.arrayBuffer();if(total)return {start:s,end:s+buf.byteLength,total,buf,mime:hit.headers.get('content-type')||''}}
   if(pvPending.has(key))return pvPending.get(key);
-  const p=pvApi('what=bytes&path='+encodeURIComponent(path)+'&start='+s+(as?'&as='+as:'')).then(async r=>{const bytes=b64bytes(r.data);const c=await pvCache();if(c){try{await c.put(key,new Response(bytes,{headers:{'x-total':String(r.total)}}));pvLru(key,bytes.length)}catch{}}return {start:r.start,end:r.end,total:r.total,buf:bytes.buffer,v:r.v}}).finally(()=>pvPending.delete(key));
+  const p=pvApi('what=bytes&path='+encodeURIComponent(path)+'&start='+s+(as?'&as='+as:'')).then(async r=>{const bytes=b64bytes(r.data);const c=await pvCache();if(c){try{await c.put(key,new Response(bytes,{headers:{'x-total':String(r.total),...(r.mime?{'content-type':r.mime}:{})}}));pvLru(key,bytes.length)}catch{}}return {start:r.start,end:r.end,total:r.total,buf:bytes.buffer,v:r.v,mime:r.mime||''}}).finally(()=>pvPending.delete(key));
   pvPending.set(key,p);return p}
-async function pvWhole(path,v,as='',progress){let first=await pvPiece(path,v,0,as);const parts=[first.buf];progress?.(first.end,first.total);for(let s=first.end;s<first.total;){const p=await pvPiece(path,as?first.v||v:v,s,as);parts.push(p.buf);s=p.end;progress?.(s,first.total)}return new Blob(parts)}
+async function pvWhole(path,v,as='',progress){let first=await pvPiece(path,v,0,as);const parts=[first.buf];progress?.(first.end,first.total);for(let s=first.end;s<first.total;){const p=await pvPiece(path,as?first.v||v:v,s,as);parts.push(p.buf);s=p.end;progress?.(s,first.total)}return new Blob(parts,{type:first.mime||''})}
 /* The service worker asks this page for pieces of /phi-media/ URLs. */
 navigator.serviceWorker?.addEventListener('message',e=>{const q=e.data?.phiPiece;if(!q||!e.ports[0])return;pvPiece(q.path,q.v,q.start).then(r=>e.ports[0].postMessage({start:r.start,end:r.end,total:r.total,buf:r.buf},[r.buf]),err=>e.ports[0].postMessage({error:err.message||'Mac did not answer'}))});
 navigator.serviceWorker?.register('/sw.js').catch(()=>null);
@@ -50,11 +51,33 @@ const put=(page,r)=>{const img=document.createElement('img');img.alt=label+' '+p
 const load=async page=>{const figure=figs[page-1];try{const r=await get(page).catch(()=>job.off?Promise.reject():get(page));if(!job.off)put(page,r)}catch{if(job.off)return;const retry=document.createElement('button');retry.type='button';retry.textContent='Retry '+label.toLowerCase()+' '+page;retry.onclick=()=>{retry.disabled=true;void load(page)};figure.replaceChildren(retry)}};
 if(first)put(1,valid(first));else await load(1);
 let next=2;const lane=async()=>{while(next<=n&&!job.off)await load(next++)};await Promise.all([lane(),lane(),lane()])}
-/* An HTML file: the Mac's bundle (one self-contained file) runs in /phi-frame, sandboxed (allow-scripts, no same-origin, no network).
-   Only the page itself knows its scroll place: it tells it, and gets it back after a change on the Mac. */
-async function pvRunPage(d,info,job,box,ready){const html=await (await pvWhole(d.t.path,info.v,'page')).text();if(job.off)return;const f=document.createElement('iframe');f.className='web-page';f.setAttribute('sandbox','allow-scripts allow-modals allow-pointer-lock allow-popups');f.title=info.name;f.hidden=true;
+/* An HTML file: the Mac's bundle (one self-contained file) runs in /phi-frame, sandboxed (allow-scripts, no same-origin, no network;
+   the frame's side is web-frame.ts). Only the page itself knows its scroll place: it tells it, and gets it back after a change on the
+   Mac. A big page (full.pics) comes without its large pictures; the frame names one by its number, and only numbers of this version
+   have an answer. What the frame says counts only from its own window. */
+async function pvRunPage(d,info,full,job,box,ready){const path=d.t.path,v=encodeURIComponent(full.page),html=await (await (full.pics?pvWhole(path,full.page,'page&v='+v):pvWhole(path,info.v,'page'))).text();if(job.off)return;const f=document.createElement('iframe');f.className='web-page';f.setAttribute('sandbox','allow-scripts allow-modals allow-pointer-lock allow-popups');f.title=info.name;f.hidden=true;
 const keep='<scr'+'ipt>addEventListener("load",()=>{scrollTo(0,'+(d.frameY||0)+');addEventListener("scroll",()=>parent.postMessage({phiScroll:scrollY},"*"),{passive:true})})</scr'+'ipt>';
-const onMsg=e=>{if(e.source!==f.contentWindow)return;if(typeof e.data?.phiScroll==='number'){d.frameY=e.data.phiScroll;return}if(!e.data?.phiFrameReady)return;f.contentWindow.postMessage({phiPage:html+keep},'*');ready();f.hidden=false};addEventListener('message',onMsg);d.ends.push(()=>removeEventListener('message',onMsg));f.src='/phi-frame';box.append(f)}
+const picture=n=>Number.isInteger(n)&&n>=0&&n<full.pics?pvWhole(path,full.page,'pic&n='+n+'&v='+v):Promise.reject(Error('No such picture'));
+const onMsg=async e=>{const m=e.data,w=f.contentWindow;if(!w||e.source!==w||!m)return;
+if(typeof m.phiScroll==='number'){d.frameY=m.phiScroll;return}
+if(Array.isArray(m.phiStore)){pvStore(info.path,m.phiStore);return}
+if(m.phiPic!==undefined){const b=await picture(m.phiPic).catch(()=>null),buf=await b?.arrayBuffer();w.postMessage({phiPicture:{n:m.phiPic,buf,mime:b?.type}},'*',buf?[buf]:[]);return}
+if(m.phiSave){const s=m.phiSave,b=s.pic===undefined?s.buf instanceof ArrayBuffer?new Blob([s.buf],{type:String(s.type||'')}):null:await picture(s.pic).catch(()=>null);if(!f.isConnected)return;if(!b||b.size>50*1048576){composerStatus(s.large||b?'This file is too large to save from here (50 MB at most)':'Could not save the file');return}pvOffer(box,new File([b],pvName(s.name),{type:b.type||'application/octet-stream'}));return}
+if(m.phiFrameReady){w.postMessage({phiPage:html+keep,phiKept:pvStore(info.path),phiPics:!!full.pics},'*');ready();f.hidden=false}};
+addEventListener('message',onMsg);d.ends.push(()=>removeEventListener('message',onMsg));f.src='/phi-frame';box.append(f)}
+/* A page's localStorage, kept here per file path (so a rebuilt file finds it) as [[key,value],…]: 256 KB for one file, 2 MB for all, the
+   file unused longest goes first. changes: [[key, value or null (removed)],…]. */
+function pvStore(path,changes){const pre='phiPageStore:',key=pre+path,cost=(k,v)=>2*(k.length+v.length);let kept=[];try{kept=JSON.parse(localStorage.getItem(key)||'').kept}catch{}if(!changes)return kept;
+const m=new Map(kept);for(const c of changes){if(!Array.isArray(c)||typeof c[0]!=='string')continue;if(c[1]===null)m.delete(c[0]);else if(typeof c[1]==='string')m.set(c[0],c[1])}
+let n=0;for(const [k,v] of m)n+=cost(k,v);if(n>262144)return kept;kept=[...m];
+const text=JSON.stringify({at:Date.now(),kept}),others=Object.keys(localStorage).filter(k=>k.startsWith(pre)&&k!==key).map(k=>{const v=localStorage.getItem(k);return {k,n:cost(k,v),at:+/^\{"at":(\d+)/.exec(v)?.[1]||0}}).sort((a,b)=>a.at-b.at);
+let total=cost(key,text)+others.reduce((n,o)=>n+o.n,0);const drop=()=>{const o=others.shift();total-=o.n;localStorage.removeItem(o.k)};while(total>2*1048576&&others.length)drop();
+for(;;)try{localStorage.setItem(key,text);return kept}catch{if(!others.length){composerStatus('This page could not keep its data on this device');return kept}drop()}}
+/* A page wants to save a file: one bar above the page, and nothing is saved without a tap on it. */
+const pvName=s=>{const n=String(s||'').split(/[\\/]/).pop().replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g,'').replace(/^\.+/,'').trim(),x=/\.[^.]{1,12}$/.exec(n)?.[0]||'';return n.length>120?n.slice(0,120-x.length)+x:n||'download'};
+function pvOffer(box,file){box.querySelector('.pv-save')?.remove();const bar=document.createElement('div');bar.className='pv-save';bar.setAttribute('role','status');const b=document.createElement('button'),no=document.createElement('button');b.type=no.type='button';b.textContent=b.title='Save '+file.name;no.textContent='Not now';no.onclick=()=>bar.remove();b.onclick=async()=>{try{await saveFile(file);bar.remove()}catch(err){if(err?.name!=='AbortError')composerStatus(err.message||'Could not save')}};bar.append(b,no);box.prepend(bar)}
+/* Share sheet where there is one, else a download. */
+async function saveFile(f){if(navigator.canShare?.({files:[f]}))return navigator.share({files:[f]});const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}
 /* The one entry for a Mac file (path, also path:line) and a link shown in the viewer (url): a file tab (36g-file-tabs). */
 async function openFile(path,kind){if(kind==='folder'){await showFiles(path);setFiles(true);return}const m=path.match(/^(.*[^:/]):(\d+)(?:[-:]\d+)?$/);if(m)path=m[1];return openPreview({path},path.split('/').pop(),m?+m[2]:0)}
 async function openLink(url,title){return openPreview({url},title||url)}
@@ -85,7 +108,7 @@ if(full.view==='pages'){d.pages=full.pages;box=old||box;box.classList.add('pv-pa
 if(full.view==='html'){box.innerHTML='<div class="rich doc'+(full.sheet?' sheet':'')+'">'+full.html+'</div>';show();void loadDocImages(box,job);editable(full);if(d.line&&full.edit)await docTextLine(d,box,job);return}
 if(full.view==='table'){box.innerHTML=csvTable(full.text);show();return}
 if(full.view==='code'){box.innerHTML=codeHtml(full.text);show();editable(full);docLine(d);return}
-if(full.view==='page'){if(!old)note.textContent='Loading page…';else old.after(box);try{await pvRunPage(d,info,job,box,()=>{old?.remove();show()})}catch(err){if(old)box.remove();else if(!job.off)note.textContent=(err.message||'The page could not run')+'. Showing a screenshot from the Mac.'}return}
+if(full.view==='page'){if(!old)note.textContent='Loading page…';else old.after(box);try{await pvRunPage(d,info,full,job,box,()=>{old?.remove();show()})}catch(err){if(old)box.remove();else if(!job.off)note.textContent=(err.message||'The page could not run')+'. Showing a screenshot from the Mac.'}return}
 if(full.view==='frame'){const f=document.createElement('iframe');f.className='web-page';f.src=full.url;f.title=name;f.setAttribute('sandbox','allow-scripts allow-same-origin allow-forms allow-popups');f.onload=show;box.append(f);return}
 /* brook 12-04: a site that refuses frames shows as a reader page the Mac extracted (title, text, images, PDF link). */
 if(full.view==='reader'){const art=document.createElement('article');art.className='reader rich';art.innerHTML='<header class="reader-head"><p class="reader-site"></p><h1></h1><p class="reader-by"></p></header><div class="reader-body"></div><footer class="reader-foot"></footer>';art.querySelector('.reader-site').textContent=full.site||'';art.querySelector('h1').textContent=full.title||name;docTitle(d,full.title||name);const by=art.querySelector('.reader-by');by.textContent=full.byline||'';by.hidden=!full.byline;art.querySelector('.reader-body').innerHTML=full.html;const foot=art.querySelector('.reader-foot');if(full.pdfUrl){const p=document.createElement('button');p.type='button';p.className='file-link';p.textContent='Open the PDF';p.onclick=()=>openLink(full.pdfUrl,full.title);foot.append(p)}const o=document.createElement('a');o.href=full.url;o.target='_blank';o.rel='noopener';o.textContent='Original page';foot.append(o);box.append(art);show();return}
@@ -99,7 +122,7 @@ catch(err){if(job.off)return;if(fileGone(err)){docMissing(d);return}if(old)retur
 const fileGone=err=>err?.status===404&&/file unavailable/.test(err.message||'');
 function docMissing(d){d.job.off=true;d.missing=true;d.v='';d.edit=false;d.pages=0;d.el.innerHTML='<p class="file-meta pv-note"></p>';d.el.firstChild.textContent='No file to show at '+shortPath(d.t.path)+'. It was moved or deleted, or it is one Phi does not show.';fileHead(d)}
 /* Download original: the plain file (through the same pieces), shared or saved; a link opens in a new tab. */
-$('shareFile').onclick=async()=>{const d=fileFront,t=d?.t;if(!t)return;if(t.url){newTab(t.url,'_blank','noopener');return}const b=$('shareFile');try{b.textContent='Downloading…';const info=d.info||await pvApi(pvQ(t)+'&what=info');const blob=await pvWhole(t.path,info.v,'',(n,all)=>{b.textContent='Downloading '+Math.round(n*100/Math.max(all,1))+'%'});b.textContent='Download original';const f=new File([blob],info.name,{type:info.mime});if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=info.name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),60000)}catch(err){b.textContent='Download original';if(err?.name!=='AbortError')composerStatus(err.message||'Could not download')}};
+$('shareFile').onclick=async()=>{const d=fileFront,t=d?.t;if(!t)return;if(t.url){newTab(t.url,'_blank','noopener');return}const b=$('shareFile');try{b.textContent='Downloading…';const info=d.info||await pvApi(pvQ(t)+'&what=info');const blob=await pvWhole(t.path,info.v,'',(n,all)=>{b.textContent='Downloading '+Math.round(n*100/Math.max(all,1))+'%'});b.textContent='Download original';await saveFile(new File([blob],info.name,{type:info.mime}))}catch(err){b.textContent='Download original';if(err?.name!=='AbortError')composerStatus(err.message||'Could not download')}};
 /* openLink(url) shows a web link (a PDF) in this viewer; other chat link taps open a web tab (19-web-pane). */
 $('closeFile').onclick=closeFile;
 // Phone editor for Markdown and text files: edits the real file on the Mac, saves on a pause and with ⌘S,

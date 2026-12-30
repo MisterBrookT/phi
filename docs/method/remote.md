@@ -79,6 +79,10 @@ flowchart LR
 
 - One route; `plugins/remote/preview/core.ts` maps a path to a kind, each kind gives a quick and a full view.
 - Why a service worker and not a streamed response through the Worker: the relay forwards sealed WebSocket frames between the phone and the Mac agent (Durable Object room, frames up to 2 MB); it never sees plaintext, so it cannot answer an HTTP Range request itself. The phone's service worker does instead: it answers the native `<video>`'s Range requests from 1 MB pieces the page fetches (cache first, else one relay frame each). Seeking fetches only the piece it lands in; there is no size cap.
+- An HTML file goes to the phone as one bundle and runs in the sandboxed `/phi-frame` (`plugins/remote/web/web-frame.ts`): no network, no same-origin, no downloads.
+  - A bundle above 30 MB leaves its large pictures on the Mac (`plugins/remote/preview/kinds/web-pics.ts`). Each `<img>` place keeps its shape; pictures within a screen of the view come one by one, by number and version. Only `<img>` works this way: a canvas or CSS background drawn from such a picture stays empty. Still above 30 MB without them: the page is not shown, Download original works.
+  - The page's `localStorage` is a stand-in kept on the device per file path (`phiPageStore:` keys: 256 KB a file, 2 MB in all, the oldest goes first). `sessionStorage` is not kept.
+  - `<a download>` shows a Save bar above the page (50 MB at most). Where the browser blocks `prompt()` and `confirm()` in the frame, the page asks in its own dialog and the click runs again with the answer.
 - Phone cache: Cache Storage `phi-preview-v1`, keyed by version (`mtime-size`) + piece start; LRU list in `localStorage.phiPreviewLru`, 300 MB cap. Quick previews of files are cached the same way.
 
 ## Deploy and check
