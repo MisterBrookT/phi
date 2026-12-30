@@ -32,6 +32,8 @@ const refused = (r?: { sha?: string; why?: string; late?: boolean }) => r?.sha ?
 const rolledBack = (r?: { release?: string; to?: string; why?: string }) => r?.release ? `${r.release} was rolled back to ${r.to ?? "the release before"}: ${r.why || "no reason given"}` : "";
 const relay = (r?: { sha?: string; tries?: number }) => (r?.tries ?? 0) >= DEPLOY_TRIES ? `the phone page did not deploy for ${r!.sha} after ${r!.tries} tries; phones get an older one (node scripts/deploy-relay.mjs)` : "";
 const upgrade = (r?: { sha?: string; why?: string }) => r?.sha ? `the upgrade check is broken (${r.why ?? "no reason given"}); ${r.sha} went live without it` : "";
+/** A newer Pi that did not go in, from the last nightly's row (scripts/nightly.mjs). */
+const piUpdate = (n?: { bump?: { kept?: boolean; from?: string; to?: string; why?: string; url?: string } }) => n?.bump && !n.bump.kept ? `Pi ${n.bump.to} did not go in, staying on ${n.bump.from}: ${n.bump.why ?? "no reason given"} ${n.bump.url ?? ""}`.trim() : "";
 
 export function releaseFindings(read: Read, now: number, wokeAt: number): Findings {
 	const fetchFails = Number(read("release-fetch-fails")) || 0;
@@ -42,6 +44,7 @@ export function releaseFindings(read: Read, now: number, wokeAt: number): Findin
 		checks: stopped(read("release-checked"), fetchFails, now, wokeAt),
 		relay: relay(row(read("relay-deploy-failed"))),
 		upgrade: upgrade(row(read("release-upgrade-broken"))),
+		"pi update": piUpdate(row(read("nightly"))),
 	};
 }
 
