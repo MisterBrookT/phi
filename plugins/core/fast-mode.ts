@@ -1,3 +1,4 @@
+import { addonApi } from "./addon-api.ts";
 import { kvGet, kvSet } from "./phidb.ts";
 import { installedConfig } from "./installed-config.ts";
 export type FastModeTarget = "openai" | "anthropic" | "google";
@@ -22,8 +23,13 @@ export function setFastModeEnabled(value: boolean): void {
 
 // brook 11-14: a synced pick to Opus 5.5 showed "fast" in sessions that had not yet sent a request. A model Anthropic
 // rejected for fast mode is shared through phi.db kv "fast-fallbacks" (brook 11-20), so every session's footer agrees at once.
-function sharedFallbacks(): string[] { const v = kvGet("fast-fallbacks", []); return Array.isArray(v) ? v : []; }
-function writeShared(keys: string[]): void { try { kvSet("fast-fallbacks", keys); } catch { /* local set still holds it */ } }
+interface Api { fastFallbacks(): string[]; setFastFallbacks(keys: string[]): void }
+const api = () => addonApi<Api>("fast-mode", ["fastFallbacks", "setFastFallbacks"]);
+function sharedFallbacks(): string[] {
+  try { const theirs = api(); if (theirs) return theirs.fastFallbacks(); } catch { return []; }
+  const v = kvGet("fast-fallbacks", []); return Array.isArray(v) ? v : [];
+}
+function writeShared(keys: string[]): void { try { const theirs = api(); if (theirs) theirs.setFastFallbacks(keys); else kvSet("fast-fallbacks", keys); } catch { /* local set still holds it */ } }
 
 export function recordFastModeFallback(model: { provider?: string; id?: string }): void {
   const state = globalThis as FastModeGlobal;
@@ -43,7 +49,7 @@ export function consumeFastModeFallbackFeedback(model: { provider?: string; id?:
 
 export function clearFastModeFallbacks(): void {
   const state = globalThis as FastModeGlobal;
-  try { kvSet("fast-fallbacks", []); } catch {}
+  writeShared([]);
   state[fallbackKey]?.clear();
   state[feedbackKey]?.clear();
 }

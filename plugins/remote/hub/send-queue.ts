@@ -4,6 +4,7 @@
 // brook 12-19 (v2 audit, "a message sometimes doesn't arrive and nothing says so"): the phone's messages the session has not
 // taken yet live in kv `remote-queue` too, so a hub handoff or restart between "queued" and the session's next poll
 // keeps them (relay.log 12-19: 132 "hub not reachable" lines at 04h, 77 at 06h, each a window where this was lost).
+import { randomUUID } from "node:crypto";
 import { kvGet, kvSet, logAdd } from "../../core/phidb.ts";
 import { imageRef, maxImageBase64 } from "../session/remote-state.ts";
 import type { Body } from "./hub-input.ts";
@@ -107,6 +108,11 @@ export function sendQueue<P>(phiHome?: string) {
 		sweep: () => { for (const [id, h] of held) if (Date.now() - h.at > QUEUE_KEEP_MS) held.delete(id); },
 		/** The queue changed (pushed, taken, put back): save what is left. */
 		save: (t: Target<P>) => saveQueue(t.id, phoneOnly(open(t)), phiHome),
+		/** A plugin's own message (an alert). With an id, like the phone's: saved until its Pi says it took it, so a hub restart in between loses nothing. */
+		tell(t: Target<P>, text: string, busy: boolean) {
+			t.prompts.push({ text, images: [], ...(busy ? { mode: "followUp" } : {}), cid: randomUUID() } as P);
+			saveQueue(t.id, phoneOnly(open(t)), phiHome);
+		},
 		/** Validate one phone message and queue it once by its cid. live = the target is a registered session. */
 		add(target: Target<P>, input: Body, live: boolean): [number, Record<string, unknown>] {
 			const msg = phoneMessage(input);

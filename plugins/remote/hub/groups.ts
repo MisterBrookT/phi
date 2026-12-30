@@ -15,6 +15,7 @@ import { realpathSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { phiHome } from "../../core/phi-home.ts";
 import { kvGet, kvSet, logAdd } from "../../core/phidb.ts";
+import { sessionParents, updateSessionParents, type SessionParents } from "./session-parents.ts";
 import { quietly } from "../../core/stale.ts";
 import type { HubPlugin, HubLiveSession, HubStoppedSession } from "../../core/hub-plugin.ts";
 
@@ -234,8 +235,8 @@ function loops(session: string, parent: string, parentOf: (id: string) => string
 export const groupsRelayAllowed = (path: string, method: string) => (path === "/api/groups" && method === "GET") || (path === "/api/groups/parent" && method === "POST");
 export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: number } = {}): HubPlugin => ctx => {
 	const runs = runReader(o.runsDir ?? join(o.phiHome ?? phiHome(), "runs"));
-	const parents = (): Record<string, string> => { try { return kvGet<Record<string, string>>("session-parents", {}, o.phiHome) ?? {}; } catch { return {}; } };
-	const parentTimes = (): Record<string, number> => { try { return kvGet<Record<string, number>>("session-parent-times", {}, o.phiHome) ?? {}; } catch { return {}; } };
+	const links = (): SessionParents => { try { return sessionParents(o.phiHome); } catch { return { parents: {}, times: {} }; } };
+	const parents = () => links().parents;
 	const logParent = (who: string, session: string, old: string | undefined, next: string | undefined) => {
 		if (old === next) return;
 		logAdd("session-parent", { who, session, old: old ?? "(none)", next: next ?? "(none)" }, Date.now(), o.phiHome);
@@ -250,14 +251,17 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 		return stopped.length ? { ...b, stopped } : b;
 	};
 	const relink = () => {
-		const before = parents(), times = parentTimes();
-		const r = relinkParents(known, listed(), before, Date.now(), times);
-		known = r.known;
+		const live = listed(), now = Date.now(), read = links();
+		let before = read.parents, r = relinkParents(known, live, before, now, read.times);
+		// Every second, so the write lock is taken only for a move, which is worked out again from what is stored then.
 		if (r.moved.length) {
+			updateSessionParents(is => {
+				before = is.parents; r = relinkParents(known, live, before, now, is.times);
+				return { parents: r.parents, times: Object.fromEntries(Object.entries(is.times).filter(([id]) => Object.hasOwn(r.parents, id))) };
+			}, o.phiHome);
 			for (const [from, to] of r.moved) logParent("relink", ctx.liveSessions().find(s => s.id === to)?.name ?? to, before[from], r.parents[to]);
-			kvSet("session-parents", r.parents, o.phiHome);
-			kvSet("session-parent-times", Object.fromEntries(Object.entries(times).filter(([id]) => Object.hasOwn(r.parents, id))), o.phiHome);
 		}
+		known = r.known;
 		// Written when the set of ids or a move changes, else once a minute (the last-live times).
 		const key = Object.entries(known).map(([id, k]) => id + (k.movedTo ?? "")).sort().join(",");
 		if (key !== saved || Date.now() - savedAt > 60_000) { saved = key; savedAt = Date.now(); kvSet("session-seen", known, o.phiHome); }
@@ -275,10 +279,9 @@ export const groupsHub = (o: { runsDir?: string; phiHome?: string; tickMs?: numb
 		const session = b.session as string, parent = (b.parent ?? "") as string;
 		const all = parents(), now = board(), parentOf = (id: string) => id === session ? parent : now.sessions.find(s => s.id === id)?.parent ?? all[id];
 		if (parent === session || (parent && loops(session, parent, parentOf))) return { status: 400, body: { error: "a session cannot be its own parent" } };
-		const old = all[session]; all[session] = parent;
-		const times = parentTimes(); times[session] = Date.now();
+		let old: string | undefined;
+		updateSessionParents(is => { old = is.parents[session]; return { parents: { ...is.parents, [session]: parent }, times: { ...is.times, [session]: Date.now() } }; }, o.phiHome);
 		logParent(`POST:${caller}`, now.sessions.find(s => s.id === session)?.name ?? session, old, parent || undefined);
-		kvSet("session-parents", all, o.phiHome); kvSet("session-parent-times", times, o.phiHome);
 		return { status: 200, body: check() };
 	};
 	const timer = setInterval(quietly(check), o.tickMs ?? 1000);

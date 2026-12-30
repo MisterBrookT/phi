@@ -213,7 +213,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
     queue: (sid, text) => {
       const live = sessions.get(sid);
       if (!live) return sleep.asleep(sid) && whileAsleep.say(sid, text);
-      live.prompts.push(live.busy ? { text, images: [], mode: "followUp" } : text);
+      queue.tell(live, text, live.busy);
       wake(live)
       return true;
     },
