@@ -1,5 +1,5 @@
 // Phone page script, verbatim, in page order (split, brook 11-10).
-export default String.raw`$("input").addEventListener('beforeinput',e=>{if((e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')&&!e.isComposing&&!composing&&!shiftHeld&&returnSends()){e.preventDefault();$("form").requestSubmit()}});
+export default String.raw`$("input").addEventListener('beforeinput',e=>{const own=lineKey&&performance.now()-lineKey.at<1000;lineKey=null;if(own&&!e.shiftKey&&(e.inputType==='insertLineBreak'||e.inputType==='insertParagraph')&&!e.isComposing&&!composing&&!shiftHeld&&returnSends()){e.preventDefault();$("form").requestSubmit()}});
 // Voice input through the browser's speech recognition (Safari/Chrome on iOS, Chrome on the Mac). Voice in the + menu and ⌃M toggle it (brook 12-03: no mic button in the input bar).
 const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;let speech=null;
 const voiceItem=()=>document.querySelector('#actions [data-action=voice]');

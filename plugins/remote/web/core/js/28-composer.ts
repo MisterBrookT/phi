@@ -44,7 +44,7 @@ $("input").oninput=e=>{const t=e.target,c=$("chat"),atEnd=c.scrollHeight-c.scrol
 // brook 12-08: Enter sends the same way every time, no timer. A hardware keyboard is recorded once per page (hwKeys): a fine pointer, a
 // key only hardware has (modifiers, arrows, Esc, Tab), or any real keydown while no on-screen keyboard is showing. Enter itself counts
 // (12-28: it is the first key after a paste or a reload), and so does keyCode 229 (a Chinese input method gives nothing else). Dictation
-// gives a line break without a keydown. Then Enter sends and Shift+Enter breaks a line, unless an on-screen keyboard is up (Return =
+// gives a line break without a keydown: that never sends (12-30), so a line break needs its own key right before it (lineKey). Then Enter sends and Shift+Enter breaks a line, unless an on-screen keyboard is up (Return =
 // newline, send button sends). How far the page is scrolled under that keyboard (offsetTop) or zoomed does not say it is gone.
 let hwKeys=false;function softKeyboardUp(){const vv=window.visualViewport;return !!vv&&innerHeight-vv.height*vv.scale>=160}
 function hardwareKeyboard(){return matchMedia("(hover:hover) and (pointer:fine)").matches||!softKeyboardUp()}
@@ -63,9 +63,9 @@ function dropDraft(sid,text){const d=drafts();if(d[sid]&&(!text||d[sid].t.trim()
 function restoreDraft(sid=draftKey()){const ta=$('input');if(!sid)return;const x=drafts()[sid],gone=x?.pics&&!draftImages.has(sid);ta.value=gone?x.t.replace(/\[Image #\d+\] ?/g,''):x?.t||'';selectedImages=x&&draftImages.get(sid)||[];paintAttachments();if(x)try{ta.setSelectionRange(x.s??x.t.length,x.e??x.t.length)}catch{}ta.style.height='auto';ta.dispatchEvent(new Event('input',{bubbles:true}));if(gone)composerStatus(PICS_GONE)}
 $('input').addEventListener('input',()=>saveDraft());for(const ev of['keyup','click','select'])$('input').addEventListener(ev,()=>{if($('input').value)saveDraft()});
 {/* The old auto-update stash, then this session's saved draft, into an empty box at start. */let old='';try{old=sessionStorage.phiDraft||'';delete sessionStorage.phiDraft}catch{}if(old&&active&&!drafts()[active]){const d=drafts();d[active]={t:old,s:old.length,e:old.length,at:Date.now()};try{localStorage.phiDrafts=JSON.stringify(d)}catch{}}if(!$('input').value&&active)setTimeout(()=>{if(!$('input').value)restoreDraft(active)},0)}
-let composing=false,shiftHeld=false;let lastSent=null;$("input").addEventListener('input',()=>{const v=$("input").value.trim();if(v&&lastSent&&current?.id===lastSent.sid&&v===lastSent.text&&(sending||Date.now()-lastSent.at<8000)){$("input").value="";$("input").style.height="auto";updateSend()}});
+/* The key a line break may belong to: Enter, or one a Chinese input method does not name (229). It is used up by the next input. */let lineKey=null;let composing=false,shiftHeld=false;let lastSent=null;$("input").addEventListener('input',()=>{const v=$("input").value.trim();if(v&&lastSent&&current?.id===lastSent.sid&&v===lastSent.text&&(sending||Date.now()-lastSent.at<8000)){$("input").value="";$("input").style.height="auto";updateSend()}});
 $("input").addEventListener('compositionstart',()=>{composing=true});$("input").addEventListener('compositionend',()=>{setTimeout(()=>{composing=false})});
-$("input").addEventListener('keyup',e=>{if(e.key==='Shift')shiftHeld=false});
+$("input").addEventListener('keyup',e=>{if(e.key==='Shift')shiftHeld=false;if(lineKey&&e.key===lineKey.key&&e.code===lineKey.code)lineKey=null});
 // Pi's editor keys on iPad/Mac (wide): ↑/↓ at the edges browse your earlier messages in this session, Esc stops Pi
 // while it works, ⌃C clears, ⇧Tab cycles thinking, ⌃L opens the model picker.
 let histAt=-1,histDraft='';
@@ -79,5 +79,5 @@ if(keyIs(e,'model')){e.preventDefault();e.stopImmediatePropagation();ncMenu('mod
 if(keyIs(e,'thinking')&&newChat&&!newChat.sent){e.preventDefault();e.stopImmediatePropagation();stepNewLevel();return}
 if(keyIs(e,'thinking')&&current?.thinkingLevels?.length){e.preventDefault();e.stopImmediatePropagation();const L=current.thinkingLevels,next=L[(L.indexOf(current.thinking)+1)%L.length];sessionApi('action',[current.id],'',{body:JSON.stringify({action:'thinking',value:next})}).then(()=>{current.thinking=next;renderPiFooter()}).catch(err=>composerStatus(err.message||'Could not change thinking'));return}
 if(e.key.length===1||e.key==='Backspace')histAt=-1},true);
-$("input").onkeydown=e=>{/* each key says it anew: iPadOS can lose Shift's keyup */shiftHeld=e.shiftKey||e.key==='Shift';if(e.key!=="Enter"||e.isComposing||composing)return;if(keyIs(e,'send')||!keyIs(e,'newline')&&!e.shiftKey&&e.keyCode!==229&&returnSends()){e.preventDefault();$("form").requestSubmit()}};
+$("input").onkeydown=e=>{/* each key says it anew: iPadOS can lose Shift's keyup */shiftHeld=e.shiftKey||e.key==='Shift';lineKey=e.key==='Enter'||e.key==='Unidentified'||e.keyCode===229?{key:e.key,code:e.code,at:performance.now()}:null;if(e.key!=="Enter"||e.isComposing||composing)return;if(keyIs(e,'send')||!keyIs(e,'newline')&&!e.shiftKey&&e.keyCode!==229&&returnSends()){lineKey=null;e.preventDefault();$("form").requestSubmit()}};
 `;
