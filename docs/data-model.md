@@ -12,9 +12,6 @@ Loading `config.json` is strict: a wrong value, an unknown key inside a known on
 <!-- config-table -->
 | key | value | default | what |
 |---|---|---|---|
-| `knobs.health.evening.from` | HH:MM | `"18:00"` | the evening starts (an hourly wrap-up note from here) |
-| `knobs.health.evening.until` | HH:MM | `"07:00"` | the evening ends (may be after midnight) |
-| `knobs.health.days` | a list of one of Sun, Mon, Tue, Wed, Thu, Fri, Sat without repeats | `["Mon","Tue","Wed","Thu","Fri"]` | which evenings count (a night belongs to the evening it starts) |
 | `knobs.ui.aboveInput` | a list of one of talk, waits, health, jobs without repeats | `["waits","jobs"]` | shown in the row above the input, where Thinking shows |
 | `knobs.ui.footer` | a list of one of talk, waits, health, jobs without repeats | `["talk","health"]` | shown on the footer line |
 | `knobs.reload.afterDeploy` | one of idle, now, off | `"idle"` | after new Phi code: idle = each session reloads when its turn ends, now = right away even mid-turn, off = only by hand |

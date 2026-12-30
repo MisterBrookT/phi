@@ -1,18 +1,5 @@
 {
   "knobs": {
-    "health": {
-      "evening": {
-        "from": "18:00",
-        "until": "07:00"
-      },
-      "days": [
-        "Mon",
-        "Tue",
-        "Wed",
-        "Thu",
-        "Fri"
-      ]
-    },
     "ui": {
       "aboveInput": [
         "waits",
@@ -28,12 +15,7 @@
     }
   },
   "models": {},
-  "accounts": [
-    {
-      "id": "own",
-      "label": "brook"
-    }
-  ],
+  "accounts": [],
   "remote": {
     "transports": [
       "cloudflare",

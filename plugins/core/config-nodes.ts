@@ -19,9 +19,6 @@ export const num = (lo: number, hi: number, what: string, int = false): Node => 
 export const bool = (what: string): Node => ({ t: "bool", what });
 export const str = (re: RegExp, like: string, what: string): Node => ({ t: "str", re, like, what });
 
-export const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
-export const hhmm = (what: string) => str(/^([01]\d|2[0-3]):[0-5]\d$/, "HH:MM", what);
-
 export interface ModelRef { provider: string; family: string; version: string }
 export interface CatalogModel { provider: string; id: string }
 /** What a plugin adds to the base config: top-level keys, knobs, model roles (with their defaults), the models it

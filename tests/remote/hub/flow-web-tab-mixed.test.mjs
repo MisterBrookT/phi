@@ -34,7 +34,7 @@ for (const viewport of [{ width: 402, height: 874 }, { width: 1180, height: 820 
     await page.route("https://docs.example/**", r => r.fulfill({ status: 200, contentType: "text/html", body: "ok" }));
     await page.addInitScript(() => { localStorage.phiRemoteSession = "s1"; });
     await page.goto(`https://rc.test/#token=${token}`);
-    await page.waitForFunction(() => typeof openWebTab === "function");
+    await page.waitForFunction(() => typeof openWebTab === "function" && !!current?.id); // 2026-12-30 flake: without an open session a link does nothing
     // brook 11-02: no pane that only says "Open normally": an http link opens straight away as a normal tab.
     const opened = await page.evaluate(async () => { let got; window.newTab = (...a) => { got = a; return null; }; await openWebTab("http://192.0.2.10:3300/docs/kairos", "Kairos local"); return got; });
     assert.deepEqual(opened?.slice(0, 2), ["http://192.0.2.10:3300/docs/kairos", "_blank"], "opened as a normal tab");

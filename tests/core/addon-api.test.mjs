@@ -3,7 +3,7 @@
 // phi's own way; listed = only theirs, with no home handed on but a test's; listed and broken is an error, never phi's own way.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tempDir } from "../helpers/temp-dir.mjs";
 
@@ -15,11 +15,13 @@ const pkg = (name, api, files) => {
 	for (const [p, src] of Object.entries(files)) { mkdirSync(join(root, "plugins", p), { recursive: true }); writeFileSync(join(root, "plugins", p, "api.ts"), src); }
 	return root;
 };
-const addon = pkg("theirs", { session: ["sessionParents", "updateSessionParents"], "fast-mode": ["fastFallbacks", "setFastFallbacks"], broken: ["gone"] }, {
+const addon = pkg("theirs", { session: ["sessionParents", "updateSessionParents"], "fast-mode": ["fastFallbacks", "setFastFallbacks"], account: ["accountList", "updateAccountList"], broken: ["gone"] }, {
 	session: `const g = globalThis as any; g.__links = { parents: { a: "b" }, times: { a: 1 } }; g.__homes = [];
 export const sessionParents = (home?: string) => { g.__homes.push(home); return g.__links; };
 export const updateSessionParents = (fn: any, home?: string) => { g.__homes.push(home); g.__links = fn(g.__links) ?? g.__links; return g.__links; };\n`,
 	"fast-mode": `const g = globalThis as any; g.__fast = ["x/1"]; export const fastFallbacks = () => g.__fast; export const setFastFallbacks = (k: string[]) => { g.__fast = k; };\n`,
+	account: `const g = globalThis as any; g.__accounts = [{ id: "theirs", label: "Theirs", provider: "codex" }];
+export const accountList = () => g.__accounts; export const updateAccountList = (fn: any) => g.__accounts = fn(g.__accounts) ?? g.__accounts;\n`,
 	broken: "export const other = 1;\n",
 });
 process.env.PHI_PACKAGES = addon;
@@ -44,4 +46,16 @@ test("with the functions, phi.db is neither read nor written; only a test's home
 	recordFastModeFallback({ provider: "y", id: "2" }); assert.deepEqual(globalThis.__fast, ["x/1", "y/2"]);
 	clearFastModeFallbacks(); assert.deepEqual(globalThis.__fast, []);
 	assert.deepEqual([kvGet("session-parents", null), kvGet("fast-fallbacks", null)], [{ a: "old" }, ["old/1"]]);
+});
+
+// phi locked while the add-on moves its settings: an account added in Settings must reach the list the add-on reads.
+test("accounts: found, added, pinned and removed in the add-on's list; phi's config.json stays as it was", async () => {
+	const file = join(home, "config.json"), before = JSON.stringify({ accounts: [{ id: "old", label: "Old" }] }); writeFileSync(file, before);
+	const { addAccount, findAccount, pinEmail, removeAccount } = await import("../../plugins/remote/hub/account-list.ts"), ids = () => globalThis.__accounts.map(a => a.id);
+	assert.equal(findAccount("old"), undefined); assert.equal(findAccount("theirs").label, "Theirs");
+	assert.match(addAccount("claude", "theirs").error, /already an account/);
+	const { id } = addAccount("claude", "New one"); assert.deepEqual(ids(), ["theirs", id]);
+	pinEmail(id, "a@b.c"); pinEmail(id, "other@b.c"); assert.equal(findAccount(id).email, "a@b.c");
+	removeAccount(id); assert.deepEqual(ids(), ["theirs"]);
+	assert.equal(readFileSync(file, "utf8"), before);
 });
