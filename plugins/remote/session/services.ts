@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { onBoth } from "../../core/both-names.ts";
 import { brookOnline } from "../../core/ask-timeout.ts";
 import { computerVerbs, nativeCallText } from "../../core/tool-summary.ts";
 import { configDefaults, readConfig } from "../../core/config.ts";
@@ -34,7 +35,7 @@ export function registerServices(pi: ExtensionAPI, roots?: string[]): void {
 		});
 	}
 
-	pi.events.on("phi:services:query", bag => {
+	onBoth(pi.events, "phi:services:query", bag => {
 		if (bag && typeof bag === "object") Object.assign(bag, {
 			talkSend, talkSender, reportCallbackError, readConfig, phiHome,
 			injector, injectionMessage, registerMessageRenderer, nativeComponent, nativeLine,

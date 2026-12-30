@@ -26,6 +26,20 @@ export function settingsPackages(dir = agentHome()): string[] {
 /** phi's own package under its old and its new name, until no release or rollback target has the old one. */
 const PHI_NAMES = ["@brooktang/pi-x", "@brooktang/phi"];
 const pkgName = (r: string) => { try { const n = JSON.parse(readFileSync(join(r, "package.json"), "utf8")).name as string; return PHI_NAMES.includes(n) ? "phi" : n; } catch { return undefined; } };
+/** The versions of an add-on's interface phi can use (package.json `pixInterface.version`, described in that package's
+ *  docs/interface.md). None named = a package from before it had one, which works like version 1. */
+const KNOWN = [1];
+function interfaceVersion(root: string): unknown {
+	try {
+		const { pixInterface: i } = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { pixInterface?: { version?: unknown } };
+		return i === undefined ? 1 : i?.version;
+	} catch { return 1; }
+}
+const usable = (root: string) => KNOWN.includes(interfaceVersion(root) as number);
+/** The packages phi leaves out, one line each for the log: phi hides what it does not know and never guesses. */
+export const hiddenPackages = (roots = settingsPackages()): string[] =>
+	roots.filter(r => !usable(r)).map(r => `${pkgName(r) ?? r}: interface version ${JSON.stringify(interfaceVersion(r)) ?? "missing"} is not one phi knows (${KNOWN.join(", ")}); its parts are hidden`);
+
 /** The base root first, then every other installed package root. Another copy of the base (the dev checkout loading
  *  while settings name ~/.phi/live) is the same package, so it is left out, like Pi identifies packages by name. */
 export function packageRoots(env = process.env.PHI_PACKAGES): string[] {
@@ -33,7 +47,7 @@ export function packageRoots(env = process.env.PHI_PACKAGES): string[] {
 	const out: string[] = [baseRoot], names = [pkgName(baseRoot)];
 	for (const r of extra) {
 		const n = pkgName(r);
-		if (n && !names.includes(n) && !out.some(o => real(o) === real(r))) { out.push(r); names.push(n); }
+		if (n && usable(r) && !names.includes(n) && !out.some(o => real(o) === real(r))) { out.push(r); names.push(n); }
 	}
 	return out;
 }

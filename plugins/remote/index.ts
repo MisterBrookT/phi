@@ -26,7 +26,7 @@ import { relayLog } from "./session/relay-log.ts"; import { trackDialog } from "
 import { sessionBranch, sessionContextUsage, sessionEntries } from "../core/session-cache.ts";
 import { confirmed } from "./session/confirm-controls.ts";
 import { takenIds } from "./session/taken-ids.ts";
-import { BACKGROUND_CHANGED, backgroundState } from "../core/background-state.ts";
+import { backgroundState } from "../core/background-state.ts";
 import { emitBrookInput } from "../core/brook-input.ts";
 import { AUTO_KEY, effectiveAutoModel, modelLabel } from "../core/model-auto.ts";
 import { inspectorHelpers, runningHelpers } from "./session/remote-helpers.ts";
@@ -36,7 +36,7 @@ import { screenKey } from "../core/live-line.ts";
 import { registerServices } from "./session/services.ts";
 import { registerSessionEvents } from "./session/session-events.ts";
 import { codeVersion, createAutoReload, loadedVersion, phiCodeVersion, movedRelease, reloadTiming, restartProcess, logRefusedResults, restoreDraft, runReload } from "./session/remote-autoreload.ts";
-import { QUESTION_ANSWER, QUESTION_CLOSE, QUESTION_OPEN, cancelQuestions, openQuestions } from "../core/question-events.ts";
+import { cancelQuestions, openQuestions } from "../core/question-events.ts";
 import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts"; import { olderReader, type OlderAsk } from "./session/older-read.ts";
 import remend from "remend"; import { registerSide } from "./session/side.ts";
 import { openPairingQR } from "./transports/pair.ts";
@@ -44,6 +44,8 @@ import { enabledTransports } from "./transports/index.ts";
 import type { Transport } from "./transports/types.ts";
 import { deletableSessionFile, remoteSessionsDir } from "./mac/remote-mac.ts";
 import { bypassProxyForLoopback } from "./session/remote-loopback.ts";
+import { registerAddonHooks } from "./session/addon-hooks.ts";
+import { sharedEvents } from "./session/shared-events.ts";
 import { macCommand, macControlsHub, macControlsRelayAllowed, readControls } from "./mac/mac-controls.ts";
 import { registerHubPlugin } from "../core/hub-plugin.ts"; import { agentFields, sessionParent, startAgentEnv } from "../core/session-parent.ts";
 import { recordMessageBox, recordToolRenderers } from "../core/shown-renderers.ts";
@@ -137,16 +139,12 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
   // plugin with no memory of it while the picker stayed open, so every later snapshot (and so the phone) lost the card.
   type PendingQuestion = { id: string; question: string; context?: string; options: { label: string; description?: string }[]; questions?: { header: string; question: string; options: { label: string; description?: string }[] }[] };
   const answeredIds = new Set<string>();
-  // A question only announced on the bus (a picker outside the registry) still shows; it is answered through the bus.
-  const busOnly = new Map<string, any>();
-  const openHere = () => { const reg = openQuestions(ctx?.sessionManager?.getSessionId?.()); return [...reg, ...[...busOnly.values()].filter(b => !reg.some(q => q.id === b.id))].filter(q => !answeredIds.has(q.id)); };
+  const busOnly = sharedEvents(pi, { changed: () => schedulePush(), closed: id => { answeredIds.delete(id); } });
+  const openHere = () => { const reg = openQuestions(ctx?.sessionManager?.getSessionId?.()); return [...reg, ...busOnly().filter(b => !reg.some(q => q.id === b.id))].filter(q => !answeredIds.has(q.id)); };
   const pendingNow = (): PendingQuestion | undefined => {
     const q = openHere()[0];
     return q ? { id: String(q.id), question: String(q.question ?? "").slice(0, 4000), ...(q.context ? { context: String(q.context).slice(0, 2000) } : {}), options: (Array.isArray(q.options) ? q.options : []).slice(0, 12).map((o: any) => ({ label: String(o?.label ?? "").slice(0, 200), description: o?.description ? String(o.description).slice(0, 400) : undefined })), ...multiQuestions(q.questions) } : undefined;
   };
-  pi.events.on(QUESTION_OPEN, (d: any) => { if (d?.id && !openQuestions().some(q => q.id === d.id)) busOnly.set(String(d.id), { ...d, id: String(d.id), answer: (a: string) => pi.events.emit(QUESTION_ANSWER, { id: String(d.id), answer: a }), cancel: () => {} }); schedulePush(); });
-  pi.events.on(BACKGROUND_CHANGED, () => schedulePush());
-  pi.events.on(QUESTION_CLOSE, (d: unknown) => { const data = d as { id?: unknown } | undefined; answeredIds.delete(String(data?.id)); busOnly.delete(String(data?.id)); schedulePush(); });
   // Clear the question as soon as it is answered: the picker closes a moment later (QUESTION_CLOSE), and a message
   // typed in that gap used to be taken as a second answer to an already-answered question, so it was lost.
   const answerQuestion = (answer: string) => {
@@ -172,7 +170,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     ...init, headers: { authorization: `Bearer ${token}`, "content-type": "application/json", ...(init.headers ?? {}) },
   });
 
-  const logRelay = relayLog(options.tokenPath ?? remoteTokenPath), signOff = hubSignOff(request); registerSide(pi, async (path, init) => { token ||= await readRemoteToken(options.tokenPath); return request(path, init); }); endedBySignal(); // from here on a signal is noted
+  const logRelay = relayLog(options.tokenPath ?? remoteTokenPath), signOff = hubSignOff(request); const signedIn = async (path: string, init?: RequestInit) => { token ||= await readRemoteToken(options.tokenPath); return request(path, init); }; registerSide(pi, signedIn); registerAddonHooks(pi, signedIn); endedBySignal(); // from here on a signal is noted
   // Reload this session when Phi code on disk changes, so the hub and phone never run stale code.
   const phiRoot = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
   const processFile = runFile((() => {

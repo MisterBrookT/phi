@@ -12,6 +12,8 @@ import { commandLabel } from "../../../state/agents.ts";
 import { emit } from "../../../state/index.ts";
 import { backgroundState } from "../../core/background-state.ts";
 import { helperRun, sessionParent } from "../../core/session-parent.ts";
+import { quiet } from "../../core/stale.ts";
+import { sessionEnded } from "../../core/start-claim.ts";
 import { endingSignal } from "./sign-off.ts";
 
 type Model = { model: string | null; provider: string | null };
@@ -54,6 +56,8 @@ export function registerSessionEvents(pi: ExtensionAPI): void {
 	// A /reload or a restart onto a new release (PHI_RESTARTING) keeps the process, so the session has not ended: readers would
 	// hide a live one (brook 12-24). A turn it cut off is no longer busy.
 	pi.on("session_shutdown", e => {
+		const ended = id;
+		if (ended && e.reason !== "reload" && process.env.PHI_RESTARTING !== "1") void quiet(() => sessionEnded(ended));
 		if (e.reason === "reload" || process.env.PHI_RESTARTING === "1") { if (busy) put("idle"); put("reload", { midTurn: busy }); }
 		else if (process.env.PHI_SLEEPING === "1") put("asleep"); // its row stays, and it comes back (sleep.ts)
 		else put("ended", { how: endingSignal() ?? (e.reason === "quit" ? (["ctrl+d", "ctrl+c"] as const).find(k => matchesKey(key, k)) ?? "quit" : e.reason) });

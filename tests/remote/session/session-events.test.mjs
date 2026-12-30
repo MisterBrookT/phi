@@ -5,10 +5,12 @@
 // also over a /reload. Only a real quit writes `ended`; a failing log never reaches the session.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { userAgent } from "../../../plugins/core/phi-home.ts";
+import { claimStart } from "../../../plugins/core/start-claim.ts";
 import { registerServices } from "../../../plugins/remote/session/services.ts";
 import { registerSessionEvents } from "../../../plugins/remote/session/session-events.ts";
 import { emit, read, sessions } from "../../../state/index.ts";
@@ -124,4 +126,13 @@ test("ended says which signal ended Pi, also when a key came just before", t => 
 	try { process.emit("SIGHUP", "SIGHUP"); } finally { process.off("SIGHUP", stay); }
 	s.fire("session_shutdown", { reason: "quit" });
 	assert.equal(s.events().at(-1).how, "SIGHUP");
+});
+
+test("a session that ended may be started again at once; a /reload, a restart in place or a claim of the next starter is kept", t => {
+	for (const [id, reason, restarting, free, before] of [["quits", "quit", undefined, true, true], ["forks", "fork", undefined, true, true], ["reloads", "reload", undefined, false, true], ["restarts", "quit", "1", false, true], ["next", "quit", undefined, false, false]]) {
+		env(t, "PHI_RESTARTING", restarting); assert.equal(claimStart(id), true);
+		if (before) { const at = Date.now() / 1000 - process.uptime() - 1; utimesSync(join(userAgent(), "run", `start-${id}`), at, at); } // the starter made it before this process
+		const s = rig(id); s.load(phi); s.fire("session_start", { reason: "startup" }); assert.equal(claimStart(id), false, "running keeps it");
+		s.fire("session_shutdown", { reason }); assert.equal(claimStart(id), free, id);
+	}
 });

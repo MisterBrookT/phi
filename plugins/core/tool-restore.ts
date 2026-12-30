@@ -12,6 +12,7 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { emitBoth } from "./both-names.ts";
 import { sessionRole } from "./session-parent.ts";
 import { defaultToolMode, toolChoice } from "./tool-panel.ts";
 import type { Overrides } from "./tool-overrides.ts";
@@ -50,7 +51,7 @@ function roleLimit(pi: RestoreInput["pi"], role: string | undefined, env: NodeJS
 	// A subagent child or a session that still carries an unconsumed PHI_AGENT has a role this process did not resolve.
 	const unresolved = launchRole(env);
 	const query: RoleQuery = {};
-	pi.events.emit(ROLE_TOOLS_QUERY, query);
+	emitBoth(pi.events, ROLE_TOOLS_QUERY, query);
 	if (plain && !unresolved && !Object.keys(query).length) return undefined;
 	if (!validTools(query.tools) || query.role !== (role ?? "pi") || (unresolved && (plain || query.tools === null))) {
 		throw new Error(`no matching policy for ${role ? `role ${role}` : "this session"}; nothing was restored`);
