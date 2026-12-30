@@ -94,8 +94,8 @@ test("strict: an unknown key inside a known one and wrong values are refused wit
 	bad({ knobs: { reload: { extra: 1 } } }, /config\.json knobs\.reload\.extra: unknown key/);
 	bad({ remote: { extra: 1 } }, /config\.json remote\.extra: unknown key/);
 	bad({ knobs: { reload: { afterDeploy: "soon" } } }, /knobs\.reload\.afterDeploy: must be one of idle, now, off/);
-	bad({ knobs: { health: { days: ["Mon", "Mon"] } } }, /knobs\.health\.days: has a repeat/);
-	bad({ knobs: { health: { days: ["1-5"] } } }, /knobs\.health\.days\[0\]: must be one of Sun/);
+	bad({ knobs: { ui: { footer: ["talk", "talk"] } } }, /knobs\.ui\.footer: has a repeat/);
+	bad({ knobs: { ui: { footer: ["1-5"] } } }, /knobs\.ui\.footer\[0\]: must be one of talk/);
 	bad({ accounts: [{ label: "a" }] }, /accounts\[0\]\.id: missing/);
 	bad({ remote: { transports: ["pigeon"] } }, /remote\.transports\[0\]: must be one of cloudflare, tailscale/);
 	assert.deepEqual(C.parseConfig({}), C.configDefaults());
@@ -105,9 +105,6 @@ test("strict: an unknown key inside a known one and wrong values are refused wit
 const { piAgent } = await import("../../plugins/remote/hub/pi-agent.ts");
 const sleepLimit = () => piAgent({ session: () => ({ id: "s", name: "s" }) }).idleMs("s");
 const FLIPS = {
-	"knobs.health.evening.from": ["20:00", async () => C.readConfig().knobs.health.evening.from],
-	"knobs.health.evening.until": ["06:00", async () => C.readConfig().knobs.health.evening.until],
-	"knobs.health.days": [["Sat"], async () => C.readConfig().knobs.health.days],
 	"knobs.ui.aboveInput": [["waits", "jobs", "health"], async () => (await import("../../plugins/core/screen-state.ts")).PLACE().health, "aboveInput", { "knobs.ui.footer": ["talk"] }],
 	"knobs.ui.footer": [["talk", "health", "jobs"], async () => (await import("../../plugins/core/screen-state.ts")).PLACE().jobs, "footer", { "knobs.ui.aboveInput": ["waits"] }],
 	"knobs.reload.afterDeploy": ["off", async () => C.readConfig().knobs.reload.afterDeploy],

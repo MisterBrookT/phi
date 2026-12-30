@@ -5,7 +5,7 @@
 // Rule: a wrong value, or an unknown key inside a known one, is refused with its path named; a missing key takes the default.
 // Where plugins add keys (top level, knobs, models) an unknown key is kept and reported: its plugin may not be installed.
 
-import { DAYS, hhmm, list, obj, open, oneOf, num, bool, str, want, type Node } from "./config-nodes.ts";
+import { list, obj, open, oneOf, num, bool, str, want, type Node } from "./config-nodes.ts";
 import { installedConfig } from "./installed-config.ts";
 
 export const PLACES = ["talk", "waits", "health", "jobs"] as const;
@@ -20,10 +20,6 @@ const unit = (n: Node): Node => ({ ...n, unit: true } as Node);
 
 export const SCHEMA = open({
 	knobs: open({
-		health: obj({
-			evening: obj({ from: hhmm("the evening starts (an hourly wrap-up note from here)"), until: hhmm("the evening ends (may be after midnight)") }, "evening hours with an hourly wrap-up note"),
-			days: list(oneOf(DAYS, "a weekday"), "which evenings count (a night belongs to the evening it starts)", { unique: true }),
-		}),
 		ui: obj({
 			aboveInput: list(oneOf(PLACES, "a status item"), "shown in the row above the input, where Thinking shows", { unique: true }),
 			footer: list(oneOf(PLACES, "a status item"), "shown on the footer line", { unique: true }),

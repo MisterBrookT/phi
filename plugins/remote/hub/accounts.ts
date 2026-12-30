@@ -149,7 +149,7 @@ export function accounts({ go: ownGo, signin: tmuxOptions, ...o }: AccountsOptio
 		return {
 			route(method, path, body) {
 				const at = signinPath(path, method);
-				if (at) return signin(at, body);
+				if (at) return signin(at, body).catch((e: unknown) => refused((e as Error).message));
 				const run = matchPageRoute("getAccountsRun", method, path);
 				if (run) return whole(command.later(run[1]));
 				if (matchPageRoute("getAccounts", method, path)) return command.file() || go ? list() : NOT_INSTALLED;

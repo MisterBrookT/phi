@@ -9,17 +9,15 @@ import { dirname, join } from "node:path";
 import { phiHome } from "./phi-home.ts";
 import DEFAULTS from "./config-defaults.json" with { type: "json" };
 import { SCHEMA, type PLACES } from "./config-schema.ts";
-import { check, keepGood, merge, obj, str, unknownKeys, type DAYS, type ModelRef } from "./config-nodes.ts";
+import { check, keepGood, merge, obj, str, unknownKeys, type ModelRef } from "./config-nodes.ts";
 import { installedConfig } from "./installed-config.ts";
 
-type Day = typeof DAYS[number];
 export type { ModelRef };
 export interface AccountEntry { id: string; label: string; email?: string; provider?: "claude" | "codex"; configDir?: string; dir?: string; disabled?: boolean }
 export interface InspectorTab { name: string; icon: string; sections: string[] }
 export interface InspectorCron { running: boolean; finished: boolean }
 export interface PhiConfig {
 	knobs: {
-		health: { evening: { from: string; until: string }; days: Day[] };
 		ui: { aboveInput: typeof PLACES[number][]; footer: typeof PLACES[number][] };
 		reload: { afterDeploy: "idle" | "now" | "off" };
 	};

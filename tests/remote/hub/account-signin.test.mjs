@@ -96,6 +96,8 @@ test("an installed pi-x without facts keeps every sign-in; unknown ids are its t
 
 test("Codex: a folder of its own first, then the link with the code to type there; a code that ran out says so", async () => {
 	const w = world(), list = saved(), AUTH = "https://auth.example/codex/device", pane = text => { w.panes["signin-cx"] = text; }; list.accounts[2].dir = join(dir, ".codex"); writeFileSync(join(dir, "config.json"), JSON.stringify(list));
+	const file = join(dir, "config.json"), good = readFileSync(file, "utf8"); await w.rows(); await w.start("nobody"); writeFileSync(file, "{ broken"); // the good list was read first
+	const no = await w.start("cx"); assert.equal(no.status, 400); assert.match(no.body.error, /config\.json/); assert.equal(readFileSync(file, "utf8"), "{ broken"); assert.deepEqual(w.panes, {}); writeFileSync(file, good);
 	mkdirSync(join(dir, ".codex"), { recursive: true }); writeFileSync(join(dir, ".codex/auth.json"), "the app's"); await w.start("cx");
 	list.accounts[2].dir = join(dir, ".codex-cx"); assert.deepEqual(saved(), list, "only its folder changes"); assert.ok(existsSync(list.accounts[2].dir)); assert.equal(readFileSync(join(dir, ".codex/auth.json"), "utf8"), "the app's"); assert.ok(w.scripts[0].startsWith(`CODEX_HOME='${dir}/.codex-cx' codex login --device-auth; `));
 	pane(`1. Open this link\n   ${AUTH}\n`); assert.equal((await w.see("cx")).step, "starting", "not before the code is there");
