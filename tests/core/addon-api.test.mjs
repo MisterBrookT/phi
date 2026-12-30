@@ -15,13 +15,14 @@ const pkg = (name, api, files) => {
 	for (const [p, src] of Object.entries(files)) { mkdirSync(join(root, "plugins", p), { recursive: true }); writeFileSync(join(root, "plugins", p, "api.ts"), src); }
 	return root;
 };
-const addon = pkg("theirs", { session: ["sessionParents", "updateSessionParents"], "fast-mode": ["fastFallbacks", "setFastFallbacks"], account: ["accountList", "updateAccountList"], broken: ["gone"] }, {
+const addon = pkg("theirs", { session: ["sessionParents", "updateSessionParents"], "fast-mode": ["fastFallbacks", "setFastFallbacks"], account: ["accountList", "sessionTurns", "updateAccountList"], broken: ["gone"] }, {
 	session: `const g = globalThis as any; g.__links = { parents: { a: "b" }, times: { a: 1 } }; g.__homes = [];
 export const sessionParents = (home?: string) => { g.__homes.push(home); return g.__links; };
 export const updateSessionParents = (fn: any, home?: string) => { g.__homes.push(home); g.__links = fn(g.__links) ?? g.__links; return g.__links; };\n`,
 	"fast-mode": `const g = globalThis as any; g.__fast = ["x/1"]; export const fastFallbacks = () => g.__fast; export const setFastFallbacks = (k: string[]) => { g.__fast = k; };\n`,
 	account: `const g = globalThis as any; g.__accounts = [{ id: "theirs", label: "Theirs", provider: "codex" }];
-export const accountList = () => g.__accounts; export const updateAccountList = (fn: any) => g.__accounts = fn(g.__accounts) ?? g.__accounts;\n`,
+export const accountList = () => g.__accounts; export const updateAccountList = (fn: any) => g.__accounts = fn(g.__accounts) ?? g.__accounts;
+export const sessionTurns = (id: string) => [{ ts: Date.now() / 1000 - 5, event: "turn", model: id, ms: 4000 }];\n`,
 	broken: "export const other = 1;\n",
 });
 process.env.PHI_PACKAGES = addon;
@@ -58,4 +59,12 @@ test("accounts: found, added, pinned and removed in the add-on's list; phi's con
 	pinEmail(id, "a@b.c"); pinEmail(id, "other@b.c"); assert.equal(findAccount(id).email, "a@b.c");
 	removeAccount(id); assert.deepEqual(ids(), ["theirs"]);
 	assert.equal(readFileSync(file, "utf8"), before);
+});
+
+test("npm run agents asks the add-on for a session's turns", async () => {
+	process.env.STATE_EVENTS = join(tmp, "events");
+	const { emit } = await import("../../state/index.ts"), { run } = await import("../../scripts/agents.mjs"), now = Date.now() / 1000;
+	for (const [ago, event, fields] of [[20, "started", { name: "s" }], [19, "busy", {}], [10, "turn", { model: "phi's own", ms: 9000 }], [1, "idle", {}]]) emit("session", "s1", event, { ts: now - ago, fields });
+	const lines = run(["s", "--since", "1h"]).join("\n");
+	assert.match(lines, /model +4 s .* 1 answers/); assert.doesNotMatch(lines, /phi's own/);
 });

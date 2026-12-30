@@ -71,4 +71,4 @@ Deploy checks (no tiers): release = `scripts/release.mjs --follow` (launchd `dev
 
 - `npm run doctor`: one line per part (hub, relay, daemon, Pi version, last ratchet, top hotspots), under 3 s.
 - `npm run lint`: ESLint (complexity, middot) against the baseline. Doctor's hotspots = baselined findings × churn per file, not a gate.
-- `npm run agents -- <name>`: where a session's time went, from the event log.
+- `npm run agents -- <name>`: where a session's time went, from the event log; the model turns from the add-on that writes them (`plugins/core/addon-api.ts`), unknown without any.
