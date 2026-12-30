@@ -90,6 +90,28 @@ def test_without_options_only_this_mac_is_looked_at():
     assert iu.look(connected=lambda: False, last=lambda: None)[0] == 0
 
 
+# mackit 2026-12-30: the service list is public, so the other machine's name comes from a private file.
+def test_the_private_file_gives_the_second_gateway_and_the_job(tmp_path):
+    f, seen = tmp_path / "in-use.json", {}
+
+    def look(**k):
+        seen.update(k)
+        return 0, "not in use"
+    f.write_text(json.dumps({"second": ["h", "~/c.yaml"], "not_while": "some_job"}))
+    assert iu.main(["--private", str(f)], look)[0] == 0
+    assert seen["second"].args == ("h", "~/c.yaml") and seen["job"].args == ("some_job",)
+    f.write_text("{}")
+    assert iu.main(["--private", str(f)], look)[0] == 0 and seen == {"second": None, "job": None}
+
+
+def test_a_private_file_that_cannot_be_read_is_never_nobody(tmp_path):
+    f, nobody = tmp_path / "in-use.json", lambda **_: (0, "not in use")
+    assert iu.main(["--private", str(f)], nobody)[0] == 2
+    for bad in ("{ half", "[]", '{"second": "h"}', '{"second": ["h"]}', '{"not_while": 1}', '{"not_while": ""}', '{"secnod": ["h", "c"]}'):
+        f.write_text(bad)
+        assert iu.main(["--private", str(f)], nobody)[0] == 2, bad
+
+
 class Gateway:
     def __init__(self, queue=(), on=True):
         self.queue, self.on, self.asked = list(queue), on, []

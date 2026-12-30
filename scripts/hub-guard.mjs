@@ -44,12 +44,13 @@ const commandOf = pid => { try { return execFileSync("ps", ["-o", "command=", "-
 export const isHubCommand = cmd => /hub-service\.ts/.test(cmd) || /(^|\/)phi-hub-[0-9a-f]+(\s|$)/.test(cmd.trim().split(/\s+/)[0] ?? "");
 
 /** Live back to `previous`, the stuck supervisor gone. */
-export async function rollBackHub({ previous, phiHome, why, kill = pid => { try { process.kill(pid, "SIGKILL"); } catch {} }, isHub = pid => isHubCommand(commandOf(pid)) }) {
+export async function rollBackHub({ previous, phiHome, why, kill = pid => { try { process.kill(pid, "SIGKILL"); } catch {} }, isHub = pid => isHubCommand(commandOf(pid)), restart = () => {} }) {
 	const { rollBackTo } = await import("./release.mjs");
 	const cur = (() => { try { return basename(readlinkSync(join(phiHome, "live"))); } catch { return ""; } })();
 	const db = await import("../plugins/core/phidb.ts"), refused = rollBackTo(phiHome, previous, db);
 	freshTry({ kill, isHub }); // a stuck supervisor gets a fresh start even when there is nothing to go back to
 	log(refused ? `NOT rolled back: ${why}; ${refused}; the supervisor gets a fresh start` : `ROLLED BACK: ${why}; live -> ${basename(previous)}${cur ? `, ${cur} held` : ""}`);
+	if (!refused) restart(join(phiHome, "releases", cur), previous);
 	if (!refused) { const { noteRollback } = await import("./release-watch.mjs"); noteRollback({ phiHome, release: cur, to: previous, why }, db.kvSet); }
 }
 
@@ -58,7 +59,8 @@ if (import.meta.main) {
 	const phiHome = arg("--home", process.env.PHI_RELEASE_HOME ?? join(homedir(), ".phi"));
 	const previous = arg("--previous");
 	if (!previous || !existsSync(join(previous, "plugins"))) { log("--previous <release dir> is needed"); process.exit(2); }
+	const { afterFlip } = await import("./release.mjs"), restart = phiHome === join(homedir(), ".phi") ? afterFlip : undefined;
 	const out = await guard({ port: Number(arg("--port", "8787")), previous, phiHome,
-		withinMs: Number(arg("--within", "60")) * 1000, forMs: Number(arg("--for", "900")) * 1000, rollBack: rollBackHub });
+		withinMs: Number(arg("--within", "60")) * 1000, forMs: Number(arg("--for", "900")) * 1000, rollBack: o => rollBackHub({ ...o, restart }) });
 	process.exit(out === "ok" ? 0 : 1);
 }

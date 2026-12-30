@@ -1,0 +1,20 @@
+# The services phi needs on this Mac, as a process-compose file (https://f1bonacc1.github.io/process-compose/). mackit runs them
+# from ~/.phi/live/services.yaml; a release that changes this file has it read again. This repo is public: no private path or host.
+# x-proxy: mackit gives it the proxy of the moment at each start. A `$` in a command is written `$$`.
+version: "0.5"
+
+processes:
+  # The phone and iPad connect here (127.0.0.1:8787), and so does every Pi session.
+  phi-hub:
+    command: exec /opt/homebrew/bin/node ~/.phi/live/plugins/remote/hub/hub-service.ts
+    x-proxy: true
+    working_dir: "~"  # never ~/.phi/live: that would pin one release folder
+    environment: [LANG=en_US.UTF-8]
+    log_location: ~/.phi/logs/phi-hub.log
+    availability: {restart: always, backoff_seconds: 2}
+    readiness_probe:
+      exec: {command: /opt/homebrew/bin/node ~/.phi/live/plugins/remote/hub/hub-service.ts --check}
+      initial_delay_seconds: 10
+      period_seconds: 60
+      timeout_seconds: 15
+      failure_threshold: 5

@@ -28,7 +28,7 @@ test.before(async () => {
 	writeFileSync(keyFile, "k"); writeFileSync(modelsFile, JSON.stringify({ providers: { x: { baseUrl: "https://example.com" } } }));
 	gateway = createServer((req, res) => { res.writeHead(healthy ? 200 : 500); res.end(JSON.stringify({ data: Array.from({ length: 12 }, (_, i) => ({ id: `m${i}` })) })); });
 	await new Promise(r => gateway.listen(0, "127.0.0.1", r));
-	hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: dir, plugins: [accounts, gatewayHub({ stateFile, keyFile, modelsFile, origin: `http://127.0.0.1:${gateway.address().port}`, freshMs: 0, svkit: svkit.cmd })] });
+	hub = await startRemoteHub({ token, port: 0, transports: [], home: dir, phiHome: dir, plugins: [accounts, gatewayHub({ stateFile, keyFile, modelsFile, origin: `http://127.0.0.1:${gateway.address().port}`, freshMs: 0, svkit: svkit.cmd, mackit: [join(dir, "no-mackit")] })] });
 });
 test.after(async () => { await hub.close(); gateway.closeAllConnections(); gateway.close(); });
 

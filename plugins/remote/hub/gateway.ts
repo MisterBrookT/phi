@@ -1,14 +1,15 @@
-// The Mac's model gateway (CLIProxyAPI on 127.0.0.1:8318, apps/gateway) in the phi page's Settings (brook 12-28). svkit runs it and
-// keeps the choice on or off; phi calls its command, with fixed arguments, and has no switch of its own beside it.
+// The Mac's model gateway (CLIProxyAPI on 127.0.0.1:8318, apps/gateway) in the phi page's Settings (brook 12-28). mackit runs it and
+// keeps the choice on or off; phi calls its command, with fixed arguments, and has no switch of its own beside it. Until the gateway has moved
+// there, mackit answers unknown_service (or is not installed) and svkit is asked the same way.
 //   GET /api/gateway  {state, url, switch: {on, can, busy, why}, parts: [{name, state, reason}],
 //   configured: {key, pi}, verified: {at, ready, models: {state, count}}};
-//   404 when svkit runs no gateway on this Mac. configured = what files say (pi: a provider in Pi's models.json points here; null = not
+//   404 when neither runs a gateway on this Mac. configured = what files say (pi: a provider in Pi's models.json points here; null = not
 //   readable); verified = what answered at `at`. No model is called, so neither says that one works.
-//   POST /api/gateway {on}  202, and the reads that follow say how it went: svkit may take two minutes. Off is refused while something uses the
-//   gateway or nobody can tell (apps/gateway/in_use.py, asked by svkit); there is no way around that here.
+//   POST /api/gateway {on}  202, and the reads that follow say how it went: it may take two minutes. Off is refused while something uses the
+//   gateway or nobody can tell (apps/gateway/in_use.py, asked by mackit); there is no way around that here.
 // Behind the hub's sign-in like every route. Never in an answer: the client key, a login, an error text of the gateway.
 import { execFile } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import type { HubPlugin, HubRouteResult } from "../../core/hub-plugin.ts";
@@ -16,7 +17,7 @@ import { quiet, quietly } from "../../core/stale.ts";
 import { matchPageRoute } from "../api/session-routes.ts";
 
 /** Tests put a fake Mac here; no request and no setting can. */
-export interface GatewayDeps { stateFile?: string; keyFile?: string; modelsFile?: string; origin?: string; waitMs?: number; freshMs?: number; svkit?: string[] }
+export interface GatewayDeps { stateFile?: string; keyFile?: string; modelsFile?: string; origin?: string; waitMs?: number; freshMs?: number; svkit?: string[]; mackit?: string[] }
 
 export const gatewayRelayAllowed = (path: string, method: string) => !!(matchPageRoute("getGateway", method, path) || matchPageRoute("postGateway", method, path));
 
@@ -28,8 +29,8 @@ const FRESH_MS = 1_000;
 /** svkit writes its state every second; older than this, it is not running and what it says is old. */
 const HEARTBEAT_S = 30;
 
-/** svkit's command and how long it may take. */
-const SVKIT = [join(homedir(), ".local/bin/svkit")];
+/** The two commands and how long they may take. */
+const MACKIT = [join(homedir(), ".local/bin/mackit")], SVKIT = [join(homedir(), ".local/bin/svkit")];
 const STATUS_MS = 15_000, TURN_MS = 130_000;
 /** Why a try was refused is shown this long; after that it may no longer be so. */
 const REFUSED_MS = 120_000;
@@ -68,35 +69,48 @@ const stateOf = (ready: boolean, known: boolean, runs: boolean) => ready ? "on" 
 export const gatewayHub = (o: GatewayDeps = {}): HubPlugin => () => {
 	const stateFile = o.stateFile ?? join(homedir(), ".local/state/svkit/state.json"), keyFile = o.keyFile ?? join(homedir(), ".cliproxy/client-key");
 	const modelsFile = o.modelsFile ?? join(homedir(), ".pi/agent/models.json");
-	const origin = o.origin ?? ORIGIN, waitMs = o.waitMs ?? ANSWER_MS, svkitCmd = o.svkit ?? SVKIT;
+	const origin = o.origin ?? ORIGIN, waitMs = o.waitMs ?? ANSWER_MS, svkitCmd = o.svkit ?? SVKIT, mackitCmd = o.mackit ?? MACKIT;
 	let last: { at: number; look: Promise<HubRouteResult> } | undefined;
 	let turning: "on" | "off" | undefined, failed: { text: string | null; at: number } | undefined;
 
+	/** Who runs the gateway. A mackit that is there but gives no answer is not taken for "not moved yet": svkit must not start a second one. */
+	async function runner(): Promise<{ name: "mackit" | "svkit"; cmd: string[]; said: Said | undefined }> {
+		if (existsSync(mackitCmd[0])) {
+			const said = await ask(mackitCmd, "status", STATUS_MS);
+			if (said?.error?.code !== "unknown_service") return { name: "mackit", cmd: mackitCmd, said };
+		}
+		return { name: "svkit", cmd: svkitCmd, said: await ask(svkitCmd, "status", STATUS_MS) };
+	}
 	function turn(to: "on" | "off"): void {
 		turning = to; failed = last = undefined;
 		void quiet(async () => {
-			const said = await ask(svkitCmd, to, TURN_MS), why = words(said?.error?.message);
-			failed = { text: !said ? "svkit gave no answer. Look again in a minute." : why && said.error?.code === "busy" ? `Still on: ${why}.` : why, at: Date.now() };
+			const by = await runner(), said = await ask(by.cmd, to, TURN_MS), why = words(said?.error?.message);
+			failed = { text: !said ? `${by.name} gave no answer. Look again in a minute.` : why && said.error?.code === "busy" ? `Still on: ${why}.` : why, at: Date.now() };
 			turning = last = undefined;
 		});
 	}
-	/** svkit's choice, or the one it is working on, and why it cannot be changed or was not. */
-	function choice(said: Said | undefined, runs: boolean) {
+	/** Its runner's choice, or the one it is working on, and why it cannot be changed or was not. */
+	function choice(name: string, said: Said | undefined, runs: boolean) {
 		if (turning) return { on: turning === "on", can: false, busy: true, why: null };
 		const refused = failed && Date.now() - failed.at < REFUSED_MS ? failed.text : null;
 		return { on: said?.wanted ? said.wanted === "on" : runs, can: said?.canSwitch === true, busy: false,
-			why: refused ?? (said ? words(said.reason) : "The svkit on this Mac cannot turn it on or off yet.") };
+			why: refused ?? (said ? words(said.reason) : name === "svkit" ? "The svkit on this Mac cannot turn it on or off yet." : "mackit gives no answer.") };
+	}
+
+	/** Is its word current, and does the gateway run? mackit says "unknown" itself; svkit's state file is only believed while it is being written. */
+	function seen({ name, said }: { name: string; said: Said | undefined }) {
+		if (name === "mackit") return { name, said, known: !!said && said.state !== "unknown", runs: !!said && said.state !== "off", none: false };
+		const svkit = readJson<Supervisor>(stateFile), own = svkit?.services?.[SERVICE];
+		return { name, said, known: Date.now() / 1000 - (svkit?.heartbeat ?? 0) < HEARTBEAT_S, runs: !!own?.pid, none: !own };
 	}
 
 	const look = async (): Promise<HubRouteResult> => {
-		const svkit = readJson<Supervisor>(stateFile), own = svkit?.services?.[SERVICE];
-		if (!own) return { status: 404, body: { error: "No gateway runs on this Mac" } };
-		const said = await ask(svkitCmd, "status", STATUS_MS);
+		const { name, said, known, runs, none } = seen(await runner());
+		if (none) return { status: 404, body: { error: "No gateway runs on this Mac" } };
 		const ready = await fetch(`${origin}/healthz`, { redirect: "error", signal: AbortSignal.timeout(waitMs) }).then(r => r.ok, () => false);
-		const known = Date.now() / 1000 - (svkit?.heartbeat ?? 0) < HEARTBEAT_S;
 		return { status: 200, body: {
-			state: said?.state === "starting" || said?.state === "stopping" ? said.state : stateOf(ready, known, !!own.pid), url: `${origin}/v1`,
-			switch: choice(said, !!own.pid),
+			state: said?.state === "starting" || said?.state === "stopping" ? said.state : stateOf(ready, known, runs), url: `${origin}/v1`,
+			switch: choice(name, said, runs || ready),
 			parts: (said?.parts ?? []).map(p => ({ name: words(p.name), state: words(p.state), reason: words(p.reason) })),
 			configured: { key: hasKey(keyFile), pi: piPointsHere(modelsFile, origin) },
 			verified: { at: Date.now(), ready, models: ready ? await listed(origin, keyFile, waitMs) : { state: "unknown", count: null } },
