@@ -126,3 +126,46 @@ test("iPad: with the / list open Enter fills in the command and does not send; a
   await page.waitForFunction(() => !composing);
   await key(page, "Enter", { keyCode: 229 }); assert.equal(await input.inputValue(), "/compact "); assert.equal(await sent(page), 0);
 });
+
+// brook 2026-12-30 (iPad, dictating): a line break sometimes sent the message; "this should be separate". Dictation gives a line break
+// with no key pressed. It sent as soon as any hardware key had been used on the page. Now a line break sends only right after its own key.
+const say = (page, words) => page.evaluate(words => {
+  const el = document.getElementById("input");
+  for (const w of words) {
+    const how = w === "\n" ? { inputType: "insertLineBreak" } : { inputType: "insertText", data: w };
+    if (el.dispatchEvent(new InputEvent("beforeinput", { ...how, bubbles: true, cancelable: true }))) el.setRangeText(w, el.selectionStart, el.selectionEnd, "end");
+  }
+}, words);
+
+test("a dictated line break never sends, also after a hardware key: one, several, and in the middle of the text", async t => {
+  for (const [name, viewport, touch] of [["iPhone", { width: 402, height: 874 }, true], ["iPad", IPAD, true], ["monitor", { width: 1920, height: 1080 }, false]]) {
+    const { page, input } = await open(t, viewport, touch);
+    await input.pressSequentially("hi"); await say(page, ["\n"]);
+    assert.equal(await sent(page), 0, `${name}: one`); assert.equal(await input.inputValue(), "hi\n");
+    await say(page, ["one", "\n", "\n", "two", "\n", "three"]);
+    assert.equal(await sent(page), 0, `${name}: several`); assert.equal(await input.inputValue(), "hi\none\n\ntwo\nthree");
+    await input.press("Enter"); assert.equal(await sent(page), 1, `${name}: Enter still sends`);
+    await say(page, ["\n"]); assert.equal(await sent(page), 1, `${name}: a line break after a sent Enter`);
+  }
+});
+
+test("iPad, Chinese input method: a dictated line break after other keys, or long after a key whose key-up was lost, does not send", async t => {
+  const { page, input } = await open(t, IPAD, true);
+  await input.fill("你好"); await key(page, "n", { keyCode: 229 }); await say(page, ["\n"]);
+  assert.equal(await sent(page), 0, "after a key that came up again");
+  await key(page, "Unidentified", { keyCode: 229, lostUp: true }); await page.clock.fastForward(5_000); await say(page, ["\n"]);
+  assert.equal(await sent(page), 0, "long after a key"); assert.equal(await input.inputValue(), "你好\n\n");
+  await key(page, "Unidentified", { keyCode: 229, lostUp: true }); await say(page, ["\n"]);
+  assert.equal(await sent(page), 1, "Enter without a name sends");
+});
+
+test("iPad: Shift+Enter never sends when only the key or only the line break carries the Shift", async t => {
+  const { page, input } = await open(t, IPAD, true);
+  await input.fill("a");
+  await key(page, "Enter", { keyCode: 229, shiftKey: true });
+  await page.evaluate(() => { const el = document.getElementById("input"), e = new InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
+    Object.defineProperty(e, "shiftKey", { value: true });
+    el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true, cancelable: true }));
+    if (el.dispatchEvent(e)) el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end"); });
+  assert.equal(await sent(page), 0); assert.equal(await input.inputValue(), "a\n\n");
+});
