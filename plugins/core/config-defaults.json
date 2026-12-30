@@ -28,12 +28,7 @@
     }
   },
   "models": {},
-  "accounts": [
-    {
-      "id": "own",
-      "label": "brook"
-    }
-  ],
+  "accounts": [],
   "remote": {
     "transports": [
       "cloudflare",

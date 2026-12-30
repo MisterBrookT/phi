@@ -356,7 +356,7 @@ export async function startRemoteHub(options: RemoteHubOptions): Promise<RemoteH
         if (sleep.asleep(LEARN_ID)) void quiet(() => sleep.wake(LEARN_ID)); if (sessions.has(LEARN_ID) || sleep.asleep(LEARN_ID) || Date.now() - learnStartedAt < 60_000) return send(res, 200, { started: false, id: LEARN_ID });
         learnStartedAt = Date.now();
         if (!options.launch) return send(res, 404, { error: "starting sessions is unavailable" });
-        const l = learnSession(options.home);
+        const l = learnSession(options.home); if (!l) { learnStartedAt = 0; return send(res, 404, { error: "The learn skill is not installed" }); }
         try { await options.launch(l.cwd, undefined, { sessionId: l.id, name: l.name, skill: l.skill }); } catch (error) { learnStartedAt = 0; return send(res, 500, { error: `Could not start Pi: ${error instanceof Error ? error.message : String(error)}` }); }
         return send(res, 202, { started: true, id: LEARN_ID });
       }

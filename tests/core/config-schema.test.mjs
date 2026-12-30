@@ -37,6 +37,10 @@ test("the defaults (base file + installed plugins' config parts) pass the schema
 	}
 });
 
+test("phi ships with no account of its own: nobody's name is in the defaults", () => {
+	assert.deepEqual(JSON.parse(readFileSync(join(root, "plugins/core/config-defaults.json"), "utf8")).accounts, []);
+});
+
 test("item 1: knobs are nested; a dotted key sets nothing and is reported", () => {
 	put({ knobs: { "reload.afterDeploy": "now" } });
 	assert.equal(C.readConfig().knobs.reload.afterDeploy, C.configDefaults().knobs.reload.afterDeploy);
