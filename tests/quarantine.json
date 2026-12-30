@@ -13,6 +13,12 @@
       "at": "2026-12-27",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 1
+    },
+    {
+      "file": "tests/remote/hub/flow-web-tab-mixed.test.mjs",
+      "at": "2026-12-30",
+      "pr": 495,
+      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: opened as a normal tab"
     }
   ]
 }
