@@ -24,7 +24,7 @@ function pdf(n, to = n, rotate = 0) {
 		"<</Type/Font/Subtype/CIDFontType0/BaseFont/STSong-Light/CIDSystemInfo<</Registry(Adobe)/Ordering(GB1)/Supplement 4>>/DW 1000/FontDescriptor 5 0 R>>",
 		"<</Type/FontDescriptor/FontName/STSong-Light/Flags 6/FontBBox[-25 -254 1000 880]/ItalicAngle 0/Ascent 880/Descent -120/CapHeight 880/StemV 93>>"];
 	for (let i = 0; i < n; i++) {
-		const text = rotate ? "BT /L 40 Tf 60 700 Td (Turned page) Tj ET" : "BT /F 40 Tf 60 700 Td <4E2D65876D4B8BD5> Tj ET"; // Linux in CI draws no Chinese without a font
+		const text = rotate ? "BT /L 40 Tf 60 700 Td (Turned page) Tj ET" : "BT /F 40 Tf 60 700 Td <4E2D65876D4B8BD5> Tj ET BT /L 40 Tf 60 300 Td (Latin) Tj ET";
 		const link = (y, a) => `<</Type/Annot/Subtype/Link/Rect[60 ${y} 260 ${y + 40}]/Border[0 0 0]${a}>>`;
 		objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Rotate ${rotate}/Resources<</Font<</F 3 0 R/L<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>/Contents ${7 + i * 2} 0 R${i ? "" : `/Annots[${link(600, `/Dest[${6 + (to - 1) * 2} 0 R/Fit]`)}${link(500, "/A<</S/URI/URI(https://example.com/a)>>")}]`}>>`, `<</Length ${text.length}>>stream\n${text}\nendstream`);
 	}
@@ -42,7 +42,9 @@ for (const W of [402, 1180, 1920]) test(`${W}px: a PDF is drawn on the device: n
 	await openPdf(page, join(dir, "zh.pdf")); await waitDrawn(page, 1);
 	assert.equal(await page.locator("#filePage").innerText(), "1 / 30");
 	await page.waitForFunction(() => document.querySelector("#fileBody .document-page .pdf-text span")?.textContent === "中文测试");
-	assert.ok(await page.evaluate(() => { const c = document.querySelector("#fileBody canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; let ink = 0; for (let i = 0; i < d.length; i += 4) ink += d[i] < 100; return ink; }) > 300, "the Chinese text is drawn");
+	// Ink in the upper half (Chinese, its font not in the file) and the lower half (Latin, its font comes with phi). CI's Linux has no Chinese font to draw with.
+	const ink = await page.evaluate(() => { const c = document.querySelector("#fileBody canvas"), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, n = [0, 0]; for (let i = 0; i < d.length; i += 4) if (d[i] < 100) n[i < d.length / 2 ? 0 : 1]++; return n; });
+	assert.ok(ink[1] > 200, `the Latin text is drawn: ${ink}`); if (process.platform === "darwin") assert.ok(ink[0] > 300, `the Chinese text is drawn: ${ink}`);
 	// The words to select lie over the drawn ones: 60 of 595 from the left.
 	const at = await page.evaluate(() => { const f = document.querySelector("#fileBody .pdf-page").getBoundingClientRect(), s = document.querySelector("#fileBody .pdf-text span"), r = s.getBoundingClientRect(); getSelection().selectAllChildren(s); return { x: (r.left - f.left) / f.width, w: r.width / f.width, text: getSelection().toString() }; });
 	assert.equal(at.text, "中文测试"); assert.ok(Math.abs(at.x - 60 / 595) < .01 && Math.abs(at.w - 160 / 595) < .02, JSON.stringify(at));
