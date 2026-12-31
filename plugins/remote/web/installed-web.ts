@@ -4,4 +4,4 @@
 import type { WebPieces } from "../../core/hub-plugin.ts";
 import { installed } from "../../core/installed.ts";
 
-export const installedWeb: WebPieces[] = installed<WebPieces>("web.ts", "web");
+export const installedWeb: WebPieces[] = installed<WebPieces>("web.ts", "web").filter(p => !p.css.some(c => c.feature === "board"));
