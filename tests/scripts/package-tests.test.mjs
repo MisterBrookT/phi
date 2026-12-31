@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { packageTests, piVerdict, runnable, skipLines, usePi } from "../../scripts/package-tests.mjs";
+import { alwaysRun, packageTests, piVerdict, runnable, skipLines, usePi } from "../../scripts/package-tests.mjs";
 import { runFiles } from "../../scripts/test-run.mjs";
 
 test("a phi change picks the package tests it reaches", t => {
@@ -29,6 +29,21 @@ test("a phi change picks the package tests it reaches", t => {
 	assert.deepEqual(pick("eslint.config.mjs"), ["tests/lint.test.mjs"], "a config the test names");
 	assert.deepEqual(pick("docs/releases.md", ".github/workflows/pr.yml"), []);
 	assert.deepEqual(pick("package-lock.json"), tests);
+});
+
+// tools 2027-01-01: the package's 10 riskiest tests with the real phi ran only when the graph led to them; a wrong guess showed after the release.
+test("a file marked @both on its first line runs on every PR that makes a release, also when nothing leads to it", t => {
+	const d = mkdtempSync(join(tmpdir(), "pkg-both-")), sh = (...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.hooksPath=/dev/null", ...a], { encoding: "utf8" }).trim();
+	t.after(() => rmSync(d, { recursive: true, force: true }));
+	const pkg = join(d, "pkg"), phi = join(d, "phi"), put = (root, f, s) => { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), s); };
+	put(pkg, "tests/a.test.mjs", "// @area x @speed pr @both\n"); put(pkg, "tests/b.test.mjs", "// @area x @speed pr\n// @both on another line\n");
+	const tests = ["tests/a.test.mjs", "tests/b.test.mjs"];
+	assert.deepEqual(alwaysRun(pkg, ["plugins/remote/web/a.ts"], tests), ["tests/a.test.mjs"]);
+	assert.deepEqual(alwaysRun(pkg, ["docs/a.md", "tests/core/a.test.mjs", "tests/quarantine.json"], tests), [], "no release, so nothing to guard");
+	assert.deepEqual(alwaysRun(pkg, ["docs/a.md", "tests/helpers/a.mjs"], tests), ["tests/a.test.mjs"]);
+	for (const r of [pkg, phi]) { put(r, "docs/a.md", "a"); put(r, "plugins/z/a.ts", ""); sh("-C", r, "init", "-q"); sh("-C", r, "add", "-A"); sh("-C", r, "commit", "-qm", "base"); }
+	const count = f => { put(phi, f, "// changed\n"); const out = execFileSync(process.execPath, [new URL("../../scripts/package-tests.mjs", import.meta.url).pathname, pkg, "--base", sh("-C", phi, "rev-parse", "HEAD"), "--count"], { cwd: phi, encoding: "utf8" }); return out.split("\n")[0]; };
+	assert.equal(count("docs/a.md"), "files=0"); assert.equal(count("plugins/z/a.ts"), "files=1", "the CI count that decides whether to install and run");
 });
 
 test("pr.yml runs pi-x's main on the PR's phi, inside the required check", () => {
