@@ -51,7 +51,8 @@ async function askHubForServer(socket: string): Promise<void> {
  *  config; the server runs with SHELL=/bin/sh so PATH reaches pi unchanged (a login fish resets it). */
 export function launchCommand(dir: string, a: PiArgs = {}, place: TmuxPlace = {}): Launch {
   const env = Object.entries(place.env ?? {}).flatMap(([k, v]) => ["-e", `${k}=${v}`]);
-  return { command: "tmux", args: [...tmuxServer(place.socket), "-f", "/dev/null", "new-session", "-d", "-s", place.tmuxName ?? tmuxName(a), "-c", dir, ...env, piCommand(a)] };
+  const light = lightOn(a.name, place.tmuxName, a.sessionId, a.session && basename(a.session, ".jsonl").split("_").at(-1));
+  return { command: "tmux", args: [...tmuxServer(place.socket), "-f", "/dev/null", "new-session", "-d", "-s", place.tmuxName ?? tmuxName(a), "-c", dir, ...env, piCommand(a, light)] };
 }
 /** V8 flags every Pi the hub starts runs with (phi-perf 12-20). Node's default heap sizing let an idle Pi on a long session
  *  grow to ~780 MB footprint for a ~135 MB live heap (14 Pis = 9 GB swap); an explicit old-space limit makes V8 size the heap
@@ -64,13 +65,15 @@ const lightFlag = () => {
   return existsSync(file) ? [`--import=${pathToFileURL(file).href}`] : [];
 };
 export const isLightFlag = (flag: string) => /^--import=.*\/light-history\.ts$/.test(flag);
-const lightOn = () => { try { return readConfig().lightHistory; } catch { return false; } };
+const lightOn = (...ids: (string | undefined)[]) => { try { const c = readConfig(); return c.lightHistory || c.lightHistoryOnly.some(n => ids.includes(n) || ids.includes(tmuxSafe(n))); } catch { return false; } };
 /** The node flags for a Pi: PI_NODE_FLAGS, plus light history when config.json turns it on (or `light`: this Pi has it). */
 export const piNodeFlags = (light = lightOn()) => [...PI_NODE_FLAGS, ...(light ? lightFlag() : [])];
 /** `env PHI_REMOTE_AUTOSTART=1 node <piNodeFlags> "$(command -v pi)" ...` with the launch's arguments. */
-const piCommand = (a: PiArgs) => `env PHI_REMOTE_AUTOSTART=1 node ${piNodeFlags().map(f => isLightFlag(f) ? shellQuote(f) : f).join(" ")} "$(command -v pi)"${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
-/** A tmux session name: the pi's name, else its id, else a fresh one. tmux forbids "." and ":" in names. */
-const tmuxName = (a: PiArgs) => (a.name || a.sessionId || (a.session ? basename(a.session).replace(/\.jsonl$/, "") : `pi-${Date.now().toString(36)}`)).replace(/[.:]/g, "_");
+const piCommand = (a: PiArgs, light: boolean) => `env PHI_REMOTE_AUTOSTART=1 node ${piNodeFlags(light).map(f => isLightFlag(f) ? shellQuote(f) : f).join(" ")} "$(command -v pi)"${a.session ? ` --session ${shellQuote(a.session)}` : ""}${a.sessionId ? ` --session-id ${shellQuote(a.sessionId)}` : ""}${a.name ? ` --name ${shellQuote(a.name)}` : ""}${a.model ? ` --model ${shellQuote(a.model)}` : ""}${a.skill ? ` --skill ${shellQuote(a.skill)}` : ""}${a.prompt ? ` ${shellQuote(a.prompt)}` : ""}`;
+/** tmux forbids "." and ":" in names. */
+const tmuxSafe = (s: string) => s.replace(/[.:]/g, "_");
+/** A tmux session name: the pi's name, else its id, else a fresh one. */
+const tmuxName = (a: PiArgs) => tmuxSafe(a.name || a.sessionId || (a.session ? basename(a.session).replace(/\.jsonl$/, "") : `pi-${Date.now().toString(36)}`));
 
 export type Spawner = (command: string, args: string[]) => Promise<void>;
 const detachedSpawn: Spawner = (command, args) => new Promise((resolve, reject) => {

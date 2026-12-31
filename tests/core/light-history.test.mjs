@@ -166,3 +166,14 @@ test("the setting: off by default, on = the hub's launch command has the preload
 	writeFileSync(join(process.env.PHI_HOME, "config.json"), '{"lightHistory":true}');
 	assert.match(command(), /node --max-semi-space-size=1 --max-old-space-size=1792 '--import=file:[^']+\/plugins\/core\/light-history\.ts' "\$\(command -v pi\)"/);
 });
+
+// brook 2026-12-30 (light history is tried on one session first): the list names the sessions that have it while it is off for all.
+// Its own key: a release before it ignores the list, where another shape of `lightHistory` would make it refuse the whole file.
+test("lightHistoryOnly: only the named sessions start with the preload, by name or id, also when resumed", async () => {
+	const { launchCommand } = await import("../../plugins/core/launch.ts"), id = "01a0b1c2-0000-7000-8000-000000000001";
+	const light = (args, place) => /--import=/.test(launchCommand("/w", args, { socket: "none", ...place }).args.at(-1));
+	writeFileSync(join(process.env.PHI_HOME, "config.json"), JSON.stringify({ lightHistoryOnly: ["blog", "v1.2", id] }));
+	assert.deepEqual([light({ name: "blog" }), light({ session: "/s/x.jsonl" }, { tmuxName: "blog" }), light({ session: "/s/x.jsonl" }, { tmuxName: "v1_2" })], [true, true, true]);
+	assert.deepEqual([light({ sessionId: id }), light({ session: `/s/2026-12-30T00-00-00-000Z_${id}.jsonl` }, { tmuxName: "other" })], [true, true]);
+	assert.deepEqual([light({ name: "blog2" }), light({}), light({ session: "/s/blog/x.jsonl" }, { tmuxName: "other" })], [false, false, false]);
+});

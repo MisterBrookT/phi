@@ -38,6 +38,7 @@
   },
   "density": "verbose",
   "lightHistory": false,
+  "lightHistoryOnly": [],
   "release": {
     "packages": [],
     "comparePackage": true,

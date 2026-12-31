@@ -57,6 +57,7 @@ export const SCHEMA = open({
 	sessions: obj({ perFolder: num(0, 100, "sessions a folder may have before a new one there is refused (0 = no limit); subagents do not count", true) }),
 	density: oneOf(["concise", "verbose"], "the chat on all devices: concise = the steps between two texts are one line, verbose = every step with its output"),
 	lightHistory: bool("true = a Pi the hub starts keeps the long texts of its session on disk and reads them when asked (plugins/core/light-history.ts)"),
+	lightHistoryOnly: list(str(/^.{1,100}$/, "session name or id", "a session"), "these have light history from their next start, also while lightHistory is false", { unique: true }),
 	// brook 12-13 (inspector PR 3): the inspector's tabs, each an ordered list of section keys (sections are code; a key no
 	// installed plugin draws is skipped on the page).
 	inspector: obj({
