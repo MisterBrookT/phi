@@ -161,8 +161,8 @@ test('iPad 1180: relay non-HTML formats open with their real content', { timeout
   await close(page);
 
   await openFixture('sample.pdf', 'pdf');
-  await wait(body.locator('.document-page img').first(), { timeout: 30000 });
-  assert.equal(await body.locator('.document-page img').first().evaluate(i => i.naturalWidth > 0), true);
+  await wait(body.locator('.document-page canvas').first(), { timeout: 30000 });
+  assert.equal(await body.locator('.document-page canvas').first().evaluate(c => c.width > 0), true);
   await close(page);
 
   for (const name of ['sample.png', 'sample.jpg']) {

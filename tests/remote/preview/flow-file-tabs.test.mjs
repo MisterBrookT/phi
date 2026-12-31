@@ -163,14 +163,13 @@ for (const W of [1180, 1920]) test(`${W}px: with a file in front the Chat tab sa
   await later(page); await chat.click(); await says(''); await page.context().close();
 });
 
-for (const W of [402, 1180, 1920]) test(`${W}px: a PDF: its shape at once, page 1 alone and first, the page number, pinch`, { timeout: 60000 }, async () => {
+for (const W of [402, 1180, 1920]) test(`${W}px: a PDF: its shape at once, page 1 as a picture first, then the file, the page number, pinch`, { timeout: 60000 }, async () => {
   const { page, f } = await start(W); R.log.length = 0;
   const first = await page.evaluate(p => { void openFile(p); const h = document.querySelector('#fileBody .page-hold')?.getBoundingClientRect(); return { title: document.getElementById('fileTitle').textContent, ratio: h && h.width / h.height }; }, f('doc6.pdf'));
   assert.equal(first.title, 'doc6.pdf'); assert.ok(first.ratio > .7 && first.ratio < .85, `a page's shape before any answer (${first.ratio})`);
-  await page.waitForFunction(() => document.querySelectorAll('#fileBody .document-page img').length === 6, null, { timeout: 30000 });
+  await page.waitForFunction(() => document.querySelectorAll('#fileBody .document-page').length === 6 && document.querySelector('#fileBody .document-page canvas'), null, { timeout: 30000 });
   const asked = R.log.filter(l => l.path?.endsWith('doc6.pdf') && l.what !== 'info');
-  assert.deepEqual(asked.map(l => [l.what, l.page]), [1, 2, 3, 4, 5, 6].map(n => ['full', n]), 'one question per page, no other');
-  await page.waitForFunction(() => [...document.querySelectorAll('#fileBody .document-page img')].every(i => i.naturalWidth));
+  assert.deepEqual(asked.slice(0, 2).map(l => [l.what, l.page]), [['full', 1], ['bytes', 0]], 'the first page, then the file');
   assert.equal(await page.innerText('#filePage'), '1 / 6');
   const cols = await page.evaluate(() => new Set([...document.querySelectorAll('.document-page')].map(f => Math.round(f.getBoundingClientRect().left))).size); assert.equal(cols, 1, 'one column');
   await page.evaluate(() => { document.querySelectorAll('.document-page')[3].scrollIntoView(); }); await page.waitForFunction(() => document.getElementById('filePage').textContent === '4 / 6');
