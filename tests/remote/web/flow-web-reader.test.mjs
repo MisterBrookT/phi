@@ -64,13 +64,13 @@ for (const vp of Object.keys(LAYOUTS)) test(`web links (${vp} ${LAYOUTS[vp].widt
 	await page.emulateMedia({ colorScheme: "light" });
 	// Its PDF link opens the PDF viewer.
 	await page.click("#fileBody .reader-foot button");
-	await page.locator("#fileBody .document-page img").first().waitFor();
+	await page.locator("#fileBody .document-page :is(img, canvas)").first().waitFor();
 	await shut(page);
 
 	// A PDF by URL (arXiv abs) and by content-type: straight to PDF pages.
 	for (const u of ["https://arxiv.org/abs/2401.01234", "https://x.test/download"]) {
 		await tap(u);
-		await page.locator("#fileBody .document-page img").first().waitFor();
+		await page.locator("#fileBody .document-page :is(img, canvas)").first().waitFor();
 		assert.equal(await page.locator("#wsPane iframe").count(), 0, u);
 		await shut(page);
 	}

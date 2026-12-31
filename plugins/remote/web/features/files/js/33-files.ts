@@ -9,7 +9,7 @@ const fileApi=(what,path,extra='')=>api(sessionPath(what,current.id)+'?path='+en
    the phone's own <video>/<audio> from /phi-media/, which the service worker serves with real Range answers (206) from
    1 MB pieces, so playback starts at once and seeking works. Pieces and quick previews are kept in Cache Storage by
    path + mtime + size (300 MB, least recently used goes first), so a second open is instant. Download original is one button. */
-const pvApi=(q,extra='')=>api(sessionPath('preview',current.id)+'?'+q+extra);
+const pvApi=(q,extra='',sid=current.id)=>api(sessionPath('preview',sid)+'?'+q+extra);
 const pvQ=t=>t.url?'url='+encodeURIComponent(t.url):'path='+encodeURIComponent(t.path);
 const PIECE=1048576,PV_CAP=300*1048576;
 const pvCache=()=>typeof caches!=='undefined'?caches.open('phi-preview-v1').catch(()=>null):Promise.resolve(null);
@@ -20,12 +20,12 @@ const b64bytes=s=>{const bin=atob(s),out=new Uint8Array(bin.length);for(let i=0;
 /* One 1 MB piece holding byte start: from the cache, else from the Mac. as='page' reads the bundled HTML page instead,
    as='pic&n=…&v=…' a picture that was left out of it. */
 const pvPending=new Map();
-async function pvPiece(path,v,start,as=''){const s=Math.floor(start/PIECE)*PIECE,key='/phi-cache/'+(as||'f')+'/'+v+'/'+s+'?p='+encodeURIComponent(path);
+async function pvPiece(path,v,start,as='',sid){const s=Math.floor(start/PIECE)*PIECE,key='/phi-cache/'+(as||'f')+'/'+v+'/'+s+'?p='+encodeURIComponent(path);
   const hit=await pvCacheGet(key);if(hit){const total=Number(hit.headers.get('x-total'));const buf=await hit.arrayBuffer();if(total)return {start:s,end:s+buf.byteLength,total,buf,mime:hit.headers.get('content-type')||''}}
   if(pvPending.has(key))return pvPending.get(key);
-  const p=pvApi('what=bytes&path='+encodeURIComponent(path)+'&start='+s+(as?'&as='+as:'')).then(async r=>{const bytes=b64bytes(r.data);const c=await pvCache();if(c){try{await c.put(key,new Response(bytes,{headers:{'x-total':String(r.total),...(r.mime?{'content-type':r.mime}:{})}}));pvLru(key,bytes.length)}catch{}}return {start:r.start,end:r.end,total:r.total,buf:bytes.buffer,v:r.v,mime:r.mime||''}}).finally(()=>pvPending.delete(key));
+  const p=pvApi('what=bytes&path='+encodeURIComponent(path)+'&start='+s+(as?'&as='+as:''),'',sid).then(async r=>{/* Changed on the Mac meanwhile: these bytes are not this version's, and must not be kept as such. */if(!as&&v&&r.v&&r.v!==v)throw Object.assign(Error('This file just changed on the Mac'),{status:409});const bytes=b64bytes(r.data);const c=await pvCache();if(c){try{await c.put(key,new Response(bytes,{headers:{'x-total':String(r.total),...(r.mime?{'content-type':r.mime}:{})}}));pvLru(key,bytes.length)}catch{}}return {start:r.start,end:r.end,total:r.total,buf:bytes.buffer,v:r.v,mime:r.mime||''}}).finally(()=>pvPending.delete(key));
   pvPending.set(key,p);return p}
-async function pvWhole(path,v,as='',progress){let first=await pvPiece(path,v,0,as);const parts=[first.buf];progress?.(first.end,first.total);for(let s=first.end;s<first.total;){const p=await pvPiece(path,as?first.v||v:v,s,as);parts.push(p.buf);s=p.end;progress?.(s,first.total)}return new Blob(parts,{type:first.mime||''})}
+async function pvWhole(path,v,as='',{progress,lanes=1,sid}={}){let first=await pvPiece(path,v,0,as,sid);const parts=[first.buf];let got=first.end,next=first.end;progress?.(got,first.total);const lane=async()=>{while(next<first.total){const s=next;next+=PIECE;const p=await pvPiece(path,as?first.v||v:v,s,as,sid).catch(e=>{next=Infinity;throw e});parts[s/PIECE]=p.buf;progress?.(got+=p.buf.byteLength,first.total)}};await Promise.all(Array.from({length:lanes},lane));return new Blob(parts,{type:first.mime||''})}
 /* The service worker asks this page for pieces of /phi-media/ URLs. */
 navigator.serviceWorker?.addEventListener('message',e=>{const q=e.data?.phiPiece;if(!q||!e.ports[0])return;pvPiece(q.path,q.v,q.start).then(r=>e.ports[0].postMessage({start:r.start,end:r.end,total:r.total,buf:r.buf},[r.buf]),err=>e.ports[0].postMessage({error:err.message||'Mac did not answer'}))});
 navigator.serviceWorker?.register('/sw.js').catch(()=>null);
@@ -93,7 +93,8 @@ const w=Math.max(320,Math.min(1600,Math.round($('fileBody').clientWidth||innerWi
 const show=()=>{quickShown='full';qi.hidden=qt.hidden=note.hidden=true;if(old?.isConnected)old.replaceWith(box);docPlace(d)};
 const editable=full=>{d.edit=!!full.edit;fileHead(d)};
 try{
-if(/\.pdf$/i.test(t.path||'')){/* One question brings the page count, the page's shape and page 1; its place is on screen before the answer. */
+if(/\.pdf$/i.test(t.path||'')){if(await pdfLoad(d,job,old||box,!!old,note))return;
+  /* One question brings the page count, the page's shape and page 1; its place is on screen before the answer. */
   const pages=old||box;if(!old){note.hidden=true;pages.innerHTML='<figure class="document-page"><div class="page-hold"></div></figure>'}
   const r=await pvApi(pvQ(t)+'&what=full&page=1&width='+pageWidth());if(job.off)return;d.info=r;d.v=r.v;if(r.view!=='page')throw Object.assign(Error(r.error||'No preview'),{status:415});
   d.pages=r.pages;pages.classList.add('pv-pages');const rest=renderDocumentPages(t,r,job,pages,r);docPlace(d);fileHead(d);await rest;return}
@@ -117,12 +118,12 @@ if(full.view==='safari'||full.view==='blocked'){note.hidden=false;note.textConte
 if(old)return;/* what is on screen says more than a note */
 if(full.view==='error'){note.textContent=full.error||'No preview';return}
 note.textContent=full.note||'';note.hidden=!full.note}
-catch(err){if(job.off)return;if(fileGone(err)){docMissing(d);return}if(old)return;d.el.querySelector('.pv-full').innerHTML='';note.hidden=false;note.textContent=err.message||'Could not open';/* 415: this file has no preview. Else the way to the Mac failed: docCheck asks again. */if(err.status!==415){d.missing=true;d.v=''}}}
+catch(err){if(job.off)return;if(fileGone(err)){docMissing(d);return}if(old){/* The new version did not come: docCheck asks again. */if(err.status!==415)d.v='?';return}d.el.querySelector('.pv-full').innerHTML='';note.hidden=false;note.textContent=err.message||'Could not open';/* 415: this file has no preview. Else the way to the Mac failed: docCheck asks again. */if(err.status!==415){d.missing=true;d.v=''}}}
 /* Nothing at that path, or a path the Mac does not serve: the Mac gives one answer for both, and the tab says it. It looks again every few seconds. */
 const fileGone=err=>err?.status===404&&/file unavailable/.test(err.message||'');
-function docMissing(d){d.job.off=true;d.missing=true;d.v='';d.edit=false;d.pages=0;d.el.innerHTML='<p class="file-meta pv-note"></p>';d.el.firstChild.textContent='No file to show at '+shortPath(d.t.path)+'. It was moved or deleted, or it is one Phi does not show.';fileHead(d)}
+function docMissing(d){d.job.off=true;d.pdf?.end();d.pdf=null;d.missing=true;d.v='';d.edit=false;d.pages=0;d.el.innerHTML='<p class="file-meta pv-note"></p>';d.el.firstChild.textContent='No file to show at '+shortPath(d.t.path)+'. It was moved or deleted, or it is one Phi does not show.';fileHead(d)}
 /* Download original: the plain file (through the same pieces), shared or saved; a link opens in a new tab. */
-$('shareFile').onclick=async()=>{const d=fileFront,t=d?.t;if(!t)return;if(t.url){newTab(t.url,'_blank','noopener');return}const b=$('shareFile');try{b.textContent='Downloading…';const info=d.info||await pvApi(pvQ(t)+'&what=info');const blob=await pvWhole(t.path,info.v,'',(n,all)=>{b.textContent='Downloading '+Math.round(n*100/Math.max(all,1))+'%'});b.textContent='Download original';await saveFile(new File([blob],info.name,{type:info.mime}))}catch(err){b.textContent='Download original';if(err?.name!=='AbortError')composerStatus(err.message||'Could not download')}};
+$('shareFile').onclick=async()=>{const d=fileFront,t=d?.t;if(!t)return;if(t.url){newTab(t.url,'_blank','noopener');return}const b=$('shareFile');try{b.textContent='Downloading…';const info=d.info||await pvApi(pvQ(t)+'&what=info');const blob=await pvWhole(t.path,info.v,'',{sid:d.sid,progress:(n,all)=>{b.textContent='Downloading '+Math.round(n*100/Math.max(all,1))+'%'}});b.textContent='Download original';await saveFile(new File([blob],info.name,{type:info.mime}))}catch(err){b.textContent='Download original';if(err?.name!=='AbortError')composerStatus(err.message||'Could not download')}};
 /* openLink(url) shows a web link (a PDF) in this viewer; other chat link taps open a web tab (19-web-pane). */
 $('closeFile').onclick=closeFile;
 // Phone editor for Markdown and text files: edits the real file on the Mac, saves on a pause and with ⌘S,

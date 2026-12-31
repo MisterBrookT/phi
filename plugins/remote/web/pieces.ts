@@ -68,6 +68,7 @@ import j34 from "./features/switcher/js/30-switcher.ts";
 import j35 from "./core/js/31-submit.ts";
 import j36 from "./features/gestures/js/32-gestures.ts";
 import j37 from "./features/files/js/33-files.ts";
+import j37b from "./features/files/js/33b-pdf.ts";
 import jCode from "./features/code/js/35-code.ts";
 import jWs1 from "./features/workspace/js/36a-page-state.ts";
 import jWs2 from "./features/workspace/js/36b-inspector.ts";
@@ -177,6 +178,7 @@ export const jsPieces: [string, string, string][] = [
 	["core", "core/js/31-submit.ts", j35],
 	["gestures", "features/gestures/js/32-gestures.ts", j36],
 	["files", "features/files/js/33-files.ts", j37],
+	["files", "features/files/js/33b-pdf.ts", j37b],
 	["code", "features/code/js/35-code.ts", jCode],
 	["workspace", "features/workspace/js/36a-page-state.ts", jWs1],
 	["workspace", "features/workspace/js/36b-inspector.ts", jWs2],

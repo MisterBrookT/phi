@@ -15,6 +15,9 @@ const readers: Record<string, () => string | Uint8Array> = {
 	"xterm.css": () => file("@xterm/xterm/css/xterm.css").toString("utf8"),
 	// The command palette (core/js/16-palette.ts): ninja-keys, vendored as one bundle (header: version and rebuild command).
 	"ninja-keys.js": () => readFileSync(new URL("./vendor/ninja-keys.js", import.meta.url), "utf8"),
+	// PDFs (features/files/js/33b-pdf.ts): the version is in the name, so the two scripts always match.
+	"pdf-6.4.299.mjs": () => readFileSync(new URL("./vendor/pdfjs/pdf.min.mjs", import.meta.url), "utf8"),
+	"pdf.worker-6.4.299.mjs": () => readFileSync(new URL("./vendor/pdfjs/pdf.worker.min.mjs", import.meta.url), "utf8"),
 	"mono.woff2": () => new Uint8Array(file("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2")),
 	"mono-bold.woff2": () => new Uint8Array(file("@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2")),
 };

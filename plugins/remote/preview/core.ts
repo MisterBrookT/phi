@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 // File and link preview, one place (brook 11-23 redesign): path -> kind -> handler, cache keys (version = mtime + size),
 // range pieces. Shared types and helpers live in shared.ts; each kind in kinds/.
 import { piece, readRange, resolveTarget, type Ctx, type Handler, type KindName } from "./shared.ts";
@@ -25,8 +26,17 @@ async function pageBytes(path: string, as: string | null, q: URLSearchParams, ct
   return { status: 200, body: { v: b.v, ...piece(b.data.length, start, (s, n) => b.data.subarray(s, s + n)) } };
 }
 
-/** what=info|quick|full|bytes. bytes: one piece from start (as=page, as=pic: pageBytes). */
+/** A part pdf.js asks for while it draws a PDF (its tables, fonts and decoders): not in the page's scripts, most PDFs need none. */
+const pdfParts: Record<string, string> = { cMapUrl: "cmaps", standardFontDataUrl: "standard_fonts", wasmUrl: "wasm" };
+async function pdfPart(kind: string | null, name: string | null): Promise<{ status: number; body: unknown }> {
+  const dir = Object.hasOwn(pdfParts, kind ?? "") && pdfParts[kind!];
+  const data = dir && /^[\w-]+\.(bcmap|pfb|ttf|wasm)$/.test(name ?? "") && await readFile(new URL(`../web/assets/vendor/pdfjs/${dir}/${name}`, import.meta.url)).catch(() => undefined);
+  return data ? { status: 200, body: { data: data.toString("base64") } } : { status: 404, body: { error: "no such part" } };
+}
+
+/** what=info|quick|full|bytes|pdfpart. bytes: one piece from start (as=page, as=pic: pageBytes). */
 export async function servePreview(q: URLSearchParams, ctx: Ctx): Promise<{ status: number; body: unknown }> {
+  if (q.get("what") === "pdfpart") return pdfPart(q.get("kind"), q.get("name"));
   const t = resolveTarget({ path: q.get("path"), url: q.get("url") }, ctx.roots);
   if (!t) return { status: 404, body: { error: "file unavailable" } };
   const info = { kind: t.kind, fileKind: t.fileKind, name: t.name, size: t.size, mime: t.mime, v: t.v, path: t.path, url: t.url };
@@ -36,7 +46,9 @@ export async function servePreview(q: URLSearchParams, ctx: Ctx): Promise<{ stat
     if (what === "bytes") {
       if (!t.path) return { status: 400, body: { error: "no bytes for a link" } };
       const as = q.get("as"); if (as === "page" || as === "pic") return await pageBytes(t.path, as, q, ctx);
-      return { status: 200, body: { v: t.v, ...piece(t.size, Number(q.get("start")), (s, n) => readRange(t.path!, s, n)) } };
+      const body = piece(t.size, Number(q.get("start")), (s, n) => readRange(t.path!, s, n));
+      // The version these bytes surely have: a save may have come between looking and reading.
+      return { status: 200, body: { v: resolveTarget({ path: t.path!, url: null }, ctx.roots)?.v ?? "", ...body } };
     }
     const h = handlers[t.kind];
     if (what === "quick") return { status: 200, body: { ...info, ...(await h.quick(t, ctx)) } };
