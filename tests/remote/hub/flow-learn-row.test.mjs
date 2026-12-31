@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 2027-01-01: an existing check of phi's own code, taken over from the add-on's tests; the code did not change
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // brook 11-15: "add learn session ... Use the book icon." brook 11-23 (sidebar v2): "4u and learn should not be special
 // ad-hoc rows." "4u and learn are not special. Each is just a Pi session running a different agent." The phone has no learn
@@ -27,4 +28,13 @@ test("POST /api/learn without the learn skill says so and starts nothing; with i
 	const skill = join(home, ".pi/agent/skills/learn"); mkdirSync(skill, { recursive: true });
 	assert.equal((await learn()).status, 202, "installed a moment later: it starts at once");
 	assert.deepEqual(starts, [[home, "phi-learn", skill]]);
+});
+
+test("repeated taps while learn starts launch it once, under the name learn", async t => {
+	const home = tempDir("learn-"), launches = [], token = "m".repeat(43); mkdirSync(join(home, ".pi/agent/skills/learn"), { recursive: true });
+	const hub = await startRemoteHub({ token, port: 0, transports: [], phiHome: join(home, ".phi"), home, launch: async (_cwd, _s, o) => { launches.push(o.name); } });
+	t.after(() => hub.close());
+	const tap = () => fetch(`http://127.0.0.1:${hub.port}/api/learn`, { method: "POST", headers: { authorization: `Bearer ${token}` }, body: "{}" }).then(r => r.status);
+	assert.deepEqual((await Promise.all([tap(), tap(), tap(), tap(), tap()])).sort(), [200, 200, 200, 200, 202]);
+	assert.deepEqual(launches, ["learn"], "five fast taps (brook 11-15: five tabs) start one session, not named after the folder (me-2..5)");
 });

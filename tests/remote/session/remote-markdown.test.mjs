@@ -1,4 +1,5 @@
 // @area ui-phone @speed commit
+// @passes-on-base 2027-01-01: an existing check of phi's own code, taken over from the add-on's tests; the code did not change
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -54,4 +55,33 @@ test("path:line in a reply is a chip that names the line", async t => {
   for (const text of ["`a.ts:12`", "`a.ts:12:5`", "`a.ts:12-20`", `\`${home}/a.ts:12\``, "[code](a.ts:12)", `[code](${home}/a.ts:12)`]) assert.deepEqual(chips(text), [at], text);
   assert.deepEqual(chips("`a.ts`"), [[`${home}/a.ts`, "a.ts"]]);
   assert.deepEqual(chips("`gone.ts:3` `.env:1` `12:30`"), []);
+});
+
+// The task text of a 4u loop until 2026-12-26. Saved sessions still hold it, so it keeps folding to one line.
+const loopPrompt = it => `A proactive loop from ${it.source}:
+
+**${it.title}**
+Why: ${it.why}
+Suggested next step: ${it.action}
+Original items: ${it.howToRead}
+
+Read the referenced items and any project files you need, then do this next step.
+When you stop, record where the loop stands, so whoever picks it up next knows (one of these):
+- still in progress: node /x/plugins/foryou/proactive-daemon.ts note ${it.id} "<what is done, what is next>"`;
+
+test("loop prompts Phi wrote fold to a short line with Details; the full text stays; brook's own prose is untouched", () => {
+	const base = loopPrompt({ id: "a1", title: "确认是否加入这两个", why: "W", action: "Ask", source: "Noel", howToRead: "feishu msg om_123", status: "pending", at: "", refs: [], sourceKey: "" });
+	const text = `brook answered loop a1 with his own instruction. Do this instead of the suggested step:\nlatter\n\n(The loop, for context:)\n${base}`;
+	const [m] = remoteMessages([{ role: "user", timestamp: 1, content: text }]);
+	assert.equal(m.text, text, "agent-visible content preserved");
+	assert.match(m.html, /^<p><b>确认是否加入这两个<\/b><br>You: latter<\/p><details class="loop-ctx"><summary>Details<\/summary><pre>[\s\S]*om_123/);
+	const [plain] = remoteMessages([{ role: "user", timestamp: 1, content: "A proactive loop from me: **x**\nWhy: just chatting" }]);
+	assert.doesNotMatch(plain.html, /loop-ctx/);
+});
+
+test("phone: a folded phi-loop message shows as brook's short line, with the full prompt under Details", () => {
+	const text = `brook tapped "Later" on loop a1. Do it here.\n\n${loopPrompt({ id: "a1", title: "T1", why: "W", action: "Ask", source: "K", howToRead: "x", status: "pending", at: "", refs: [], sourceKey: "" })}`;
+	const [m] = remoteMessages([{ role: "custom", customType: "phi-loop", display: true, timestamp: 1, content: text }]);
+	assert.equal(m.role, "user");
+	assert.match(m.html, /^<p><b>T1<\/b><br>You: Later<\/p><details class="loop-ctx">/);
 });
