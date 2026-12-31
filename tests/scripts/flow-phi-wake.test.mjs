@@ -1,5 +1,5 @@
 // @area tools @speed commit
-// pix 2027-01-01: a sleeping session is woken from outside any session, without pix knowing the server's address or token.
+// 2027-01-01: an add-on wakes a sleeping session from outside any session, without knowing the server's address or token.
 // `phi.mjs wake <session id>` exits
 // - 0 when the server took it: that id was asked for once, with the token;
 // - 3 only when no server is running: nothing was started, the caller may start it itself;

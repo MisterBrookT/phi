@@ -6,7 +6,7 @@
 //   node ~/.phi/live/scripts/phi.mjs reopen
 //   node ~/.phi/live/scripts/phi.mjs wake <session id>
 // `hub renew`: the hub swaps its worker for a new one, which loads the add-on parts installed now. An add-on's update calls it.
-// `wake`: phi's server starts a sleeping or stopped session. For an add-on that is asked from outside a session (pix 2027-01-01).
+// `wake`: phi's server starts a sleeping or stopped session. For an add-on that is asked from outside a session (2027-01-01).
 //   Exit 0 = the server took it. 3 = no server is running, so nothing was started and the caller may start it itself. Anything
 //   else = refused or unclear, one line on stderr: do not try another way, the session may be starting.
 // skill show asks a headless Pi (`--mode rpc`, no session) for get_commands, with the user's own settings and agent dir.
