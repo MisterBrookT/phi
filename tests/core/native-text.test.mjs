@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2027-01-01: an existing check of phi's own code, taken over from the add-on's tests; the code did not change
 // @passes-on-base repo split (2026-12-11): cases of the plugins that moved to phi-personal went with them; the base cases are unchanged
 // @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
 // brook 11-14 (AI-slop rescan): "match native pi exactly". Every row Phi draws on the Mac and the phone has no "·"
@@ -44,4 +45,13 @@ test("upstream's expand hint and context chip read like Pi", () => {
   assert.equal(nativeLine("  Press the expand key for full output").trim(), "(ctrl+o to expand)");
   assert.equal(nativeLine("  \x1b[36mPress ctrl+o for full output\x1b[39m").replace(/\x1b\[[0-9;]*m/g, "").trim(), "(ctrl+o to expand)");
   assert.equal(nativeLine("[fresh] Async: worker [b19b]"), "Async: worker [b19b]");
+});
+
+test("snapshot scan: phi's own drawn strings (terminal and phone) carry no '·' or 'click to'", () => {
+	for (const f of ["plugins/remote/web/core/js/09-chat.ts", "plugins/remote/web/core/js/09c-chat-lines.ts", "plugins/core/subagent-line.ts"]) {
+		const code = readFileSync(new URL(`../../${f}`, import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm, "");
+		const strings = [...code.matchAll(/(['"`])((?:(?!\1)[^\\\n]|\\.)*)\1/g)].map(m => m[2]);
+		assert.ok(strings.length > 0, f);
+		for (const s of strings) assert.doesNotMatch(s, /·|click to|Ctrl\+O to/, `${f}: ${s}`);
+	}
 });
