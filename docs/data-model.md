@@ -49,3 +49,6 @@ Loading `config.json` is strict: a wrong value, an unknown key inside a known on
 | `release.alerts.session` | session name or id | `""` | the session that is told; empty, or not running = the phones |
 | `release.loadPerCpu` | a number 0.5-20 | `2` | no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count |
 <!-- /config-table -->
+
+Light history pays only on very long chats. Memory saved at rest, 2 min after a start (2027-01-01, one run each): chat of 195 MB, 410 -> 249 MB; 109 MB, about 280 -> 200 MB; 9.5 MB, nothing.
+Use it for a chat well over 100 MB (`lightHistoryOnly`); for the rest `sleep` does more: a sleeping session uses no memory.
