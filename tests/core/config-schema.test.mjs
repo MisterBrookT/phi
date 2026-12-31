@@ -123,6 +123,7 @@ const FLIPS = {
 	"sleep.only": [["other"], async () => C.readConfig().sleep.only],
 	"sessions.perFolder": [1, async () => C.readConfig().sessions.perFolder],
 	"lightHistory": [true, async () => (await import("../../plugins/core/launch.ts")).piNodeFlags().some(f => f.endsWith("/plugins/core/light-history.ts"))],
+	"lightHistoryOnly": [["blog"], async () => /--import=/.test((await import("../../plugins/core/launch.ts")).launchCommand("/w", { name: "blog" }).args.at(-1)), true],
 	"inspector.cron.running": [false, async () => C.readConfig().inspector.cron.running],
 	"inspector.cron.finished": [true, async () => C.readConfig().inspector.cron.finished],
 	"inspector.tabs": [[{ name: "Run", icon: "bolt", sections: ["cron", "helpers"] }], async () => C.readConfig().inspector.tabs],

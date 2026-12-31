@@ -34,6 +34,7 @@ Loading `config.json` is strict: a wrong value, an unknown key inside a known on
 | `sessions.perFolder` | a whole number 0-100 | `0` | sessions a folder may have before a new one there is refused (0 = no limit); subagents do not count |
 | `density` | one of concise, verbose | `"verbose"` | the chat on all devices: concise = the steps between two texts are one line, verbose = every step with its output |
 | `lightHistory` | true or false | `false` | true = a Pi the hub starts keeps the long texts of its session on disk and reads them when asked (plugins/core/light-history.ts) |
+| `lightHistoryOnly` | a list of session name or id without repeats | `[]` | these have light history from their next start, also while lightHistory is false |
 | `inspector.cron.running` | true or false | `true` | show running cron jobs in the inspector |
 | `inspector.cron.finished` | true or false | `false` | show finished cron jobs in the inspector |
 | `inspector.tabs[].name` | text | absent | the tab name shown in the picker |

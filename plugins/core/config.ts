@@ -29,6 +29,7 @@ export interface PhiConfig {
 	sessions: { perFolder: number };
 	density: "concise" | "verbose";
 	lightHistory: boolean;
+	lightHistoryOnly: string[];
 	release: { packages: { name: string; repo: string }[]; comparePackage: boolean; follow: "main" | "live"; publishers: string[]; alerts: { on: boolean; session: string }; loadPerCpu: number };
 	remote: { transports: ("cloudflare" | "tailscale")[]; cloudflare: { origin?: string }; tailscale: { socket?: string; owner?: string }; theme: { light: string; dark: string } };
 }
