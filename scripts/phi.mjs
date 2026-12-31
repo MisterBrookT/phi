@@ -4,7 +4,11 @@
 //   node ~/.phi/live/scripts/phi.mjs skill show
 //   node ~/.phi/live/scripts/phi.mjs hub renew
 //   node ~/.phi/live/scripts/phi.mjs reopen
+//   node ~/.phi/live/scripts/phi.mjs wake <session id>
 // `hub renew`: the hub swaps its worker for a new one, which loads the add-on parts installed now. An add-on's update calls it.
+// `wake`: phi's server starts a sleeping or stopped session. For an add-on that is asked from outside a session (2027-01-01).
+//   Exit 0 = the server took it. 3 = no server is running, so nothing was started and the caller may start it itself. Anything
+//   else = refused or unclear, one line on stderr: do not try another way, the session may be starting.
 // skill show asks a headless Pi (`--mode rpc`, no session) for get_commands, with the user's own settings and agent dir.
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, statSync } from "node:fs";
@@ -93,13 +97,30 @@ async function reopen() {
 	await reopenAfterBoot({ ...d, byHand: true, log: line => { d.log(line); console.log(line); } });
 }
 
-const usage = "usage: phi skill show | phi hub renew | phi reopen";
+/** Asks the server on this Mac to start session `id`. -> undefined, or { code, text } for the exit. */
+export async function wake(id) {
+	const { remoteDefaultPort, remoteHost, remoteTokenPath } = await import("../plugins/core/hub-paths.ts");
+	const url = `http://${remoteHost}:${Number(process.env.PHI_REMOTE_PORT || remoteDefaultPort)}/api/resume`, token = read(remoteTokenPath).trim();
+	let r;
+	try { r = await fetch(url, { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: JSON.stringify({ id }), signal: AbortSignal.timeout(20_000) }); }
+	catch (e) {
+		// Only a refused connection says that nobody got the question.
+		if (e.cause?.code === "ECONNREFUSED") return { code: 3, text: "phi's server is not running" };
+		return { code: 1, text: `phi's server did not answer, the session may be starting: ${String(e.cause?.message ?? e.message).split("\n")[0]}` };
+	}
+	if (r.ok) return undefined;
+	const said = await r.json().catch(() => undefined);
+	return { code: 1, text: String(said?.error ?? `phi's server answered ${r.status}`).split("\n")[0] };
+}
+
+const usage = "usage: phi skill show | phi hub renew | phi reopen | phi wake <session id>";
 if (import.meta.main) {
 	const command = process.argv.slice(2).join(" ");
 	try {
 		if (command === "skill show") process.stdout.write(skillText(await installedCommands()) + "\n");
 		else if (command === "hub renew") { const r = await renewHub(); if (!r.ok) throw Error(r.text); console.log(r.text); }
 		else if (command === "reopen") await reopen();
+		else if (/^wake [\w-]{1,100}$/.test(command)) { const no = await wake(command.slice(5)); if (no) { console.error(`phi wake: ${no.text}`); process.exit(no.code); } }
 		else { console.error(usage); process.exit(2); }
 		process.exit(0);
 	} catch (e) { console.error(`phi ${command}: ${e.message}`); process.exit(1); }
