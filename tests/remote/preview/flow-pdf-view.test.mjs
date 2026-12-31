@@ -7,6 +7,8 @@
 // - Chinese text without its fonts in the file is drawn: its table comes from the Mac;
 // - a file pdf.js cannot read leaves the Mac's pictures; so does a drawing script that does not load, and nothing waits forever;
 // - pieces of two versions are never put together, and a new version's bytes are never kept as the old one's;
+// - it is drawn under the relay's own security rules, by a real worker, with nothing blocked;
+// - "Download original" counts up while the file comes;
 // - on a turned page the words to select lie over the drawn ones.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -22,9 +24,9 @@ function pdf(n, to = n, rotate = 0) {
 		"<</Type/Font/Subtype/CIDFontType0/BaseFont/STSong-Light/CIDSystemInfo<</Registry(Adobe)/Ordering(GB1)/Supplement 4>>/DW 1000/FontDescriptor 5 0 R>>",
 		"<</Type/FontDescriptor/FontName/STSong-Light/Flags 6/FontBBox[-25 -254 1000 880]/ItalicAngle 0/Ascent 880/Descent -120/CapHeight 880/StemV 93>>"];
 	for (let i = 0; i < n; i++) {
-		const text = "BT /F 40 Tf 60 700 Td <4E2D65876D4B8BD5> Tj ET";
+		const text = rotate ? "BT /L 40 Tf 60 700 Td (Turned page) Tj ET" : "BT /F 40 Tf 60 700 Td <4E2D65876D4B8BD5> Tj ET"; // Linux in CI draws no Chinese without a font
 		const link = (y, a) => `<</Type/Annot/Subtype/Link/Rect[60 ${y} 260 ${y + 40}]/Border[0 0 0]${a}>>`;
-		objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Rotate ${rotate}/Resources<</Font<</F 3 0 R>>>>/Contents ${7 + i * 2} 0 R${i ? "" : `/Annots[${link(600, `/Dest[${6 + (to - 1) * 2} 0 R/Fit]`)}${link(500, "/A<</S/URI/URI(https://example.com/a)>>")}]`}>>`, `<</Length ${text.length}>>stream\n${text}\nendstream`);
+		objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Rotate ${rotate}/Resources<</Font<</F 3 0 R/L<</Type/Font/Subtype/Type1/BaseFont/Helvetica>>>>>>/Contents ${7 + i * 2} 0 R${i ? "" : `/Annots[${link(600, `/Dest[${6 + (to - 1) * 2} 0 R/Fit]`)}${link(500, "/A<</S/URI/URI(https://example.com/a)>>")}]`}>>`, `<</Length ${text.length}>>stream\n${text}\nendstream`);
 	}
 	let out = "%PDF-1.4\n"; const at = [];
 	objs.forEach((o, i) => { at.push(out.length); out += `${i + 1} 0 obj\n${o}\nendobj\n`; });
@@ -104,4 +106,22 @@ for (const [what, script, bytes] of [["a PDF pdf.js cannot read", "", "%PDF-1.4\
 	await openPdf(page, join(dir, "a.pdf"));
 	await page.waitForFunction(() => document.querySelectorAll("#fileBody .document-page img").length === 3, null, { timeout: 30000 });
 	assert.equal(await page.locator("#fileBody canvas").count(), 0);
+});
+
+test("drawn under the relay's own security rules, by a real worker", { timeout: 60000 }, async t => {
+	const { dir, open } = await rig(t, { csp: true, prepare: d => writeFileSync(join(d, "a.pdf"), pdf(3)) });
+	const page = await open(1180), rules = await page.evaluate(async () => (await fetch("/")).headers.get("content-security-policy"));
+	assert.match(rules, /script-src 'nonce-/);
+	await page.evaluate(() => { window.blocked = []; addEventListener("securitypolicyviolation", e => blocked.push(`${e.violatedDirective} ${e.blockedURI}`)); });
+	const worker = page.waitForEvent("worker");
+	await openPdf(page, join(dir, "a.pdf")); assert.match((await worker).url(), /pdf\.worker/); await waitDrawn(page, 1);
+	assert.deepEqual(await page.evaluate(() => blocked), []);
+});
+
+test("Download original counts up while the file comes", { timeout: 60000 }, async t => {
+	const { dir, open, proxy } = await rig(t, { prepare: d => writeFileSync(join(d, "a.bin"), Buffer.alloc(5 * 1048576, 1)) });
+	const page = await open(1180); await openPdf(page, join(dir, "a.bin")); await page.waitForFunction(() => fileFront?.info); proxy.slow = 150;
+	const seen = await page.evaluate(async () => { const b = document.getElementById("shareFile"), seen = []; saveFile = async f => { seen.push(f.size); }; new MutationObserver(() => seen.push(b.textContent)).observe(b, { childList: true, characterData: true, subtree: true }); await b.onclick(); await new Promise(r => setTimeout(r)); return seen; });
+	const steps = seen.filter(s => /^Downloading \d+%$/.test(s)).map(s => parseInt(s.slice(12)));
+	assert.ok(steps.length > 1 && steps.at(-1) === 100 && steps.every((n, i) => !i || n >= steps[i - 1]), JSON.stringify(seen)); assert.ok(seen.includes(5 * 1048576));
 });

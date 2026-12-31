@@ -13,13 +13,15 @@ import worker from '../../../plugins/remote/transports/cloudflare/worker/src/ind
 import { startRemoteRelayAgent } from '../../../plugins/remote/transports/cloudflare/relay-agent.ts';
 import { startRemoteHub } from '../../../plugins/remote/hub/remote-hub.ts';
 
-export async function fakeRelay() {
+/** csp: the page keeps the relay's own security rules (only the address of its socket is this one's). */
+export async function fakeRelay({ csp = false } = {}) {
   const wss = new WebSocketServer({ noServer: true }), room = { agent: new Set(), phone: new Set() };
   const srv = createServer(async (req, res) => {
     const r = await worker.fetch(new Request('https://rc.test' + req.url), { PHI_SLOT: '' });
     const headers = Object.fromEntries(r.headers); delete headers['content-security-policy-report-only'];
     let body = Buffer.from(await r.arrayBuffer());
-    if (req.url === '/') { body = Buffer.from(body.toString().replace(/<script nonce="[^"]*"/g, '<script')); delete headers['content-security-policy']; }
+    if (req.url === '/' && csp) headers['content-security-policy'] = headers['content-security-policy'].replace('wss://rc.test', `ws://${req.headers.host}`);
+    else if (req.url === '/') { body = Buffer.from(body.toString().replace(/<script nonce="[^"]*"/g, '<script')); delete headers['content-security-policy']; }
     res.writeHead(r.status, headers); res.end(body);
   });
   srv.on('upgrade', (req, sock, head) => {
@@ -50,7 +52,7 @@ async function countingProxy(target) {
   return { base: `http://127.0.0.1:${srv.address().port}`, log, state, close: () => { srv.closeAllConnections?.(); srv.close(); } };
 }
 
-export async function rig(t, { fixtures, prepare, engine = 'chromium' } = {}) {
+export async function rig(t, { fixtures, prepare, engine = 'chromium', csp = false } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'phi-preview-')));
   const dir = join(home, 'samples');
   await cp(fixtures ?? new URL('../files/fixtures/', import.meta.url).pathname, dir, { recursive: true });
@@ -63,7 +65,7 @@ export async function rig(t, { fixtures, prepare, engine = 'chromium' } = {}) {
   const put = async (id, state) => assert.equal((await fetch(`${hubBase}/agent/${id}`, { method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, body: JSON.stringify({ id, cwd: dir, pid: process.pid, busy: false, ...state }) })).status, 200);
   await put('fx', { name: 'fixtures', messages: [{ id: 'a1', role: 'assistant', text: 'fixture ready', timestamp: Date.now() }] });
   const proxy = await countingProxy(hubBase);
-  const relay = await fakeRelay(), secret = randomBytes(32).toString('base64url');
+  const relay = await fakeRelay({ csp }), secret = randomBytes(32).toString('base64url');
   const agent = startRemoteRelayAgent({ origin: relay.origin + '/', secret, localBase: proxy.base, localToken: token, router: { pick: () => 'proxy', ok() {}, fail() {} } });
   await agent.ready;
   const browser = await { chromium, webkit }[engine].launch({ headless: true });
