@@ -6,13 +6,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { chromium } from "playwright";
+import playwright from "playwright";
 import { remoteAppHtml } from "../../../plugins/remote/web/build.ts";
 
+// PHI_ENTER_ENGINE: flow-enter-sends-webkit.test.mjs runs this file in Safari's engine.
+const ENGINE = process.env.PHI_ENTER_ENGINE || "chromium";
 async function open(t, viewport, touch) {
   const server = await new Promise(r => { const s = createServer((q, res) => { res.setHeader("content-type", "text/html"); res.end(q.url === "/" ? remoteAppHtml : ""); }); s.listen(0, "127.0.0.1", () => r(s)); });
   t.after(() => server.close());
-  const browser = await chromium.launch({ headless: true, ...(process.env.PHI_TEST_BROWSER_PATH ? { executablePath: process.env.PHI_TEST_BROWSER_PATH } : {}) });
+  const browser = await playwright[ENGINE].launch({ headless: true, ...(ENGINE === "chromium" && process.env.PHI_TEST_BROWSER_PATH ? { executablePath: process.env.PHI_TEST_BROWSER_PATH } : {}) });
   t.after(() => browser.close());
   const page = await browser.newPage({ viewport, hasTouch: touch, isMobile: touch });
   await page.clock.install();
@@ -97,11 +99,16 @@ test("iPad: Enter that takes a pinyin candidate never sends, also when Safari en
   await key(page, "Enter", { keyCode: 229 }); assert.equal(await sent(page), 1);
 });
 
-test("iPad: a Shift whose key-up never came does not turn Enter into a line break", async t => {
+test("iPad: a Shift whose key-up never came does not turn Enter into a line break for long: 1.5 s, or until another key", async t => {
   const { page, input } = await open(t, IPAD, true);
-  await input.fill("hi"); await key(page, "Shift", { keyCode: 229, shiftKey: true, lostUp: true });
-  await key(page, "Enter", { keyCode: 229 });
-  assert.equal(await sent(page), 1); assert.equal(await input.inputValue(), "hi");
+  for (const keyCode of [229, 13]) {
+    const before = await sent(page);
+    await input.fill("hi"); await key(page, "Shift", { keyCode: 229, shiftKey: true, lostUp: true });
+    await page.clock.fastForward(1_600); await key(page, "Enter", { keyCode });
+    assert.equal(await sent(page), before + 1, `${keyCode}: after the limit`);
+    await key(page, "Shift", { keyCode: 229, shiftKey: true, lostUp: true }); await key(page, "i", { keyCode: 229 }); await key(page, "Enter", { keyCode });
+    assert.equal(await sent(page), before + 2, `${keyCode}: after another key`); assert.equal(await input.inputValue(), "hi");
+  }
 });
 
 test("the on-screen keyboard comes and goes: Return breaks a line while it is up, also on a scrolled page, and sends when it is gone", async t => {
@@ -168,4 +175,45 @@ test("iPad: Shift+Enter never sends when only the key or only the line break car
     el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true, cancelable: true }));
     if (el.dispatchEvent(e)) el.setRangeText("\n", el.selectionStart, el.selectionEnd, "end"); });
   assert.equal(await sent(page), 0); assert.equal(await input.inputValue(), "a\n\n");
+});
+
+// brook 2026-12-31: "Shift+Enter on his iPad keyboard sometimes sends", about 1 in 20, also in 0.1.2. The page took Enter's own Shift flag
+// as the whole truth. So a Shift pressed alone just before Enter counts too, on both ways to send (the key, and the line break of a
+// Chinese input method): while it is down up to 1.5 s, and 200 ms after it came up.
+const up = (page, name) => page.evaluate(name => { document.getElementById("input").dispatchEvent(new KeyboardEvent("keyup", { key: name, bubbles: true })); }, name);
+test("iPad: Shift+Enter breaks a line when Enter comes without its Shift flag; Enter alone sends", async t => {
+  const { page, input } = await open(t, IPAD, true);
+  const shift = () => key(page, "Shift", { shiftKey: true, lostUp: true });
+  let sends = 0;
+  for (const keyCode of [13, 229]) {
+    const enter = (o = {}) => key(page, "Enter", { keyCode, ...o }), is = async (value, more, why) => { sends += more; assert.equal(await sent(page), sends, `${keyCode}: ${why}`); assert.equal(await input.inputValue(), value, `${keyCode}: ${why}`); };
+    await input.fill("a"); await shift(); await enter(); await is("a\n", 0, "Shift is down");
+    await up(page, "Shift"); await page.clock.fastForward(300); await enter(); await is("a\n", 1, "Shift came up a while ago");
+    await input.fill("b"); await shift(); await page.clock.fastForward(1_000); await enter(); await is("b\n", 0, "held for a second");
+    await up(page, "Shift"); await page.clock.fastForward(300);
+    await input.fill("bb"); await shift(); await page.clock.fastForward(1_000); await enter({ shiftKey: true }); await page.clock.fastForward(1_000); await enter(); await is("bb\n\n", 0, "Shift still down after a first new line");
+    await up(page, "Shift"); await page.clock.fastForward(300);
+    await input.fill("c"); await shift(); await up(page, "Shift"); await enter(); await is("c\n", 0, "Shift came up just before Enter");
+    await page.clock.fastForward(300); await enter(); await is("c\n", 1, "a bare Shift tap (the Chinese/English switch), then Enter");
+    await input.fill("d?"); await shift(); await key(page, "?", { shiftKey: true }); await up(page, "Shift"); await enter(); await is("d?", 1, "Enter right after ?");
+    await shift(); await key(page, "Enter", { keyCode, metaKey: true }); await is("d?", 1, "Cmd+Enter"); await up(page, "Shift"); await page.clock.fastForward(300);
+  }
+});
+
+test("iPad: Shift that comes up between Enter and its line break does not make it send", async t => {
+  const { page, input } = await open(t, IPAD, true);
+  await input.fill("a"); await key(page, "Shift", { shiftKey: true, lostUp: true });
+  await page.evaluate(() => { document.getElementById("input").dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", keyCode: 229, shiftKey: true, bubbles: true, cancelable: true })); });
+  await up(page, "Shift"); await say(page, ["\n"]);
+  assert.equal(await sent(page), 0); assert.equal(await input.inputValue(), "a\n");
+});
+
+test("iPad: a Shift that switches to English while pinyin is being composed does not hold back the next Enter", async t => {
+  const { page, input } = await open(t, IPAD, true);
+  await input.fill("nihao");
+  await page.evaluate(() => { const el = document.getElementById("input"); el.dispatchEvent(new CompositionEvent("compositionstart", { bubbles: true })); });
+  await key(page, "Shift", { keyCode: 229, shiftKey: true, isComposing: true });
+  await page.evaluate(() => { document.getElementById("input").dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); });
+  await page.waitForFunction(() => !composing);
+  await key(page, "Enter", { keyCode: 229 }); assert.equal(await sent(page), 1); assert.equal(await input.inputValue(), "nihao");
 });
