@@ -2,6 +2,7 @@
 // brook 2026-12-24 (no-pin): phi and its packages (pi-x) are released as their newest mains, so a phi change that breaks a
 // package must show on the phi PR. CI checks the package out beside phi, links it to this checkout and runs the package's
 // tests the PR's phi files reach: through the linked folders (plugins/core, scripts/*, tests/helpers/*) and the import graph.
+// Those marked `@both` run on every PR that makes a release (alwaysRun below).
 //   node scripts/package-tests.mjs <package dir> --base <sha> [--shard i/n] [--count] [--new-pi [--mac]]
 // --new-pi (a Pi update's PR, tools 2026-12-26): the package's tests, its nightly files too, run on this checkout's Pi version, not the one the package pins;
 // files that are red run once more on the Pi that main has, and an error annotation says which of the two it is (the Pi
@@ -11,6 +12,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdtempSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
+import { notReadLive } from "./release.mjs";
 import { affected, FOUNDATIONS, importers } from "./test-select.mjs";
 
 const CODE = /\.(ts|mjs|js|cjs)$/;
@@ -54,6 +56,14 @@ export function packageTests(root, paths, tests) {
 	const hit = new Set(affected(changed, tests, { root, smoke: [], rev: importers(root, [...own, ...linkedCode(root)]) }).files);
 	for (const t of tests) if (!hit.has(t) && named.length) { const s = readFileSync(join(root, t), "utf8"); if (named.some(p => s.includes(`.base/${p}`))) hit.add(t); }
 	return tests.filter(t => hit.has(t));
+}
+
+/** The files of `tests` marked `@both` on their first line: the package with the real phi, where a miss costs messages,
+ *  drawings or work. They run whether or not the graph reaches them, unless the PR changes only what no release reads. The
+ *  package's own PRs run them too. A red one is fixed, or the change reverted, the same day (tools 2027-01-01). */
+export function alwaysRun(root, paths, tests) {
+	if (notReadLive(paths)) return [];
+	return tests.filter(t => /@both\b/.test(readFileSync(join(root, t), "utf8").split("\n", 1)[0]));
 }
 
 /** The package's test files a PR may run: its nightly files only for a new Pi, its macOS files only with `mac` (then no others). */
@@ -124,11 +134,12 @@ if (import.meta.main) {
 	const args = process.argv.slice(2), val = k => args.includes(k) ? args[args.indexOf(k) + 1] : undefined;
 	const root = resolve(args[0]), read = f => readFileSync(join(root, f), "utf8"), newPi = args.includes("--new-pi");
 	const tests = runnable(root, { newPi, mac: args.includes("--mac") });
-	const files = packageTests(root, git(["diff", "--name-only", val("--base")]), tests);
+	const paths = git(["diff", "--name-only", val("--base")]), reached = packageTests(root, paths, tests), both = alwaysRun(root, paths, tests);
+	const files = tests.filter(t => reached.includes(t) || both.includes(t)), more = files.length - reached.length;
 	// CI: what to install before the run.
 	if (args.includes("--count")) { console.log(`files=${files.length}\nbrowser=${files.filter(f => /playwright|helpers\/(ui-net|browser)\.mjs|chromium\./.test(read(f))).length}`); process.exit(0); }
-	console.log(`package tests: ${files.length} of ${tests.length} files reached`);
+	console.log(`package tests: ${files.length} of ${tests.length} files${more ? `, ${more} of them only for their @both mark` : ""}`);
 	if (!files.length) process.exit(0);
-	const more = val("--shard") ? ["--shard", val("--shard")] : [];
-	process.exit(newPi ? onNewPi(root, process.cwd(), val("--base"), files, more) : runPackage(root, files, more).code);
+	const shard = val("--shard") ? ["--shard", val("--shard")] : [];
+	process.exit(newPi ? onNewPi(root, process.cwd(), val("--base"), files, shard) : runPackage(root, files, shard).code);
 }

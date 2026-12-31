@@ -112,6 +112,6 @@ The relay Worker serves it, not the Mac ([method/remote.md](method/remote.md)). 
 
 ## Personal plugins
 
-They live in the private repo `MisterBrookT/phi-personal` (pi-x), which has its own live folder and its own follower. Its CI tests against phi's main, and phi's CI runs the pi-x tests a PR's files reach (`scripts/package-tests.mjs`). A test of 4u behaviour belongs there, not here.
+They live in the private repo `MisterBrookT/phi-personal` (pi-x), which has its own live folder and its own follower. Its CI tests against phi's main, and phi's CI runs the pi-x tests a PR's files reach (`scripts/package-tests.mjs`), plus on every PR that makes a release those marked `@both`; a red one of these is fixed, or the change reverted, the same day. A test of 4u behaviour belongs there, not here.
 
 `release.packages` (phi and a package released together as one pair) and `scripts/release-pair.mjs` are off and wait to be deleted.
