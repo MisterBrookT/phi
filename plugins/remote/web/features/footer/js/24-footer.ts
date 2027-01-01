@@ -8,7 +8,7 @@ f.innerHTML=piFooterHtml(fs,sess.cwd||current.cwd||'',piFooterCols(f))}
 let pfCharW=0;function piFooterCols(f){if(!pfCharW){const m=document.createElement('span');m.className='pf-measure';m.textContent='0'.repeat(50);f.appendChild(m);pfCharW=m.getBoundingClientRect().width/50||8;m.remove()}return Math.max(1,Math.floor(f.clientWidth/pfCharW)-1)}
 addEventListener('resize',()=>{if(current&&!newChat)renderPiFooter()});
 /* Pure: which pieces fit in cols columns. Pieces go in the TUI's order (phi-personal #113): the provider, the other stats,
-   the branch, the cwd shortens from the left with … and goes, then the context; brook 12-16: the notices (the evening moon)
+   the branch, the cwd shortens from the left with … and goes, then the context; brook 12-16: the notices
    stay until only the model is left; the model goes last. Groups sit 2 columns apart, the model at least 2 from the left. */
 function piFooterLine(fs,cwd,cols){const pm=/^(.*?)\s+(\([^()]*\))$/.exec(fs.path||'');let path=pm?pm[1]:(fs.path||shortPath(cwd)),branch=pm?pm[2]:'';
 const toks=(fs.metrics||'').split(/\s+/).filter(Boolean),context=toks.find(t=>/%\//.test(t))||'',stats=toks.filter(t=>t!==context).join(' ');

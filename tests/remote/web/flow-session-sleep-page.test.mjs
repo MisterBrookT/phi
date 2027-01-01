@@ -1,5 +1,5 @@
 // @area ui-phone @speed pr
-// brook 2026-12-29: a sleeping session "stays in the list, and wakes when needed". What the page shows: its row in place with a moon,
+// brook 2026-12-29: a sleeping session "stays in the list, and wakes when needed". What the page shows: its row in place, drawn as any idle one (brook 2027-01-02: no moon),
 // and a tap that starts it once and shows its chat. The hub's rules are in tests/remote/hub/flow-session-sleep.test.mjs.
 import "../../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
@@ -13,7 +13,7 @@ useBrowser();
 const token = "s".repeat(32), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 
 for (const [name, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad", { width: 1180, height: 820 }], ["monitor", { width: 1920, height: 1080 }]]) {
-	test(`${name}: a sleeping session keeps its row, with a moon; a tap starts it once and shows its chat`, async t => {
+	test(`${name}: a sleeping session keeps its row, without a mark; a tap starts it once and shows its chat`, async t => {
 		const dir = mkdtempSync(join(tmpdir(), "phi-sleep-page-")), sessionsDir = join(dir, "sessions"), launched = [];
 		mkdirSync(join(sessionsDir, "w"), { recursive: true });
 		writeFileSync(join(sessionsDir, "w", "2026-12-29T00-00-00-000Z_paper.jsonl"), JSON.stringify({ type: "session", version: 3, id: "paper", timestamp: "2026-12-29T00:00:00.000Z", cwd: dir }) + "\n");
@@ -31,10 +31,7 @@ for (const [name, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPad"
 		await page.waitForFunction(() => typeof sessions !== "undefined" && sessions.some(s => s.id === "paper" && s.asleep));
 		if (viewport.width < 700) { await page.getByRole("button", { name: "Sessions", exact: true }).tap(); await page.waitForFunction(() => document.body.classList.contains("open") && !document.getAnimations().some(a => a instanceof CSSTransition)); }
 		await row.waitFor({ timeout: 5000 });
-		const moon = row.locator(".state.asleep");
-		await moon.waitFor({ timeout: 5000 });
-		const box = await moon.boundingBox(), r = await row.boundingBox();
-		assert.ok(box.width >= 10 && box.x >= r.x && box.x + box.width <= r.x + r.width + 1 && box.y >= r.y && box.y + box.height <= r.y + r.height + 1, "the moon is inside its row");
+		assert.equal(await row.locator("svg").count(), 0, "no icon says it sleeps"); assert.equal(await row.locator(".state").count(), 0);
 		assert.equal(launched.length, 0, "loading the page, and what it opens by itself, starts nothing");
 		await page.getByText("hello from notes").filter({ visible: true }).first().waitFor({ timeout: 5000 });
 		if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}-${viewport.width}.png` });

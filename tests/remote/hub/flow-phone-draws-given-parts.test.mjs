@@ -43,7 +43,7 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		await page.locator("#todoBar summary").click();
 		assert.deepEqual(await page.locator("#todoList li").allTextContents(), ["1a", "2b (AFTER-Q)"]);
 		assert.equal(await f.locator(".pf-pin, .pf-state").count(), 0, "no pins or state slot (brook 11-24)");
-		// The notices sit beside the counts, not inside them: the counts truncate, the notices (the evening moon) stay.
+		// The notices sit beside the counts, not inside them: the counts truncate, the notices stay.
 		assert.equal(await f.locator(".pf-stat").textContent(), "METRICS-M");
 		assert.equal(await f.locator(".pf-notices").textContent(), "NOTICE-N");
 		assert.equal((await f.locator(".pf-model").textContent()).trim(), "RIGHT-R");

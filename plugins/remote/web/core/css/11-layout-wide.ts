@@ -50,9 +50,8 @@ html.is-mac-app .list{width:var(--otty-side-w)}html.is-mac-app body.ws-split.ins
 /* A finger gets 44 px on each target. The drawn thing keeps its size: its tap area (::before) grows, and rows stand further apart. */
 @media(min-width:761px) and (pointer:coarse){:root{--top-h:var(--touch)}
 html:root #sessions .row-wrap{position:relative;margin-top:0;margin-bottom:8px}html:root #sessions .row-group{display:flex;align-items:center;min-height:var(--touch);margin-bottom:var(--space);padding:0 10px}
-:is(.row,.row-more,.insp-pick,.insp-plus,.attach,.rich .copy-btn)::before{content:"";position:absolute}
+:is(.row,.row-more,.insp-pick,.insp-plus,.attach)::before{content:"";position:absolute}
 html:root :is(.row,.row-more,.insp-pick,.insp-plus,.attach){position:relative}
 :is(.row,.row-more)::before{inset:-4px 0}.insp-pick::before{inset:-8px 0}.insp-plus::before{inset:-8px}.attach::before{inset:-5px}
-/* Down and to the left: the code block cuts off what is above it. */.rich .copy-btn::before{inset:-4px -4px -18px -8px}
 html:root :is(.insp-row,.insp-tabs button,.insp-add button,.file-action,.crumbs button){min-height:var(--touch)}html:root .insp-tabs .insp-x{width:var(--touch)}}
 `;
