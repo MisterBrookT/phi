@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2027-01-02 taken over from phi's add-on, which tested phi's own code; the code did not change
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, symlinkSync, lstatSync, rmSync } from 'node:fs';
@@ -54,4 +55,11 @@ test('a wrong look value takes its default and is named; the rest of the config 
 	assert.throws(() => writeDensity('from-another-release', h), /density: must be one of/);
 	writeFileSync(join(h, 'config.json'), '{"accounts":[{"id":"a","provider":"nobody"}]}');
 	assert.match(configProblem(h), /accounts\[0\]\.provider: must be one of/);
+});
+
+test('no config file: every knob is its default; phi alone has three', async t => {
+	const h = mkdtempSync(join(tmpdir(), 'phi-knobs-')); t.after(() => rmSync(h, { recursive: true, force: true }));
+	assert.deepEqual(readConfig(h).knobs, configDefaults().knobs);
+	const { leaves } = await import('../../plugins/core/config-schema.ts');
+	assert.deepEqual(leaves().map(l => l.path).filter(p => p.startsWith('knobs.')).sort(), ['knobs.reload.afterDeploy', 'knobs.ui.aboveInput', 'knobs.ui.footer'], 'a plugin adds its own');
 });

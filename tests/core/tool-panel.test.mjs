@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2027-01-02 taken over from phi's add-on, which tested phi's own code; the code did not change
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -130,4 +131,10 @@ test("Computer and Fast default off; MCP follows Pi's exposure; Web and Subagent
 test("token figures are labelled as estimates, not measurements", () => {
 	assert.equal(formatTokens(1234), "~1,234 est. tokens");
 	assert.match(panelSummary(buildPanel(ALL, ["read"])), /estimated/);
+});
+
+// brook 11-10: the summary names the calls a script has today (look, act), not the old ones (roots, observe).
+test("the Computer row's summary names look and act", () => {
+	const { summary } = CAPABILITIES.find(c => c.id === "computer");
+	assert.match(summary, /look/); assert.match(summary, /act/); assert.doesNotMatch(summary, /roots|observe/);
 });
