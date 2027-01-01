@@ -16,7 +16,6 @@ import { withSpecialistExposure } from "../../core/tool-discovery.ts";
 import { isOrderedWidget, setOrderedWidget } from "../../core/widget-order.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { reportCallbackError } from "../../core/stale.ts";
-import { talkSend, talkSender } from "../../core/talk.ts";
 import { takeTurnResume, TURN_RESUME_TEXT } from "../../core/turn-resume.ts";
 
 /** Extensions ask on their Pi session bus, so they need neither the host package nor a shared module cache. */
@@ -37,7 +36,7 @@ export function registerServices(pi: ExtensionAPI, roots?: string[]): void {
 
 	onBoth(pi.events, "phi:services:query", bag => {
 		if (bag && typeof bag === "object") Object.assign(bag, {
-			talkSend, talkSender, reportCallbackError, readConfig, phiHome,
+			reportCallbackError, readConfig, phiHome,
 			injector, injectionMessage, registerMessageRenderer, nativeComponent, nativeLine,
 			isOrderedWidget, setOrderedWidget, setScreenPart, withSpecialistExposure,
 			brookOnline, computerVerbs, nativeCallText,

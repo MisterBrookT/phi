@@ -13,7 +13,7 @@ export interface MessageKind {
 	customType: string;
 	/** One quiet line for a batch, or undefined when the text is shown as it is. */
 	summary: (text: string) => string | undefined;
-	/** Inputs that wait in the talk queue while talk mode is on. */
+	/** Inputs that wait while /talk is on, if an add-on has it (core/inject.ts asks). */
 	holdInTalk?: RegExp;
 }
 const kinds = (): Map<string, MessageKind> => ((globalThis as any).__phiMessageKinds ??= new Map());

@@ -14,7 +14,7 @@ How a session keeps working without brook babysitting it.
 | remote (`session/side.ts`) | `/side <question>`, `/btw <question>` | A new session that knows this chat (what the model still sees), beside it: the other half of the split, on iPhone the page with a row back. The work here goes on and gets nothing written |
 | resume | — | Resume a turn cut by reload/restart |
 
-Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendly; the todo plan after compaction), talk mode (queue reports while brook talks), the shared check clock (at 30 and 60 min, then the lead decides) for every open job, subagent and session, background-state events.
+Shared mechanics in `core/`: state reminders (hidden, append-only, cache-friendly; the todo plan after compaction), holding an automatic input while `/talk` is on (the add-on with `/talk` owns the queue; `core/inject.ts` asks it with `pix:talk:hold` and sends the input itself when nobody holds it), the shared check clock (at 30 and 60 min, then the lead decides) for every open job, subagent and session, background-state events.
 
 ## Rules that matter
 
