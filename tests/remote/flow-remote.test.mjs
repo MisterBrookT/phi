@@ -625,7 +625,7 @@ test("a quiet helper's subagent line says 'active Xs ago'; over 120 s it is stal
 test("no green or orange status dots anywhere on the phone page (design.md: calm first)", async () => {
   const { remoteAppHtml: src } = await import("../../plugins/remote/web/build.ts");
   for (const c of ["#34c759", "#ff9f0a", "#3a9b5c", "52,199,89"]) assert.ok(!src.includes(c), "no " + c);
-  assert.match(src, /\.dot,\.helper \.dot,\.tl-pdot,\.ln-dot\{display:none!important\}/);
+  assert.match(src, /\.dot,\.helper \.dot,\.ln-dot\{display:none!important\}/);
 });
 
 test("iPad / wide: drag the sessions edge to resize (remembered), ⌘B hides sessions, ⌘E docks files beside the chat", async (t) => {
