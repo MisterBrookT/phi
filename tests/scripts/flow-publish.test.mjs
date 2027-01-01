@@ -6,10 +6,11 @@
 import "../helpers/hermetic.mjs";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { pairCheck } from "../../scripts/pair-check.mjs";
 import { gitIn, mayPublish, publish } from "../../scripts/publish.mjs";
 import { followedBranch, handedOver, syncMain } from "../../scripts/release.mjs";
 import { checkLive } from "../../scripts/wait.mjs";
@@ -97,6 +98,25 @@ test("the same change on main is known without a word", t => {
 	w.on("fix", first); const bump = w.commit(w.version("0.0.2"), "0.0.2"), fix = w.commit({ "a.txt": "one\nfixed\nthree\n" }, "fix two"); w.push("fix"); w.publish("0.0.2", fix, { fix: true });
 	w.on("main"); w.run(w.work, "cherry-pick", bump, fix); w.commit(w.version("0.0.3")); w.push("main");
 	assert.equal(w.tree(w.publish("0.0.3")), w.tree("refs/heads/main"));
+});
+
+// 2027-01-02 (phi and its add-on fully apart): each releases alone, so the two exact versions are tested together first. It only reports.
+test("the pair check runs on the commit before the push, for an urgent fix after it, and holds nothing back", t => {
+	const w = world(t), first = w.publish("0.0.1"), seen = [], pair = sha => { seen.push([sha, w.live()]); return "bad"; };
+	const next = w.commit(w.version("0.0.2")); w.push("main");
+	w.publish("0.0.2", undefined, { pair }); assert.deepEqual(seen, [[next, first]]); assert.equal(w.live(), next);
+	w.on("fix", next); const fix = w.commit(w.version("0.0.3")); w.push("fix");
+	w.publish("0.0.3", fix, { pair, fix: true }); assert.deepEqual(seen[1], [fix, fix]); assert.match(w.said.join("\n"), /skipped for this fix/);
+});
+
+test("the pair check's answer: 0 good, 3 bad, anything else a broken check; the folder is gone after", t => {
+	const w = world(t), said = [], folders = [];
+	const run = (code, o = {}) => pairCheck("HEAD", { command: [process.execPath, "-e", `const d = process.argv.at(-1); if (!require("fs").existsSync(d + "/made")) process.exit(3); ${code}`], repoDir: w.work, say: m => said.push(m),
+		make: (sha, { dir }) => { folders.push(dir); mkdirSync(dir); writeFileSync(join(dir, "made"), ""); }, ...o });
+	assert.equal(run(""), "good"); assert.equal(run("process.exit(3)"), "bad"); assert.equal(run("throw Error('x')"), "broken"); assert.equal(run("process.kill(process.pid, 'SIGKILL')"), "broken");
+	assert.equal(run("", { command: ["/no/such/command"] }), "broken"); assert.equal(run("", { make: () => { throw Error("no npm"); } }), "broken"); assert.match(said.at(-1), /itself is broken \(no npm\)/);
+	assert.equal(run("", { command: [] }), "off");
+	assert.match(folders[0], new RegExp(`/${w.run(w.work, "rev-parse", "--short=12", "HEAD")}$`), "named by the commit, for the check's log"); for (const f of folders) assert.ok(!existsSync(f));
 });
 
 test("who may publish: a named session, or a person's own terminal", () => {
