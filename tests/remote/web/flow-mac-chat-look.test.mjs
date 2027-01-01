@@ -5,8 +5,9 @@
 // on each side at 1180 and 1920, 6 px narrower on each side at 402 (new in the record); a call's text starts 15 px inside its box, not 8.
 // Recorded a third time 2026-12-27, approved by tools on pictures (one wide look, flow-wide-one-look): at 1180 and 1920 the chat is 137 px wider,
 // as in the Mac app, and the dark theme's font list has Menlo after Monaco. Nothing else in the record changed.
+// 2027-01-02, brook: the Copy button on code and quote blocks is gone; only its own entries left the record.
 // Rule, on today's page:
-// - at 402, 1180 and 1920, light and dark, the chat, his message row, headings, lists, code, quote, table, Copy, a call and the message box have
+// - at 402, 1180 and 1920, light and dark, the chat, his message row, headings, lists, code, quote, table, a call and the message box have
 //   the recorded computed styles (fixtures/mac-chat-look.json; PHI_LOOK_RECORD=1 records again, after his yes);
 // - at 402, 1180 and 1920 px ⌘+ and ⌘− change the text size only: the chat and the message box keep their place and width at 12, 13 and 18 px;
 // - at every width messages, headings and the message box use the theme's mono font.
@@ -20,14 +21,14 @@ const { remoteAppHtml } = await import("../../../plugins/remote/web/build.ts");
 useBrowser();
 const file = new URL("../../fixtures/mac-chat-look.json", import.meta.url), record = process.env.PHI_LOOK_RECORD === "1";
 const want = record ? {} : JSON.parse(readFileSync(file, "utf8"));
-const PARTS = ["#chat", "#messages", ".msg.user", ".msg.user .bubble", ".msg.assistant", ".msg.assistant .bubble", ".rich p", ".rich h2", ".rich ol", ".rich li", ".rich li code", ".rich pre", ".rich pre code", ".rich blockquote", ".table-scroll", ".rich table", ".rich th", ".rich td", ".copy-btn", ".tool", "#form", "#wsStrip", ".composer>.box", "#input", ".composer>.pi-footer"];
+const PARTS = ["#chat", "#messages", ".msg.user", ".msg.user .bubble", ".msg.assistant", ".msg.assistant .bubble", ".rich p", ".rich h2", ".rich ol", ".rich li", ".rich li code", ".rich pre", ".rich pre code", ".rich blockquote", ".table-scroll", ".rich table", ".rich th", ".rich td", ".tool", "#form", "#wsStrip", ".composer>.box", "#input", ".composer>.pi-footer"];
 const PROPS = ["display", "position", "flex", "justify-content", "width", "max-width", "margin", "padding", "border", "border-radius", "font-family", "font-size", "font-weight", "line-height", "letter-spacing", "font-variant-numeric", "color", "background-color", "box-shadow", "opacity", "white-space"];
 
-// Widths in whole pixels: the record is from a Mac, and Linux draws the word "Copy" 0.1 px wider.
+// Widths in whole pixels: the record is from a Mac, and Linux draws words 0.1 px wider.
 const whole = look => JSON.parse(JSON.stringify(look, (k, v) => k === "width" && /^[\d.]+px$/.test(v) ? `${Math.round(parseFloat(v))}px` : v));
 
 // On a phone these are as wide as their words, which Linux draws a little differently: their width is not compared there.
-const BY_WORDS = [".msg.user .bubble", ".table-scroll", ".rich table", ".rich th", ".rich td", ".copy-btn"];
+const BY_WORDS = [".msg.user .bubble", ".table-scroll", ".rich table", ".rich th", ".rich td"];
 
 async function open(t, width, height, colorScheme = "light") {
 	const hub = await startFakeHub(remoteAppHtml); t.after(() => hub.close());

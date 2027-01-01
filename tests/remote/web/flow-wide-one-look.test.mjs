@@ -57,7 +57,7 @@ for (const [width, height, finger] of [[1180, 820, true], [1366, 1024, true], [1
 for (const [width, height] of [[1180, 820], [1366, 1024]]) test(`${width}px: a finger has 44 px on every target`, async t => {
 	const page = await open(t, { width, height, finger: true });
 	const small = await page.evaluate(() => {
-		const targets = [...document.querySelectorAll("#sessions .row, #sessions .row-more, #sessions .row-group, .head-btn, #attach, .copy-btn, .composer>.box, .insp-act, .insp-pick, .insp-plus")].filter(e => e.checkVisibility());
+		const targets = [...document.querySelectorAll("#sessions .row, #sessions .row-more, #sessions .row-group, .head-btn, #attach, .composer>.box, .insp-act, .insp-pick, .insp-plus")].filter(e => e.checkVisibility());
 		return targets.map(e => {
 			e.scrollIntoView({ block: "nearest" });
 			const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2, on = at => { const q = document.elementFromPoint(x, at); return !!q && e.contains(q); };
@@ -70,7 +70,6 @@ for (const [width, height] of [[1180, 820], [1366, 1024]]) test(`${width}px: a f
 	await page.touchscreen.tap(box.x + box.width / 2, box.y + 2);
 	assert.equal(await page.evaluate(() => document.activeElement.id), "input", "a tap on the edge of the message box is a tap in the field");
 	await page.locator("#sessions .row-more:visible").tap(); await page.locator('#sheetBody [data-close="work"]').waitFor();
-	assert.ok((await page.locator(".copy-btn").first().boundingBox()).height < 30, "Copy is drawn as before");
 });
 
 for (const mac of [false, true]) test(`820px${mac ? ", Mac app" : ""}: the Info panel over the chat is opaque`, async t => {

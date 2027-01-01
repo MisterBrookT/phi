@@ -1,6 +1,5 @@
 // Phone page script, verbatim, in page order (split, brook 11-10).
-export default String.raw`/* A row as it was drawn: the Copy button added to it later (addCopy) is not a change. */
-const drawnAs=n=>{if(!n.querySelector?.('.copy-btn'))return n.outerHTML??n.textContent;const c=n.cloneNode(true);for(const b of c.querySelectorAll('.copy-btn'))b.remove();return c.outerHTML};
+export default String.raw`const drawnAs=n=>n.outerHTML??n.textContent;
 /* These nodes, taking from old each one that is unchanged: by its key (data-key, a step's data-tool), else in order. A changed run of steps keeps its box and its unchanged steps. */
 const keyOf=n=>n.nodeType===1&&(n.dataset.key||n.dataset.tool)||'',shell=n=>n.cloneNode(false).outerHTML;
 const parseRows=html=>{const t=document.createElement('div');t.innerHTML=html;return [...t.childNodes]};
@@ -11,9 +10,9 @@ function placeRows(el,nodes){const keep=new Set(nodes);for(const n of [...el.chi
 function morph(el,html){placeRows(el,matchRows([...el.childNodes],parseRows(html)))}
 /* The transcript, drawn in parts (a message and the steps after it), each kept with the html it came from. An update compares those
    strings and parses only the parts that changed: a long chat costs an update no more than a short one (12-26: before, every
-   update parsed the whole chat, compared it with the page and laid out each row that has a Copy button again). */
+   update parsed the whole chat, compared it with the page and laid rows out again). */
 let chatParts=[],chatEnd=[];
-function drawChat(html,end){const el=$('messages'),had=new Map(),left=[],fresh=[];
+function drawChat(html,end){const el=$('messages'),had=new Map(),left=[];
   for(const p of chatParts)if(p.nodes[0]?.parentNode===el){const l=had.get(p.html);if(l)l.push(p);else had.set(p.html,[p])}
   const next=(html?html.split(/(?=<div class="msg [^"]*" data-key=")/):[]).map(h=>had.get(h)?.shift()||{html:h,nodes:null});
   for(const l of had.values())for(const p of l)left.push(...p.nodes);
@@ -22,14 +21,10 @@ function drawChat(html,end){const el=$('messages'),had=new Map(),left=[],fresh=[
   const rows=matchRows(left,changed.flatMap(p=>p.nodes));for(const p of changed)p.nodes=rows.splice(0,p.nodes.length);
   /* The reply being written keeps its bubble: only its new blocks change. */const live=current?.streaming&&chatEnd.find(n=>n.parentNode===el&&n.querySelector?.('.live-text')),t=live&&end.includes('live-text')?live.querySelector('.live-text'):null;
   const tail=matchRows(chatEnd.filter(n=>n.parentNode===el&&!(t&&n===live)),last);if(t){const k=tail.findIndex(n=>n.querySelector?.('.live-text')),n=tail[k];live.className=n.className;patchLive(t,current.streamingHtml||esc(current.streaming));t.className=n.querySelector('.live-text').className;tail[k]=live}
-  const nodes=[...next.flatMap(p=>p.nodes),...tail];for(const n of nodes)if(n.parentNode!==el&&n.nodeType===1)fresh.push(n);if(t)fresh.push(live);
-  placeRows(el,nodes);chatParts=next;chatEnd=tail;addCopy(fresh)}
-/* Drafts to the phone clipboard (brook 11-05): a Copy button on each code/quote block in a message, and one top-bar button that pulls the Mac clipboard. */
-const copyBlocks='.bubble pre:not(.diagram pre), .bubble blockquote, .msgcard pre';
-function addCopy(rows){for(const r of rows)for(const b of r.querySelectorAll(copyBlocks)){if(b.querySelector(':scope>.copy-btn'))continue;const x=document.createElement('button');x.type='button';x.className='copy-btn';x.textContent='Copy';b.append(x)}}
-function copyText(text,btn){const ok=()=>{if(btn){btn.textContent='Copied';setTimeout(()=>{btn.textContent=btn.id?'':'Copy'},1500)}else clipSay('Copied')};return navigator.clipboard.writeText(text).then(ok,()=>clipSay('Copy failed'))}
+  const nodes=[...next.flatMap(p=>p.nodes),...tail];
+  placeRows(el,nodes);chatParts=next;chatEnd=tail}
+function copyText(text){return navigator.clipboard.writeText(text).then(()=>clipSay('Copied'),()=>clipSay('Copy failed'))}
 function clipSay(t){composerStatus(t);setTimeout(()=>composerStatus(''),1500)}
-document.addEventListener('click',e=>{const b=e.target.closest?.('.copy-btn');if(!b)return;e.preventDefault();e.stopPropagation();const box=b.parentElement,c=box.cloneNode(true);c.querySelector('.copy-btn')?.remove();copyText((box.tagName==='PRE'?c.textContent:c.innerText).replace(/\n$/,'').trim(),b)},true);
 /* The Mac clipboard: ⌘⇧V by default (features/settings/js/20b-shortcuts.ts; the top-bar button is gone, brook 11-17). */function clipPull(){
 /* Safari needs the write inside the tap: hand it a promise of the text. */
 const p=pageApi('getClipboard').then(r=>String(r.text||''));if(window.ClipboardItem&&navigator.clipboard.write){navigator.clipboard.write([new ClipboardItem({'text/plain':p.then(t=>new Blob([t],{type:'text/plain'}))})]).then(()=>clipSay('Copied the Mac clipboard'),()=>p.then(t=>copyText(t)))}else p.then(t=>copyText(t)).catch(()=>clipSay('Could not read the Mac clipboard'))}

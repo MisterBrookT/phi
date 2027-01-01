@@ -1,9 +1,9 @@
 // @area ui-phone @speed pr
 // brook 12-26 (Phi next): "the main page is easy to read, beautiful, very fast, easy to maintain". An update used to draw the whole
 // chat again. Rules: an update builds only the rows that changed, however long the chat is; a row that did not change keeps its
-// node, its selection and its Copy button; the reader's place and an open question's typed text stay; a reply being written
+// node, and its selection; the reader's place and an open question's typed text stay; a reply being written
 // keeps its finished blocks; what is drawn equals a fresh drawing. Reading: the chat and the message box share a
-// middle and nothing scrolls sideways; on the phone Copy never covers the code. The wider look is flow-mac-chat-look's.
+// middle and nothing scrolls sideways. The wider look is flow-mac-chat-look's.
 import assert from "node:assert/strict";
 import test from "node:test";
 import { launch, settle, startFakeHub } from "../../helpers/ui-net.mjs";
@@ -23,28 +23,28 @@ async function rig(t, { width, height, n = 300 }) {
 	page.on("pageerror", e => errors.push(e.message));
 	await page.addInitScript(() => { localStorage.phiRemoteSession = "work"; });
 	await page.goto(`${hub.base}/#token=${"t".repeat(32)}`);
-	await page.waitForFunction(() => document.querySelectorAll("#messages .copy-btn").length > 5); await settle(page);
+	await page.waitForFunction(() => document.querySelectorAll("#messages .rich").length > 5); await settle(page);
 	// update(change): the state a live update leaves, drawn the way an update draws it.
 	await page.evaluate(() => { window.update = o => { current = { ...current, ...o }; renderChat(nearBottom()); }; window.add = (...m) => update({ messages: [...current.messages, ...m] });
-		window.shown = () => { const c = $("messages").cloneNode(true); for (const x of c.querySelectorAll(".copy-btn")) x.remove(); for (const x of c.querySelectorAll(".fresh")) { x.classList.remove("fresh"); if (!x.className) x.removeAttribute("class"); } return c.innerHTML; }; });
+		window.shown = () => { const c = $("messages").cloneNode(true); for (const x of c.querySelectorAll(".fresh")) { x.classList.remove("fresh"); if (!x.className) x.removeAttribute("class"); } return c.innerHTML; }; });
 	return { page, errors };
 }
 const LAYOUTS = [["iPhone", 402, 874], ["iPad", 1180, 820], ["monitor", 1920, 1080]];
 
-test("an update builds only what changed, the same work in a chat of 30 and of 1200 messages; the rest keeps node and Copy button", async t => {
+test("an update builds only what changed, the same work in a chat of 30 and of 1200 messages; the rest keeps its nodes", async t => {
 	const work = [];
 	for (const n of [30, 1200]) {
 		const { page, errors } = await rig(t, { width: 1920, height: 1080, n });
 		work.push(await page.evaluate(async () => {
-			const before = [...$("messages").children], copies = document.querySelectorAll("#messages .copy-btn").length; let built = 0;
+			const before = [...$("messages").children]; let built = 0;
 			const mo = new MutationObserver(l => { for (const r of l) built += r.addedNodes.length + r.removedNodes.length; }); mo.observe($("messages"), { childList: true, subtree: true });
 			renderChat(true); await 0; const idle = built;
 			add({ id: "new", role: "assistant", text: "new reply" }); await 0;
-			return { idle, built, kept: before.every(e => e.isConnected), copies: document.querySelectorAll("#messages .copy-btn").length === copies };
+			return { idle, built, kept: before.every(e => e.isConnected) };
 		}));
 		assert.deepEqual(errors, []);
 	}
-	assert.deepEqual(work[0], { idle: 0, built: 1, kept: true, copies: true });
+	assert.deepEqual(work[0], { idle: 0, built: 1, kept: true });
 	assert.deepEqual(work[1], work[0], "a long chat costs no more changes than a short one");
 });
 
@@ -75,7 +75,7 @@ for (const [layout, width, height] of LAYOUTS) {
 		});
 		assert.ok(read.text.length > 5); assert.equal(read.now, read.text, "the selection stays");
 		assert.ok(read.moved <= 1, `the row being read moved ${read.moved}px`); assert.equal(read.follow, false);
-		// A reply being written: a full update in the middle keeps its bubble and finished blocks, also one with a Copy button.
+		// A reply being written: a full update in the middle keeps its bubble and finished blocks.
 		const live = await page.evaluate(() => {
 			setFollow(true); const html = w => `<p>first</p><pre><code>code</code></pre><p>${w}</p>`;
 			update({ busy: true, streaming: "a", streamingHtml: html("a") }); const box = document.querySelector(".live-text"), [p, pre] = box.children;
@@ -94,16 +94,15 @@ for (const [layout, width, height] of LAYOUTS) {
 		assert.deepEqual(typed, ["half an ans", true, 2, 4]); assert.deepEqual(errors, []);
 	});
 
-	test(`${layout} ${width}: text is readable: in line with the message box, nothing sideways, on the phone Copy never over code`, async t => {
+	test(`${layout} ${width}: text is readable: in line with the message box, nothing sideways`, async t => {
 		const { page } = await rig(t, { width, height, n: 9 });
 		const r = await page.evaluate(() => {
 			const p = [...document.querySelectorAll("#messages .rich p")].at(-1), range = document.createRange(); range.selectNodeContents(p);
-			const lines = new Set([...range.getClientRects()].map(x => Math.round(x.top))).size, box = e => e.getBoundingClientRect(), chat = $("chat"), pre = document.querySelector("#messages .rich pre"), b = pre.querySelector(".copy-btn");
-			const col = box($("messages")), form = box(document.querySelector("#form .box")), code = document.createRange(); code.selectNodeContents(pre.querySelector("code"));
-			return { perLine: p.textContent.length / lines, off: Math.abs(col.left + col.right - form.left - form.right) / 2, sideways: chat.scrollWidth - chat.clientWidth, page: document.documentElement.scrollWidth - innerWidth, hidden: getComputedStyle(b).opacity === "0", under: box(b).bottom <= code.getBoundingClientRect().top + 1 };
+			const lines = new Set([...range.getClientRects()].map(x => Math.round(x.top))).size, box = e => e.getBoundingClientRect(), chat = $("chat");
+			const col = box($("messages")), form = box(document.querySelector("#form .box"));
+			return { perLine: p.textContent.length / lines, off: Math.abs(col.left + col.right - form.left - form.right) / 2, sideways: chat.scrollWidth - chat.clientWidth, page: document.documentElement.scrollWidth - innerWidth };
 		});
 		assert.ok(r.perLine >= 30, `${r.perLine} characters a line`);
 		assert.ok(r.off <= 1, `messages and box share a middle (${r.off})`); assert.ok(r.sideways <= 0 && r.page <= 0, "no sideways scroll");
-		if (width <= 760) assert.ok(r.hidden || r.under, "Copy is hidden until hover, or above the code");
 	});
 }
