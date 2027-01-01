@@ -45,8 +45,8 @@ export interface HubPluginInstance {
 }
 export type HubPlugin = (ctx: HubContext) => HubPluginInstance;
 
-/** One phone-page piece a plugin adds (its `web.ts` exports `web`): `text` goes right after the base piece `after`
- * (a path under plugins/remote/web/, as in its pieces.ts), so cascade order and script globals stay as the page expects.
+/** One phone-page piece a plugin adds (its `web.ts` exports `web`): `text` goes right after the place `after`
+ * (a name in `places` of plugins/remote/web/page-contract.json), so cascade order and script globals stay as the page expects.
  * `feature` is the features.json switch that turns it off. */
 export interface WebPiece { feature: string; file: string; after: string; text: string }
 export interface WebPieces { css: WebPiece[]; js: WebPiece[] }

@@ -44,9 +44,9 @@ test("switching an experiment off leaves its pieces out", async () => {
 	assert.ok(off.length < buildPage().length);
 });
 // brook 2026-12-09 (refactor phase 2b): a plugin's web.ts pieces are placed right after the base piece they name.
-test("a plugin piece goes right after the base piece it names; an unknown one is an error", async () => {
+test("a plugin piece goes right after the place it names; an unknown one is an error", async () => {
 	const { withPlugins } = await import("../../../plugins/remote/web/build.ts");
-	assert.deepEqual(withPlugins([["core", "a", "A"], ["core", "b", "B"]], [{ feature: "x", file: "x1", after: "a", text: "X1" }, { feature: "x", file: "x2", after: "a", text: "X2" }]).map(p => p[1]), ["a", "x1", "x2", "b"]);
-	assert.throws(() => withPlugins([["core", "a", "A"]], [{ feature: "x", file: "x1", after: "nope", text: "" }]), /no base piece nope/);
+	assert.deepEqual(withPlugins([["core", "core/css/03-chat.ts", "A"], ["core", "b", "B"]], [{ feature: "x", file: "x1", after: "style:chat", text: "X1" }, { feature: "x", file: "x2", after: "style:chat", text: "X2" }]).map(p => p[1]), ["core/css/03-chat.ts", "x1", "x2", "b"]);
+	assert.throws(() => withPlugins([["core", "core/css/03-chat.ts", "A"]], [{ feature: "x", file: "x1", after: "nope", text: "" }]), /no place nope/);
 });
 
