@@ -148,8 +148,19 @@ async function comparePackage(sha, dir) {
 
 async function followDeploys(sha, dir, prevSha, kv) {
   if (process.env.PHI_RELEASE_HOME && !process.env.PHI_RELEASE_TEST_DEPLOY) return; // a scratch release home (tests, a rehearsal) never deploys the real relay
-  const { packageRoots } = await import("../plugins/core/installed.ts"), id = withAddons(sha, packageRoots().slice(1));
-  for (const d of await transportDeploys(dir)) await followDeploy(d, id, dir, prevSha, kv);
+  try {
+    const { packageRoots, settingsPackages } = await import("../plugins/core/installed.ts"), broken = (process.env.PHI_PACKAGES?.split(":").filter(Boolean) ?? settingsPackages()).filter(unreadable);
+    // Left out, its pieces would leave the phone page until the next tick.
+    if (broken.length) { log(`phone page not compared: cannot read the add-on at ${broken.join(", ")}; trying again at the next tick`); return; }
+    const id = withAddons(sha, packageRoots().slice(1));
+    for (const d of await transportDeploys(dir)) await followDeploy(d, id, dir, prevSha, kv);
+  } catch (e) { log(`phone page not followed: ${e.message.split("\n")[0]}; trying again at the next tick`); }
+}
+/** An add-on that is installed but broken right now: a link to nothing, or a package.json that does not parse. A folder that is gone is not installed. */
+export function unreadable(root) {
+  try { if (lstatSync(root).isSymbolicLink() && !existsSync(root)) return true; } catch { return false; }
+  const f = join(root, "package.json");
+  try { if (existsSync(f)) JSON.parse(readFileSync(f, "utf8")); return false; } catch { return true; }
 }
 /** What a deploy is made of: phi's release and the release each add-on has live (the folder its link points at). The built
  *  page holds the add-ons' pieces, so an add-on that goes live, or back, is a new deploy to compare too. */
