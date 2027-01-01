@@ -25,6 +25,7 @@ Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It 
 | fix something urgent | branch from `live`, open a PR so CI runs (do not merge it into `live`), then `node scripts/publish.mjs <version> <commit> --fix` |
 | after a fix | merge it into main too. The next publish refuses while main lacks it. Changed on the way: say `(cherry picked from commit <full sha>)` in the text |
 | see what would happen | add `--dry-run` |
+| test a commit with the live add-on | `node scripts/pair-check.mjs <commit>`. `publish` does it by itself and prints the answer; with `--fix` after the push. It only reports. The command is config `release.pairCheck`; empty = off |
 
 To switch it on: first `npm run release:install` from a checkout that knows `release.follow` (an older managed clone always takes main; the new code refuses that and releases nothing), then publish the first version, then set `release.follow` to `live`.
 

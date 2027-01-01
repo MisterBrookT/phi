@@ -44,6 +44,7 @@
     "comparePackage": true,
     "follow": "main",
     "publishers": [],
+    "pairCheck": [],
     "alerts": {
       "on": false,
       "session": ""

@@ -45,6 +45,7 @@ Loading `config.json` is strict: a wrong value, an unknown key inside a known on
 | `release.comparePackage` | true or false | `true` | after each release, download GitHub's package of the same tree and compare it with the Mac's own build (scripts/release-compare.mjs) |
 | `release.follow` | one of main, live | `"main"` | what this Mac runs: main = every merge, live = only published versions (scripts/publish.mjs) |
 | `release.publishers` | a list of session name without repeats | `[]` | the sessions that may publish a version (empty = none) |
+| `release.pairCheck` | a list of text | `[]` | the command that tests a phi version together with the live add-on; it gets the version's folder as its last argument (scripts/pair-check.mjs; empty = off) |
 | `release.alerts.on` | true or false | `false` | phi tells you when a release or its nightly goes wrong (plugins/remote/hub/release-alerts.ts) |
 | `release.alerts.session` | session name or id | `""` | the session that is told; empty, or not running = the phones |
 | `release.loadPerCpu` | a number 0.5-20 | `2` | no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count |
