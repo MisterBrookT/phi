@@ -36,7 +36,7 @@ function rig(t) {
 	commit(base, {
 		"package.json": JSON.stringify({ name: "base", type: "module" }), "package-lock.json": lock, ".gitignore": "node_modules\n",
 		"plugins/remote/transports/index.ts": `export const enabledDeploys = () => [{ name: "relay", inputs: /./, script: "scripts/deploy-mark.mjs", kv: "relay" }];`,
-		"scripts/deploy-mark.mjs": `import { writeFileSync } from "node:fs"; writeFileSync(${JSON.stringify(join(d, "deployed"))}, "");`,
+		"scripts/deploy-mark.mjs": `import { appendFileSync } from "node:fs"; import { basename, dirname } from "node:path"; const id = basename(dirname(import.meta.dirname)); export const bundleId = async () => id; if (import.meta.main) appendFileSync(${JSON.stringify(join(d, "deployed"))}, id + "\\n");`,
 		"scripts/rust-build.mjs": "", "scripts/release-check.mjs": `import { readFileSync } from "node:fs"; export const LATE = ${LATE}; if (process.argv[1]?.endsWith("release-check.mjs")) { const v = readFileSync(${JSON.stringify(join(d, "verdict"))}, "utf8"); if (v !== "0") console.error("[release-check] FAIL: " + "step x: broken"); process.exit(Number(v)); }`,
 	});
 	mkdirSync(join(base, "node_modules")); writeFileSync(join(base, "node_modules/.package-lock.json"), lock);
@@ -72,6 +72,18 @@ test("the newest pair goes live whatever the package pins; a red pair keeps the 
 	assert.ok(existsSync(join(r.bin, "phi-hub-0000000000000000")), "a scratch release never prunes the shared binaries");
 	o = r.rollback(); assert.equal(r.live(), first, o.stdout + o.stderr);
 	o = r.run(0); assert.equal(r.live(), first, "the rolled-back pair is held");
+});
+
+// phi 2027-01-02 (phi and its add-on fully apart): after a rollback the phone kept the page of the release that was rolled back
+// until the next release. Rule: the relay follows the live release, back too, once.
+test("a rollback takes the phone page back too", t => {
+	const r = rig(t), first = r.id(), deployed = () => readFileSync(join(r.home, "../deployed"), "utf8").trim().split("\n");
+	r.env.PHI_RELEASE_TEST_DEPLOY = "1"; r.env.PHI_PACKAGES = "";
+	r.run(0); r.commit(r.base, { b: "1" }); let o = r.run(0);
+	assert.deepEqual(deployed(), [first, r.id()], o.out);
+	r.rollback(); assert.equal(r.live(), first);
+	o = r.run(0); assert.deepEqual(deployed(), [first, r.id(), first], o.out);
+	r.run(0); assert.equal(deployed().length, 3, "once");
 });
 
 // tools 2026-12-24: a rehearsal under /tmp (a symlink on macOS) skipped the upgrade check, and its exit 0 read as a pass.
