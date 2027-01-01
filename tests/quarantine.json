@@ -33,6 +33,12 @@
       "at": "2027-01-01",
       "why": "flaky in the nightly (failed, then passed alone)",
       "green": 0
+    },
+    {
+      "file": "tests/remote/transports/tailscale/web.test.mjs",
+      "at": "2027-01-01",
+      "pr": 524,
+      "why": "flaky in the gate: ✖ phone: a localhost/LAN dev link opens in the pane at the Mac's tailnet https name (402px) (2036.876879ms)"
     }
   ]
 }
