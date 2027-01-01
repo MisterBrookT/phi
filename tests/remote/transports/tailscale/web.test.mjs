@@ -1,5 +1,5 @@
 // @area relay/pins @speed pr
-// @passes-on-base public prep 2026-12-11: only the fixture names/IPs changed (made-up name, doc IP); behavior is the same
+// @passes-on-base 2027-01-02 only the order of the clean-up changed: the browser closes before the hub
 import test from "node:test";
 import assert from "node:assert/strict";
 import { startRemoteHub } from "../../../../plugins/remote/hub/remote-hub.ts";
@@ -23,12 +23,12 @@ test("tailnet routes: only tailnet-only Serve ports that proxy to the same loopb
 });
 
 for (const viewport of [{ width: 402, height: 874 }, { width: 1180, height: 820 }, { width: 1920, height: 1080 }]) test(`phone: a localhost/LAN dev link opens in the pane at the Mac's tailnet https name (${viewport.width}px)`, async t => {
-  const { chromium } = await import("playwright");
+  const { chromium } = await import("playwright"); let browser; // closed before the hub: a request of the page while the hub was gone failed the test (2027-01-02)
   const token = "tailnet-token-1234567890abcdef";
-  const hub = await startRemoteHub({ token, port: 0, devPages: async () => ({ host, ports: [3300], local: ["localhost", "127.0.0.1", "192.0.2.10"] }), webPreviews: () => ({ "3300": "https://kairos.example/?token=tk1" }) }); t.after(() => hub.close());
+  const hub = await startRemoteHub({ token, port: 0, devPages: async () => ({ host, ports: [3300], local: ["localhost", "127.0.0.1", "192.0.2.10"] }), webPreviews: () => ({ "3300": "https://kairos.example/?token=tk1" }) }); t.after(async () => { await browser?.close(); await hub.close(); });
   const base = `http://127.0.0.1:${hub.port}`;
   await fetch(`${base}/agent/s1`, { method: "PUT", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ name: "w", named: true, cwd: "/tmp", busy: false, messages: [{ id: "m", role: "assistant", text: "hi" }] }) });
-  const browser = await chromium.launch(); t.after(() => browser.close());
+  browser = await chromium.launch();
   const page = await browser.newPage({ viewport, hasTouch: true });
   await page.route("https://rc.test/**", async r => { const u = new URL(r.request().url()); const res = await fetch(base + u.pathname + u.search, { method: r.request().method(), headers: { authorization: r.request().headers().authorization ?? "" } });
     await r.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) }); });
@@ -59,12 +59,12 @@ for (const viewport of [{ width: 402, height: 874 }, { width: 1180, height: 820 
 });
 
 test("phone with no tailnet route: a Kairos local link opens its public preview in a tab, no note", async t => {
-  const { chromium } = await import("playwright");
+  const { chromium } = await import("playwright"); let browser; // closed before the hub: a request of the page while the hub was gone failed the test (2027-01-02)
   const token = "tailnet-token-1234567890abcdef";
-  const hub = await startRemoteHub({ token, port: 0, devPages: async () => undefined, webPreviews: () => ({ "3300": "https://kairos.example/?token=tk1" }) }); t.after(() => hub.close());
+  const hub = await startRemoteHub({ token, port: 0, devPages: async () => undefined, webPreviews: () => ({ "3300": "https://kairos.example/?token=tk1" }) }); t.after(async () => { await browser?.close(); await hub.close(); });
   const base = `http://127.0.0.1:${hub.port}`;
   await fetch(`${base}/agent/s1`, { method: "PUT", headers: { authorization: `Bearer ${token}` }, body: JSON.stringify({ name: "w", named: true, cwd: "/tmp", busy: false, messages: [{ id: "m", role: "assistant", text: "hi" }] }) });
-  const browser = await chromium.launch(); t.after(() => browser.close());
+  browser = await chromium.launch();
   const page = await browser.newPage({ viewport: { width: 1180, height: 820 }, hasTouch: true });
   await page.route("https://rc.test/**", async r => { const u = new URL(r.request().url()); const res = await fetch(base + u.pathname + u.search, { headers: { authorization: r.request().headers().authorization ?? "" } });
     await r.fulfill({ status: res.status, contentType: res.headers.get("content-type") ?? "text/plain", body: Buffer.from(await res.arrayBuffer()) }); });
