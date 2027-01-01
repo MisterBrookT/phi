@@ -3,7 +3,7 @@
 // so phi may change the rest of its page at any time. Rule: the real page, without any add-on, has all of it:
 // - every name is there once the script has run, every id is in the page, every style variable has a value in light and in dark;
 // - every class in it is styled by the page's own rules, so an add-on that wears it looks as the page does;
-// - every hook is called by the page; a piece is put at every place, named by the place or, as before, by the file.
+// - every hook is called by the page; a piece is put at every place. Only the place's name works, so phi may move or rename its files.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -14,11 +14,12 @@ const { allCss, allJs, remoteAppHtml, withPlugins } = await import("../../../plu
 const contract = JSON.parse(readFileSync(new URL("../../../plugins/remote/web/page-contract.json", import.meta.url), "utf8"));
 useBrowser();
 
-test("every place is a piece of the page, found by its name and by its file", () => {
+test("every place is a piece of the page, found by its name only", () => {
 	for (const [place, file] of Object.entries(contract.places)) {
 		const base = place.startsWith("style:") ? allCss : allJs, at = base.findIndex(p => p[1] === file);
 		assert.ok(at >= 0, `${place}: no piece ${file}`);
-		for (const after of [place, file]) assert.equal(withPlugins(base, [{ feature: "x", file: "x/new", after, text: "" }])[at + 1][1], "x/new", after);
+		const put = after => withPlugins(base, [{ feature: "x", file: "x/new", after, text: "" }]);
+		assert.equal(put(place)[at + 1][1], "x/new", place); assert.throws(() => put(file), /no place/, file);
 	}
 });
 
