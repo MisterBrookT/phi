@@ -1,5 +1,5 @@
 // @area ui-phone @speed pr
-// brook 2027-01-02: "first decouple pix and phi totally". An add-on's page pieces may use what page-contract.json names, and nothing else,
+// brook 2027-01-02: phi and its add-on are to be fully apart. An add-on's page pieces may use what page-contract.json names, and nothing else,
 // so phi may change the rest of its page at any time. Rule: the real page, without any add-on, has all of it:
 // - every name is there once the script has run, every id is in the page, every style variable has a value in light and in dark;
 // - every hook is called by the page; a piece is put at every place, named by the place or, as before, by the file.
