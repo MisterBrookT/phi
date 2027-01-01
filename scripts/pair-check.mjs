@@ -10,10 +10,18 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "./release.mjs";
 
+/** A check that hangs must not hold a publish: after this it is stopped (SIGTERM, so it can clean up) and counts as broken. */
+const LIMIT_MS = 10 * 60_000;
 const line = e => String(e?.stderr || e?.message || e).trim().split("\n")[0];
 
+/** What the ended command says: [result, why]. One that had to be stopped is broken, whatever it answers on its way out. */
+function answer(r, limitMs) {
+	if (r.error) return ["broken", r.error.code === "ETIMEDOUT" ? `stopped after ${limitMs / 60_000} min` : line(r.error)];
+	return [{ 0: "good", 3: "bad" }[r.status] ?? "broken", r.signal ? `ended by ${r.signal}` : `exit ${r.status}`];
+}
+
 /** -> "off", "good", "bad" or "broken". Never throws. */
-export function pairCheck(commit, { command, repoDir, make = build, say = console.log }) {
+export function pairCheck(commit, { command, repoDir, make = build, limitMs = LIMIT_MS, say = console.log }) {
 	if (!command?.length) return "off";
 	let tmp, result = "broken", why = "";
 	try {
@@ -21,9 +29,8 @@ export function pairCheck(commit, { command, repoDir, make = build, say = consol
 		tmp = mkdtempSync(join(tmpdir(), "phi-pair-check-"));
 		const dir = join(tmp, sha);
 		make(sha, { repoDir, dir });
-		const r = spawnSync(command[0], [...command.slice(1), dir], { stdio: "inherit" });
-		result = r.status === 0 ? "good" : r.status === 3 ? "bad" : "broken";
-		why = r.error ? line(r.error) : r.signal ? `ended by ${r.signal}` : `exit ${r.status}`;
+		const r = spawnSync(command[0], [...command.slice(1), dir], { stdio: "inherit", timeout: limitMs });
+		[result, why] = answer(r, limitMs);
 	} catch (e) { why = line(e); }
 	finally { if (tmp) rmSync(tmp, { recursive: true, force: true }); }
 	say(result === "good" ? "pair check: good, it works with the live add-on" : result === "bad" ? "pair check: BAD, it does not work with the live add-on (only reported, nothing is held back)"

@@ -115,6 +115,8 @@ test("the pair check's answer: 0 good, 3 bad, anything else a broken check; the 
 		make: (sha, { dir }) => { folders.push(dir); mkdirSync(dir); writeFileSync(join(dir, "made"), ""); }, ...o });
 	assert.equal(run(""), "good"); assert.equal(run("process.exit(3)"), "bad"); assert.equal(run("throw Error('x')"), "broken"); assert.equal(run("process.kill(process.pid, 'SIGKILL')"), "broken");
 	assert.equal(run("", { command: ["/no/such/command"] }), "broken"); assert.equal(run("", { make: () => { throw Error("no npm"); } }), "broken"); assert.match(said.at(-1), /itself is broken \(no npm\)/);
+	// A hanging check is stopped, and is broken whatever it answers on its way out.
+	assert.equal(run("process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)", { limitMs: 600 }), "broken"); assert.match(said.at(-1), /stopped after 0\.01 min/);
 	assert.equal(run("", { command: [] }), "off");
 	assert.match(folders[0], new RegExp(`/${w.run(w.work, "rev-parse", "--short=12", "HEAD")}$`), "named by the commit, for the check's log"); for (const f of folders) assert.ok(!existsSync(f));
 });
