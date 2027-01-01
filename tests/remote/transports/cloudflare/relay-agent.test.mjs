@@ -142,6 +142,27 @@ test("the Mac relays live-text stream events to the phone", async t => {
   assert.deepEqual(frames.find(f => f.event === "stream")?.data, { id: "s1", streaming: "Hi", streamingHtml: "<p>Hi</p>" });
 });
 
+// Taken over from scripts/verify-relay-session.mjs (2027-01-02), which only a person ran: a relay that repeats a frame must not send brook's message twice.
+test("a request frame that arrives again is answered again, but its message reaches the session once", async t => {
+  const { WebSocketServer } = await import("ws");
+  const { startRemoteHub } = await import("../../../../plugins/remote/hub/remote-hub.ts");
+  const { startRemoteRelayAgent } = await import("../../../../plugins/remote/transports/cloudflare/relay-agent.ts");
+  const token = "r".repeat(32), secret = "s".repeat(43), headers = { authorization: `Bearer ${token}` };
+  const hub = await startRemoteHub({ token, port: 0 }); t.after(() => hub.close());
+  const url = `http://127.0.0.1:${hub.port}`, server = new WebSocketServer({ port: 0, host: "127.0.0.1" }); t.after(() => server.close());
+  await new Promise(r => server.once("listening", r));
+  await fetch(`${url}/agent/s1`, { method: "PUT", headers, body: JSON.stringify({ name: "s", cwd: "/tmp", busy: false, messages: [] }) });
+  const answers = []; let phone;
+  server.on("connection", socket => { phone = socket; socket.on("message", data => { const text = String(data); if (text === "ping") return socket.send("pong"); try { const f = openRelayFrame(secret, text); if (f.kind === "response") answers.push(f); } catch {} }); });
+  const agent = startRemoteRelayAgent({ origin: `http://127.0.0.1:${server.address().port}/`, secret, localBase: url, localToken: token }); t.after(() => agent.stop());
+  await agent.ready;
+  const frame = sealRelayFrame(secret, { kind: "request", id: "phone-1", path: "/api/sessions/s1/prompt", method: "POST", body: JSON.stringify({ text: "once" }) });
+  const answered = async n => { for (let i = 0; i < 200 && answers.length < n; i++) await new Promise(r => setTimeout(r, 25)); assert.deepEqual(answers.map(a => [a.id, a.status]), Array(n).fill(["phone-1", 202])); };
+  phone.send(frame); await answered(1); phone.send(frame); await answered(2);
+  const { prompts } = await (await fetch(`${url}/agent/s1/next`, { headers })).json();
+  assert.deepEqual(prompts.map(p => p.text), ["once"]);
+});
+
 test("frames are compressed before encryption and the phone opens them", async () => {
   const secret = randomBytes(32).toString("base64url");
   browser.secret = secret;
