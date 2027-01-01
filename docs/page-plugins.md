@@ -20,6 +20,7 @@ has a `features.json` switch.
 | `places` | where a piece can go: `style:chat`, `script:keys`, ... Each points to the file that is there now. The file's path still works as `after`, until no add-on uses it |
 | `names` | functions and variables of the page script |
 | `ids` | elements that are there before an add-on's pieces run |
+| `classes` | style classes the page itself styles; an add-on's element that wears one looks as the page's own |
 | `hooks` | names for `hooks.on`; the page calls each |
 | `vars` | style variables with a value in light and in dark |
 
