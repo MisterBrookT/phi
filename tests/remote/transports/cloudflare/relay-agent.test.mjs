@@ -238,16 +238,19 @@ test("on hello the Mac sends the session list and a plugin's events, no transcri
   const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   t.after(() => server.close());
   await new Promise(r => server.once("listening", r));
-  const events = [];
+  const events = [], { promise: answered, resolve } = Promise.withResolvers();
+  let hello;
   server.on("connection", socket => {
-    socket.on("message", data => { const text = String(data); if (text === "ping") return socket.send("pong"); try { const f = openRelayFrame(secret, text); if (f.kind === "event") events.push(f); } catch {} });
-    setTimeout(() => socket.send(sealRelayFrame(secret, { kind: "hello", active: "b" })), 100);
+    socket.on("message", data => { const text = String(data); if (text === "ping") return socket.send("pong"); try { const f = openRelayFrame(secret, text); if (f.kind === "event") events.push(f); if (f.id === "after") resolve(); } catch {} });
+    socket.send(sealRelayFrame(secret, { kind: "hello", active: "b" })); hello = socket;
   });
   const agent = startRemoteRelayAgent({ origin: `http://127.0.0.1:${server.address().port}/`, secret, localBase: `http://127.0.0.1:${hub.port}`, localToken: token });
   t.after(() => agent.stop());
   await agent.ready;
-  for (let i = 0; i < 80 && !events.some(f => f.event === "weather"); i++) await new Promise(r => setTimeout(r, 25));
-  await new Promise(r => setTimeout(r, 150));
+  await t.waitFor(() => assert.ok(events.some(f => f.event === "weather")), { timeout: 5000 });
+  // Asked after hello: once this is answered, all that hello sends has come.
+  hello.send(sealRelayFrame(secret, { kind: "request", id: "after", path: "/api/sessions", method: "GET", body: "" }));
+  await answered;
   assert.deepEqual(events.find(f => f.event === "sessions")?.data.map(s => s.id).sort(), ["a", "b"]);
   assert.deepEqual(events.find(f => f.event === "weather")?.data, { sky: "clear" });
   assert.ok(!events.some(f => f.event === "session"), "no transcript is pushed on hello");
