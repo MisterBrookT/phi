@@ -1,5 +1,5 @@
 // @area ui-phone @speed pr
-// @passes-on-base 12-20 insp-overlay: only adds an explicit inspector open (below 1000 px a saved insp:true no longer opens it); the base opens it from the saved state, so it passes there too
+// @passes-on-base 2027-01-02 cases taken over from phi's add-on, which tested phi's page; the page itself did not change
 // brook 11-17, simplification step 5: "one renderer for Mac and phone: the hub sends the text once and both screens draw it".
 // The Mac builds the final row text (helper line + glyph, status row, todo "(after …)", footer slots) in
 // plugins/core/screen-state.ts and ships it in the snapshot; the phone draws exactly those strings and derives none:
@@ -42,6 +42,16 @@ for (const [layout, viewport] of [["iPhone", { width: 402, height: 874 }], ["iPa
 		assert.equal(await page.locator("#todoNow").textContent(), "NOW-X");
 		await page.locator("#todoBar summary").click();
 		assert.deepEqual(await page.locator("#todoList li").allTextContents(), ["1a", "2b (AFTER-Q)"]);
+		// The Mac's plain marks: the running row has ">", never a circle; number and "(after …)" have their own quiet style.
+		assert.deepEqual(await page.locator("#todoList li").evaluateAll(l => l.map(e => getComputedStyle(e, "::before").content).map(c => /[○◐]/.test(c) ? "circle" : c === '">"' ? ">" : "")), [">", ""]);
+		assert.deepEqual(await page.locator("#todoList .td-n").allTextContents(), ["1", "2"]);
+		assert.deepEqual(await page.locator("#todoList .td-after").allTextContents(), [" (AFTER-Q)"]);
+		// A question's context sits above the question as plain text: no "**", "- " is a bullet; also with several questions in one card.
+		const ask = q => page.evaluate(q => { const d = document.createElement("div"); d.innerHTML = askCard(q); return { ctx: [...d.querySelectorAll(".ask-ctx")].map(e => e.textContent), text: d.textContent }; }, q);
+		const one = await ask({ id: "q", question: "Ship?", context: "**Two** builds\n- new passes", options: [{ label: "a" }] });
+		assert.deepEqual(one.ctx, ["Two builds\n• new passes"]); assert.ok(one.text.indexOf("Two builds") < one.text.indexOf("Ship?"), one.text);
+		const many = await ask({ id: "q", question: "x", options: [], questions: [{ header: "A", question: "a?", context: "Why A", options: [] }, { header: "B", question: "b?", options: [] }] });
+		assert.deepEqual(many.ctx, ["Why A"]); assert.ok(many.text.indexOf("Why A") < many.text.indexOf("a?"), many.text);
 		assert.equal(await f.locator(".pf-pin, .pf-state").count(), 0, "no pins or state slot (brook 11-24)");
 		// The notices sit beside the counts, not inside them: the counts truncate, the notices stay.
 		assert.equal(await f.locator(".pf-stat").textContent(), "METRICS-M");
