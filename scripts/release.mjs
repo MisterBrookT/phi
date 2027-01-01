@@ -12,7 +12,7 @@
 // Flip = one atomic symlink rename; the hub supervisor and the sessions' autoreload follow it. A failed check flips
 // nothing. The last 3 releases stay on disk for rollback.
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { availableParallelism, homedir, loadavg } from "node:os";
 import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -148,8 +148,12 @@ async function comparePackage(sha, dir) {
 
 async function followDeploys(sha, dir, prevSha, kv) {
   if (process.env.PHI_RELEASE_HOME) return; // a scratch release home (tests, a rehearsal) never deploys the real relay
-  for (const d of await transportDeploys(dir)) await followDeploy(d, sha, dir, prevSha, kv);
+  const { packageRoots } = await import("../plugins/core/installed.ts"), id = withAddons(sha, packageRoots().slice(1));
+  for (const d of await transportDeploys(dir)) await followDeploy(d, id, dir, prevSha, kv);
 }
+/** What a deploy is made of: phi's release and the release each add-on has live (the folder its link points at). The built
+ *  page holds the add-ons' pieces, so an add-on that goes live, or back, is a new deploy to compare too. */
+export const withAddons = (sha, roots) => [sha, ...roots.map(r => `${JSON.parse(readFileSync(join(r, "package.json"), "utf8")).name.split("/").pop()}-${basename(realpathSync(r)).slice(0, 8)}`).sort()].join("+");
 /** Deploys when the built bundle differs from the one that is live. An unknown bundle on either side deploys. */
 export async function followDeploy({ name, script, kv }, sha, dir, prevSha, { kvGet, kvSet, bundle = async () => { try { return await (await import(join(dir, script))).bundleId(); } catch (e) { log(`${name}: bundle not compared: ${e.message}`); return ""; } }, run = spawnSync }) {
   const deployed = kvGet(`${kv}-deployed`, "", phiHome), failed = kvGet(`${kv}-deploy-failed`, "", phiHome);
@@ -165,7 +169,7 @@ export async function followDeploy({ name, script, kv }, sha, dir, prevSha, { kv
   if (r.status === 0) { kvSet(`${kv}-deployed`, sha, phiHome); kvSet(`${kv}-deploy-failed`, "", phiHome); log(`${name} deployed for ${sha}`); return; }
   const step = deployFailStep(typeof failed === "object" ? failed : null, sha);
   kvSet(`${kv}-deploy-failed`, step.row, phiHome);
-  log(`${name} NOT deployed for ${sha} (try ${step.row.tries} of ${DEPLOY_TRIES})${step.alert ? "; giving up until main moves" : `; retry after ${new Date(step.row.next).toLocaleTimeString()}`}`);
+  log(`${name} NOT deployed for ${sha} (try ${step.row.tries} of ${DEPLOY_TRIES})${step.alert ? "; giving up until the next release of phi or an add-on" : `; retry after ${new Date(step.row.next).toLocaleTimeString()}`}`);
 }
 
 /** A candidate that failed its check is removed, unless live or live.previous points at it (a manual re-run of a kept
