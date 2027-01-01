@@ -108,7 +108,7 @@ Every PR from this repo's own branches builds and checks `phi-<git tree>.tar.gz`
 
 ## The phone page
 
-The relay Worker serves it, not the Mac ([method/remote.md](method/remote.md)). The follower deploys the relay from the live release through the gate (`mls gate --checks phi`) when the built page differs from the live one (`bundleId` in `scripts/deploy-relay.mjs`), at most three tries per release. An add-on's page pieces are in that page, so it compares again when an add-on goes live or back too, within 15 s and without a phi release. By hand: `npm run deploy:relay`, only from a clean checkout whose HEAD is in origin/main.
+The relay Worker serves it, not the Mac ([method/remote.md](method/remote.md)). The follower deploys the relay from the live release through the gate (`mls gate --checks phi`) when the built page differs from the live one (`bundleId` in `scripts/deploy-relay.mjs`), at most three tries per release. An add-on's page pieces are in that page, so it compares again when an add-on goes live or back too, within 15 s and without a phi release. After a rollback the page goes back with the Mac. By hand: `npm run deploy:relay`, only from a clean checkout whose HEAD is in origin/main.
 
 ## Personal plugins
 

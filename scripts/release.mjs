@@ -147,7 +147,7 @@ async function comparePackage(sha, dir) {
 }
 
 async function followDeploys(sha, dir, prevSha, kv) {
-  if (process.env.PHI_RELEASE_HOME) return; // a scratch release home (tests, a rehearsal) never deploys the real relay
+  if (process.env.PHI_RELEASE_HOME && !process.env.PHI_RELEASE_TEST_DEPLOY) return; // a scratch release home (tests, a rehearsal) never deploys the real relay
   const { packageRoots } = await import("../plugins/core/installed.ts"), id = withAddons(sha, packageRoots().slice(1));
   for (const d of await transportDeploys(dir)) await followDeploy(d, id, dir, prevSha, kv);
 }
@@ -471,7 +471,9 @@ if (import.meta.main) {
   if (skip) {
     if (!follow) log(`${sha} ${skip}`);
     if (follow) report(skip);
-    if (follow && sha === basename(cur ?? "")) { await comparePackage(sha, cur); await followDeploys(sha, cur, "", { kvGet, kvSet }); }
+    if (follow && sha === basename(cur ?? "")) await comparePackage(sha, cur);
+    // The live release, not the newest commit: after a rollback they differ, and the phone page goes back with the Mac.
+    if (follow && cur) await followDeploys(basename(cur), cur, "", { kvGet, kvSet });
     end(0);
   }
   if (follow && cur && onlyBaseMoved(sha, basename(cur)) && notReadLive(movedFiles(basename(cur).split("+")[0], baseSha))) { report(NO_RELEASE); end(0); }
