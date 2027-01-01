@@ -1,5 +1,5 @@
 // @area relay/pins @speed pr
-// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
+// @passes-on-base 2027-01-02 the guard against a repeated frame was there already, without a test; the new test fails when the guard is taken out
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
