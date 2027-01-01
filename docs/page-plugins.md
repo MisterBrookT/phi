@@ -8,8 +8,23 @@ Look: the theme's ([themes](themes.md)), after Otty (`refer/otty/design.md`). Ic
 ## How a plugin registers
 
 Through the mechanisms that exist (docs/architecture.md): a plugin's `web.ts` exports `web` (`WebPieces`) whose pieces sit
-after a named base piece; an unknown name fails the build. Its `hub.ts` adds routes and relay rules (`registerHubPlugin`). Each piece
+after a named place; an unknown name fails the build. Its `hub.ts` adds routes and relay rules (`registerHubPlugin`). Each piece
 has a `features.json` switch.
+
+### What an add-on may use
+
+`plugins/remote/web/page-contract.json` is the whole list. Everything else on the page may change at any time.
+
+| Field | What |
+|---|---|
+| `places` | where a piece can go: `style:chat`, `script:keys`, ... Each points to the file that is there now. The file's path still works as `after`, until no add-on uses it |
+| `names` | functions and variables of the page script |
+| `ids` | elements that are there before an add-on's pieces run |
+| `hooks` | names for `hooks.on`; the page calls each |
+| `vars` | style variables with a value in light and in dark |
+
+`tests/remote/web/flow-page-contract.test.mjs` checks the list on the real page. To add something: the page has it first. To take
+something away: every add-on stops using it and is released, then the page drops it.
 
 ## Sidebar config
 

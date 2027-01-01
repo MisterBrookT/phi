@@ -1,6 +1,7 @@
 import { sessionRouteScript, pageRouteScript } from "../api/session-routes.ts";
 // The phone page html: core shell + feature pieces (features.json).
 import { body, foot, head } from "./core/shell.ts";
+import contract from "./page-contract.json" with { type: "json" };
 import features from "./features.json" with { type: "json" };
 import { cssPieces, jsPieces } from "./pieces.ts";
 import type { WebPiece } from "../../core/hub-plugin.ts";
@@ -15,11 +16,12 @@ const offStubs: Record<string, string> = {
 	"exp-doodle": "const waitDoodle=()=>'';\n",
 };
 type Piece = [string, string, string];
-/** The base pieces with each plugin piece placed right after the base piece it names; an unknown `after` is an error. */
+const PLACES: Record<string, string> = contract.places;
+/** The base pieces with each plugin piece placed right after the place (page-contract.json) or the base piece it names; an unknown `after` is an error. */
 export function withPlugins(base: Piece[], extra: WebPiece[]): Piece[] {
 	const out = [...base];
 	for (const p of extra) {
-		let at = out.findIndex(x => x[1] === p.after);
+		const after = PLACES[p.after] ?? p.after; let at = out.findIndex(x => x[1] === after);
 		if (at < 0) throw new Error(`web piece ${p.file}: no base piece ${p.after}`);
 		while (at + 1 < out.length && extra.some(e => e.file === out[at + 1][1])) at++;
 		out.splice(at + 1, 0, [p.feature, p.file, p.text]);
