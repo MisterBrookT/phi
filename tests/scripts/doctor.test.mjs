@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2027-01-02 taken over from phi's add-on, which tested phi's own code; the code did not change
 // brook 11-10: "make our whole repo easy to diagnose and fix; each part clear." `npm run doctor` prints one line per
 // part (hub, relay, phi db, subagent config, pi-subagents patch, Pi version, data files): OK, or
 // what is wrong and where to look. Local only, under 3 s. These cases run it against fake dirs.
@@ -9,7 +10,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { tempDir } from "../helpers/temp-dir.mjs";
 import { join } from "node:path";
-import { dataFiles, doctor, env, hub, phidb, piVersion, relay, subagentConfig, subagentLines } from "../../scripts/doctor.mjs";
+import { dataFiles, doctor, env, hub, phidb, piVersion, relay, subagentConfig, subagentConsistency, subagentLines } from "../../scripts/doctor.mjs";
 
 const pin = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")).devDependencies["@earendil-works/pi-coding-agent"];
 const fake = () => {
@@ -81,4 +82,15 @@ test("subagent checks: a missing subagents plugin is reported, not a crash", asy
 	assert.equal(r.ok, true); assert.match(r.msg, /skipped \(no subagents plugin installed\)/);
 	const l = await subagentLines(c);
 	assert.equal(l.ok, true); assert.match(l.msg, /skipped/);
+});
+
+test("helpers: a session that shows more or fewer than really run, or does not draw them, is named; equal is OK", () => {
+	assert.equal(subagentConsistency("work", ["a", "b"], { rows: 2, shown: true }).ok, true);
+	const ghost = subagentConsistency("work", ["a", "b"], { rows: 2, shown: false });
+	assert.equal(ghost.ok, false); assert.match(ghost.msg, /work.*2 live.*not drawn/);
+	const missing = subagentConsistency("work", ["a", "b"], { rows: 1, shown: true });
+	assert.equal(missing.ok, false); assert.match(missing.msg, /work.*2 live.*1 shown/);
+	const dead = subagentConsistency("work", [], { rows: 1, shown: true });
+	assert.equal(dead.ok, false); assert.match(dead.msg, /0 live.*1 shown/);
+	assert.equal(subagentConsistency("work", [], { rows: 0 }).ok, true);
 });

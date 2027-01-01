@@ -1,5 +1,5 @@
 // @area relay/pins @speed pr
-// @passes-on-base 2027-01-02 the guard against a repeated frame was there already, without a test; the new test fails when the guard is taken out
+// @passes-on-base 2027-01-02 taken over from phi's add-on, which tested phi's own code; the code did not change
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
@@ -224,4 +224,33 @@ test("relay requests wait longer for big uploads: a 1.2 MB photo send is not cut
   assert.equal(evaluate(`relayTimeout("/api/sessions/x/preview?path=a", 0)`), 120000);
   assert.ok(evaluate(`relayTimeout("/api/sessions/x/prompt", 1200000)`) >= 75000, "about 20 KB/s worst-case uplink");
   assert.ok(evaluate(`relayTimeout("/api/sessions/x/prompt", 50000000)`) <= 180000, "capped");
+});
+
+test("on hello the Mac sends the session list and a plugin's events, no transcript: the phone asks for that itself", async t => {
+  const { WebSocketServer } = await import("ws");
+  const { startRemoteHub } = await import("../../../../plugins/remote/hub/remote-hub.ts");
+  const { startRemoteRelayAgent } = await import("../../../../plugins/remote/transports/cloudflare/relay-agent.ts");
+  const token = "r".repeat(32), secret = "s".repeat(43), auth = { authorization: `Bearer ${token}` };
+  const hub = await startRemoteHub({ token, port: 0, plugins: [() => ({ initial: () => [["weather", { sky: "clear" }]] })] });
+  t.after(() => hub.close());
+  const messages = Array.from({ length: 100 }, (_, i) => ({ id: `m${i}`, role: i % 4 ? "assistant" : "user", text: `msg ${i}` }));
+  for (const id of ["a", "b"]) await fetch(`http://127.0.0.1:${hub.port}/agent/${id}`, { method: "PUT", headers: auth, body: JSON.stringify({ name: id, cwd: "/tmp", busy: false, messages }) });
+  const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  t.after(() => server.close());
+  await new Promise(r => server.once("listening", r));
+  const events = [];
+  server.on("connection", socket => {
+    socket.on("message", data => { const text = String(data); if (text === "ping") return socket.send("pong"); try { const f = openRelayFrame(secret, text); if (f.kind === "event") events.push(f); } catch {} });
+    setTimeout(() => socket.send(sealRelayFrame(secret, { kind: "hello", active: "b" })), 100);
+  });
+  const agent = startRemoteRelayAgent({ origin: `http://127.0.0.1:${server.address().port}/`, secret, localBase: `http://127.0.0.1:${hub.port}`, localToken: token });
+  t.after(() => agent.stop());
+  await agent.ready;
+  for (let i = 0; i < 80 && !events.some(f => f.event === "weather"); i++) await new Promise(r => setTimeout(r, 25));
+  await new Promise(r => setTimeout(r, 150));
+  assert.deepEqual(events.find(f => f.event === "sessions")?.data.map(s => s.id).sort(), ["a", "b"]);
+  assert.deepEqual(events.find(f => f.event === "weather")?.data, { sky: "clear" });
+  assert.ok(!events.some(f => f.event === "session"), "no transcript is pushed on hello");
+  const full = await (await fetch(`http://127.0.0.1:${hub.port}/api/sessions/b?after=0&all=1`, { headers: auth })).json().then(flat);
+  assert.equal(full.messages.length, 100, "the whole transcript is there when asked for");
 });
