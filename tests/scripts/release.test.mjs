@@ -75,7 +75,7 @@ test("relay follow: the same bundle is not deployed, a new or unknown one is", a
 	assert.equal(await go("", "a"), 1, "no known live bundle"); assert.equal(await go("", ""), 1, "both unknown"); assert.equal(await go("a", ""), 1, "could not build");
 });
 
-// brook 2027-01-02 ("decouple pix and phi totally"): the phone page holds the add-ons' pieces, but was only compared on a phi
+// brook 2027-01-02 (phi and its add-on fully apart): the phone page holds the add-ons' pieces, but was only compared on a phi
 // release, so an add-on's new page, or its rollback, reached the phone with phi's next release. Rule: an add-on going live
 // or back is compared within one tick: deployed when the page differs, noted when not, and then quiet until the next change.
 test("relay follow: an add-on going live or back deploys its page without a phi release", async t => {
