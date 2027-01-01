@@ -86,6 +86,21 @@ test("a rollback takes the phone page back too", t => {
 	r.run(0); assert.equal(deployed().length, 3, "once");
 });
 
+// tools 2027-01-02: an add-on that could not be read counted as not installed, so the phone would have got a page without its
+// pieces. Rule: then the page is left as it is, with one line in the log, and followed again once the add-on is back.
+test("an add-on that cannot be read right now leaves the phone page as it is", t => {
+	const r = rig(t), deployed = () => { try { return readFileSync(join(r.home, "../deployed"), "utf8").trim().split("\n").length; } catch { return 0; } };
+	const addon = join(r.home, "../addon"), link = join(r.home, "../addon-live"), to = dir => { rmSync(link, { force: true }); symlinkSync(dir, link); };
+	mkdirSync(addon); writeFileSync(join(addon, "package.json"), '{"name":"@x/addon"}');
+	r.env.PHI_RELEASE_TEST_DEPLOY = "1"; r.env.PHI_PACKAGES = link;
+	to(addon); r.run(0); assert.equal(deployed(), 1);
+	r.commit(r.base, { b: "1" }); to(join(addon, "gone")); let o = r.run(0);
+	assert.equal(o.code, 0, o.out); assert.equal(r.live(), r.id(), "the release itself goes live"); assert.equal(deployed(), 1);
+	assert.equal(o.out.match(/phone page not compared: cannot read the add-on/g)?.length, 1, o.out); assert.doesNotMatch(o.out, /\n\s+at /, "no stack");
+	to(addon); writeFileSync(join(addon, "package.json"), "{"); r.run(0); assert.equal(deployed(), 1, "half a package.json");
+	writeFileSync(join(addon, "package.json"), '{"name":"@x/addon"}'); r.run(0); assert.equal(deployed(), 2, "back: followed again");
+});
+
 // tools 2026-12-24: a rehearsal under /tmp (a symlink on macOS) skipped the upgrade check, and its exit 0 read as a pass.
 test("a release check started through a symlinked folder runs, instead of exiting 0 unchecked", t => {
 	const d = mkdtempSync(join(tmpdir(), "phi-link-")); t.after(() => rmSync(d, { recursive: true, force: true }));
