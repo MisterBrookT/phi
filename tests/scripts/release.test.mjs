@@ -75,6 +75,29 @@ test("relay follow: the same bundle is not deployed, a new or unknown one is", a
 	assert.equal(await go("", "a"), 1, "no known live bundle"); assert.equal(await go("", ""), 1, "both unknown"); assert.equal(await go("a", ""), 1, "could not build");
 });
 
+// brook 2027-01-02 (phi and its add-on fully apart): the phone page holds the add-ons' pieces, but was only compared on a phi
+// release, so an add-on's new page, or its rollback, reached the phone with phi's next release. Rule: an add-on going live
+// or back is compared within one tick: deployed when the page differs, noted when not, and then quiet until the next change.
+test("relay follow: an add-on going live or back deploys its page without a phi release", async t => {
+	const { followDeploy, withAddons } = await import("../../scripts/release.mjs");
+	const { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } = await import("node:fs"), { join } = await import("node:path"), { tmpdir } = await import("node:os");
+	const home = mkdtempSync(join(tmpdir(), "phi-addon-")), live = join(home, "live"); t.after(() => rmSync(home, { recursive: true, force: true }));
+	for (const r of ["aaaaaaaa1111", "bbbbbbbb2222", "cccccccc3333"]) { mkdirSync(join(home, r)); writeFileSync(join(home, r, "package.json"), '{"name":"@x/addon"}'); }
+	const page = { aaaaaaaa1111: "A", bbbbbbbb2222: "B", cccccccc3333: "B" }, kv = { "relay-deployed": "s1", "relay-bundle": "A" }, runs = []; let built = 0, now = "";
+	const tick = async (release, status = 0) => {
+		rmSync(live, { force: true }); symlinkSync(join(home, now = release), live);
+		await followDeploy({ name: "relay", script: "x.mjs", kv: "relay" }, withAddons("s1", [live]), "/nowhere", "", { kvGet: (k, d) => kv[k] ?? d, kvSet: (k, v) => { kv[k] = v; },
+			bundle: async () => { built++; return page[now]; }, run: () => { runs.push(now); if (!status) kv["relay-bundle"] = page[now]; return { status }; } });
+	};
+	await tick("aaaaaaaa1111"); assert.equal(kv["relay-deployed"], "s1+addon-aaaaaaaa"); assert.deepEqual(runs, [], "same page");
+	await tick("aaaaaaaa1111"); assert.equal(built, 1, "nothing new: not built again");
+	await tick("bbbbbbbb2222"); assert.deepEqual(runs, ["bbbbbbbb2222"]);
+	await tick("cccccccc3333"); assert.equal(runs.length, 1, "other code, same page");
+	await tick("aaaaaaaa1111"); assert.deepEqual(runs, ["bbbbbbbb2222", "aaaaaaaa1111"], "back");
+	await tick("bbbbbbbb2222", 1); await tick("bbbbbbbb2222", 1); assert.equal(runs.length, 3, "a failed deploy waits before its next try");
+	assert.equal(withAddons("s1", []), "s1", "no add-on");
+});
+
 test("bundleId: follows every built file of the slot and the router, not maps, READMEs or the folder; a failed build is unknown", async () => {
 	const { bundleId } = await import("../../scripts/deploy-relay.mjs");
 	const { mkdirSync, writeFileSync } = await import("node:fs"), { join } = await import("node:path");
