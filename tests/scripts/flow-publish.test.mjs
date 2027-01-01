@@ -100,24 +100,39 @@ test("the same change on main is known without a word", t => {
 	assert.equal(w.tree(w.publish("0.0.3")), w.tree("refs/heads/main"));
 });
 
-// 2027-01-02 (phi and its add-on fully apart): each releases alone, so the two exact versions are tested together first. It only reports.
-test("the pair check runs on the commit before the push, for an urgent fix after it, and holds nothing back", t => {
-	const w = world(t), first = w.publish("0.0.1"), seen = [], pair = sha => { seen.push([sha, w.live()]); return "bad"; };
+// 2027-01-02 (phi and its add-on fully apart): each releases alone, so the two exact versions are tested together first.
+// tools: bad and broken stop a normal publish; an urgent fix never waits; every refusal says how to go past it.
+test("the pair check runs on the commit before the push: bad and broken stop it, good and off do not", t => {
+	const w = world(t), first = w.publish("0.0.1"), seen = [], pair = (result, why = "") => sha => { seen.push([sha, w.live()]); return { result, why }; };
 	const next = w.commit(w.version("0.0.2")); w.push("main");
-	w.publish("0.0.2", undefined, { pair }); assert.deepEqual(seen, [[next, first]]); assert.equal(w.live(), next);
-	w.on("fix", next); const fix = w.commit(w.version("0.0.3")); w.push("fix");
-	w.publish("0.0.3", fix, { pair, fix: true }); assert.deepEqual(seen[1], [fix, fix]); assert.match(w.said.join("\n"), /skipped for this fix/);
+	const no = (answer, why) => { assert.throws(() => w.publish("0.0.2", undefined, { pair: answer }), e => why.test(e.message) && /release\.pairCheck/.test(e.message)); assert.equal(w.live(), first); assert.throws(() => w.tag("0.0.2")); };
+	no(pair("bad", "tests/board.test.mjs"), /does not work with the live add-on.*tests\/board\.test\.mjs/); no(pair("broken", "exit 1"), /check is broken, not the commit.*exit 1/);
+	w.publish("0.0.2", undefined, { pair: pair("good") }); assert.deepEqual(seen.at(-1), [next, first]); assert.equal(w.live(), next);
+	const last = w.commit(w.version("0.0.3")); w.push("main"); w.publish("0.0.3", undefined, { pair: pair("off") }); assert.equal(w.live(), last);
 });
 
-test("the pair check's answer: 0 good, 3 bad, anything else a broken check; the folder is gone after", t => {
+test("an urgent fix is pushed first and checked after, whatever the check says", t => {
+	const w = world(t); let from = w.publish("0.0.1");
+	for (const [v, result] of [["0.0.2", "bad"], ["0.0.3", "broken"]]) {
+		w.on("fix", from); const fix = from = w.commit(w.version(v)), seen = []; w.push("fix");
+		w.publish(v, fix, { fix: true, pair: sha => { seen.push([sha, w.live()]); return { result, why: "x" }; } });
+		assert.deepEqual(seen, [[fix, fix]]); assert.match(w.said.join("\n"), /skipped for this fix/);
+	}
+});
+
+test("the pair check's answer: 0 good, 3 twice bad, anything else a broken check, its own off is not good; the folder is gone after", t => {
 	const w = world(t), said = [], folders = [];
-	const run = (code, o = {}) => pairCheck("HEAD", { command: [process.execPath, "-e", `const d = process.argv.at(-1); if (!require("fs").existsSync(d + "/made")) process.exit(3); ${code}`], repoDir: w.work, say: m => said.push(m),
+	const run = (code, o = {}) => pairCheck("HEAD", { command: [process.execPath, "-e", `const fs = require("fs"), d = process.argv.at(-1); if (!fs.existsSync(d + "/made")) process.exit(4); ${code}`], repoDir: w.work, say: m => said.push(m),
 		make: (sha, { dir }) => { folders.push(dir); mkdirSync(dir); writeFileSync(join(dir, "made"), ""); }, ...o });
-	assert.equal(run(""), "good"); assert.equal(run("process.exit(3)"), "bad"); assert.equal(run("throw Error('x')"), "broken"); assert.equal(run("process.kill(process.pid, 'SIGKILL')"), "broken");
-	assert.equal(run("", { command: ["/no/such/command"] }), "broken"); assert.equal(run("", { make: () => { throw Error("no npm"); } }), "broken"); assert.match(said.at(-1), /itself is broken \(no npm\)/);
+	const is = (r, result, why = /^$/) => { assert.equal(r.result, result); assert.match(r.why, why); };
+	is(run("console.log('good: a with b')"), "good"); is(run("console.log('off: nothing was checked')"), "off"); assert.match(said.at(-1), /OFF, this commit was not tested/); is(run("", { command: [] }), "off");
+	is(run("console.log('bad: a with b\\n  tests/x.test.mjs'); process.exitCode = 3"), "bad", /^bad: a with b; tests\/x\.test\.mjs$/);
+	const once = code => `if (fs.existsSync(d + "/again")) ${code}; fs.writeFileSync(d + "/again", ""); process.exit(3)`;
+	is(run(once("process.exit(0)")), "good"); is(run(once("process.exit(1)")), "broken", /exit 1/);
+	is(run("process.exit(1)"), "broken", /exit 1/); is(run("process.kill(process.pid, 'SIGKILL')"), "broken", /SIGKILL/);
+	is(run("", { command: ["/no/such/command"] }), "broken", /ENOENT/); is(run("", { make: () => { throw Error("no npm"); } }), "broken", /no npm/); assert.match(said.at(-1), /broken, not the commit \(no npm\)/);
 	// A hanging check is stopped, and is broken whatever it answers on its way out.
-	assert.equal(run("process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)", { limitMs: 600 }), "broken"); assert.match(said.at(-1), /stopped after 0\.01 min/);
-	assert.equal(run("", { command: [] }), "off");
+	is(run("process.on('SIGTERM', () => process.exit(0)); setInterval(() => {}, 1000)", { limitMs: 600 }), "broken", /stopped after 0\.01 min/);
 	assert.match(folders[0], new RegExp(`/${w.run(w.work, "rev-parse", "--short=12", "HEAD")}$`), "named by the commit, for the check's log"); for (const f of folders) assert.ok(!existsSync(f));
 });
 

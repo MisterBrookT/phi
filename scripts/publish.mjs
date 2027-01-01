@@ -3,7 +3,7 @@
 //   node scripts/publish.mjs 0.0.2 [commit]          a commit of main (default: its newest) goes live as v0.0.2
 //   node scripts/publish.mjs 0.0.2 <commit> --fix    an urgent fix: a commit made on top of `live`, without the rest of main
 //   --dry-run                                        every check, nothing pushed
-// Before the push it also runs the pair check and reports it (scripts/pair-check.mjs; --fix: after the push).
+// Before the push it runs the pair check, and stops when that is bad or broken (scripts/pair-check.mjs; --fix: after the push, only said).
 // 2026-12-30 (brook: a locked version): merging no longer changes what runs. This moves `live` and makes the
 // tag in one push, then the GitHub release; ~/.phi's follower does the usual build, checks, flip and watch.
 // main takes only squash merges, so after a fix `live` is no ancestor of main and could not move on without force. Then the
@@ -69,9 +69,14 @@ export function gitIn(dir) {
 	return git;
 }
 
-/** The pair check around a push: before it, or after it for an urgent fix, which does not wait but says so. */
-function withPair({ pair = () => "off", fix, sha, say }, push) {
-	if (!fix) pair(sha);
+const PAST = "To publish without it: empty release.pairCheck in ~/.phi/config.json, or --fix for an urgent fix";
+/** The pair check around a push. Before it, bad and broken stop the publish. An urgent fix does not wait: it is checked after. */
+function withPair({ pair = () => ({ result: "off" }), fix, sha, say }, push) {
+	if (!fix) {
+		const { result, why } = pair(sha);
+		if (result === "bad") refuse(`this version does not work with the live add-on, asked twice (${why}). ${PAST}`);
+		if (result === "broken") refuse(`the pair check is broken, not the commit (${why}). ${PAST}`);
+	}
 	push();
 	if (fix) { say("the pair check was skipped for this fix; it runs now"); pair(sha); }
 }
