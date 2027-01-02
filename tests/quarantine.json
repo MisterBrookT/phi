@@ -6,33 +6,19 @@
       "at": "2026-12-27",
       "pr": 450,
       "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:",
-      "green": 1
-    },
-    {
-      "file": "tests/remote/web/flow-term-paste-image.test.mjs",
-      "at": "2026-12-30",
-      "pr": 497,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: The input did not match the regular expression /echo iPad-1180:\\S+shot(-\\d+)?\\.png/. Input:",
-      "green": 2
-    },
-    {
-      "file": "tests/remote/hub/gateway.test.mjs",
-      "at": "2026-12-30",
-      "pr": 502,
-      "why": "flaky in the gate: AssertionError [ERR_ASSERTION]: Expected values to be strictly deep-equal:",
       "green": 2
     },
     {
       "file": "tests/remote/web/flow-port-tabs.test.mjs",
       "at": "2026-12-31",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 1
+      "green": 2
     },
     {
       "file": "tests/remote/preview/flow-pdf-view.test.mjs",
       "at": "2027-01-01",
       "why": "flaky in the nightly (failed, then passed alone)",
-      "green": 0
+      "green": 1
     }
   ]
 }
