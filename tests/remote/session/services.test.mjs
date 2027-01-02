@@ -27,6 +27,7 @@ test("the query returns the host implementations synchronously and only on the r
 	host.pi.events.emit("phi:services:query", bag);
 	other.pi.events.emit("phi:services:query", absent);
 	assert.deepEqual(absent, {});
+	for (const key of ["talkSend", "talkSender"]) assert.ok(!(key in bag), `${key}: the /talk queue is the add-on's (tests/core/flow-talk-hold.test.mjs)`);
 	assert.deepEqual([bag.reportCallbackError, bag.readConfig, bag.phiHome], [reportCallbackError, readConfig, phiHome]);
 	for (const key of ["injector", "injectionMessage", "registerMessageRenderer", "nativeComponent", "nativeLine", "isOrderedWidget", "setOrderedWidget", "setScreenPart", "withSpecialistExposure", "configDefaults", "singleInterval", "stopSingle", "nativeCallText", "computerVerbs", "brookOnline"]) {
 		assert.equal(typeof bag[key], "function", key);
