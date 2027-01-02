@@ -15,11 +15,10 @@ const pkg = (name, api, files) => {
 	for (const [p, src] of Object.entries(files)) { mkdirSync(join(root, "plugins", p), { recursive: true }); writeFileSync(join(root, "plugins", p, "api.ts"), src); }
 	return root;
 };
-const addon = pkg("theirs", { session: ["sessionParents", "updateSessionParents"], "fast-mode": ["fastFallbacks", "setFastFallbacks"], account: ["accountList", "sessionTurns", "updateAccountList"], broken: ["gone"] }, {
+const addon = pkg("theirs", { session: ["sessionParents", "updateSessionParents"], account: ["accountList", "sessionTurns", "updateAccountList"], broken: ["gone"] }, {
 	session: `const g = globalThis as any; g.__links = { parents: { a: "b" }, times: { a: 1 } }; g.__homes = [];
 export const sessionParents = (home?: string) => { g.__homes.push(home); return g.__links; };
 export const updateSessionParents = (fn: any, home?: string) => { g.__homes.push(home); g.__links = fn(g.__links) ?? g.__links; return g.__links; };\n`,
-	"fast-mode": `const g = globalThis as any; g.__fast = ["x/1"]; export const fastFallbacks = () => g.__fast; export const setFastFallbacks = (k: string[]) => { g.__fast = k; };\n`,
 	account: `const g = globalThis as any; g.__accounts = [{ id: "theirs", label: "Theirs", provider: "codex" }];
 export const accountList = () => g.__accounts; export const updateAccountList = (fn: any) => g.__accounts = fn(g.__accounts) ?? g.__accounts;
 export const sessionTurns = (id: string) => [{ ts: Date.now() / 1000 - 5, event: "turn", model: id, ms: 4000 }];\n`,
@@ -29,7 +28,6 @@ process.env.PHI_PACKAGES = addon;
 const { addonApi } = await import("../../plugins/core/addon-api.ts");
 const { kvGet, kvSet } = await import("../../plugins/core/phidb.ts");
 const { sessionParents, updateSessionParents } = await import("../../plugins/remote/hub/session-parents.ts");
-const { recordFastModeFallback, clearFastModeFallbacks } = await import("../../plugins/core/fast-mode.ts");
 
 test("not listed, or not all of them = none; listed but not there is an error", () => {
 	assert.equal(addonApi("session", ["sessionParents"], [pkg("older", undefined, { session: "export const sessionParents = 1;\n" })]), undefined);
@@ -39,14 +37,12 @@ test("not listed, or not all of them = none; listed but not there is an error", 
 });
 
 test("with the functions, phi.db is neither read nor written; only a test's home is handed on", () => {
-	kvSet("session-parents", { a: "old" }); kvSet("fast-fallbacks", ["old/1"]);
+	kvSet("session-parents", { a: "old" });
 	assert.deepEqual(sessionParents(home).parents, { a: "b" });
 	updateSessionParents(is => ({ parents: { ...is.parents, c: "" }, times: is.times }), join(tmp, "other"));
 	assert.deepEqual(sessionParents().parents, { a: "b", c: "" });
 	assert.deepEqual(globalThis.__homes, [undefined, join(tmp, "other"), undefined]);
-	recordFastModeFallback({ provider: "y", id: "2" }); assert.deepEqual(globalThis.__fast, ["x/1", "y/2"]);
-	clearFastModeFallbacks(); assert.deepEqual(globalThis.__fast, []);
-	assert.deepEqual([kvGet("session-parents", null), kvGet("fast-fallbacks", null)], [{ a: "old" }, ["old/1"]]);
+	assert.deepEqual(kvGet("session-parents", null), { a: "old" });
 });
 
 // phi locked while the add-on moves its settings: an account added in Settings must reach the list the add-on reads.

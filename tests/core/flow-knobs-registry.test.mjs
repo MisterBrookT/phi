@@ -35,10 +35,8 @@ test("brook 11-09 'these all should be in one place': no tunable outside knobs.j
 });
 
 // brook 12-06: knobs are nested typed keys read through readConfig().knobs (core/config.ts); every one is read somewhere.
-// brook 12-10 (repo split): a plugin's own knob (4u's weekly review) is added by its config part and read by that plugin.
 test("each knob is read through readConfig().knobs", () => {
 	const reads = { "ui": "knobs.ui", "reload": "knobs.reload.afterDeploy" };
-	// brook 2026-12-11: knobs.subagents moved to phi-personal with the subagents plugin (its config part).
 	for (const [k, needle] of Object.entries(reads)) assert.ok(all.some(f => !f.startsWith("plugins/core/config") && src(f).includes(needle)), `${k} is read somewhere`);
 	assert.ok(!existsSync(root + "plugins/core/knobs.ts"), "no second knob reader");
 });

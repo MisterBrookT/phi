@@ -14,7 +14,6 @@
       "afterDeploy": "idle"
     }
   },
-  "models": {},
   "accounts": [],
   "remote": {
     "transports": [

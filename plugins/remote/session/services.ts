@@ -1,12 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { onBoth } from "../../core/both-names.ts";
-import { brookOnline } from "../../core/ask-timeout.ts";
 import { computerVerbs, nativeCallText } from "../../core/tool-summary.ts";
-import { configDefaults, readConfig } from "../../core/config.ts";
+import { readConfig } from "../../core/config.ts";
 import { injectionMessage, injector } from "../../core/inject.ts";
 import { hostParts } from "../../core/installed.ts";
-import { installedConfig } from "../../core/installed-config.ts";
-import { AUTO_KEY } from "../../core/model-auto.ts";
 import { nativeComponent, nativeLine } from "../../core/native-text.ts";
 import { kvDel, kvGet, kvSet, logAdd, logRead } from "../../core/phidb.ts";
 import { setScreenPart } from "../../core/screen-state.ts";
@@ -39,8 +36,7 @@ export function registerServices(pi: ExtensionAPI, roots?: string[]): void {
 			reportCallbackError, readConfig, phiHome,
 			injector, injectionMessage, registerMessageRenderer, nativeComponent, nativeLine,
 			isOrderedWidget, setOrderedWidget, setScreenPart, withSpecialistExposure,
-			brookOnline, computerVerbs, nativeCallText,
-			configDefaults, installedConfig: installedConfig.slice(), AUTO_KEY,
+			computerVerbs, nativeCallText,
 			kvGet, kvSet, kvDel, logAdd, logRead, singleInterval, stopSingle,
 		});
 	});

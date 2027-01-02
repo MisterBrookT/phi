@@ -160,7 +160,7 @@ export async function startHubService(o: HubServiceOptions = {}) {
 	if (mcp) log(`mcp on ${remoteHost}:${mcp.port}`);
 	for (const line of hiddenPackages()) log(line);
 	for (const w of configLookWarnings()) log(`${w}; its default is used`);
-	const unknown = configUnknown(); if (unknown.length) log(`config.json keys no installed plugin knows: ${unknown.join(", ")}`);
+	const unknown = configUnknown(); if (unknown.length) log(`config.json keys phi does not know: ${unknown.join(", ")}`);
 	log(`transports: ${transports.map(t => t.name).join(", ") || "none"}`);
 	if (o.jobs !== false) for (const job of jobs) try { stops.push(job(log)); } catch (e) { log(`hub job failed to start: ${(e as Error)?.message ?? e}`); }
 	if (o.jobs !== false) stops.push(startReleaseAlerts({ config: () => readConfig().release.alerts, ctx: () => hubCtx }).stop);

@@ -1,5 +1,5 @@
 // brook 11-20: "Hand-edited -> one config file." ~/.phi/config.json is the one file a person edits. brook 12-06 (PR 2):
-// one schema (config-schema.ts), one defaults file (config-defaults.json, plus each installed plugin's config part), strict loading: a wrong value, an unknown key inside a known one or
+// one schema (config-schema.ts), one defaults file (config-defaults.json, plus the inspector tabs an add-on names), strict loading: a wrong value, an unknown key inside a known one or
 // unreadable JSON is refused with the problem named (never a silent "no accounts"). A key left out takes the default.
 // Code writes the file only through writeKey: `accounts` (accounts-cli and the phone's Remove) and `inspector` (Settings > Inspector).
 // Code-written state is in phi.db (core/phidb.ts). Cached by mtime, so a hand edit applies within seconds.
@@ -8,11 +8,10 @@ import { lstatSync, realpathSync, mkdirSync, readFileSync, renameSync, unlinkSyn
 import { dirname, join } from "node:path";
 import { phiHome } from "./phi-home.ts";
 import DEFAULTS from "./config-defaults.json" with { type: "json" };
-import { SCHEMA, type PLACES } from "./config-schema.ts";
-import { check, keepGood, merge, obj, str, unknownKeys, type ModelRef } from "./config-nodes.ts";
-import { installedConfig } from "./installed-config.ts";
+import { ADDON_KEYS, SCHEMA, type PLACES } from "./config-schema.ts";
+import { check, keepGood, merge, obj, str, unknownKeys } from "./config-nodes.ts";
+import { addonInspectorTabs } from "./installed.ts";
 
-export type { ModelRef };
 export interface AccountEntry { id: string; label: string; email?: string; provider?: "claude" | "codex"; configDir?: string; dir?: string; disabled?: boolean }
 export interface InspectorTab { name: string; icon: string; sections: string[] }
 export interface InspectorCron { running: boolean; finished: boolean }
@@ -21,7 +20,6 @@ export interface PhiConfig {
 		ui: { aboveInput: typeof PLACES[number][]; footer: typeof PLACES[number][] };
 		reload: { afterDeploy: "idle" | "now" | "off" };
 	};
-	models: Record<string, ModelRef>;
 	accounts: AccountEntry[];
 	sidebar?: { layout?: string };
 	inspector: { cron: InspectorCron; tabs: InspectorTab[] };
@@ -36,14 +34,15 @@ export interface PhiConfig {
 
 const home = phiHome;
 export const configPath = (h = home()) => join(h, "config.json");
-/** The base defaults file with every installed config part's defaults and model roles merged in. */
-const ALL_DEFAULTS = installedConfig.reduce((d, p) => {
-	const { inspector, ...rest } = (p.defaults ?? {}) as { inspector?: { tabs?: InspectorTab[] } };
-	const out = merge(d, { ...rest, models: p.roles ?? {} }) as { inspector: { tabs: InspectorTab[] } };
-	out.inspector.tabs = addInspectorTabs(out.inspector.tabs, inspector?.tabs ?? []);
-	return out;
-}, DEFAULTS as unknown);
-/** brook 12-18 (inspector split): a plugin's defaults add only its own inspector parts, never repeat the base tabs. A tab
+/** The tabs the installed add-ons name in package.json; one phi cannot use is left out, phi itself still starts. */
+function addonTabs(): InspectorTab[] {
+	const tabs = SCHEMA.t === "obj" && SCHEMA.fields.inspector?.t === "obj" ? SCHEMA.fields.inspector.fields.tabs! : obj({});
+	return addonInspectorTabs().filter((t): t is InspectorTab => {
+		try { check(tabs, [t], "pixInterface.inspectorTabs"); return ["name", "icon", "sections"].every(k => k in (t as object)); }
+		catch (e) { console.error(`[phi] inspector tab skipped: ${(e as Error).message}`); return false; }
+	});
+}
+/** brook 12-18 (inspector split): an add-on names only its own inspector parts (package.json `pixInterface.inspectorTabs`), never repeat the base tabs. A tab
  * named like an existing one appends its sections there (4u adds `foryou` to Info); a new name adds a tab at the end
  * (4u's Feed). config.json inspector.tabs, when set, replaces the whole list (Settings > Inspector saves it). */
 export function addInspectorTabs(base: InspectorTab[], add: InspectorTab[]): InspectorTab[] {
@@ -55,10 +54,9 @@ export function addInspectorTabs(base: InspectorTab[], add: InspectorTab[]): Ins
 	}
 	return out;
 }
+const ALL_DEFAULTS = { ...DEFAULTS, inspector: { ...DEFAULTS.inspector, tabs: addInspectorTabs(DEFAULTS.inspector.tabs, addonTabs()) } };
 /** The defaults, as typed config (a copy). */
-export const configDefaults = (): PhiConfig => structuredClone(ALL_DEFAULTS) as PhiConfig;
-/** A section a plugin's config part added (a top-level key or a knob), typed by that plugin. */
-export const configSection = <T>(key: string, c: object = readConfig()): T => (c as Record<string, T>)[key]!;
+export const configDefaults = (): PhiConfig => structuredClone(ALL_DEFAULTS) as unknown as PhiConfig;
 
 /** A raw config object checked against the schema and merged over the defaults. Throws naming the first bad key. */
 export function parseConfig(raw: unknown): PhiConfig {
@@ -128,8 +126,8 @@ export const configLookWarnings = (h = home()): string[] => load(h).warnings;
 
 /** Keys phi had once. A file that still has one is fine: nothing reads it and nothing names it. */
 const REMOVED = ["knobs.page"];
-/** Keys in config.json that no installed plugin knows: kept, without effect. */
-export const configUnknown = (h = home()): string[] => unknownKeys(SCHEMA, load(h).file).filter(k => !REMOVED.includes(k));
+/** Keys in config.json that phi does not know and that are not the add-on's: kept, without effect. */
+export const configUnknown = (h = home()): string[] => unknownKeys(SCHEMA, load(h).file).filter(k => !REMOVED.includes(k) && !ADDON_KEYS.includes(k));
 
 /** brook 12-06: a clean edit of one top-level key (checked first), keeping every other key as brook wrote it. */
 function writeKey(key: "accounts", value: unknown, h: string): void {

@@ -1,6 +1,6 @@
 // The installed plugins' parts, found, not listed (brook 12-10, repo split step 3): every package Pi loads (the base
 // itself plus the local packages in Pi's settings.json `packages`, e.g. ~/.phi/live/personal) may ship, per plugin folder,
-// `config.ts`, `web.ts`, `hub.ts` and `host.ts` (an optional adapter for one Pi session). The base names none of them.
+// `web.ts`, `hub.ts` and `host.ts` (an optional adapter for one Pi session). The base names none of them.
 // PHI_PACKAGES (colon-separated package roots) replaces the settings list: tests set it ("" = the base alone).
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -53,8 +53,8 @@ export function packageRoots(env = process.env.PHI_PACKAGES): string[] {
 }
 
 /** Every `plugins/<name>/<file>` in the installed packages. A symlinked folder (a package linking the base's core) is
- *  the base's, so it is skipped; core's own config.ts is the base config, not a part. */
-export function pluginFiles(file: "config.ts" | "web.ts" | "hub.ts" | "host.ts" | "api.ts", roots = packageRoots()): string[] {
+ *  the base's, so it is skipped. */
+export function pluginFiles(file: "web.ts" | "hub.ts" | "host.ts" | "api.ts", roots = packageRoots()): string[] {
 	return roots.flatMap(root => {
 		const dir = join(root, "plugins");
 		let names: string[] = [];
@@ -74,15 +74,18 @@ export function hostParts(roots?: string[]) {
 		return { name: basename(dirname(file)), load: (): unknown => (load(path) as { host?: unknown }).host };
 	});
 }
-/** The named export of each found file, loaded synchronously (config defaults are needed at module load). require gets
- *  the real path: its realpath cache lives for the whole process, so after an in-place reload onto a new release it
- *  still mapped ~/.phi/live to the old one and every plugin loading a part moved since then failed (12-11 18:40Z). */
-export const installed = <T>(file: "config.ts" | "web.ts", key: string, roots?: string[]): T[] =>
+/** The inspector tabs the add-ons name (package.json `pixInterface.inspectorTabs`), unchecked. Data, not code: every session reads it. */
+export const addonInspectorTabs = (roots = packageRoots().slice(1)): unknown[] => roots.flatMap(r => {
+	try { const t: unknown = JSON.parse(readFileSync(join(r, "package.json"), "utf8")).pixInterface?.inspectorTabs; return Array.isArray(t) ? t : []; } catch { return []; }
+});
+/** The `web` export of each found web.ts, loaded synchronously. require gets the real path: its realpath cache lives for the
+ *  whole process, so after an in-place reload onto a new release it still mapped ~/.phi/live to the old one and every
+ *  plugin loading a part moved since then failed (12-11 18:40Z). */
+export const installed = <T>(file: "web.ts", key: string, roots?: string[]): T[] =>
 	pluginFiles(file, roots).flatMap(f => {
 		try { return (load(real(f)) as Record<string, T>)[key] ?? []; }
 		catch (e) {
-			// An add-on updates without phi: its broken page part is left out, the page itself still loads. A broken config part stays an error.
-			if (file !== "web.ts") throw e;
+			// An add-on updates without phi: its broken page part is left out, the page itself still loads.
 			console.error(`[phi] page part skipped: ${f}: ${(e as Error)?.message ?? e}`);
 			return [];
 		}

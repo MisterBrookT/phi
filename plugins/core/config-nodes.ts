@@ -1,16 +1,14 @@
-// brook 12-10 (repo split, PR 2): the config building blocks a plugin needs to add its own keys: node types, builders,
-// check and merge. A plugin's config part (plugins/<name>/config.ts, found by plugins/core/installed.ts) imports only
-// this file; config-schema.ts assembles the base keys and the installed parts into one schema.
+// The config building blocks: node types, builders, check and merge. config-schema.ts makes the schema from them.
 
 export type Node =
-	| { t: "obj"; fields: Record<string, Node>; what?: string; complete?: boolean; unit?: boolean; open?: boolean }
+	| { t: "obj"; fields: Record<string, Node>; what?: string; open?: boolean }
 	| { t: "list"; of: Node; what: string; unique?: boolean; min?: number }
 	| { t: "enum"; values: readonly string[]; what: string }
 	| { t: "num"; lo: number; hi: number; int?: boolean; what: string }
 	| { t: "bool"; what: string }
 	| { t: "str"; re: RegExp; like: string; what: string };
 
-export const obj = (fields: Record<string, Node>, what?: string, complete = false): Node => ({ t: "obj", fields, what, complete });
+export const obj = (fields: Record<string, Node>, what?: string): Node => ({ t: "obj", fields, what });
 /** An object plugins add keys to: a key this program does not know may be another one's, so it is kept and reported (unknownKeys), not refused. */
 export const open = (fields: Record<string, Node>): Node => ({ t: "obj", fields, open: true });
 export const list = (of: Node, what: string, o: { unique?: boolean; min?: number } = {}): Node => ({ t: "list", of, what, ...o });
@@ -19,21 +17,8 @@ export const num = (lo: number, hi: number, what: string, int = false): Node => 
 export const bool = (what: string): Node => ({ t: "bool", what });
 export const str = (re: RegExp, like: string, what: string): Node => ({ t: "str", re, like, what });
 
-export interface ModelRef { provider: string; family: string; version: string }
-export interface CatalogModel { provider: string; id: string }
-/** What a plugin adds to the base config: top-level keys, knobs, model roles (with their defaults), the models it
- * serves (for version "newest") and providers that take fast mode. */
-export interface ConfigPart {
-	fields?: Record<string, Node>;
-	knobs?: Record<string, Node>;
-	defaults?: Record<string, unknown>;
-	roles?: Record<string, ModelRef>;
-	catalog?: () => CatalogModel[];
-	fastProviders?: Record<string, "anthropic" | "google" | "openai">;
-}
-
 const isObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-export const want = (n: Node): string => n.t === "obj" && n.unit ? `{${Object.keys(n.fields).join(", ")}}` : n.t === "enum" ? `one of ${n.values.join(", ")}` : n.t === "num" ? `${n.int ? "a whole number" : "a number"} ${n.lo}-${n.hi}`
+export const want = (n: Node): string => n.t === "enum" ? `one of ${n.values.join(", ")}` : n.t === "num" ? `${n.int ? "a whole number" : "a number"} ${n.lo}-${n.hi}`
 	: n.t === "bool" ? "true or false" : n.t === "str" ? n.like : n.t === "list" ? `a list of ${want(n.of)}${n.unique ? " without repeats" : ""}` : "an object";
 
 const fail = (path: string, why: string): never => { throw new Error(`config.json ${path || "(top)"}: ${why}`); };
@@ -42,7 +27,7 @@ function checkObj(n: Extract<Node, { t: "obj" }>, v: unknown, path: string) {
 	if (!isObj(v)) fail(path, "must be an object");
 	if (!n.open) for (const k of Object.keys(v as object)) if (!(k in n.fields)) fail(at(path, k), "unknown key");
 	for (const [k, f] of Object.entries(n.fields)) {
-		if (k in (v as object)) check(f, (v as any)[k], at(path, k)); else if (n.complete) fail(at(path, k), "missing");
+		if (k in (v as object)) check(f, (v as any)[k], at(path, k));
 	}
 }
 function checkList(n: Extract<Node, { t: "list" }>, v: unknown, path: string) {
