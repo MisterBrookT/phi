@@ -37,8 +37,9 @@ for (const colorScheme of ["dark", "light"]) test(`${colorScheme}: the mouse com
 	await page.goto(`${base}/v1/#token=${token}`); const line = page.locator("#messages .step-run.live"), mark = line.locator(".step-mark"); await mark.waitFor();
 	/** How far the brightest and the darkest pixel of the mark's box are apart: 0 = nothing is drawn there. */
 	const drawn = async () => { const shot = (await page.screenshot({ clip: await mark.boundingBox() })).toString("base64"); return eye.evaluate(async src => { const i = new Image(); i.src = "data:image/png;base64," + src; await i.decode(); const c = new OffscreenCanvas(i.width, i.height).getContext("2d"); c.drawImage(i, 0, 0); const d = c.getImageData(0, 0, i.width, i.height).data, v = []; for (let k = 0; k < d.length; k += 4) v.push(d[k] + d[k + 1] + d[k + 2]); return Math.max(...v) - Math.min(...v); }, shot); };
-	/** How far the picture is from the step its own time says; a step is 16 px. */
-	const slid = () => mark.evaluate(m => Math.abs(parseFloat(getComputedStyle(m).backgroundPositionX) + m.getAnimations()[0].effect.getComputedTiming().progress * 320));
+	/** How far the picture is from the step its own time says; a step is 16 px. Read as a frame is drawn: between two frames WebKit's clock can
+	 * already be steps ahead of the picture (2027-01-02: 34 px on a slow Mac, 9 px two frames later). A mark that slid stays off in every frame. */
+	const slid = () => mark.evaluate(m => new Promise(done => requestAnimationFrame(() => done(Math.abs(parseFloat(getComputedStyle(m).backgroundPositionX) + m.getAnimations()[0].effect.getComputedTiming().progress * 320)))));
 	const away = () => page.mouse.move(500, 60), seen = [];
 	const check = async what => { seen.push([what, Math.round(await slid()), await drawn()]); };
 	await check("at rest");
