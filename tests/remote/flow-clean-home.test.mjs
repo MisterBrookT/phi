@@ -82,7 +82,7 @@ test("phi alone, in a clean home: hub, Pi and page work, and nothing is left", {
 	assert.match(log(), /hub up on .* plugins=accounts,mac-controls,open-quickly,inspector,settings,model-roles,gateway,groups,code\n/, "every part of phi, and no other");
 	const complaints = () => log().split("\n").filter(l => /fail|error|uncaught|warn|skipped|hidden|did not|could not|cannot/i.test(l));
 	assert.deepEqual(complaints(), []);
-	assert.match(log(), /config\.json keys no installed plugin knows: agents, foryou, knobs\.computer, models\.scout, routing\n/, "named, not refused");
+	assert.match(log(), /config\.json keys phi does not know: knobs\.computer\n/, "named, not refused; the add-on's old keys are kept without a word");
 	const base = `http://127.0.0.1:${port}`, token = readFileSync(join(agent, "phi-remote/token"), "utf8").trim(), headers = { authorization: `Bearer ${token}`, "content-type": "application/json" };
 	const api = async (path, body) => { const r = await fetch(base + path, { headers, ...(body ? { method: "POST", body: JSON.stringify(body) } : {}) }); return { status: r.status, body: await r.json() }; };
 	const index = await fetch(`${base}/`); assert.equal(index.status, 200); assert.match(await index.text(), /<textarea[^>]*id="input"/);
