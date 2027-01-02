@@ -79,15 +79,6 @@ test("liveWant: phi's url from package.json, the newest main of every side", () 
 	assert.throws(() => liveWant({ manifest, list, head: () => { throw Error("no network"); } }), /no network/);
 });
 
-// `pr` calls `wait.mjs owner <url>`; pi-x's health reads kv `pr-owner:<repo>#<n>` to tell that session about a PR that stays red.
-test("the session that opened a PR is recorded once, under the lower-case repo", async () => {
-	const { recordOwner } = await import("../../scripts/wait.mjs"), { kvGet } = await import("../../plugins/core/phidb.ts");
-	recordOwner("https://github.com/Example/Phi/pull/7", "first"); recordOwner("https://github.com/Example/Phi/pull/7", "second");
-	assert.equal(kvGet("pr-owner:example/phi#7"), "first", "a later call does not take the PR over");
-	recordOwner("https://github.com/Example/Phi/issues/8", "first"); recordOwner("https://github.com/Example/Phi/pull/9", "");
-	assert.equal(kvGet("pr-owner:example/phi#8") ?? null, null); assert.equal(kvGet("pr-owner:example/phi#9") ?? null, null);
-});
-
 // tools 12-28: #447 merged with a real break, as its test was in quarantine. Rule: a quarantined test that is red twice is told to whoever waits on the PR.
 test("the PR's warnings name each quarantined test that was red twice, once", async () => {
 	const { RED_TWICE } = await import("../../scripts/test-run.mjs"), asked = [];

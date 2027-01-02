@@ -17,7 +17,6 @@ import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { kvGet, kvSet } from "../plugins/core/phidb.ts";
 import { releaseStatus } from "./release-status.ts";
 import { NO_RELEASE, releaseId } from './release.mjs';
 
@@ -26,13 +25,6 @@ const RED_TWICE = "Quarantined test red twice";
 const phiHome = process.env.PHI_HOME ?? join(homedir(), ".phi");
 const sh = (cmd, args, opt = {}) => execFileSync(cmd, args, { encoding: "utf8", timeout: 30_000, stdio: ["ignore", "pipe", "pipe"], ...opt }).trim();
 
-/** Which session opened a PR (`wait.mjs owner <url>`, called by `pr`): pi-x's health tells it when the PR stays red. */
-export function recordOwner(url, session = process.env.PI_SESSION_ID) {
-	const match = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/pull\/(\d+)$/.exec(url);
-	if (!match || !session) return;
-	const id = `pr-owner:${match[1].toLowerCase()}#${match[2]}`;
-	if (!kvGet(id)) kvSet(id, session);
-}
 const failedChecks = pr => (pr.statusCheckRollup ?? []).filter(c => ["FAILURE", "TIMED_OUT", "CANCELLED", "ERROR"].includes(c.conclusion ?? c.state));
 const checksDone = pr => (pr.statusCheckRollup ?? []).every(c => ["SUCCESS", "SKIPPED", "NEUTRAL"].includes(c.conclusion ?? c.state));
 /** GitHub would merge it now (CLEAN: the required checks passed), nothing runs any more, and nobody told it to. */
@@ -203,7 +195,4 @@ async function main(argv) {
 function done(v) { console.log(`[wait] ${v}`); return v === "timeout" ? 2 : 1; }
 function usage(m) { if (m) console.error(m); console.error("usage: wait.mjs pr <n|url>... [--repo o/r] [--then cmd] | wait.mjs live [<pr>...] [--repo o/r]"); return 2; }
 
-if (import.meta.main) {
-	if (process.argv[2] === 'owner') recordOwner(process.argv[3]);
-	else process.exit(await main(process.argv.slice(2)));
-}
+if (import.meta.main) process.exit(await main(process.argv.slice(2)));
