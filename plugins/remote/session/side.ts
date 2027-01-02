@@ -4,7 +4,6 @@ import { randomUUID } from "node:crypto";
 import { mkdir, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { type ExtensionAPI, type ExtensionContext, type SessionEntry, SessionManager } from "@earendil-works/pi-coding-agent";
-import { markBrookMessage } from "../../core/ask-timeout.ts";
 import { emitBrookInput } from "../../core/brook-input.ts";
 import { injectionMessage, injector } from "../../core/inject.ts";
 import { displayOnly } from "../../core/display-only.ts";
@@ -107,7 +106,7 @@ export function registerSide(pi: ExtensionAPI, hub: (path: string, init: Request
 		const text = question(ctx), id = ctx.sessionManager.getSessionId();
 		if (!text || !taken(ctx).take(id)) return;
 		taken(ctx).wait(id, text); // the page shows its own copy, under the session's id, until this one is in the chat
-		setTimeout(quietly(() => { markBrookMessage(); emitBrookInput(pi.events, { brook: true }, text); pi.sendUserMessage(text); }), 0);
+		setTimeout(quietly(() => { emitBrookInput(pi.events, { brook: true }, text); pi.sendUserMessage(text); }), 0);
 	});
 	pi.on("message_end", (event, ctx) => {
 		const m = event.message;

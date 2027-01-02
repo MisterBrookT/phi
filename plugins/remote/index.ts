@@ -1,7 +1,6 @@
 // /rc: expose this live Pi session to the Phi Remote web app through a loopback-only hub.
 import { quiet, quietAsync, quietly } from "../core/stale.ts";
 import { onScreenChange } from "../core/screen-state.ts";
-import { markBrookMessage } from "../core/ask-timeout.ts";
 import { statusOnce } from "../core/status-once.ts";
 import { singleInterval } from "../core/single-timer.ts";
 import { runFile } from "./session/run-file.ts";
@@ -364,8 +363,6 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const settle = () => { if (cid) { taken?.settle(cid); schedulePush(); } };
     const chatText = typeof prompt === "object" && "text" in prompt && !("action" in prompt) && !("abort" in prompt) && !/^\/\S/.test((prompt as RemotePrompt).text ?? "") ? (prompt as RemotePrompt).text || "(photo)" : "";
     if (cid && chatText) taken?.wait(cid, chatText); else settle();
-    // brook 11-11: a phone message is brook (online for questions in every session); a plugin's automatic inputs are not.
-    if (!messageKindOf(typeof prompt === "string" ? prompt : (prompt as RemotePrompt).text ?? "")) markBrookMessage();
     // Stop is Esc: it also closes an open question picker (the tool then returns "cancelled" and the turn stops).
     if (typeof prompt === "object" && "abort" in prompt) { cancelQuestions(sessionId || undefined); if (!ctx.isIdle()) userStop(ctx); schedulePush(); return; }
     // Reload and New chat need a command context, so phone actions run through a Phi command.
