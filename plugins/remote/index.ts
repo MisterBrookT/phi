@@ -398,20 +398,21 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       ...prompt.images.map(image => ({ type: "image" as const, data: image.data, mimeType: image.mimeType })),
     ];
     if (typeof prompt === "object") for (const image of prompt.images) phoneImages.add(image.data);
-    // While Pi works, a phone message steers the current turn by default, like Enter in the terminal.
+    // While Pi works, a phone message steers the current turn by default, like Enter in the terminal. Said for an idle Pi too: of
+    // two messages in one answer the first starts the turn, and Pi refuses a second one that does not say how to join it.
+    const deliverAs = typeof prompt === "object" && prompt.mode === "followUp" ? "followUp" as const : "steer" as const;
     // "/name x", "/skill:…", "/todo …": run like the Mac's editor does (extension commands, skills, prompt templates).
     const slash = typeof content !== "string" && prompt && typeof prompt === "object" && !prompt.images?.length && /^\/\S/.test(prompt.text ?? "") ? prompt.text : typeof content === "string" && /^\/\S/.test(content) ? content : "";
     const nameCmd = /^\/name\s+(.+)$/.exec(slash);
     if (nameCmd) { (pi as any).setSessionName?.(nameCmd[1].trim()); schedulePush(); return; }
-    if (slash) { emitBrookInput(pi.events, prompt, slash); pi.sendUserMessage(slash, { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: typeof prompt === "object" && "mode" in prompt && prompt.mode === "followUp" ? "followUp" as const : "steer" as const }) }); return; }
+    if (slash) { emitBrookInput(pi.events, prompt, slash); pi.sendUserMessage(slash, { expandPromptTemplates: true, deliverAs }); return; }
     // brook 11-09: Phi's own automatic inputs (a registered message kind) are injections, shown as one muted row.
     if (typeof content === "string" && messageKindOf(content)) {
       injectKind(content, ctx.isIdle() ? { triggerTurn: true } : { triggerTurn: true, deliverAs: typeof prompt === "object" && prompt.mode === "followUp" ? "followUp" : "steer" });
       settle();
       return;
     }
-    emitBrookInput(pi.events, prompt, typeof prompt === "object" && "text" in prompt ? prompt.text || "(photo)" : String(prompt)); if (ctx.isIdle()) pi.sendUserMessage(content);
-    else pi.sendUserMessage(content, { deliverAs: typeof prompt === "object" && prompt.mode === "followUp" ? "followUp" : "steer" });
+    emitBrookInput(pi.events, prompt, typeof prompt === "object" && "text" in prompt ? prompt.text || "(photo)" : String(prompt)); pi.sendUserMessage(content, { deliverAs });
   };
 
   // Each poll names the messages this Pi has taken, so the hub can tell a lost answer from a delivered one.

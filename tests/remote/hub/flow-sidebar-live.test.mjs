@@ -1,4 +1,5 @@
 // @area ui-phone @speed pr
+// @passes-on-base 2027-01-02 cases taken over from phi's add-on, which tested phi's page; the page itself did not change
 // brook 11-09 (screenshot of the Mac sidebar "Continue" list): "sidebar cannot show they are working".
 // Every session list row shows that session's live state, the very text of its spinner row (one source,
 // core/live-line.ts): "Thinking..." while busy, "Waiting on X" with a wait, "2 workers running" with two subagents;
@@ -16,9 +17,13 @@ const SESSIONS = {
 	busy: { busy: true, screen: [] },
 	wait: { busy: false, screen: [{ kind: "status", status: { text: WAIT, kind: "wait", spin: true } }] },
 	workers: { busy: false, screen: [{ kind: "subagents", subagents: [sub("worker"), sub("scout")] }] },
+	job: { busy: false, jobs: 1, waiting: 1, screen: [] },
 	idle: { busy: false, screen: [] },
+	done: { busy: false, screen: [], subagents: [{ ...sub("worker"), running: false }] },
 };
-const WANT = { busy: "Thinking...", wait: WAIT, workers: "2 workers running", idle: "" };
+const WANT = { busy: "Thinking...", wait: WAIT, workers: "2 workers running", job: "", idle: "", done: "" };
+/** Rows with the working symbol: a background job counts as work but has no text (brook 11-09); a finished helper does not. */
+const WORKING = new Set(["busy", "wait", "workers", "job"]);
 
 // brook 12-03: the spinner keeps Pi's own text; the list row (liveActivity) still says the wait or the workers.
 test("liveActivity: the list row's text; liveLine: the spinner's, Pi's text only", () => {
@@ -52,11 +57,11 @@ for (const [layout, viewport] of [["Mac", { width: 1920, height: 1080 }], ["iPad
 		await page.locator('#sessions .row[data-id="idle"]').waitFor({ state: "attached" });
 		if (layout === "iPhone") await page.evaluate(() => document.body.classList.add("open"));
 		await page.waitForTimeout(300);
-		for (const [k, want] of Object.entries(WANT)) {
+		for (const k of Object.keys(WANT)) {
 			// brook 11-09 later ("not text, just simple symbols"): the row shows the spinner symbol, the text stays in its spinner row.
 			const live = page.locator(`#sessions .row[data-id="${k}"] .state.working`);
 			assert.equal(await page.locator(`#sessions .row[data-id="${k}"] .row-live`).count(), 0, `${k}: no live text in the list`);
-			if (!want) { assert.equal(await live.count(), 0, `${k}: idle shows nothing`); continue; }
+			if (!WORKING.has(k)) { assert.equal(await live.count(), 0, `${k}: idle shows nothing`); continue; }
 			assert.ok(await live.isVisible(), `${k}: spinner visible`);
 			await page.evaluate(id => { localStorage.phiRemoteSession = id; }, k);
 			await page.evaluate(id => document.querySelector(`#sessions .row[data-id="${id}"]`).click(), k);

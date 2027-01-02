@@ -1,7 +1,6 @@
 import { registerMessageRenderer } from "./shown-renderers.ts";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Box, Spacer, Text } from "@earendil-works/pi-tui";
-import { talkSend } from "./talk.ts";
 import { messageKindFor, messageKindOf } from "./message-kinds.ts";
 
 /**
@@ -39,18 +38,22 @@ export const injectionMessage = (customType: string, i: Injection) => ({
 	customType, content: i.text, display: true as const, details: { ...i.details, inject: { kind: i.kind, summary: i.summary, ...(i.passive ? { passive: true } : {}) } },
 });
 
-/**
- * Register the visible renderer for `customType` and return its sender. `send` defaults to pi.sendMessage;
- * talk-mode callers pass their talkSend wrapper.
- */
+/** /talk and its queue belong to an add-on. True = it holds this message and delivers it when /talk ends; no answer = send it now. */
+function held(pi: ExtensionAPI, message: unknown, options?: SendOptions): boolean {
+	const q: { message: unknown; options?: SendOptions; held?: unknown } = { message, options };
+	pi.events.emit("pix:talk:hold", q);
+	return q.held === true;
+}
+
+/** Register the visible renderer for `customType` and return its sender. `send` defaults to pi.sendMessage. */
 export function injector(pi: ExtensionAPI, customType: string, send?: Send) {
 	registerMessageRenderer(pi, customType, renderInjection);
 	// brook 11-11: a new-message batch waits in the talk queue while talk mode is on (taps and reviews do not): the
 	// message kind that owns this customType says which inputs wait (core/message-kinds.ts holdInTalk).
-	const hold = (i: Injection) => !send && !!messageKindFor(customType)?.holdInTalk?.test(i.text);
+	const mayWait = (i: Injection) => !send && !!messageKindFor(customType)?.holdInTalk?.test(i.text);
 	return (i: Injection, options?: SendOptions) => {
-		const base = send ?? (pi.sendMessage.bind(pi) as Send);
-		(hold(i) ? (m: unknown, o?: SendOptions) => talkSend(base as never, m as never, o) : base)(injectionMessage(customType, i), options);
+		const message = injectionMessage(customType, i);
+		if (!(mayWait(i) && held(pi, message, options))) (send ?? (pi.sendMessage.bind(pi) as Send))(message, options);
 	};
 }
 

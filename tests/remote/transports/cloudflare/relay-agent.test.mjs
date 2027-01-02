@@ -1,5 +1,5 @@
 // @area relay/pins @speed pr
-// @passes-on-base repo split 3b (2026-12-10): personal-plugin cases moved to phi-personal; the base cases are unchanged
+// @passes-on-base 2027-01-02 taken over from phi's add-on, which tested phi's own code; the code did not change
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import vm from "node:vm";
@@ -142,6 +142,27 @@ test("the Mac relays live-text stream events to the phone", async t => {
   assert.deepEqual(frames.find(f => f.event === "stream")?.data, { id: "s1", streaming: "Hi", streamingHtml: "<p>Hi</p>" });
 });
 
+// Taken over from scripts/verify-relay-session.mjs (2027-01-02), which only a person ran: a relay that repeats a frame must not send brook's message twice.
+test("a request frame that arrives again is answered again, but its message reaches the session once", async t => {
+  const { WebSocketServer } = await import("ws");
+  const { startRemoteHub } = await import("../../../../plugins/remote/hub/remote-hub.ts");
+  const { startRemoteRelayAgent } = await import("../../../../plugins/remote/transports/cloudflare/relay-agent.ts");
+  const token = "r".repeat(32), secret = "s".repeat(43), headers = { authorization: `Bearer ${token}` };
+  const hub = await startRemoteHub({ token, port: 0 }); t.after(() => hub.close());
+  const url = `http://127.0.0.1:${hub.port}`, server = new WebSocketServer({ port: 0, host: "127.0.0.1" }); t.after(() => server.close());
+  await new Promise(r => server.once("listening", r));
+  await fetch(`${url}/agent/s1`, { method: "PUT", headers, body: JSON.stringify({ name: "s", cwd: "/tmp", busy: false, messages: [] }) });
+  const answers = []; let phone;
+  server.on("connection", socket => { phone = socket; socket.on("message", data => { const text = String(data); if (text === "ping") return socket.send("pong"); try { const f = openRelayFrame(secret, text); if (f.kind === "response") answers.push(f); } catch {} }); });
+  const agent = startRemoteRelayAgent({ origin: `http://127.0.0.1:${server.address().port}/`, secret, localBase: url, localToken: token }); t.after(() => agent.stop());
+  await agent.ready;
+  const frame = sealRelayFrame(secret, { kind: "request", id: "phone-1", path: "/api/sessions/s1/prompt", method: "POST", body: JSON.stringify({ text: "once" }) });
+  const answered = async n => { for (let i = 0; i < 200 && answers.length < n; i++) await new Promise(r => setTimeout(r, 25)); assert.deepEqual(answers.map(a => [a.id, a.status]), Array(n).fill(["phone-1", 202])); };
+  phone.send(frame); await answered(1); phone.send(frame); await answered(2);
+  const { prompts } = await (await fetch(`${url}/agent/s1/next`, { headers })).json();
+  assert.deepEqual(prompts.map(p => p.text), ["once"]);
+});
+
 test("frames are compressed before encryption and the phone opens them", async () => {
   const secret = randomBytes(32).toString("base64url");
   browser.secret = secret;
@@ -203,4 +224,36 @@ test("relay requests wait longer for big uploads: a 1.2 MB photo send is not cut
   assert.equal(evaluate(`relayTimeout("/api/sessions/x/preview?path=a", 0)`), 120000);
   assert.ok(evaluate(`relayTimeout("/api/sessions/x/prompt", 1200000)`) >= 75000, "about 20 KB/s worst-case uplink");
   assert.ok(evaluate(`relayTimeout("/api/sessions/x/prompt", 50000000)`) <= 180000, "capped");
+});
+
+test("on hello the Mac sends the session list and a plugin's events, no transcript: the phone asks for that itself", async t => {
+  const { WebSocketServer } = await import("ws");
+  const { startRemoteHub } = await import("../../../../plugins/remote/hub/remote-hub.ts");
+  const { startRemoteRelayAgent } = await import("../../../../plugins/remote/transports/cloudflare/relay-agent.ts");
+  const token = "r".repeat(32), secret = "s".repeat(43), auth = { authorization: `Bearer ${token}` };
+  const hub = await startRemoteHub({ token, port: 0, plugins: [() => ({ initial: () => [["weather", { sky: "clear" }]] })] });
+  t.after(() => hub.close());
+  const messages = Array.from({ length: 100 }, (_, i) => ({ id: `m${i}`, role: i % 4 ? "assistant" : "user", text: `msg ${i}` }));
+  for (const id of ["a", "b"]) await fetch(`http://127.0.0.1:${hub.port}/agent/${id}`, { method: "PUT", headers: auth, body: JSON.stringify({ name: id, cwd: "/tmp", busy: false, messages }) });
+  const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
+  t.after(() => server.close());
+  await new Promise(r => server.once("listening", r));
+  const events = [], { promise: answered, resolve } = Promise.withResolvers();
+  let hello;
+  server.on("connection", socket => {
+    socket.on("message", data => { const text = String(data); if (text === "ping") return socket.send("pong"); try { const f = openRelayFrame(secret, text); if (f.kind === "event") events.push(f); if (f.id === "after") resolve(); } catch {} });
+    socket.send(sealRelayFrame(secret, { kind: "hello", active: "b" })); hello = socket;
+  });
+  const agent = startRemoteRelayAgent({ origin: `http://127.0.0.1:${server.address().port}/`, secret, localBase: `http://127.0.0.1:${hub.port}`, localToken: token });
+  t.after(() => agent.stop());
+  await agent.ready;
+  await t.waitFor(() => assert.ok(events.some(f => f.event === "weather")), { timeout: 5000 });
+  // Asked after hello: once this is answered, all that hello sends has come.
+  hello.send(sealRelayFrame(secret, { kind: "request", id: "after", path: "/api/sessions", method: "GET", body: "" }));
+  await answered;
+  assert.deepEqual(events.find(f => f.event === "sessions")?.data.map(s => s.id).sort(), ["a", "b"]);
+  assert.deepEqual(events.find(f => f.event === "weather")?.data, { sky: "clear" });
+  assert.ok(!events.some(f => f.event === "session"), "no transcript is pushed on hello");
+  const full = await (await fetch(`http://127.0.0.1:${hub.port}/api/sessions/b?after=0&all=1`, { headers: auth })).json().then(flat);
+  assert.equal(full.messages.length, 100, "the whole transcript is there when asked for");
 });

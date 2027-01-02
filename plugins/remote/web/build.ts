@@ -17,12 +17,12 @@ const offStubs: Record<string, string> = {
 };
 type Piece = [string, string, string];
 const PLACES: Record<string, string> = contract.places;
-/** The base pieces with each plugin piece placed right after the place (page-contract.json) or the base piece it names; an unknown `after` is an error. */
+/** The base pieces with each plugin piece placed right after the place it names (page-contract.json); an unknown place is an error. */
 export function withPlugins(base: Piece[], extra: WebPiece[]): Piece[] {
 	const out = [...base];
 	for (const p of extra) {
-		const after = PLACES[p.after] ?? p.after; let at = out.findIndex(x => x[1] === after);
-		if (at < 0) throw new Error(`web piece ${p.file}: no base piece ${p.after}`);
+		let at = out.findIndex(x => x[1] === PLACES[p.after]);
+		if (at < 0) throw new Error(`web piece ${p.file}: no place ${p.after} on the page`);
 		while (at + 1 < out.length && extra.some(e => e.file === out[at + 1][1])) at++;
 		out.splice(at + 1, 0, [p.feature, p.file, p.text]);
 	}

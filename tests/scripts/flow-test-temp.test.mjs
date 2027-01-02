@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2027-01-02 it failed only when the run's process number ends in 222: its folder is then named <..>222-xxxxxx
 // tools 2026-12-25: the Mac's temp folder held 377,754 entries, many from killed test runs, and one listing of it used up a whole
 // release check. Rules: a run puts everything in one root, $TMPDIR/pt/<pid>-xxxxxx, and removes it when it ends; the next run removes
 // what a killed run left, its tmux servers first, by full path; a live run's root stays; only `pt` is ever listed.
@@ -37,7 +38,7 @@ test("a killed run's root and its tmux server go at the next start; a live run's
 test("a root whose server cannot be stopped stays; other names in pt are not touched", () => {
 	const pt = mkdtempSync(join(tmpdir(), "p-"));
 	for (const n of ["111-aaaaaa", "222-bbbbbb", "notes"]) mkdirSync(join(pt, n));
-	assert.deepEqual(sweepTestRoots(pt, { alive: () => false, stop: r => !r.includes("222-") }), ["111-aaaaaa"]);
+	assert.deepEqual(sweepTestRoots(pt, { alive: () => false, stop: r => !r.endsWith("/222-bbbbbb") }), ["111-aaaaaa"]);
 	assert.deepEqual(readdirSync(pt).sort(), ["222-bbbbbb", "notes"]);
 });
 

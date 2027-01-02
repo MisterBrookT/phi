@@ -58,6 +58,22 @@
 		"sheetBody",
 		"sheetTitle"
 	],
+	"classes": [
+		"file-action",
+		"gone",
+		"icon",
+		"mc-body",
+		"mc-head",
+		"memory-sheet",
+		"memory-view",
+		"msgcard",
+		"plain",
+		"sr-t",
+		"status-row",
+		"title",
+		"tl-t",
+		"working"
+	],
 	"hooks": [
 		"cardLabel",
 		"inspNoSession",
