@@ -3,7 +3,7 @@
 // Where an agent's time went (brook 11-13): tests / other tools / model / waiting / interruptions and the 5 slowest
 // calls, read from the session events (state/agents.ts). No name: one line per agent that worked today.
 import { fileURLToPath } from "node:url";
-import { addonApi } from "../plugins/core/addon-api.ts";
+import { addonApi } from "../plugins/remote/hub/addon-api.ts";
 import { eventsOf, find, report, reportLines, todayLines } from "../state/agents.ts";
 import { root } from "../state/index.ts";
 

@@ -22,13 +22,12 @@ const S = await import("../../plugins/core/config-schema.ts");
 let bump = 1;
 const put = obj => { const p = join(H, "config.json"); writeFileSync(p, typeof obj === "string" ? obj : JSON.stringify(obj)); utimesSync(p, new Date(), new Date(Date.now() + 1000 * bump++)); };
 
-// brook 2026-12-10 (repo split, PR 2): "account/routing-spec.ts, foryou/filter-review.ts and foryou/source-rules.ts are
-// personal: they register their own config defaults. The base config only merges what plugins register."
-test("the defaults (base file + installed plugins' config parts) pass the schema and fill every key", async () => {
+// 2026-01-02: an add-on keeps its settings in its own file; phi's schema and defaults hold only phi's.
+test("the defaults pass the schema and fill every key", async () => {
 	const d = C.configDefaults();
 	(await import("../../plugins/core/config-nodes.ts")).check(S.SCHEMA, d, "");
 	const base = JSON.parse(readFileSync(root + "plugins/core/config-defaults.json", "utf8"));
-	assert.ok(!("foryou" in base) && !("routing" in base) && !("4u" in base.knobs), "personal defaults come from their plugin");
+	assert.ok(!("foryou" in base) && !("routing" in base) && !("4u" in base.knobs), "the add-on has its own");
 	for (const { path, node } of S.leaves()) {
 		const optional = /^remote\.(cloudflare|mcp|tailscale)\./.test(path);
 		const v = path.split(".").reduce((o, k) => o?.[k], d);
@@ -49,15 +48,27 @@ test("item 1: knobs are nested; a dotted key sets nothing and is reported", () =
 });
 
 // brook 2026-12-25 (phi works without pi-x): the file holds keys of both repos, and an unknown one stopped phi alone from starting.
-test("a key of a plugin that is not installed (top level, knobs, models) loads, is kept on a write, and is reported", () => {
-	const raw = { someplugin: { a: 1 }, knobs: { someknob: 3, reload: { afterDeploy: "now" } }, models: { somerole: "x" } };
+test("an unknown key (top level, knobs) loads, is kept on a write, and is reported", () => {
+	const raw = { someplugin: { a: 1 }, knobs: { someknob: 3, reload: { afterDeploy: "now" } } };
 	put(raw);
 	assert.equal(C.configProblem(), undefined);
 	assert.equal(C.readConfig().knobs.reload.afterDeploy, "now", "known keys still apply");
-	assert.deepEqual(C.configUnknown(), ["knobs.someknob", "models.somerole", "someplugin"]);
+	assert.deepEqual(C.configUnknown(), ["knobs.someknob", "someplugin"]);
 	C.writeAccounts([{ id: "z", label: "Z" }]);
 	assert.deepEqual(JSON.parse(readFileSync(join(H, "config.json"), "utf8")), { ...raw, accounts: [{ id: "z", label: "Z" }] });
 	put({}); assert.deepEqual(C.configUnknown(), []);
+});
+
+// 2026-01-02: the add-on moved its settings to its own file, but brook's config.json still has them and going back a version writes
+// them again. Rule: whatever is in them, phi loads, names none of them and keeps them on a write; a typo beside them is still named.
+test("the add-on's old settings load in silence and stay as written; a typo is named", () => {
+	const raw = { foryou: { me: 5 }, routing: "x", agents: {}, models: { main: { provider: "p" } }, knobs: { dev: 1, session: {}, update: { follow: "?" }, jobs: {}, chat: {}, health: {}, healthRunner: 2, subagents: {}, reload: { afterDeploy: "now" } } };
+	put(raw); assert.equal(C.configProblem(), undefined); assert.deepEqual(C.configUnknown(), []);
+	assert.equal(C.readConfig().knobs.reload.afterDeploy, "now");
+	C.writeAccounts([{ id: "z", label: "Z" }]);
+	assert.deepEqual(JSON.parse(readFileSync(join(H, "config.json"), "utf8")), { ...raw, accounts: [{ id: "z", label: "Z" }] });
+	put({ ...raw, foryuo: {}, knobs: { ...raw.knobs, heatlh: {} } }); assert.deepEqual(C.configUnknown(), ["foryuo", "knobs.heatlh"]);
+	put({});
 });
 
 // 2026-12-25: the release waits are gone, but brook's config.json still says everyMin: 0; it must not stop phi.
@@ -70,7 +81,7 @@ test("a config that still holds a removed release wait loads, and the release kn
 });
 
 // 2026-12-26 (tools: "/v2/ goes"; brook's config.json has knobs.page.v2: true): the key is gone from the schema. Rule: a file
-// that still has it loads without a problem and without the "no installed plugin knows" line, keeps its other values, is not
+// that still has it loads without a problem and without the line about unknown keys, keeps its other values, is not
 // rewritten by a load, and a later save of another key leaves it as it is.
 test("a config that still holds the removed knobs.page loads in silence and stays as written", () => {
 	assert.ok(!S.leaves().some(l => l.path.startsWith("knobs.page")), "not a key any more");
@@ -108,7 +119,6 @@ const FLIPS = {
 	"knobs.ui.aboveInput": [["waits", "jobs", "health"], async () => (await import("../../plugins/core/screen-state.ts")).PLACE().health, "aboveInput", { "knobs.ui.footer": ["talk"] }],
 	"knobs.ui.footer": [["talk", "health", "jobs"], async () => (await import("../../plugins/core/screen-state.ts")).PLACE().jobs, "footer", { "knobs.ui.aboveInput": ["waits"] }],
 	"knobs.reload.afterDeploy": ["off", async () => C.readConfig().knobs.reload.afterDeploy],
-	...Object.fromEntries(S.ROLES.map(r => [`models.${r}`, [{ provider: "x-prov", family: "zeta", version: "zeta-9" }, async () => C.readConfig().models[r]]])),
 	"accounts": [[{ id: "z", label: "Z" }], async () => C.readConfig().accounts.map(a => a.id), ["z"]],
 	"remote.transports": [["tailscale"], async () => (await import("../../plugins/remote/transports/index.ts")).remoteConfig().transports],
 	"remote.cloudflare.origin": ["https://rc.example", async () => (await import("../../plugins/remote/transports/cloudflare/origin.ts")).cloudflareOrigin()],

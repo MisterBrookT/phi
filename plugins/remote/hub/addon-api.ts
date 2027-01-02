@@ -1,11 +1,11 @@
 // Data an add-on owns (who leads which session, the text index, ...) is read and written through its functions, never its files:
 // `plugins/<name>/api.ts`, listed in its package.json under `pixInterface.api` (its docs/interface.md). So it may move the data.
 // Not listed (no add-on, or an older one) = undefined, and the caller keeps phi's own way. Listed but broken is an error, not
-// a reason to use phi's own way: that could write to a place the add-on has left. Tests: tests/core/addon-api.test.mjs.
+// a reason to use phi's own way: that could write to a place the add-on has left. Tests: tests/remote/hub/addon-api.test.mjs.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { loadPart, packageRoots } from "./installed.ts";
-import { phiHome } from "./phi-home.ts";
+import { loadPart, packageRoots } from "../../core/installed.ts";
+import { phiHome } from "../../core/phi-home.ts";
 
 type Functions = Record<string, unknown>;
 /** Asked again after this long when there was none: the add-on can be installed or updated while phi runs. */

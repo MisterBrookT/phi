@@ -1,7 +1,6 @@
 // /rc: expose this live Pi session to the Phi Remote web app through a loopback-only hub.
 import { quiet, quietAsync, quietly } from "../core/stale.ts";
 import { onScreenChange } from "../core/screen-state.ts";
-import { markBrookMessage } from "../core/ask-timeout.ts";
 import { statusOnce } from "../core/status-once.ts";
 import { singleInterval } from "../core/single-timer.ts";
 import { runFile } from "./session/run-file.ts";
@@ -36,7 +35,8 @@ import { screenKey } from "../core/live-line.ts";
 import { registerServices } from "./session/services.ts";
 import { registerSessionEvents } from "./session/session-events.ts";
 import { codeVersion, createAutoReload, loadedVersion, phiCodeVersion, movedRelease, reloadTiming, restartProcess, logRefusedResults, restoreDraft, runReload } from "./session/remote-autoreload.ts";
-import { cancelQuestions, openQuestions } from "../core/question-events.ts";
+import { emitBoth } from "../core/both-names.ts";
+import { cancelQuestions, openQuestions, QUESTION_ANSWER } from "../core/question-events.ts";
 import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts"; import { olderReader, type OlderAsk } from "./session/older-read.ts";
 import remend from "remend"; import { registerSide } from "./session/side.ts";
 import { openPairingQR } from "./transports/pair.ts";
@@ -96,7 +96,7 @@ const nextSession = "__next";
 
 export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions = {}) {
   registerServices(pi);
-  registerSessionEvents(pi); // after registerServices: its answer to phi:host:state must be the last one
+  registerSessionEvents(pi);
   // Mac cover and keep-awake: manual toggles in phone Settings (and their shortcuts).
   registerHubPlugin("mac-controls", macControlsHub(), macControlsRelayAllowed);
   registerHubPlugin("code", codeServerHub(), codeRelayAllowed);
@@ -151,7 +151,9 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const q = openHere()[0];
     if (!q || !answer.trim()) return false;
     answeredIds.add(q.id); setTimeout(quietly(() => answeredIds.delete(q.id)), 60_000).unref?.(); schedulePush();
-    q.answer(answer);
+    // An open picker takes it directly, so the add-on hears on the bus that brook answered. A bus-only question's answer is that event already.
+    const direct = !busOnly().includes(q);
+    q.answer(answer); if (direct) emitBoth(pi.events, QUESTION_ANSWER, { id: q.id, answer });
     return true;
   };
   let streaming = "";
@@ -346,7 +348,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       const name = /^\/(\S+)/.exec(prompt.command)?.[1];
       const named = /^\/name\s+(.+)$/.exec(prompt.command);
       if (named) { (pi as any).setSessionName?.(named[1].trim()); schedulePush(); return; }
-      if (name && slashCommands().some(c => c.name === name)) { emitBrookInput(pi.events, prompt, prompt.command); pi.sendUserMessage(prompt.command, { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: "steer" as const }) }); setTimeout(quietly(() => schedulePush()), 50); }
+      if (name && slashCommands().some(c => c.name === name)) { emitBrookInput(pi.events, { brook: true }, prompt.command); pi.sendUserMessage(prompt.command, { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: "steer" as const }) }); setTimeout(quietly(() => schedulePush()), 50); }
       else { pi.sendMessage({ customType: "phi-remote-command", content: `Command ${prompt.command} is not supported remotely. Use the Mac terminal.`, display: true }, { triggerTurn: false }); schedulePush(); }
       return;
     }
@@ -364,8 +366,6 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const settle = () => { if (cid) { taken?.settle(cid); schedulePush(); } };
     const chatText = typeof prompt === "object" && "text" in prompt && !("action" in prompt) && !("abort" in prompt) && !/^\/\S/.test((prompt as RemotePrompt).text ?? "") ? (prompt as RemotePrompt).text || "(photo)" : "";
     if (cid && chatText) taken?.wait(cid, chatText); else settle();
-    // brook 11-11: a phone message is brook (online for questions in every session); a plugin's automatic inputs are not.
-    if (!messageKindOf(typeof prompt === "string" ? prompt : (prompt as RemotePrompt).text ?? "")) markBrookMessage();
     // Stop is Esc: it also closes an open question picker (the tool then returns "cancelled" and the turn stops).
     if (typeof prompt === "object" && "abort" in prompt) { cancelQuestions(sessionId || undefined); if (!ctx.isIdle()) userStop(ctx); schedulePush(); return; }
     // Reload and New chat need a command context, so phone actions run through a Phi command.

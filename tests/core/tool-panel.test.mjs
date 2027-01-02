@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-01-02 the test sets the add-on's switch itself, as phi no longer has a function for it
 // @passes-on-base 2027-01-02 taken over from phi's add-on, which tested phi's own code; the code did not change
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -41,7 +42,7 @@ test("the capabilities are single rows, labelled as the user named them", () => 
 
 // brook 11-10: /fast became a /tool row. Fast mode owns no tools, so its row always shows, on or off from the setting.
 test("the Fast row owns no tools and shows the fast-mode setting", async () => {
-	const { setFastModeEnabled } = await import("../../plugins/core/fast-mode.ts");
+	const setFastModeEnabled = on => { globalThis[Symbol.for("@brooktang/pi-x/fast-mode")] = on; }; // the add-on's switch
 	const fast = () => buildPanel([], []).rows.find((row) => row.id === "fast");
 	setFastModeEnabled(true);
 	assert.deepEqual([fast().on, fast().toolCount], [true, 0]);

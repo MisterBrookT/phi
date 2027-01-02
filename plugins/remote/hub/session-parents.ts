@@ -1,5 +1,5 @@
-// Who leads which session, as set on the board: the add-on's when it has the functions, else phi.db (core/addon-api.ts).
-import { addonApi, testHome } from "../../core/addon-api.ts";
+// Who leads which session, as set on the board: the add-on's when it has the functions, else phi.db (addon-api.ts).
+import { addonApi, testHome } from "./addon-api.ts";
 import { kvGet, kvSet } from "../../core/phidb.ts";
 
 /** `parents`: session id -> its lead's id, "" = set to none. `times`: when each was set. */

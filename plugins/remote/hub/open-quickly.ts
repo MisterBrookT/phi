@@ -8,7 +8,7 @@ import { matchPageRoute } from "../api/session-routes.ts";
 import { existsSync } from "node:fs";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { addonApi } from "../../core/addon-api.ts";
+import { addonApi } from "./addon-api.ts";
 import type { HubPlugin } from "../../core/hub-plugin.ts";
 import { phiHome } from "../../core/phi-home.ts";
 import { checkRemotePath, listRemoteFiles, type RemoteFileKind } from "../files/remote-files.ts";

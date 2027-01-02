@@ -1,12 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { onBoth } from "../../core/both-names.ts";
-import { brookOnline } from "../../core/ask-timeout.ts";
 import { computerVerbs, nativeCallText } from "../../core/tool-summary.ts";
-import { configDefaults, readConfig } from "../../core/config.ts";
+import { readConfig } from "../../core/config.ts";
 import { injectionMessage, injector } from "../../core/inject.ts";
-import { hostParts } from "../../core/installed.ts";
-import { installedConfig } from "../../core/installed-config.ts";
-import { AUTO_KEY } from "../../core/model-auto.ts";
 import { nativeComponent, nativeLine } from "../../core/native-text.ts";
 import { kvDel, kvGet, kvSet, logAdd, logRead } from "../../core/phidb.ts";
 import { setScreenPart } from "../../core/screen-state.ts";
@@ -19,28 +15,13 @@ import { reportCallbackError } from "../../core/stale.ts";
 import { takeTurnResume, TURN_RESUME_TEXT } from "../../core/turn-resume.ts";
 
 /** Extensions ask on their Pi session bus, so they need neither the host package nor a shared module cache. */
-export function registerServices(pi: ExtensionAPI, roots?: string[]): void {
-	for (const part of hostParts(roots)) {
-		let adapter: object | undefined;
-		pi.events.on(`phi:host:${part.name}`, bag => {
-			if (!bag || typeof bag !== "object") return;
-			if (!adapter) {
-				const host = part.load();
-				const value: unknown = typeof host === "function" ? host(pi) : undefined;
-				if (!value || typeof value !== "object") throw new Error(`plugins/${part.name}/host.ts must export host(pi) returning an object`);
-				adapter = value;
-			}
-			Object.assign(bag, adapter);
-		});
-	}
-
+export function registerServices(pi: ExtensionAPI): void {
 	onBoth(pi.events, "phi:services:query", bag => {
 		if (bag && typeof bag === "object") Object.assign(bag, {
 			reportCallbackError, readConfig, phiHome,
 			injector, injectionMessage, registerMessageRenderer, nativeComponent, nativeLine,
 			isOrderedWidget, setOrderedWidget, setScreenPart, withSpecialistExposure,
-			brookOnline, computerVerbs, nativeCallText,
-			configDefaults, installedConfig: installedConfig.slice(), AUTO_KEY,
+			computerVerbs, nativeCallText,
 			kvGet, kvSet, kvDel, logAdd, logRead, singleInterval, stopSingle,
 		});
 	});

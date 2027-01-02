@@ -1,36 +1,23 @@
 // @area relay/pins @speed commit
+// @passes-on-base 2026-01-02 only the cases for an older add-on's own writer are gone
 // 2026-12-25 (phi and pi-x separate): without pi-x the new page listed no Pi session, because only pi-x wrote the session events
-// the terminal host reads. Rules: phi writes them itself, in the format they always had; the state plugin of an older add-on asks
-// phi for its write function at every event and gets one that does nothing, so each event is written once in either load order,
+// the terminal host reads. Rules: phi writes them itself, in the format they always had; each event is written once,
 // also over a /reload. Only a real quit writes `ended`; a failing log never reaches the session.
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { userAgent } from "../../../plugins/core/phi-home.ts";
 import { claimStart } from "../../../plugins/core/start-claim.ts";
-import { registerServices } from "../../../plugins/remote/session/services.ts";
 import { registerSessionEvents } from "../../../plugins/remote/session/session-events.ts";
-import { emit, read, sessions } from "../../../state/index.ts";
+import { read, sessions } from "../../../state/index.ts";
 
-const dir = mkdtempSync(join(tmpdir(), "session-events-")), addon = join(dir, "addon");
+const dir = mkdtempSync(join(tmpdir(), "session-events-"));
 process.env.STATE_EVENTS = join(dir, "events");
 test.after(() => rmSync(dir, { recursive: true, force: true }));
-// The host part an add-on ships for its own writer: it would hand out the real emit.
-mkdirSync(join(addon, "plugins/state"), { recursive: true });
-globalThis.__realEmit = emit;
-writeFileSync(join(addon, "plugins/state/host.ts"), "export const host = () => ({ emit: globalThis.__realEmit, commandLabel: () => 'add-on' });\n");
-
-const phi = pi => { registerServices(pi, [addon]); registerSessionEvents(pi); };
-/** The add-on's writer: asks `phi:host:state` at every write. */
-const older = pi => {
-	let id; const put = event => { const bag = {}; pi.events.emit("phi:host:state", bag); if (id) bag.emit?.("session", id, event, { fields: { from: "add-on" } }); };
-	pi.on("session_start", (_e, ctx) => { id = ctx.sessionManager.getSessionId(); put("started"); });
-	pi.on("agent_start", () => put("busy")); pi.on("agent_end", () => put("idle"));
-	pi.on("session_shutdown", e => put(e.reason === "reload" ? "reload" : "ended"));
-};
+const phi = registerSessionEvents;
 /** One Pi process: load(...) is a start or a /reload with these extensions, on a fresh bus as Pi gives it. */
 function rig(id, file) {
 	let h = {};
@@ -58,15 +45,6 @@ test("phi alone: every session event once, with the fields the log always had", 
 	assert.equal(sessions().alone.status, "ended");
 });
 
-for (const [order, list] of [["phi first", [phi, older]], ["the add-on first", [older, phi]]]) test(`with an older add-on, ${order}: nothing twice, nothing missing, also over /reload`, t => {
-	env(t, "PHI_RESTARTING", undefined);
-	const id = order.replace(/ /g, "-"), s = rig(id), once = () => { s.fire("session_start", { reason: "startup" }); s.fire("agent_start"); s.fire("agent_end"); };
-	s.load(...list); once(); s.fire("session_shutdown", { reason: "reload" });
-	s.load(...[...list].reverse()); once(); s.fire("session_shutdown", { reason: "quit" });
-	assert.deepEqual(s.names(), ["started", "busy", "idle", "reload", "started", "busy", "idle", "ended"]);
-	assert.equal(s.events().some(e => e.from === "add-on"), false);
-});
-
 // 12-28: `ended` says how. Pi reports a key, /quit and a signal all as "quit"; a session that makes room for another says so.
 test("ended says how: ctrl+d, ctrl+c, quit, or the session that took its place", t => {
 	env(t, "PHI_RESTARTING", undefined);
@@ -78,14 +56,6 @@ test("ended says how: ctrl+d, ctrl+c, quit, or the session that took its place",
 	assert.equal(how("k1", ["\x04"]), "ctrl+d"); assert.equal(how("k2", ["\x1b[100;5u", "\x1b[100;5:3u"]), "ctrl+d", "a terminal with the kitty keys, and the key let go");
 	assert.equal(how("k3", ["\x03", "\x03"]), "ctrl+c"); assert.equal(how("k4", ["\x04", "/quit", "\r"]), "quit"); assert.equal(how("k5", []), "quit");
 	assert.equal(how("k6", ["\x04"], "new"), "new");
-});
-
-test("a session started on an older phi reloads onto this one: the add-on writes until the reload, phi after it", t => {
-	env(t, "PHI_RESTARTING", undefined);
-	const s = rig("mixed"), oldPhi = pi => pi.events.on("phi:host:state", bag => Object.assign(bag, { emit }));
-	s.load(oldPhi, older); s.fire("session_start"); s.fire("session_shutdown", { reason: "reload" });
-	s.load(phi, older); s.fire("session_start"); s.fire("session_shutdown", { reason: "quit" });
-	assert.deepEqual(s.events().map(e => [e.event, e.from ?? "phi"]), [["started", "add-on"], ["reload", "add-on"], ["started", "phi"], ["ended", "phi"]]);
 });
 
 test("a reload or a restart never ends the session, and a cut-off turn does not stay busy", t => {

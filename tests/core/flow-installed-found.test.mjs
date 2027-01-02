@@ -1,7 +1,8 @@
 // @area tools @speed commit
+// @passes-on-base 2026-01-02 the finder is tested with web.ts, as config.ts is no longer loaded; the rules are unchanged
 // brook 2026-12-10 (repo split, final step): "installed-config.ts and installed-web.ts: the base discovers installed plugins
 // from pi's loaded packages or settings, not a hard-coded import list, so the base repo has no reference to personal plugins."
-// Rule: config parts, web pieces and hub parts come from the plugin folders of the base and every local package in Pi's
+// Rule: web pieces and hub parts come from the plugin folders of the base and every local package in Pi's
 // settings.json `packages`; a symlinked folder and another copy of the base are skipped; the relay gets the same list
 // as static imports.
 import test from "node:test";
@@ -19,7 +20,7 @@ const pkg = (dir, name, plugins) => {
 	return dir;
 };
 
-test("the base install lists are gone; no base file names a plugin's config, web or hub part", () => {
+test("the base install lists are gone; no base file names a plugin's web or hub part", () => {
 	assert.equal(existsSync(join(baseRoot, "plugins/installed-config.ts")), false);
 	assert.equal(existsSync(join(baseRoot, "plugins/installed-web.ts")), false);
 });
@@ -32,29 +33,29 @@ test("Pi settings' local packages are found; npm and git sources are not", () =>
 
 test("a package's plugin parts are found and loaded; its symlinked base folders and a second copy of the base are not", () => {
 	const personal = pkg(join(tmp, "personal"), "phi-personal", {
-		mine: { "config.ts": "export const config = { defaults: { mine: { on: true } } };\n", "web.ts": "export const web = { css: [], js: [] };\n" },
+		mine: { "web.ts": "export const web = { css: [], js: [], mine: true };\n" },
 	});
 	symlinkSync(join(baseRoot, "plugins/remote"), join(personal, "plugins/remote"));
-	const copy = pkg(join(tmp, "copy"), "@brooktang/pi-x", { dup: { "config.ts": "export const config = {};\n" } });
+	const copy = pkg(join(tmp, "copy"), "@brooktang/pi-x", { dup: { "web.ts": "export const web = {};\n" } });
 	// 2026-12-25: phi's package will be renamed. A checkout and a release may then differ in name and are still one phi.
-	const renamed = pkg(join(tmp, "renamed"), "@brooktang/phi", { dup: { "config.ts": "export const config = {};\n" } });
+	const renamed = pkg(join(tmp, "renamed"), "@brooktang/phi", { dup: { "web.ts": "export const web = {};\n" } });
 	const roots = packageRoots([personal, copy, renamed].join(":"));
 	assert.deepEqual(roots, [baseRoot, personal]);
-	assert.ok(pluginFiles("config.ts", roots).includes(join(personal, "plugins/mine/config.ts")));
+	assert.ok(pluginFiles("web.ts", roots).includes(join(personal, "plugins/mine/web.ts")));
 	assert.ok(!pluginFiles("hub.ts", roots).some(f => f.startsWith(personal)), "the linked remote folder is the base's");
-	assert.ok(installed("config.ts", "config", roots).some(c => c.defaults?.mine?.on === true));
+	assert.ok(installed("web.ts", "web", roots).some(w => w.mine === true));
 	assert.deepEqual(packageRoots(""), [baseRoot], "PHI_PACKAGES='' = the base alone");
 });
 
 // 2026-12-30: an add-on says which version of its interface it has. One phi does not know is hidden whole and named in the
 // log; none at all is a version from before the number, also one that was rolled back to, and works like version 1.
 test("an add-on with an interface version phi does not know is left out and named; no number counts as version 1", () => {
-	const make = (name, extra) => { const dir = pkg(join(tmp, name), name, { [name]: { "config.ts": "export const config = {};\n", "hub.ts": "" } }); writeFileSync(join(dir, "package.json"), JSON.stringify({ name, ...extra })); return dir; };
+	const make = (name, extra) => { const dir = pkg(join(tmp, name), name, { [name]: { "web.ts": "export const web = {};\n", "hub.ts": "" } }); writeFileSync(join(dir, "package.json"), JSON.stringify({ name, ...extra })); return dir; };
 	const none = make("if-none", {}), one = make("if-one", { pixInterface: { version: 1, parts: { later: ["hub"] }, more: true } });
 	const bad = [make("if-two", { pixInterface: { version: 2 } }), make("if-text", { pixInterface: { version: "1" } }), make("if-empty", { pixInterface: {} })];
 	const roots = packageRoots([none, one, ...bad].join(":"));
 	assert.deepEqual(roots, [baseRoot, none, one]);
-	for (const file of ["config.ts", "hub.ts"]) assert.ok(!pluginFiles(file, roots).some(f => bad.some(b => f.startsWith(b))));
+	for (const file of ["web.ts", "hub.ts"]) assert.ok(!pluginFiles(file, roots).some(f => bad.some(b => f.startsWith(b))));
 	const said = hiddenPackages([none, one, ...bad]);
 	assert.equal(said.length, 3); assert.match(said[0], /if-two: interface version 2 /); assert.match(said[2], /missing/);
 });

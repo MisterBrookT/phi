@@ -1,22 +1,16 @@
 // brook 12-06 (handoff "routing + config", PR 2): one schema for ~/.phi/config.json. Every key, its type, its fixed value
-// set and a plain description live here; plugins add theirs through config parts (plugins/core/installed-config.ts). The
-// base defaults live in config-defaults.json (checked against this schema by
+// set and a plain description live here. An add-on keeps its own settings in its own file. The
+// defaults live in config-defaults.json (checked against this schema by
 // tests/core/config-schema.test.mjs); the docs table in docs/data-model.md is printed from it (scripts/config-docs.mjs).
 // Rule: a wrong value, or an unknown key inside a known one, is refused with its path named; a missing key takes the default.
-// Where plugins add keys (top level, knobs, models) an unknown key is kept and reported: its plugin may not be installed.
+// At the top level and in knobs an unknown key is kept and reported; the add-on's (ADDON_KEYS) are kept without a word.
 
 import { list, obj, open, oneOf, num, bool, str, want, type Node } from "./config-nodes.ts";
-import { installedConfig } from "./installed-config.ts";
 
 export const PLACES = ["talk", "waits", "health", "jobs"] as const;
-/** Model roles: each installed part names its own (with its default). */
-export const ROLES: string[] = installedConfig.flatMap(p => Object.keys(p.roles ?? {}));
-const model = (role: string) => obj({
-	provider: str(/^[a-z][a-z0-9-]*$/, "provider name", "the Pi provider that serves it"),
-	family: str(/^[a-z]+$/, "family", "the model family (opus, sonnet, haiku, sol, luna, ...)"),
-	version: str(/^(newest|[a-z0-9][a-z0-9.-]*)$/, "\"newest\" or a model id", "\"newest\" = the highest version of the family in Pi's catalog, or one model id"),
-}, `the model for ${role}`, true);
-const unit = (n: Node): Node => ({ ...n, unit: true } as Node);
+/** The add-on's settings from when both shared this file. They may still be in it, and the add-on may write them again when it goes
+ * back a version. A fixed list, so a typo is still named. */
+export const ADDON_KEYS = ["agents", "foryou", "models", "routing", ...["chat", "dev", "health", "healthRunner", "jobs", "session", "subagents", "update"].map(k => `knobs.${k}`)];
 
 export const SCHEMA = open({
 	knobs: open({
@@ -25,9 +19,7 @@ export const SCHEMA = open({
 			footer: list(oneOf(PLACES, "a status item"), "shown on the footer line", { unique: true }),
 		}),
 		reload: obj({ afterDeploy: oneOf(["idle", "now", "off"], "after new Phi code: idle = each session reloads when its turn ends, now = right away even mid-turn, off = only by hand") }),
-		...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.knobs ?? {}))),
 	}),
-	models: open(Object.fromEntries(ROLES.map(r => [r, unit(model(r))]))),
 	accounts: list(obj({
 		id: str(/^[a-z0-9][a-z0-9_-]{0,39}$/i, "id", "the account id"),
 		label: str(/^.{1,80}$/, "text", "the name shown (absent = the id)"),
@@ -87,12 +79,11 @@ export const SCHEMA = open({
 		}),
 		loadPerCpu: num(0.5, 20, "no flip, and the watch does not judge, while the 1-min load average is over this x the CPU count"),
 	}),
-	...Object.fromEntries(installedConfig.flatMap(p => Object.entries(p.fields ?? {}))),
 });
 
 /** Every leaf path with its node, in schema order (list items count as their list). */
 export function leaves(n: Node = SCHEMA, path = ""): { path: string; node: Node }[] {
-	if (n.t !== "obj" || n.unit) return [{ path, node: n }];
+	if (n.t !== "obj") return [{ path, node: n }];
 	return Object.entries(n.fields).flatMap(([k, f]) => leaves(f, path ? `${path}.${k}` : k));
 }
 
@@ -102,7 +93,7 @@ export function docsTable(defaults: unknown): string {
 	const rows = leaves().flatMap(({ path, node }) => {
 		if (node.t === "list" && node.of.t === "obj") return leaves(node.of).map(l => ({ path: `${path}[].${l.path}`, node: l.node, def: undefined, what: l.node.t === "obj" ? "" : (l.node as any).what }));
 		const def = get(path);
-		return [{ path, node, def, what: node.t === "obj" && node.unit ? `${node.what}: ${Object.entries(node.fields).map(([k, f]) => `${k} = ${(f as any).what}`).join("; ")}` : (node as any).what }];
+		return [{ path, node, def, what: (node as any).what }];
 	});
 	const cell = (s: string) => s.replace(/\|/g, "\\|");
 	return ["| key | value | default | what |", "|---|---|---|---|",
