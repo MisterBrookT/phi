@@ -35,7 +35,8 @@ import { screenKey } from "../core/live-line.ts";
 import { registerServices } from "./session/services.ts";
 import { registerSessionEvents } from "./session/session-events.ts";
 import { codeVersion, createAutoReload, loadedVersion, phiCodeVersion, movedRelease, reloadTiming, restartProcess, logRefusedResults, restoreDraft, runReload } from "./session/remote-autoreload.ts";
-import { cancelQuestions, openQuestions } from "../core/question-events.ts";
+import { emitBoth } from "../core/both-names.ts";
+import { cancelQuestions, openQuestions, QUESTION_ANSWER } from "../core/question-events.ts";
 import { markdownMedia, renderRemoteMarkdown } from "./session/remote-markdown.ts"; import { olderReader, type OlderAsk } from "./session/older-read.ts";
 import remend from "remend"; import { registerSide } from "./session/side.ts";
 import { openPairingQR } from "./transports/pair.ts";
@@ -150,7 +151,9 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
     const q = openHere()[0];
     if (!q || !answer.trim()) return false;
     answeredIds.add(q.id); setTimeout(quietly(() => answeredIds.delete(q.id)), 60_000).unref?.(); schedulePush();
-    q.answer(answer);
+    // An open picker takes it directly, so the add-on hears on the bus that brook answered. A bus-only question's answer is that event already.
+    const direct = !busOnly().includes(q);
+    q.answer(answer); if (direct) emitBoth(pi.events, QUESTION_ANSWER, { id: q.id, answer });
     return true;
   };
   let streaming = "";
@@ -345,7 +348,7 @@ export default function registerRemote(pi: ExtensionAPI, options: RemoteOptions 
       const name = /^\/(\S+)/.exec(prompt.command)?.[1];
       const named = /^\/name\s+(.+)$/.exec(prompt.command);
       if (named) { (pi as any).setSessionName?.(named[1].trim()); schedulePush(); return; }
-      if (name && slashCommands().some(c => c.name === name)) { emitBrookInput(pi.events, prompt, prompt.command); pi.sendUserMessage(prompt.command, { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: "steer" as const }) }); setTimeout(quietly(() => schedulePush()), 50); }
+      if (name && slashCommands().some(c => c.name === name)) { emitBrookInput(pi.events, { brook: true }, prompt.command); pi.sendUserMessage(prompt.command, { expandPromptTemplates: true, ...(ctx.isIdle() ? {} : { deliverAs: "steer" as const }) }); setTimeout(quietly(() => schedulePush()), 50); }
       else { pi.sendMessage({ customType: "phi-remote-command", content: `Command ${prompt.command} is not supported remotely. Use the Mac terminal.`, display: true }, { triggerTurn: false }); schedulePush(); }
       return;
     }
