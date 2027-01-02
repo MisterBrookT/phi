@@ -25,9 +25,21 @@ Run `node scripts/wait.mjs live <PR> --repo owner/repo` as a background job. It 
 | fix something urgent | branch from `live`, open a PR so CI runs (do not merge it into `live`), then `node scripts/publish.mjs <version> <commit> --fix` |
 | after a fix | merge it into main too. The next publish refuses while main lacks it. Changed on the way: say `(cherry picked from commit <full sha>)` in the text |
 | see what would happen | add `--dry-run` |
-| test a commit with the live add-on | `node scripts/pair-check.mjs <commit>`. `publish` does it by itself and prints the answer; with `--fix` after the push. It only reports. The command is config `release.pairCheck`; empty = off |
+| test a commit with the live add-on | `node scripts/pair-check.mjs <commit>`. `publish` does it by itself. The command is config `release.pairCheck` |
 
 To switch it on: first `npm run release:install` from a checkout that knows `release.follow` (an older managed clone always takes main; the new code refuses that and releases nothing), then publish the first version, then set `release.follow` to `live`.
+
+The pair check and a publish:
+
+| It says | A normal publish | `--fix` |
+|---|---|---|
+| good | goes out | pushed first, checked after, only said |
+| bad, and bad again when asked once more | stops and names the tests | the same |
+| busy: other heavy tests keep the Mac | tries again every 10 minutes; after 30 the owner is told once | pushed first; says it was not tested |
+| broken, or no answer in 45 minutes | stops: the check is broken, not the commit. The owner is told once | pushed first, only said |
+| off (`release.pairCheck` empty, or the check's own off) | goes out, and says it was not tested | the same |
+
+A rollback never asks it.
 
 Only the sessions in `release.publishers` may publish. GitHub refuses a forced push to `live` and its deletion.
 
