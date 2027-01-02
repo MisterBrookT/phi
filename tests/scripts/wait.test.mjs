@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-01-02 only the case of the removed owner command is gone
 // brook 2026-12-21 (dev-loop): sessions polled `gh pr view` and release.log with `sleep 60-570` in their turn, each wait a
 // one-off script (after-pr.sh, release-1220.sh). Rule: one script, run as a background job, ends when the PRs merge or the
 // release is live, and ends at once with the reason when a PR closes, its check fails, or the release is refused.

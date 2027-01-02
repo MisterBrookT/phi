@@ -1,11 +1,12 @@
 // @area tools @speed commit
+// @passes-on-base 2026-01-02 moved with its file, and the fast-mode half went with phi's fast mode; the other rules are unchanged
 // 2026-12-30: an add-on's data is read and written through the functions it lists, so it may move the data. Rules: none listed =
 // phi's own way; listed = only theirs, with no home handed on but a test's; listed and broken is an error, never phi's own way.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tempDir } from "../helpers/temp-dir.mjs";
+import { tempDir } from "../../helpers/temp-dir.mjs";
 
 const tmp = tempDir("phi-addon-api-"), home = join(tmp, "phi"); mkdirSync(home);
 process.env.PHI_HOME = home;
@@ -25,9 +26,9 @@ export const sessionTurns = (id: string) => [{ ts: Date.now() / 1000 - 5, event:
 	broken: "export const other = 1;\n",
 });
 process.env.PHI_PACKAGES = addon;
-const { addonApi } = await import("../../plugins/core/addon-api.ts");
-const { kvGet, kvSet } = await import("../../plugins/core/phidb.ts");
-const { sessionParents, updateSessionParents } = await import("../../plugins/remote/hub/session-parents.ts");
+const { addonApi } = await import("../../../plugins/remote/hub/addon-api.ts");
+const { kvGet, kvSet } = await import("../../../plugins/core/phidb.ts");
+const { sessionParents, updateSessionParents } = await import("../../../plugins/remote/hub/session-parents.ts");
 
 test("not listed, or not all of them = none; listed but not there is an error", () => {
 	assert.equal(addonApi("session", ["sessionParents"], [pkg("older", undefined, { session: "export const sessionParents = 1;\n" })]), undefined);
@@ -48,7 +49,7 @@ test("with the functions, phi.db is neither read nor written; only a test's home
 // phi locked while the add-on moves its settings: an account added in Settings must reach the list the add-on reads.
 test("accounts: found, added, pinned and removed in the add-on's list; phi's config.json stays as it was", async () => {
 	const file = join(home, "config.json"), before = JSON.stringify({ accounts: [{ id: "old", label: "Old" }] }); writeFileSync(file, before);
-	const { addAccount, findAccount, pinEmail, removeAccount } = await import("../../plugins/remote/hub/account-list.ts"), ids = () => globalThis.__accounts.map(a => a.id);
+	const { addAccount, findAccount, pinEmail, removeAccount } = await import("../../../plugins/remote/hub/account-list.ts"), ids = () => globalThis.__accounts.map(a => a.id);
 	assert.equal(findAccount("old"), undefined); assert.equal(findAccount("theirs").label, "Theirs");
 	assert.match(addAccount("claude", "theirs").error, /already an account/);
 	const { id } = addAccount("claude", "New one"); assert.deepEqual(ids(), ["theirs", id]);
@@ -59,7 +60,7 @@ test("accounts: found, added, pinned and removed in the add-on's list; phi's con
 
 test("npm run agents asks the add-on for a session's turns", async () => {
 	process.env.STATE_EVENTS = join(tmp, "events");
-	const { emit } = await import("../../state/index.ts"), { run } = await import("../../scripts/agents.mjs"), now = Date.now() / 1000;
+	const { emit } = await import("../../../state/index.ts"), { run } = await import("../../../scripts/agents.mjs"), now = Date.now() / 1000;
 	for (const [ago, event, fields] of [[20, "started", { name: "s" }], [19, "busy", {}], [10, "turn", { model: "phi's own", ms: 9000 }], [1, "idle", {}]]) emit("session", "s1", event, { ts: now - ago, fields });
 	const lines = run(["s", "--since", "1h"]).join("\n");
 	assert.match(lines, /model +4 s .* 1 answers/); assert.doesNotMatch(lines, /phi's own/);

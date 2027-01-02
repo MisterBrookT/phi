@@ -15,7 +15,7 @@ export function hubModules(entry: string, skip: (path: string) => boolean = () =
 	// The hub service also loads every plugins/<name>/hub.ts it finds (hub-service.ts hubEntries), here and in the
 	// installed packages (core/installed.ts).
 	const root = join(dirname(resolve(entry)), "../../..");
-	// and calls their api.ts (core/addon-api.ts).
+	// and calls their api.ts (addon-api.ts).
 	const roots = [root, ...packageRoots().slice(1)], found = [...pluginFiles("hub.ts", roots), ...pluginFiles("api.ts", roots)];
 	const seen = new Set<string>(), todo = [resolve(entry), ...found];
 	while (todo.length) {

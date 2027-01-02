@@ -1,4 +1,5 @@
 // @area relay/pins @speed commit
+// @passes-on-base 2026-01-02 only the cases for an older add-on's own writer are gone
 // 2026-12-25 (phi and pi-x separate): without pi-x the new page listed no Pi session, because only pi-x wrote the session events
 // the terminal host reads. Rules: phi writes them itself, in the format they always had; each event is written once,
 // also over a /reload. Only a real quit writes `ended`; a failing log never reaches the session.

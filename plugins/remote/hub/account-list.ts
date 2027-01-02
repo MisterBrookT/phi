@@ -3,7 +3,7 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import { addonApi } from "../../core/addon-api.ts";
+import { addonApi } from "./addon-api.ts";
 import { readConfig, writeAccounts, type AccountEntry } from "../../core/config.ts";
 import type { Login } from "./account-signin.ts";
 

@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-01-02 the finder is tested with web.ts, as config.ts is no longer loaded; the rules are unchanged
 // brook 2026-12-10 (repo split, final step): "installed-config.ts and installed-web.ts: the base discovers installed plugins
 // from pi's loaded packages or settings, not a hard-coded import list, so the base repo has no reference to personal plugins."
 // Rule: web pieces and hub parts come from the plugin folders of the base and every local package in Pi's

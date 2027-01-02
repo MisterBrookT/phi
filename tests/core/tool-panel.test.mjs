@@ -1,4 +1,5 @@
 // @area tools @speed commit
+// @passes-on-base 2026-01-02 the test sets the add-on's switch itself, as phi no longer has a function for it
 // @passes-on-base 2027-01-02 taken over from phi's add-on, which tested phi's own code; the code did not change
 import assert from "node:assert/strict";
 import test from "node:test";
