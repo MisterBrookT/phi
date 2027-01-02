@@ -32,6 +32,9 @@ const refused = (r?: { sha?: string; why?: string; late?: boolean }) => r?.sha ?
 const rolledBack = (r?: { release?: string; to?: string; why?: string }) => r?.release ? `${r.release} was rolled back to ${r.to ?? "the release before"}: ${r.why || "no reason given"}` : "";
 const relay = (r?: { sha?: string; tries?: number }) => (r?.tries ?? 0) >= DEPLOY_TRIES ? `the phone page did not deploy for ${r!.sha} after ${r!.tries} tries; phones get an older one (node scripts/deploy-relay.mjs)` : "";
 const upgrade = (r?: { sha?: string; why?: string }) => r?.sha ? `the upgrade check is broken (${r.why ?? "no reason given"}); ${r.sha} went live without it` : "";
+/** The check of a version with the live add-on, as scripts/publish.mjs left it. Bad is not here: the one who publishes sees it. */
+const pair = (r?: { sha?: string; result?: string; why?: string }) => r?.result === "broken" ? `the pair check is broken, not the commit; ${r.sha} was not published: ${r.why || "no reason given"}`
+	: r?.result === "busy" ? `${r.sha} waits to be published: other heavy tests have kept the Mac for 30 minutes; it keeps trying` : "";
 /** A newer Pi that did not go in, from the last nightly's row (scripts/nightly.mjs). */
 const piUpdate = (n?: { bump?: { kept?: boolean; from?: string; to?: string; why?: string; url?: string } }) => n?.bump && !n.bump.kept ? `Pi ${n.bump.to} did not go in, staying on ${n.bump.from}: ${n.bump.why ?? "no reason given"} ${n.bump.url ?? ""}`.trim() : "";
 
@@ -44,6 +47,7 @@ export function releaseFindings(read: Read, now: number, wokeAt: number): Findin
 		checks: stopped(read("release-checked"), fetchFails, now, wokeAt),
 		relay: relay(row(read("relay-deploy-failed"))),
 		upgrade: upgrade(row(read("release-upgrade-broken"))),
+		"pair check": pair(row(read("release-pair"))),
 		"pi update": piUpdate(row(read("nightly"))),
 	};
 }

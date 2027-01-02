@@ -3,7 +3,7 @@
 //   node scripts/publish.mjs 0.0.2 [commit]          a commit of main (default: its newest) goes live as v0.0.2
 //   node scripts/publish.mjs 0.0.2 <commit> --fix    an urgent fix: a commit made on top of `live`, without the rest of main
 //   --dry-run                                        every check, nothing pushed
-// Before the push it runs the pair check, and stops when that is bad or broken (scripts/pair-check.mjs; --fix: after the push, only said).
+// Before the push it runs the pair check, stops when that is bad or broken, and waits while it is busy (scripts/pair-check.mjs; --fix: after the push, only said).
 // 2026-12-30 (brook: a locked version): merging no longer changes what runs. This moves `live` and makes the
 // tag in one push, then the GitHub release; ~/.phi's follower does the usual build, checks, flip and watch.
 // main takes only squash merges, so after a fix `live` is no ancestor of main and could not move on without force. Then the
@@ -70,10 +70,22 @@ export function gitIn(dir) {
 }
 
 const PAST = "To publish without it: empty release.pairCheck in ~/.phi/config.json, or --fix for an urgent fix";
+const AGAIN_MS = 10 * 60_000, TELL_BUSY_MS = 30 * 60_000;
+const sleep = ms => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+/** Ask until it is not busy. `tell` writes the row phi's release alerts read: the owner hears of a broken check, and once of one that stays busy. */
+function askPair({ pair, sha, tell, now, wait }) {
+	const short = sha.slice(0, 12), start = now();
+	for (let told = false; ;) {
+		const got = pair(sha);
+		if (got.result !== "busy") { tell(got.result === "broken" ? { result: "broken", sha: short, why: got.why } : ""); return got; }
+		if (!told && now() - start >= TELL_BUSY_MS) { told = true; tell({ result: "busy", sha: short }); }
+		wait(AGAIN_MS);
+	}
+}
 /** The pair check around a push. Before it, bad and broken stop the publish. An urgent fix does not wait: it is checked after. */
-function withPair({ pair = () => ({ result: "off" }), fix, sha, say }, push) {
+function withPair({ pair = () => ({ result: "off" }), fix, sha, say, tell = () => {}, now = Date.now, wait = sleep }, push) {
 	if (!fix) {
-		const { result, why } = pair(sha);
+		const { result, why } = askPair({ pair, sha, tell, now, wait });
 		if (result === "bad") refuse(`this version does not work with the live add-on, asked twice (${why}). ${PAST}`);
 		if (result === "broken") refuse(`the pair check is broken, not the commit (${why}). ${PAST}`);
 	}
@@ -81,7 +93,7 @@ function withPair({ pair = () => ({ result: "off" }), fix, sha, say }, push) {
 	if (fix) { say("the pair check was skipped for this fix; it runs now"); pair(sha); }
 }
 
-export function publish({ git, gh, repo, version, commit, fix = false, dryRun = false, who, publishers, pair, say = console.log }) {
+export function publish({ git, gh, repo, version, commit, fix = false, dryRun = false, who, publishers, pair, tell, now, wait, say = console.log }) {
 	const no = mayPublish(who, publishers);
 	if (no) refuse(no);
 	if (!/^\d+\.\d+\.\d+$/.test(version ?? "")) refuse("name the version, as 0.0.2");
@@ -90,7 +102,7 @@ export function publish({ git, gh, repo, version, commit, fix = false, dryRun = 
 	if (git("ls-remote", "origin", `refs/tags/v${version}`)) refuse(`v${version} exists already`);
 	const sha = exists(git, commit ?? MAIN) || refuse(`no commit ${commit}`), to = commitFor(git, { sha, fix, version, author: authorOf(gh) });
 	checkCi(gh, repo, sha);
-	withPair({ pair, fix, sha, say }, () => {
+	withPair({ pair, fix, sha, say, tell, now, wait }, () => {
 		if (dryRun) { say(`all checks passed; v${version} would be ${to.slice(0, 12)} (nothing pushed)`); return; }
 		// One push: never a moved branch without its tag. No force: when live moved in between, GitHub refuses both.
 		git("push", "-q", "--atomic", "origin", `${to}:refs/heads/live`, `${to}:refs/tags/v${version}`);
@@ -118,8 +130,8 @@ if (import.meta.main) {
 	try {
 		const unknown = flags.find(f => !["--fix", "--dry-run"].includes(f));
 		if (unknown || !version) refuse("usage: node scripts/publish.mjs <version> [commit] [--fix] [--dry-run]");
-		const { releaseKnobs } = await import("./release-gate.mjs"), { publishers, pairCheck: command } = await releaseKnobs(), { pairCheck } = await import("./pair-check.mjs");
+		const { releaseKnobs } = await import("./release-gate.mjs"), { publishers, pairCheck: command } = await releaseKnobs(), { pairCheck } = await import("./pair-check.mjs"), { kvSet } = await import("../plugins/core/phidb.ts");
 		const gh = (...a) => { const out = execFileSync("gh", a, { encoding: "utf8", timeout: 60_000 }); return a[0] === "api" ? JSON.parse(out) : out; };
-		publish({ git: gitIn(root), gh, repo: "MisterBrookT/phi", version, commit, fix: flags.includes("--fix"), dryRun: flags.includes("--dry-run"), who: await sessionName(), publishers, pair: sha => pairCheck(sha, { command, repoDir: root }) });
+		publish({ git: gitIn(root), gh, repo: "MisterBrookT/phi", version, commit, fix: flags.includes("--fix"), dryRun: flags.includes("--dry-run"), who: await sessionName(), publishers, pair: sha => pairCheck(sha, { command, repoDir: root }), tell: row => kvSet("release-pair", row) });
 	} catch (e) { console.error(`[publish] ${e instanceof Refused ? "refused, nothing changed: " : "failed: "}${line(e)}`); process.exitCode = 1; }
 }

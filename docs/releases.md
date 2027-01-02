@@ -35,7 +35,8 @@ The pair check and a publish:
 |---|---|---|
 | good | goes out | pushed first, checked after, only said |
 | bad, and bad again when asked once more | stops and names the tests | the same |
-| broken, or no answer in 10 minutes | stops: the check is broken, not the commit | the same |
+| busy: other heavy tests keep the Mac | tries again every 10 minutes; after 30 the owner is told once | pushed first; says it was not tested |
+| broken, or no answer in 45 minutes | stops: the check is broken, not the commit. The owner is told once | pushed first, only said |
 | off (`release.pairCheck` empty, or the check's own off) | goes out, and says it was not tested | the same |
 
 A rollback never asks it.

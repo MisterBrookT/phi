@@ -13,7 +13,7 @@ const found = (rows, wokeAt = 0) => releaseFindings(k => rows[k], NOW, wokeAt);
 const bad = f => Object.keys(f).filter(k => f[k]);
 
 test("each failure row is one finding; empty rows are none", () => {
-	assert.deepEqual(bad(found({ "release-refusal": null, "release-rolled-back": "", "relay-deploy-failed": "", "release-fetch-fails": "0", "release-checked": { at: NOW - MIN }, nightly: { head: "abc", bump: { kept: true, from: "1.8.0", to: "1.9.0" } } })), []);
+	assert.deepEqual(bad(found({ "release-refusal": null, "release-rolled-back": "", "release-pair": "", "relay-deploy-failed": "", "release-fetch-fails": "0", "release-checked": { at: NOW - MIN }, nightly: { head: "abc", bump: { kept: true, from: "1.8.0", to: "1.9.0" } } })), []);
 	const cases = [
 		["refused", { "release-refusal": { sha: "abc", why: "types failed" } }, /abc was refused: types failed/],
 		["refused", { "release-refusal": { sha: "abc", why: "slow", late: true } }, /waiting, not refused: slow/],
@@ -21,6 +21,8 @@ test("each failure row is one finding; empty rows are none", () => {
 		["fetch", { "release-fetch-fails": "5" }, /git fetch failed/],
 		["relay", { "relay-deploy-failed": { sha: "abc", tries: 3 } }, /did not deploy for abc after 3 tries/],
 		["upgrade", { "release-upgrade-broken": { sha: "abc", why: "no start" } }, /upgrade check is broken/],
+		["pair check", { "release-pair": { sha: "abc", result: "broken", why: "tests/x.test.mjs" } }, /pair check is broken, not the commit.*abc.*tests\/x\.test\.mjs/],
+		["pair check", { "release-pair": { sha: "abc", result: "busy" } }, /abc.*30 minutes.*keeps trying/],
 		["pi update", { nightly: { head: "abc", bump: { from: "1.8.0", to: "1.9.0", why: "2 files failed", url: "u" } } }, /Pi 1\.9\.0 did not go in, staying on 1\.8\.0: 2 files failed u/],
 		["checks", { "release-checked": { at: NOW - 31 * MIN } }, /no release check has finished/],
 	];
